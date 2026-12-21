@@ -752,6 +752,62 @@ describe("the size of each export", () => {
     expect(calls.count).toBe(0);
   });
 
+  test.each([
+    { checks: 5000, limit: 2000, monitors: 1 },
+    { checks: 1400, limit: 8000, monitors: 12 },
+  ])(
+    "samples at most $limit checks of $monitors monitors with $checks each, and stays within a tenth of the file",
+    async ({ checks, limit, monitors }) => {
+      const install = await targetInstall();
+      cleanups.push(install.cleanup);
+      const { storage } = install;
+      for (let index = 0; index < monitors; index += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one monitor after another, in the order the file writes them
+        const monitor = await storage.monitors.create({
+          channels: [],
+          config: { name: `${index}.test`, recordType: "A", type: "dns" },
+          events: [],
+          intervalMs: minute,
+          name: `Monitor ${index}`,
+          retries: 0,
+          tags: [],
+          timeoutMs: 5000,
+        });
+        await storage.transfer.writeChecks(
+          Array.from({ length: checks }, (_, place) => ({
+            attempts: 1,
+            bytes: 0,
+            monitorId: monitor.id,
+            reason: reasons.ok,
+            responseMs:
+              20 + index * 40 + Number(Bun.hash(`${index}:${place}`) % 100n),
+            result: "up" as const,
+            startedAt: now - checks * minute + place * minute,
+            statusCode: undefined,
+          }))
+        );
+      }
+      let read = 0;
+      const watched: Storage = {
+        ...storage,
+        checks: {
+          ...storage.checks,
+          recent: async (...asked) => {
+            const recent = await storage.checks.recent(...asked);
+            read += recent.length;
+            return recent;
+          },
+        },
+      };
+      const sizes = await exportSizes(watched, install.key, now);
+      const full = await bytesOf(install, "full", now);
+      expect(sizes.ok && Math.abs(sizes.full - full) / full).toBeLessThan(0.1);
+      expect(read).toBeGreaterThan(0);
+      // Each monitor's share is rounded up to a whole check.
+      expect(read).toBeLessThanOrEqual(limit + monitors);
+    }
+  );
+
   test("is read once for every caller that asks while it is read", async () => {
     const install = await source();
     const { calls, storage } = counted(
@@ -770,7 +826,13 @@ describe("the size of each export", () => {
 
   test("is kept for five minutes, so a second visit reads no history again", async () => {
     const install = await source();
-    const first = await exportSizes(install.storage, install.key, now);
+    // Counted by its reads: an estimate of compressed bytes need not grow with one more check.
+    const { calls, storage } = counted(
+      install.storage,
+      "transfer",
+      "historyCounts"
+    );
+    const first = await exportSizes(storage, install.key, now);
     await install.storage.checks.record({
       capture: undefined,
       check: {
@@ -785,15 +847,15 @@ describe("the size of each export", () => {
       },
       detail: undefined,
     });
-    expect(
-      await exportSizes(install.storage, install.key, now + 4 * minute)
-    ).toEqual(first);
-    const later = await exportSizes(
-      install.storage,
-      install.key,
-      now + 6 * minute
+    expect(await exportSizes(storage, install.key, now + 4 * minute)).toEqual(
+      first
     );
-    expect(later.ok && first.ok && later.full > first.full).toBe(true);
+    expect(first.ok).toBe(true);
+    expect(calls.count).toBe(1);
+    expect((await exportSizes(storage, install.key, now + 6 * minute)).ok).toBe(
+      true
+    );
+    expect(calls.count).toBe(2);
   });
 
   test("is unavailable without a database", async () => {

@@ -14,7 +14,10 @@ import { z } from "zod";
 import { decrypt, type InstallKey } from "@/server/boot/installkey.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import type { StoredConfiguration } from "@/server/storage/transfer.ts";
+import type {
+  HistoryCount,
+  StoredConfiguration,
+} from "@/server/storage/transfer.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import {
@@ -307,8 +310,12 @@ const keptSizes = new WeakMap<
   { readonly at: number; readonly sizes: Promise<ExportSizes> }
 >();
 
-/** How many of a monitor's newest checks are compressed to learn what each of its check lines costs: 2,000 came within 3% of the file where 500 overshot by 12%. */
-const sampleChecks = 2000;
+/** How many of the install's newest checks are compressed at most to learn what a check line costs, shared over the sampled monitors by how many checks each holds; a sample per monitor alone raised the peak with every monitor. */
+const sampleChecks = 8000;
+/** How many each sampled monitor adds until then, so a small install reads no more than it needs: shorter runs compress worse than the file does. */
+const sampleChecksPerMonitor = 2000;
+/** How many monitors the samples come from at most. */
+const sampleMonitors = 12;
 /** How far back the rollups compressed to learn what a rollup line costs reach. */
 const sampleRollupsMs = 7 * dayMs;
 
@@ -329,33 +336,54 @@ async function readSizes(
   };
 }
 
-/** The bytes the full export's history lines take, estimated: each monitor's checks at what its newest cost compressed, the rollups at what recent ones cost, the outages compressed whole. */
+/** The bytes the full export's history lines take, estimated: each check line and each rollup line at what a sample of recent ones costs compressed, the outages compressed whole. */
 async function historyBytes(storage: Storage, now: number): Promise<number> {
   const counts = await storage.transfer.historyCounts();
-  let total = 0;
-  for (const [monitorId, count] of counts) {
-    if (count.checks > 0) {
-      // biome-ignore lint/performance/noAwaitInLoops: one monitor's sample at a time, so only one sits in memory
-      const newest = await storage.checks.recent(monitorId, sampleChecks);
-      total +=
-        count.checks *
-        (await lineBytes(
-          newest.reverse().map((check) => checkRecord(check, monitorId))
-        ));
+  /** The kind's lines over the install, and the monitors to sample with their own. */
+  const linesOf = (kind: keyof HistoryCount) => {
+    const each = [...counts]
+      .map(([monitorId, count]) => ({ lines: count[kind], monitorId }))
+      .filter(({ lines }) => lines > 0)
+      .toSorted((a, b) => b.lines - a.lines);
+    return {
+      lines: each.reduce((sum, { lines }) => sum + lines, 0),
+      // Evenly down the list, so a few busy monitors do not speak for all.
+      sampled: each.filter(
+        (_, place) => place % Math.ceil(each.length / sampleMonitors) === 0
+      ),
+    };
+  };
+  const checks = linesOf("checks");
+  const held = checks.sampled.reduce((sum, { lines }) => sum + lines, 0);
+  const size = Math.min(
+    sampleChecks,
+    sampleChecksPerMonitor * checks.sampled.length
+  );
+  let read = 0;
+  async function* newest(): AsyncGenerator<string> {
+    for (const { lines, monitorId } of checks.sampled) {
+      // biome-ignore lint/performance/noAwaitInLoops: one monitor's checks at a time, grouped as the file groups them
+      const recent = await storage.checks.recent(
+        monitorId,
+        Math.ceil((size * lines) / held)
+      );
+      read += recent.length;
+      for (const check of recent.reverse()) {
+        yield lineOf(checkRecord(check, monitorId));
+      }
     }
   }
-  const monitorIds = [...counts.keys()];
+  const compressed = await byteLength(compressLines(newest()));
+  let total = read === 0 ? 0 : (checks.lines * compressed) / read;
   for (const [span, kind] of [
     ["hour", "hourly"],
     ["day", "daily"],
   ] as const) {
-    const lines = [...counts.values()].reduce(
-      (sum, count) => sum + count[kind],
-      0
-    );
+    const { lines, sampled } = linesOf(kind);
     if (lines === 0) {
       continue;
     }
+    const monitorIds = sampled.map(({ monitorId }) => monitorId);
     // A monitor checked no more holds older rollups alone.
     // biome-ignore lint/performance/noAwaitInLoops: one span's sample at a time, so only one sits in memory
     const sample = await storage.checks
