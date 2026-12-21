@@ -4,6 +4,7 @@
  * and revoking one; to an operator who manages the team, the keys of the
  * other accounts with their account.
  */
+import { useHydrated } from "@tanstack/react-router";
 import {
   type ChangeEvent,
   type ReactNode,
@@ -166,6 +167,8 @@ function NewKeyForm({
   const [role, setRole] = useState<Role>(roles.at(-1) ?? "viewer");
   const [pending, setPending] = useState(false);
   const [refused, setRefused] = useState<MessageId | undefined>();
+  // Before hydration a press would post the form natively and come back empty, losing what was typed.
+  const hydrated = useHydrated();
   const onRole = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => {
       setRole(roles.find((one) => one === event.target.value) ?? role);
@@ -283,7 +286,11 @@ function NewKeyForm({
             ) : null
           }
         >
-          <Button data-slot="api-key-create" disabled={pending} type="submit">
+          <Button
+            data-slot="api-key-create"
+            disabled={pending || !hydrated}
+            type="submit"
+          >
             {t("setting_api_key_create")}
           </Button>
         </FormFooter>

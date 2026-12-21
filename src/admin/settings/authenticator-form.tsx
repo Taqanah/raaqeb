@@ -7,6 +7,7 @@
  * a test message went through, and goes off with the app otherwise.
  */
 
+import { useHydrated } from "@tanstack/react-router";
 import { type ReactNode, type SubmitEvent, useCallback, useState } from "react";
 import { encode } from "uqr";
 import { FormFooter } from "@/admin/shell/page.tsx";
@@ -90,6 +91,8 @@ export function AuthenticatorForm({
   const { t } = useMessages();
   const [stage, setStage] = useState<Stage>({ kind: "password" });
   const [pending, setPending] = useState(false);
+  // Before hydration a press would post the form natively and come back empty, losing what was typed.
+  const hydrated = useHydrated();
   const [refusal, setRefusal] = useState<Refusal | undefined>();
   // Each call answers a result; a rejected one reads as limited past a rate rule, else as unavailable (the server unreachable).
   const run = useCallback(
@@ -320,7 +323,7 @@ export function AuthenticatorForm({
           {view.app ? (
             <>
               <Button
-                disabled={pending}
+                disabled={pending || !hydrated}
                 name="intent"
                 type="submit"
                 value="codes"
@@ -329,7 +332,7 @@ export function AuthenticatorForm({
                 {t("setting_backup_new")}
               </Button>
               <Button
-                disabled={pending}
+                disabled={pending || !hydrated}
                 name="intent"
                 type="submit"
                 value="off"
@@ -340,7 +343,7 @@ export function AuthenticatorForm({
             </>
           ) : (
             <Button
-              disabled={pending}
+              disabled={pending || !hydrated}
               name="intent"
               type="submit"
               value="set-up"

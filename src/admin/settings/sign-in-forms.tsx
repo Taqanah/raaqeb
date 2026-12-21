@@ -7,7 +7,7 @@
  * way of the switch. The authenticator app's card is authenticator-form.tsx.
  */
 
-import { Link } from "@tanstack/react-router";
+import { Link, useHydrated } from "@tanstack/react-router";
 import {
   type ChangeEvent,
   type ReactNode,
@@ -275,6 +275,8 @@ export function SecondStepForm({
 }: SecondStepFormProps): ReactNode {
   const { t } = useMessages();
   const { fail, state, submit } = useSave(change, onChanged);
+  // Before hydration a press would post the form natively and come back empty, losing what was typed.
+  const hydrated = useHydrated();
   let secondStepLabel = view.on
     ? t("setting_second_step_disable")
     : t("setting_second_step_enable");
@@ -359,7 +361,10 @@ export function SecondStepForm({
               <SaveLine line={lineOf(state)} refusals={switchMessages} />
             }
           >
-            <Button disabled={state.kind === "pending"} type="submit">
+            <Button
+              disabled={state.kind === "pending" || !hydrated}
+              type="submit"
+            >
               {secondStepLabel}
             </Button>
           </FormFooter>

@@ -6,7 +6,8 @@
  * Resting, it stays focusable and dimmed, with the reason for a screen reader
  * only: the dimmed button explains itself, so no visible line sits under it.
  */
-import { type ReactNode, useId } from "react";
+import { useHydrated } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Button } from "@/shared/ui/button.tsx";
@@ -72,6 +73,32 @@ export interface SaveButtonProps<Refusal extends string> {
   readonly view: SaveView<Refusal>;
 }
 
+/** Hands the form what was typed before it hydrated: React keeps such text on screen without a change event, and its next render would wipe it. */
+async function adoptTyped(
+  form: HTMLFormElement | null | undefined
+): Promise<void> {
+  // A file cannot be set, and a checkbox or a radio holds no text.
+  const typed = [
+    ...(form?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      "input:not([type=checkbox], [type=file], [type=radio]), textarea"
+    ) ?? []),
+  ]
+    .map((field) => {
+      const text = field.value;
+      field.value = field.defaultValue;
+      return { field, text };
+    })
+    // Compared as the field reads back: a browser rewrites a line ending or a colour's spelling, which nobody typed.
+    .filter(({ field, text }) => field.value !== text);
+  for (const { field, text } of typed) {
+    // Past the setter React puts on the field itself, or it would see no change to report.
+    Reflect.set(Object.getPrototypeOf(field), "value", text, field);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    // biome-ignore lint/performance/noAwaitInLoops: React renders between two events, since a handler builds on the values of the last render
+    await Promise.resolve();
+  }
+}
+
 /** Save itself, which Ctrl or Cmd+S presses through `data-save`; a resting press does nothing, Enter in a field included. */
 export function SaveButton<Refusal extends string>({
   disabled = false,
@@ -83,6 +110,12 @@ export function SaveButton<Refusal extends string>({
 }: SaveButtonProps<Refusal>): ReactNode {
   const { t } = useMessages();
   const id = useId();
+  // Before hydration Enter in a field would post the form natively and come back empty; only a button that is disabled for real stops it.
+  const hydrated = useHydrated();
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    adoptTyped(button.current?.form).catch(() => undefined);
+  }, []);
   const unchanged = !(view.changed || view.pending || disabled);
   let words: ReactNode = label ?? t("app_save");
   if (view.pending) {
@@ -99,8 +132,9 @@ export function SaveButton<Refusal extends string>({
         aria-describedby={unchanged ? id : undefined}
         data-save=""
         data-slot={slot}
-        disabled={disabled || !view.canSave}
-        focusableWhenDisabled
+        disabled={disabled || !hydrated || !view.canSave}
+        focusableWhenDisabled={hydrated}
+        ref={button}
         type="submit"
       >
         {words}

@@ -4,7 +4,15 @@
  * its build and its round trip; a probe is made with a name, given a new
  * token or deleted. A token is shown once, with the lines that run the probe.
  */
-import { type ReactNode, useCallback, useId, useRef, useState } from "react";
+import { useHydrated } from "@tanstack/react-router";
+import {
+  type ReactNode,
+  type SubmitEvent,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { formatResponseTime } from "@/admin/monitors/check-parts.tsx";
 import { FormFooter } from "@/admin/shell/page.tsx";
 import { type ProbeState, probeStateOf } from "@/shared/domain/probes.ts";
@@ -383,18 +391,18 @@ function AddProbe({
 }): ReactNode {
   const { t } = useMessages();
   const field = useId();
-  const [name, setName] = useState("");
   const [refusal, setRefusal] = useState<
     "name" | "full" | "unavailable" | undefined
   >();
   const [pending, setPending] = useState(false);
-  const onName = useCallback((event: { currentTarget: HTMLInputElement }) => {
-    setName(event.currentTarget.value);
-    setRefusal(undefined);
-  }, []);
+  // Before hydration a press would post the form natively and come back empty, losing what was typed.
+  const hydrated = useHydrated();
+  const onName = useCallback(() => setRefusal(undefined), []);
   const onSubmit = useCallback(
-    (event: { preventDefault: () => void }) => {
+    (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
+      const form = event.currentTarget;
+      const name = String(new FormData(form).get("name") ?? "");
       if (name.trim() === "") {
         setRefusal("name");
         return;
@@ -404,7 +412,7 @@ function AddProbe({
         (result) => {
           setPending(false);
           if (result.ok) {
-            setName("");
+            form.reset();
             onToken(result);
           } else {
             setRefusal(result.reason === "full" ? "full" : "unavailable");
@@ -416,7 +424,7 @@ function AddProbe({
         }
       );
     },
-    [make, name, onToken]
+    [make, onToken]
   );
   let outcome: ReactNode = null;
   if (refusal === "unavailable") {
@@ -442,7 +450,6 @@ function AddProbe({
               maxLength={probeNameMaxLength}
               name="name"
               onChange={onName}
-              value={name}
             />
             {refusal === "name" ? (
               <FieldError>{t("setting_probe_name_needed")}</FieldError>
@@ -458,7 +465,7 @@ function AddProbe({
         <FormFooter outcome={outcome}>
           <Button
             data-slot="probe-add"
-            disabled={pending || full}
+            disabled={pending || full || !hydrated}
             type="submit"
           >
             {t("setting_probe_add")}
