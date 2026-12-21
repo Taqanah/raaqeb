@@ -1259,6 +1259,18 @@ msgid "monitor_pause"
 msgstr "تعليق"
 
 #. js-lingui-explicit-id
+msgid "monitor_pause_until_resumed"
+msgstr "حتى الاستئناف"
+
+#. js-lingui-explicit-id
+msgid "monitor_pause_for"
+msgstr "لمدة {duration}"
+
+#. js-lingui-explicit-id
+msgid "monitor_resumes"
+msgstr "الاستئناف: {when}"
+
+#. js-lingui-explicit-id
 msgid "monitor_acknowledge"
 msgstr "إقرار"
 

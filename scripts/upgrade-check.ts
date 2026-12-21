@@ -10,7 +10,7 @@
  * starts on the same data, and the operator signs in with the password and
  * the app's code, then with a backup code. The export the new version writes
  * must differ in nothing from the old one as the new version reads it on
- * import (`fromVersion1` and the export schema's defaults), short of the rows
+ * import (`fromEarlierVersion` and the export schema's defaults), short of the rows
  * of a table the old file does not carry and the audit entries of the
  * sign-ins above; each allowed difference is printed with its reason. A start
  * after it must find nothing to migrate. The to-image is the one `bun run

@@ -3,7 +3,7 @@ import {
   type Configuration,
   configurationSchema,
   exportFileName,
-  fromVersion1,
+  fromEarlierVersion,
   headerSchema,
   recordSchema,
   versionProbeSchema,
@@ -54,6 +54,7 @@ const monitor: Configuration["monitors"][number] = {
   name: "Database",
   paused: 1,
   pausedAt: Date.UTC(2026, 8, 2),
+  resumeAt: 1_726_100_000_000,
   reminderMs: null,
   retentionDays: null,
   retries: 0,
@@ -220,7 +221,7 @@ describe("the export file's format", () => {
       raaqeb: "export",
       version: 1,
     };
-    const read = headerSchema.parse(fromVersion1(first));
+    const read = headerSchema.parse(fromEarlierVersion(first));
     expect(read.configuration.maintenanceSeries).toEqual([]);
     expect(read.configuration.maintenanceSeriesComponents).toEqual([]);
     expect(read.configuration.maintenanceWindows[0]?.seriesId).toBeNull();
@@ -233,7 +234,7 @@ describe("the export file's format", () => {
       shareCredentials: 0,
     });
     // Anything else stays as it came, for the schema to refuse.
-    expect(fromVersion1("not a header")).toBe("not a header");
+    expect(fromEarlierVersion("not a header")).toBe("not a header");
   });
 
   test("a version 1 monitor with an event on gets domain expiring after its own, and a silenced one stays silent", () => {
@@ -249,7 +250,7 @@ describe("the export file's format", () => {
       ],
     });
     const read = headerSchema.parse(
-      fromVersion1({
+      fromEarlierVersion({
         configuration: older,
         exportedAt: "2026-09-28T12:00:00.000Z",
         mode: "full",
@@ -289,7 +290,7 @@ describe("the export file's format", () => {
     const { maintenanceSeries: _, ...older } = encoded;
     const read = (configuration: typeof older) =>
       headerSchema.parse(
-        fromVersion1({
+        fromEarlierVersion({
           configuration,
           exportedAt: "2026-09-28T12:00:00.000Z",
           mode: "full",
@@ -315,10 +316,10 @@ describe("the export file's format", () => {
       exportedAt: "2026-09-28T12:00:00.000Z",
       mode: "full",
       raaqeb: "export",
-      version: 3,
+      version: 4,
     };
     expect(headerSchema.safeParse(other).success).toBe(false);
-    expect(versionProbeSchema.parse(other).version).toBe(3);
+    expect(versionProbeSchema.parse(other).version).toBe(4);
     // Version 1 is read only once lifted to this format.
     expect(headerSchema.safeParse({ ...other, version: 1 }).success).toBe(
       false

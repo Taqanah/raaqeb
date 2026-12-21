@@ -41,8 +41,8 @@ import { subscriptionStatusSchema } from "./subscription.ts";
 /** The file's name, which the download carries. */
 export const exportFileName = "raaqeb-export.jsonl.zst";
 
-/** The format this version writes; an importer reads it and version 1 (`readableExportVersions`) and refuses any other. Raise it with any change to the file's shape (ADR-0011). */
-export const exportVersion = 2;
+/** The format this version writes; an importer reads it and the versions before it (`readableExportVersions`) and refuses any other. Raise it with any change to the file's shape (ADR-0011). */
+export const exportVersion = 3;
 
 /** The full mode carries the history after the header; the configuration mode is the header alone. */
 export const exportModes = ["full", "configuration"] as const;
@@ -182,6 +182,8 @@ export const configurationSchema = z.object({
       shareCredentials: flagCodec,
       paused: flagCodec,
       pausedAt: timeCodec.nullable(),
+      // A file written before a pause could end has none.
+      resumeAt: timeCodec.nullable().default(null),
       groupId: id.nullable(),
       createdAt: timeCodec,
       updatedAt: timeCodec,
@@ -373,11 +375,15 @@ export const headerSchema = z.object({
 });
 export type Header = z.output<typeof headerSchema>;
 
-/** The versions an import reads: this one, and version 1, written before maintenance series, an HTTP monitor's own proxy, domain expiry (whose option is on when absent) and probes. */
-export const readableExportVersions: readonly number[] = [1, exportVersion];
+/** The versions an import reads: this one; version 2, which only lacks what a monitor may hold since; and version 1, written before maintenance series, an HTTP monitor's own proxy, domain expiry (whose option is on when absent) and probes. */
+export const readableExportVersions: readonly number[] = [1, 2, exportVersion];
 
-/** A first line of version 1 as this version reads it: no maintenance series, and every window of none; no probes, and every monitor checked from the main location alone with one confirmation; its monitors carry no proxy, which reads as none; each monitor with an event on gets domain expiring after its own, as the migration did, and a silenced one stays silent; its oldest email channel is the sign-in mail choice. Anything that is not such a line comes back as it came, for the header's schema to refuse. */
-export function fromVersion1(first: unknown): unknown {
+/** A first line of an earlier version as this version reads it. Version 2 reads as it is. Version 1 has no maintenance series, and every window of none; no probes, and every monitor checked from the main location alone with one confirmation; its monitors carry no proxy, which reads as none; each monitor with an event on gets domain expiring after its own, as the migration did, and a silenced one stays silent; its oldest email channel is the sign-in mail choice. Anything that is not such a line comes back as it came, for the header's schema to refuse. */
+export function fromEarlierVersion(first: unknown): unknown {
+  const second = version2Schema.safeParse(first);
+  if (second.success) {
+    return { ...second.data, version: exportVersion };
+  }
   const parsed = version1Schema.safeParse(first);
   if (!parsed.success) {
     return first;
@@ -442,6 +448,9 @@ function withAuthEmailChannel(
         { key: "auth_email_channel", updatedAt: exportedAt, value: oldest.id },
       ];
 }
+
+/** A version 2 first line; the header's schema checks the rest. */
+const version2Schema = z.looseObject({ version: z.literal(2) });
 
 /** Just enough of a version 1 first line to rewrite it; the header's schema checks the rest. */
 const version1Schema = z.looseObject({

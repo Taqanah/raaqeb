@@ -98,7 +98,15 @@ function MonitorsPage() {
       change: (ids: readonly string[], change: MonitorChange) =>
         act((call) => changeFn({ data: { ...call.data, change } }))(ids),
       delete: act(deleteFn),
-      pause: act(pauseFn),
+      pause: (ids: readonly string[], durationMs?: number) =>
+        act((call) =>
+          pauseFn({
+            data: {
+              ...call.data,
+              input: durationMs ? { durationMs } : undefined,
+            },
+          })
+        )(ids),
       resume: act(resumeFn),
     }),
     [

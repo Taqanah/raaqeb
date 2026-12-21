@@ -239,6 +239,8 @@ export const monitors = sqliteTable(
     paused: flag("paused").notNull(),
     /** When the monitor was paused; null while it runs. */
     pausedAt: integer("paused_at"),
+    /** When a pause with an end resumes the monitor by itself; null while it runs and for a pause with none. */
+    resumeAt: integer("resume_at"),
     groupId: text("group_id").references(() => groups.id, {
       onDelete: "set null",
     }),

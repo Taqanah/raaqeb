@@ -292,6 +292,43 @@ describe("pausing and resuming", () => {
     expect((await monitors.find(created.id))?.pausedAt).toBe(first);
   });
 
+  test("a pause with a length says when the monitor resumes, and pausing again replaces the end alone", async () => {
+    const { monitors } = await repository();
+    const { id } = await monitors.create(site);
+    const pausedAt = clock;
+    expect(await monitors.pause([id], 3_600_000)).toBe(1);
+    expect(await monitors.find(id)).toMatchObject({
+      pausedAt,
+      resumeAt: pausedAt + 3_600_000,
+    });
+    clock += 60_000;
+    expect(await monitors.pause([id], 3_600_000)).toBe(1);
+    expect(await monitors.find(id)).toMatchObject({
+      pausedAt,
+      resumeAt: clock + 3_600_000,
+    });
+    // With no length, the pause has no end again.
+    expect(await monitors.pause([id])).toBe(1);
+    const endless = await monitors.find(id);
+    expect(endless?.pausedAt).toBe(pausedAt);
+    expect(endless?.resumeAt).toBeUndefined();
+  });
+
+  test("resuming what is due reaches only the pauses whose end has come, and leaves no end behind", async () => {
+    const { monitors } = await repository();
+    const due = await monitors.create(site);
+    const later = await monitors.create(mail);
+    const endless = await monitors.create({ ...mail, name: "Endless" });
+    await monitors.pause([due.id], 1_800_000);
+    await monitors.pause([later.id], 1_800_001);
+    await monitors.pause([endless.id]);
+    clock += 1_800_000;
+    await monitors.resumeDue();
+    expect(await monitors.find(due.id)).toEqual({ ...due, updatedAt: clock });
+    expect((await monitors.find(later.id))?.paused).toBe(true);
+    expect((await monitors.find(endless.id))?.paused).toBe(true);
+  });
+
   test("an edit of a paused monitor keeps the time it was paused", async () => {
     const { monitors } = await repository();
     const created = await monitors.create(site);

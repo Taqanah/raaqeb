@@ -252,7 +252,7 @@ _Avoid_: incident (the human record), downtime event, failure
 
 **Paused**:
 Arabic: مُعلَّق
-A monitor state in which no checks run. Paused monitors are ignored when deriving component status, and paused time shows as no data, not downtime.
+A monitor state in which no checks run, until the operator resumes the monitor or the pause reaches the end it was given. Paused monitors are ignored when deriving component status, and paused time shows as no data, not downtime.
 _Avoid_: disabled, stopped, muted
 
 **Probe**:

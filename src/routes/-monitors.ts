@@ -68,6 +68,7 @@ import {
   monitorFormReadSchema,
   monitorIdsSchema,
   monitorInputSchema,
+  monitorPauseInputSchema,
   monitorTestSchema,
   timeoutMaxMs,
 } from "@/shared/schemas/monitor.ts";
@@ -113,10 +114,10 @@ export const editMonitorFn = createServerFn({ method: "POST" })
 
 export const pauseMonitorsFn = createServerFn({ method: "POST" })
   .middleware([permitted("monitors")])
-  .validator(monitorIdsSchema)
+  .validator(monitorPauseInputSchema)
   .handler(
     ({ context, data }): Promise<MonitorBulkResult> =>
-      pauseMonitors(context.storage, data.ids)
+      pauseMonitors(context.storage, data.ids, data.input?.durationMs)
   );
 
 export const resumeMonitorsFn = createServerFn({ method: "POST" })

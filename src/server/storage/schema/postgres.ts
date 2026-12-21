@@ -261,6 +261,8 @@ export const monitors = pgTable(
     paused: flag("paused").notNull(),
     /** When the monitor was paused; null while it runs. */
     pausedAt: bigint("paused_at", { mode: "number" }),
+    /** When a pause with an end resumes the monitor by itself; null while it runs and for a pause with none. */
+    resumeAt: bigint("resume_at", { mode: "number" }),
     groupId: text("group_id").references(() => groups.id, {
       onDelete: "set null",
     }),

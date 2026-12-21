@@ -678,12 +678,13 @@ function certificateHost(
   return target && `${target.host}:${target.port}`;
 }
 
-/** Pauses the monitors; the repository ends their open outages at the pause time in the same write. */
+/** Pauses the monitors, for `durationMs` or until they are resumed; the repository ends their open outages at the pause time in the same write. */
 export function pauseMonitors(
   storage: MonitorStorage,
-  ids: readonly string[]
+  ids: readonly string[],
+  durationMs?: number
 ): Promise<MonitorBulkResult> {
-  return bulk(storage, (monitors) => monitors.pause(ids));
+  return bulk(storage, (monitors) => monitors.pause(ids, durationMs));
 }
 
 export function resumeMonitors(

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import {
-  fromVersion1,
+  fromEarlierVersion,
   headerSchema,
   recordSchema,
 } from "@/shared/schemas/export.ts";
@@ -174,10 +174,10 @@ function asWritten(value: unknown): ExportLine {
   return objectSchema.parse(JSON.parse(JSON.stringify(value)));
 }
 
-/** The old export as the new version reads it on import: the header through `fromVersion1` and the header's schema, each record through its own, so a field a format step adds carries what an import gives it. */
+/** The old export as the new version reads it on import: the header through `fromEarlierVersion` and the header's schema, each record through its own, so a field a format step adds carries what an import gives it. */
 function readNow(lines: readonly ExportLine[]): ExportLine[] {
   const [first, ...history] = lines;
-  const header = headerSchema.safeParse(fromVersion1(first));
+  const header = headerSchema.safeParse(fromEarlierVersion(first));
   if (!header.success) {
     throw new Error("the new version cannot read the old export's first line");
   }

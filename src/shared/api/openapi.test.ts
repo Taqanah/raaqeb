@@ -942,7 +942,7 @@ const managed = z.object({
           schema: z.object({ $ref: z.string() }),
         }),
       }),
-      required: z.literal(true),
+      required: z.boolean(),
     })
     .optional(),
   responses: z.record(
@@ -1005,7 +1005,7 @@ describe("the management API in the OpenAPI document", () => {
         `${name} 422: ${Boolean(takesInput)}`
       );
       expect(`${name} 400: ${has("400")}`).toBe(
-        `${name} 400: ${spec.body !== undefined}`
+        `${name} 400: ${spec.body !== undefined && !spec.bodyOptional}`
       );
       expect(`${name} 409: ${has("409")}`).toBe(
         `${name} 409: ${spec.refusals !== undefined}`
@@ -1022,6 +1022,7 @@ describe("the management API in the OpenAPI document", () => {
       }
       expect(body?.schema.$ref, name).toStartWith("#/components/schemas/");
       expect(body?.example, name).toEqual(spec.example);
+      expect(raw.requestBody?.required, name).toBe(spec.bodyOptional !== true);
     }
   });
 

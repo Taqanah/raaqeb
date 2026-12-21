@@ -49,7 +49,7 @@ import type { Check } from "@/shared/schemas/check.ts";
 import {
   type Configuration,
   type ExportRecord,
-  fromVersion1,
+  fromEarlierVersion,
   type HistoryRecord,
   headerSchema,
   type ImportAnswer,
@@ -266,7 +266,7 @@ async function importOnce(
     if (!readableExportVersions.includes(probe.data.version)) {
       return { ok: false, reason: "version" };
     }
-    const header = headerSchema.safeParse(fromVersion1(json));
+    const header = headerSchema.safeParse(fromEarlierVersion(json));
     if (!header.success) {
       throw new InvalidLineError(1);
     }

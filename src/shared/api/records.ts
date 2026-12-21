@@ -59,6 +59,9 @@ export const monitorRecordSchema = monitorFieldsSchema.extend({
   id,
   paused: z.boolean().describe("No checks run while it is paused."),
   pausedAt: time("When it was paused").optional(),
+  resumeAt: time(
+    "When its pause ends by itself; absent for one with no end"
+  ).optional(),
   target: z
     .string()
     .optional()

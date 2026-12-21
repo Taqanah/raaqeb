@@ -760,6 +760,8 @@ export interface Monitor extends MonitorFields {
   readonly paused: boolean;
   /** When it was paused; nothing while it runs. A component whose linked monitors are all paused keeps the status the ones paused last derive. */
   readonly pausedAt?: number;
+  /** When its pause ends by itself; nothing while it runs, and for a pause with no end. */
+  readonly resumeAt?: number;
   /** The URL, `host:port`, name or container the check reaches; a heartbeat monitor has none. */
   readonly target: string | undefined;
   readonly updatedAt: number;
@@ -798,6 +800,27 @@ export const monitorIdsSchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
 });
 export type MonitorIdsInput = z.infer<typeof monitorIdsSchema>;
+
+/** The lengths a pause is offered with beside no end. */
+export const pauseChoicesMs: readonly number[] = [
+  30 * 60_000,
+  60 * 60_000,
+  4 * 60 * 60_000,
+  24 * 60 * 60_000,
+];
+
+/** A pause that ends by itself, after a minute to thirty days. */
+export const monitorPauseSchema = z.object({
+  durationMs: z
+    .int()
+    .min(60_000)
+    .max(30 * 24 * 60 * 60_000),
+});
+
+/** Monitors to pause; with no `input` until they are resumed. */
+export const monitorPauseInputSchema = monitorIdsSchema.extend({
+  input: monitorPauseSchema.optional(),
+});
 
 /** A tag the selection bar adds: as the form saves one, with no comma. */
 export const addedTagSchema = label(tagMaxLength).refine(

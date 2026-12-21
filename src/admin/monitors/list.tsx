@@ -37,6 +37,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/shared/ui/empty.tsx";
+import { ChevronDownIcon } from "@/shared/ui/icons.tsx";
 import {
   Table,
   TableBody,
@@ -50,6 +51,7 @@ import {
   MonitorTableRow,
   phoneRows,
 } from "./monitor-item.tsx";
+import { PauseMenu } from "./pause-menu.tsx";
 import { Toolbar } from "./toolbar.tsx";
 
 export type BulkCall = (ids: readonly string[]) => Promise<MonitorBulkResult>;
@@ -67,7 +69,10 @@ export interface MonitorListProps {
       change: MonitorChange
     ) => Promise<MonitorBulkResult>;
     readonly delete: BulkCall;
-    readonly pause: BulkCall;
+    readonly pause: (
+      ids: readonly string[],
+      durationMs?: number
+    ) => ReturnType<BulkCall>;
     readonly resume: BulkCall;
   };
   /** Every channel, for the selection bar's channel changes. */
@@ -183,7 +188,8 @@ export function MonitorList({
     [monitors]
   );
   const pauseSelected = useCallback(
-    () => run(actions.pause, selectedIds),
+    (durationMs: number | undefined) =>
+      run((ids) => actions.pause(ids, durationMs), selectedIds),
     [actions.pause, run, selectedIds]
   );
   const resumeSelected = useCallback(
@@ -320,15 +326,20 @@ export function MonitorList({
           data-slot="monitor-bulk"
         >
           <span>{t("monitor_selected", { count: selectedIds.length })}</span>
-          <Button
-            className="ms-auto"
-            data-action="pause"
-            onClick={pauseSelected}
-            size="sm"
-            variant="outline"
+          <PauseMenu
+            button={
+              <Button
+                className="ms-auto"
+                data-action="pause"
+                size="sm"
+                variant="outline"
+              />
+            }
+            onPause={pauseSelected}
           >
             {t("monitor_pause")}
-          </Button>
+            <ChevronDownIcon />
+          </PauseMenu>
           <Button
             data-action="resume"
             onClick={resumeSelected}

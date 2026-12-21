@@ -784,7 +784,7 @@ describe("an import", () => {
     const into = await target();
     // Such a backup carries its page images in the header.
     const header = JSON.parse(await imagesInHeader(from));
-    expect(header.version).toBe(2);
+    expect(header.version).toBe(3);
     expect(header.configuration.pageImages).toHaveLength(1);
     const result = await importInstall(
       into.storage,
@@ -818,12 +818,36 @@ describe("an import", () => {
     ).toEqual([{ ar: "ترقية", en: "Upgrade" }]);
   });
 
+  test("of a version 2 file, as 0.3.0 wrote it, imports its monitors as they were", async () => {
+    const from = await source();
+    const into = await target();
+    const lines = await exportLines(from, "configuration");
+    const header = JSON.parse(lines[0] ?? "{}");
+    header.version = 2;
+    // Version 2 wrote no pause end.
+    expect(header.configuration.monitors[0]).toHaveProperty("resumeAt");
+    header.configuration.monitors = header.configuration.monitors.map(
+      ({ resumeAt: _, ...monitor }: Record<string, unknown>) => monitor
+    );
+    expect(
+      await importInstall(
+        into.storage,
+        into.key,
+        fileOf([JSON.stringify(header)]),
+        now
+      )
+    ).toMatchObject({ ok: true });
+    expect(await into.storage.monitors.list()).toEqual(
+      await from.storage.monitors.list()
+    );
+  });
+
   test("of a file of another version is refused as such", async () => {
     const from = await source();
     const into = await target();
     const lines = await exportLines(from, "configuration");
     const header = JSON.parse(lines[0] ?? "{}");
-    header.version = 3;
+    header.version = 4;
     expect(
       await importInstall(
         into.storage,

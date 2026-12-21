@@ -1,0 +1,1 @@
+ALTER TABLE `monitors` ADD `resume_at` integer;

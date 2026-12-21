@@ -19,6 +19,7 @@ import {
   type UptimeWindow,
 } from "@/shared/domain/uptime.ts";
 import {
+  formatDateTime,
   formatDateTimeWithZone,
   formatDuration,
   formatNumber,
@@ -392,6 +393,13 @@ function Summary({
         />
         {detail.covered && !monitor.paused ? <MaintenanceBadge /> : null}
       </span>
+      {monitor.resumeAt === undefined ? null : (
+        <span className="text-muted-foreground" data-slot="monitor-resumes">
+          {t("monitor_resumes", {
+            when: formatDateTime(locale, monitor.resumeAt, clock),
+          })}
+        </span>
+      )}
       {monitor.target ? (
         <Token className="break-all" data-slot="monitor-target">
           {monitor.target}

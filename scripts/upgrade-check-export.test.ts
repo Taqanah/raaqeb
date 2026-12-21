@@ -357,6 +357,7 @@ describe("what an upgrade may change in the export", () => {
     name: "Database",
     paused: 0,
     pausedAt: null,
+    resumeAt: null,
     reminderMs: null,
     retentionDays: null,
     retries: 0,

@@ -25,7 +25,10 @@ import {
   maintenanceInputSchema,
   seriesInputSchema,
 } from "@/shared/schemas/maintenance.ts";
-import { monitorInputSchema } from "@/shared/schemas/monitor.ts";
+import {
+  monitorInputSchema,
+  monitorPauseSchema,
+} from "@/shared/schemas/monitor.ts";
 import { pageCreateSchema, pageInputSchema } from "@/shared/schemas/page.ts";
 import {
   channelDetailSchema,
@@ -82,6 +85,8 @@ export interface ManagementOperation {
   readonly answer?: z.ZodType;
   /** What the request body holds; nothing for an operation that takes none. */
   readonly body?: z.ZodType;
+  /** A call may leave the body out, or send one that is not JSON: it reads as none. */
+  readonly bodyOptional?: true;
   readonly description: string;
   /** A request body the operation accepts, for the document and the website. */
   readonly example?: unknown;
@@ -208,8 +213,11 @@ export const managementOperations = {
     tag: "Monitors",
   },
   pauseMonitor: {
+    body: monitorPauseSchema,
+    bodyOptional: true,
     description:
-      "Stops the monitor's checks; its time while paused is no data. Pausing a paused monitor changes nothing.",
+      "Stops the monitor's checks; its time while paused is no data. A body with `durationMs`, from a minute to 30 days, makes it resume by itself after that; with none, or any other body, it stays paused until it is resumed. Pausing a paused monitor keeps when it was paused and replaces its end.",
+    example: { durationMs: 1_800_000 },
     method: "post",
     path: "/api/v1/monitors/{monitorId}/pause",
     permission: "monitors",

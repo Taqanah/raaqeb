@@ -242,7 +242,16 @@ const calls: {
     ),
   pauseMonitor: async (input) =>
     reached(
-      await pauseMonitorsFn({ data: { ids: ids(input, "monitorId") } }),
+      await pauseMonitorsFn({
+        data: {
+          ids: ids(input, "monitorId"),
+          // Before a pause could end, any body paused with none; only one that names a length gives it one.
+          input:
+            field(input.body, "durationMs") === undefined
+              ? undefined
+              : unparsed(input.body),
+        },
+      }),
       param(input, "monitorId")
     ),
   resumeMonitor: async (input) =>
@@ -504,6 +513,7 @@ const bodyAt: Partial<Record<ManagementOperationName, string>> = {
   editMonitor: "input",
   editPage: "input",
   editSeries: "input",
+  pauseMonitor: "input",
   postUpdate: "input",
   testMonitor: "input",
   testStoredMonitor: "input",
@@ -629,11 +639,11 @@ export async function answerApi(
     });
   }
   const read = "body" in operation ? await bodyOf(request) : undefined;
-  if (read && !read.ok) {
+  if (read && !read.ok && !("bodyOptional" in operation)) {
     return refusal({ reason: "malformed" });
   }
   const outcome = await called(match.name, {
-    body: read?.body,
+    body: read?.ok ? read.body : undefined,
     context,
     params: match.params,
     request,

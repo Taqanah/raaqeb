@@ -12,6 +12,8 @@
  * - a maintenance window started and completed,
  *   `src/server/scheduler/maintenance.test.ts` and "the change counter moves
  *   when a window starts and again when it completes";
+ * - a pause that reached its end, "a pause with an end runs no check before
+ *   it...";
  * - the nightly purge, `src/server/scheduler/purge.test.ts`;
  * - every size-budget delete, `src/server/scheduler/budget.test.ts`;
  * - the five-minute refresh, "the five-minute refresh of the public figures".

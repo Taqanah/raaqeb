@@ -44,8 +44,8 @@ export interface MonitorsRepository {
   list: () => Promise<Monitor[]>;
   /** The group and tag names in use, each list in code point order. */
   organization: () => Promise<{ groups: string[]; tags: string[] }>;
-  /** Stops the checks of these monitors; answers how many rows changed state. Unknown ids are skipped. */
-  pause: (ids: readonly string[]) => Promise<number>;
+  /** Stops the checks of these monitors, for `durationMs` or, with none, until a resume; answers how many rows changed. One already paused keeps when it was paused and takes the new end. Unknown ids are skipped. */
+  pause: (ids: readonly string[], durationMs?: number) => Promise<number>;
   /** Deletes these monitors and answers how many existed. Unknown ids are skipped. */
   remove: (ids: readonly string[]) => Promise<number>;
   /** Drops the channel from those of these monitors that select it; answers how many did. */
@@ -54,6 +54,8 @@ export interface MonitorsRepository {
   removeTag: (ids: readonly string[], name: string) => Promise<number>;
   /** Lets the checks of these monitors run again; answers how many rows changed state. */
   resume: (ids: readonly string[]) => Promise<number>;
+  /** Resumes every monitor whose pause has reached its end; answers how many. */
+  resumeDue: () => Promise<number>;
   /** Moves these monitors into the group, creating it on first use, or with no name out of theirs, and drops a group left empty; answers how many changed group. */
   setGroup: (
     ids: readonly string[],
@@ -97,6 +99,7 @@ interface MonitorRow {
   paused: number;
   paused_at: number | null;
   reminder_ms: number | null;
+  resume_at: number | null;
   retention_days: number | null;
   retries: number;
   share_credentials: number;
@@ -132,7 +135,7 @@ export function monitorsRepository(
 
   const selectMonitors = (run: Executor, where: ReturnType<typeof sql>) =>
     run.rows<MonitorRow>(
-      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
+      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
     );
 
   /** The tags of these monitors, by monitor id, in code point order. */
@@ -326,31 +329,36 @@ export function monitorsRepository(
     );
   };
 
-  /** Flips the paused flag of the named monitors not already in that state, with the time it was paused; answers how many. */
-  const setPaused = (ids: readonly string[], paused: boolean) =>
+  /** Pauses the named monitors, or gives those already paused their new end, and ends their open outages; answers how many changed. */
+  const pause = (ids: readonly string[], durationMs?: number) =>
     executor.transaction(async (tx) => {
       if (ids.length === 0) {
         return 0;
       }
-      const due = await tx.rows<{ id: string }>(
-        sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} AND ${monitors.paused} = ${paused ? 0 : 1}`
+      const time = now();
+      const resumeAt = durationMs === undefined ? null : time + durationMs;
+      const rows = await tx.rows<{ id: string }>(
+        sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} AND (${monitors.paused} = 0 OR ${resumeAt === null ? sql`${monitors.resumeAt} IS NOT NULL` : sql`1 = 1`})`
       );
-      if (due.length === 0) {
+      if (rows.length === 0) {
         return 0;
       }
-      const time = now();
-      const changed = due.map((row) => row.id);
+      const changed = rows.map((row) => row.id);
       await tx.run(
-        sql`UPDATE ${monitors} SET ${column("paused")} = ${paused ? 1 : 0}, ${column("paused_at")} = ${paused ? time : null}, ${column("updated_at")} = ${time} WHERE ${inArray(monitors.id, changed)}`
+        sql`UPDATE ${monitors} SET ${column("paused")} = 1, ${column("paused_at")} = COALESCE(${monitors.pausedAt}, ${time}), ${column("resume_at")} = ${resumeAt}, ${column("updated_at")} = ${time} WHERE ${inArray(monitors.id, changed)}`
       );
-      if (paused) {
-        // Paused time is never downtime: the open outage ends when the row says the monitor was paused, in the same write.
-        await tx.run(
-          sql`UPDATE ${outages} SET ${column("ended_at")} = ${time} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
-        );
-      }
-      return due.length;
+      // Paused time is never downtime: the open outage ends when the row says the monitor was paused, in the same write.
+      await tx.run(
+        sql`UPDATE ${outages} SET ${column("ended_at")} = ${time} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
+      );
+      return changed.length;
     });
+
+  /** Lets the paused monitors the condition holds for run again; answers how many. */
+  const resume = (when: SQL) =>
+    executor.run(
+      sql`UPDATE ${monitors} SET ${column("paused")} = 0, ${column("paused_at")} = NULL, ${column("resume_at")} = NULL, ${column("updated_at")} = ${now()} WHERE ${monitors.paused} = 1 AND ${when}`
+    );
 
   /** Moves the update time of those of these monitors the condition holds for; answers how many, the monitors a change reaches. */
   const touch = (run: Executor, ids: readonly string[], when: SQL) =>
@@ -471,7 +479,7 @@ export function monitorsRepository(
         rows.map((row) => row.name).sort(compareCodePoints);
       return { groups: names(groupRows), tags: names(tagRows) };
     },
-    pause: (ids) => setPaused(ids, true),
+    pause,
     remove: (ids) =>
       executor.transaction(async (tx) => {
         if (ids.length === 0) {
@@ -513,7 +521,11 @@ export function monitorsRepository(
         await pruneEmpty(tx);
         return count;
       }),
-    resume: (ids) => setPaused(ids, false),
+    resume: (ids) =>
+      ids.length === 0
+        ? Promise.resolve(0)
+        : resume(inArray(monitors.id, [...ids])),
+    resumeDue: () => resume(sql`${monitors.resumeAt} <= ${now()}`),
     setGroup: (ids, name) =>
       executor.transaction(async (tx) => {
         const groupId = await groupIdFor(tx, name);
@@ -617,6 +629,7 @@ function toMonitor(
     paused: row.paused !== 0,
     pausedAt: row.paused_at ?? undefined,
     reminderMs: row.reminder_ms ?? undefined,
+    resumeAt: row.resume_at ?? undefined,
     retentionDays: row.retention_days ?? undefined,
     retries: row.retries,
     channels: channelIds,

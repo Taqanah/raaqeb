@@ -284,10 +284,12 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await page.click("[data-slot=monitor-select-all]");
     await expect(page.locator("[data-slot=monitor-bulk]")).toContainText("2");
     await page.click("[data-slot=monitor-bulk] [data-action=pause]");
+    await page.click("[data-pause='0']");
     await expect(page.locator("[data-slot=monitor-paused]")).toHaveCount(2);
     await expect(page.locator("[data-slot=monitor-bulk]")).toHaveCount(0);
     await page.click("[data-slot=monitor-select-all]");
     await page.click("[data-slot=monitor-bulk] [data-action=pause]");
+    await page.click("[data-pause='0']");
     await expect(page.locator("[data-slot=monitor-bulk]")).toHaveCount(0);
     await expect(page.locator("[data-slot=monitor-paused]")).toHaveCount(2);
     await page.click("[data-slot=monitor-select-all]");
@@ -615,17 +617,26 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     expect(new URL(page.url()).pathname).toBe(path);
   });
 
-  test("pause and resume from the detail page: a paused monitor says so and offers no check now", async ({
+  test("pause and resume from the detail page: a paused monitor says so, with when it resumes for a pause with a length, and offers no check now", async ({
     page,
   }) => {
     await openDetail(page, renamedName);
-    await page.click("[data-slot=toggle-paused]");
+    const resumes = page.locator("[data-slot=monitor-resumes]");
+    await page.click("[data-slot=pause-monitor]");
+    await page.click("[data-pause='0']");
     await expect(page.locator("[data-slot=monitor-paused]")).toBeVisible();
+    await expect(resumes).toHaveCount(0);
     // A paused monitor runs no checks, so it offers none.
     await expect(page.locator("[data-slot=check-now]")).toHaveCount(0);
-    await page.click("[data-slot=toggle-paused]");
+    await page.click("[data-slot=resume-monitor]");
     await expect(page.locator("[data-slot=monitor-paused]")).toHaveCount(0);
     await expect(page.locator("[data-slot=check-now]")).toBeEnabled();
+    // A pause with a length says when the monitor resumes.
+    await page.click("[data-slot=pause-monitor]");
+    await page.click("[data-pause='3600000']");
+    await expect(resumes).toBeVisible();
+    await page.click("[data-slot=resume-monitor]");
+    await expect(resumes).toHaveCount(0);
   });
 
   test("the notifications card switches an event off and a reminder on, the edit keeps both, and the reminder waits for the down event", async ({
@@ -680,6 +691,7 @@ test("a caller with no session cannot pause monitors through the server function
   await context.clearCookies();
   await page.click("[data-slot=monitor-select-all]");
   await page.click("[data-slot=monitor-bulk] [data-action=pause]");
+  await page.click("[data-pause='0']");
   await expectPath(page, "/sign-in");
 });
 

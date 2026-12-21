@@ -374,6 +374,28 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.storage.outages.list(id)).toHaveLength(2);
   });
 
+  test("a pause with an end runs no check before it, and the monitor is checked again once it comes", async () => {
+    const h = await harness();
+    const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
+    const s = scheduler(h);
+    const tick = async () => {
+      await s.tick();
+      await s.idle();
+    };
+    await tick();
+    await pauseMonitors(h.storage, [id], 1_800_000);
+    h.advance(1_799_999);
+    await tick();
+    await tick();
+    expect(await h.count(id)).toBe(1);
+    h.advance(1);
+    await tick();
+    // The resume moved the change counter, so the next tick reads the monitor as running.
+    await tick();
+    expect((await h.storage.monitors.find(id))?.paused).toBe(false);
+    expect(await h.count(id)).toBe(2);
+  });
+
   test("a monitor the operator creates runs at the next tick, and the monitors are re-read only when the operator changed something", async () => {
     const h = await harness();
     await h.storage.monitors.create(input("Site", http(h.port)));

@@ -39,6 +39,7 @@ import {
 } from "@/shared/schemas/maintenance.ts";
 import {
   monitorInputSchema,
+  monitorPauseSchema,
   probeCheckTypes,
 } from "@/shared/schemas/monitor.ts";
 import {
@@ -1004,6 +1005,7 @@ for (const [id, schema] of [
   ["MaintenanceEdit", maintenanceEditInputSchema],
   ["MaintenanceInput", maintenanceInputSchema],
   ["MonitorInput", monitorInputSchema],
+  ["MonitorPause", monitorPauseSchema],
   ["PageCreate", pageCreateSchema],
   ["PageInput", pageInputSchema],
   ["SeriesInput", seriesInputSchema],
@@ -1222,13 +1224,15 @@ function managedOperation(name: string, operation: ManagementOperation) {
                 schema: managedRef(operation.body),
               },
             },
-            required: true,
+            required: operation.bodyOptional !== true,
           },
         }
       : {}),
     responses: {
       [operation.status]: success,
-      ...(operation.body ? { 400: refused(400) } : {}),
+      ...(operation.body && !operation.bodyOptional
+        ? { 400: refused(400) }
+        : {}),
       401: refused(401),
       403: refused(403),
       ...(params.length > 0 ? { 404: refused(404) } : {}),

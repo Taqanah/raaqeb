@@ -1259,6 +1259,18 @@ msgid "monitor_pause"
 msgstr "Pause"
 
 #. js-lingui-explicit-id
+msgid "monitor_pause_until_resumed"
+msgstr "Until resumed"
+
+#. js-lingui-explicit-id
+msgid "monitor_pause_for"
+msgstr "For {duration}"
+
+#. js-lingui-explicit-id
+msgid "monitor_resumes"
+msgstr "Resumes {when}"
+
+#. js-lingui-explicit-id
 msgid "monitor_acknowledge"
 msgstr "Acknowledge"
 

@@ -7,6 +7,7 @@ import {
 import { useServerFn } from "@tanstack/react-start";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { DetailRefused, MonitorDetailView } from "@/admin/monitors/detail.tsx";
+import { PauseMenu } from "@/admin/monitors/pause-menu.tsx";
 import { MonitorDetailSkeleton } from "@/admin/monitors/skeleton.tsx";
 import { Page } from "@/admin/shell/page.tsx";
 import { useAllows } from "@/admin/shell/role.tsx";
@@ -32,6 +33,7 @@ import { Button, buttonVariants } from "@/shared/ui/button.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import {
   BellOffIcon,
+  ChevronDownIcon,
   CopyIcon,
   PauseIcon,
   PencilIcon,
@@ -184,17 +186,28 @@ function MonitorDetailPage(): ReactNode {
       setRefused(true);
     }
   }, [checkNow, detail, id]);
-  const togglePaused = useCallback(async () => {
-    if (!detail) {
-      return;
-    }
-    const call = detail.monitor.paused ? resume : pause;
-    const answer = await call({ data: { ids: [id] } });
-    setRefused(!answer?.ok);
-    if (answer?.ok) {
-      await router.invalidate();
-    }
-  }, [detail, id, pause, resume, router]);
+  const settle = useCallback(
+    async (answer: { readonly ok: boolean } | undefined) => {
+      setRefused(!answer?.ok);
+      if (answer?.ok) {
+        await router.invalidate();
+      }
+    },
+    [router]
+  );
+  const onPause = useCallback(
+    async (durationMs: number | undefined) =>
+      settle(
+        await pause({
+          data: { ids: [id], input: durationMs ? { durationMs } : undefined },
+        })
+      ),
+    [id, pause, settle]
+  );
+  const onResume = useCallback(
+    async () => settle(await resume({ data: { ids: [id] } })),
+    [id, resume, settle]
+  );
 
   // The outages are newest first, so an open one leads.
   const latestOutage = detail?.outages[0];
@@ -238,7 +251,8 @@ function MonitorDetailPage(): ReactNode {
       askCheck={askCheck}
       id={id}
       monitor={monitor}
-      togglePaused={togglePaused}
+      onPause={onPause}
+      onResume={onResume}
       waiting={waiting !== undefined}
     />
   );
@@ -283,7 +297,8 @@ function DetailActions({
   askCheck,
   id,
   monitor,
-  togglePaused,
+  onPause,
+  onResume,
   waiting,
 }: {
   readonly acknowledge: () => void;
@@ -291,7 +306,8 @@ function DetailActions({
   readonly askCheck: () => void;
   readonly id: string;
   readonly monitor: Monitor;
-  readonly togglePaused: () => void;
+  readonly onPause: (durationMs: number | undefined) => void;
+  readonly onResume: () => void;
   /** A check now asked for is not answered yet. */
   readonly waiting: boolean;
 }): ReactNode {
@@ -333,18 +349,34 @@ function DetailActions({
       )}
       {allowed("monitors") ? (
         <>
-          <Button
-            className={iconOnPhone}
-            data-slot="toggle-paused"
-            onClick={togglePaused}
-            type="button"
-            variant="outline"
-          >
-            {monitor.paused ? <PlayIcon /> : <PauseIcon />}
-            <span className="max-sm:sr-only">
-              {monitor.paused ? t("monitor_resume") : t("monitor_pause")}
-            </span>
-          </Button>
+          {monitor.paused ? (
+            <Button
+              className={iconOnPhone}
+              data-slot="resume-monitor"
+              onClick={onResume}
+              type="button"
+              variant="outline"
+            >
+              <PlayIcon />
+              <span className="max-sm:sr-only">{t("monitor_resume")}</span>
+            </Button>
+          ) : (
+            <PauseMenu
+              button={
+                <Button
+                  className={iconOnPhone}
+                  data-slot="pause-monitor"
+                  type="button"
+                  variant="outline"
+                />
+              }
+              onPause={onPause}
+            >
+              <PauseIcon />
+              <span className="max-sm:sr-only">{t("monitor_pause")}</span>
+              <ChevronDownIcon className="max-sm:hidden" />
+            </PauseMenu>
+          )}
           <Link
             className={cn(buttonVariants({ variant: "outline" }), iconOnPhone)}
             data-slot="duplicate-monitor"

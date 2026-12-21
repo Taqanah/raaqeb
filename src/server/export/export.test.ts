@@ -107,7 +107,7 @@ describe("an export", () => {
       exportedAt: new Date(now).toISOString(),
       mode: "full",
       raaqeb: "export",
-      version: 2,
+      version: 3,
     });
   });
 

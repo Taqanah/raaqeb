@@ -903,6 +903,25 @@ export function createScheduler(
     return statesSeeded && schedule !== undefined && !stopped;
   }
 
+  /** Resumes the monitors whose pause has reached its end. The database's word decides which, and the bump brings the next tick to read them running. */
+  async function resumeDue(now: number): Promise<void> {
+    if (
+      !monitors.some(
+        ({ resumeAt = Number.POSITIVE_INFINITY }) => resumeAt <= now
+      )
+    ) {
+      return;
+    }
+    try {
+      await storage.monitors.resumeDue();
+      await storage.bump();
+    } catch (error) {
+      logError(
+        `the monitors whose pause ended are still paused: ${reasonOf(error)}`
+      );
+    }
+  }
+
   async function tick(): Promise<void> {
     if (stopped) {
       return;
@@ -915,6 +934,7 @@ export function createScheduler(
     if (!((await ready(now)) && schedule)) {
       return;
     }
+    await resumeDue(now);
     // Before the checks start, so a check settling from here on meets the windows as they stand.
     await maintenance.run(now);
     if (requested.size > 0) {
