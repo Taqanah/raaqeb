@@ -213,6 +213,17 @@ const moreMonitors: readonly {
   },
   {
     config: {
+      encoding: "hex",
+      expected: "24",
+      host: "time.example.test",
+      payload: `1b${"00".repeat(47)}`,
+      port: 123,
+      type: "udp",
+    },
+    name: "Time server",
+  },
+  {
+    config: {
       address: "pg.example.test:5432",
       query: "SELECT 1",
       type: "postgres",

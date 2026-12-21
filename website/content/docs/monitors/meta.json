@@ -5,6 +5,7 @@
     "websocket",
     "tcp",
     "tls",
+    "udp",
     "dns",
     "database",
     "docker",

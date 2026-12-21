@@ -28,6 +28,7 @@ function monitor(config: MonitorConfig): Monitor {
 function io() {
   const used: string[] = [];
   const live: LiveIo = {
+    askUdp: () => Promise.reject(new Error("not in this test")),
     askWebSocket: () => Promise.reject(new Error("not in this test")),
     connect: () => {
       used.push("connect");

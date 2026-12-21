@@ -20,6 +20,7 @@ import { answerText, secretsOf } from "@/server/checks/database.ts";
 import { scheduleFires } from "@/server/checks/heartbeat.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
 import { runCheck } from "@/server/checks/run.ts";
+import { replyText } from "@/server/checks/udp.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import { readClock, readSetting } from "@/server/settings/clock.ts";
@@ -552,7 +553,7 @@ async function readOriginal(
  * answers what the check's I/O saw that a row never keeps: the address a
  * TCP check connected to, the records a DNS check's resolver answered, the
  * value a database check's query answered, the first message a WebSocket
- * server sent.
+ * server sent, the reply to a UDP check's datagram.
  */
 export async function testMonitor(
   storage: MonitorStorage,
@@ -594,6 +595,16 @@ export async function testMonitor(
   } = {};
   const watched: LiveIo = {
     ...io,
+    askUdp: async (ask) => {
+      const reply = await io.askUdp(ask);
+      if (input.config.type === "udp") {
+        seen.answer = replyText(input.config, reply).slice(
+          0,
+          observedMaxLength
+        );
+      }
+      return reply;
+    },
     askWebSocket: async (ask) => {
       const reply = await io.askWebSocket(ask);
       seen.answer = reply?.slice(0, observedMaxLength);

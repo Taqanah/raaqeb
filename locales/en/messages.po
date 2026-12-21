@@ -1307,6 +1307,10 @@ msgid "monitor_type_tls"
 msgstr "TLS certificate"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_udp"
+msgstr "UDP"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_dns"
 msgstr "DNS"
 
@@ -1571,6 +1575,10 @@ msgid "monitor_error_host"
 msgstr "Enter a host name or an IP address."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_hex"
+msgstr "Enter pairs of hex digits, such as 1b 00."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_dns_name"
 msgstr "Enter a domain name of Latin letters, digits, dashes and underscores, such as example.com or _dmarc.example.com."
 
@@ -1793,6 +1801,30 @@ msgstr "Trust any issuer"
 #. js-lingui-explicit-id
 msgid "monitor_field_trust_any_issuer_hint"
 msgstr "Skips the issuer and host name checks, for a private CA. Expiry still counts."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_encoding"
+msgstr "Written as"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_encoding_text"
+msgstr "Text"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_encoding_hex"
+msgstr "Hex bytes"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_payload"
+msgstr "Payload"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_payload_hex_hint"
+msgstr "Pairs of hex digits, with or without spaces: 1b 00 00."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_expected_hint"
+msgstr "Optional. The reply must contain it, written the same way as the payload."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"

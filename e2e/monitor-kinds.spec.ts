@@ -74,6 +74,8 @@ interface Kind {
   readonly database?: string;
   /** Each input the form shows for the type, and what is typed in it. */
   readonly fields: Readonly<Record<string, string>>;
+  /** A choice other than the check type's, and the option picked in it. */
+  readonly radio?: readonly [string, string];
   /** A select and the option picked in it. */
   readonly select?: readonly [string, string];
   /** What the edit form holds after the save, where it differs from what was typed. */
@@ -97,6 +99,17 @@ const kinds: readonly Kind[] = [
     fields: { host: "127.0.0.1", port: "9" },
     target: "127.0.0.1:9",
     type: "tcp",
+  },
+  {
+    fields: {
+      host: "127.0.0.1",
+      port: "7",
+      udpExpected: "24",
+      udpPayload: "1b 00",
+    },
+    radio: ["udpEncoding", "hex"],
+    target: "127.0.0.1:7",
+    type: "udp",
   },
   {
     fields: { host: "127.0.0.1", port: "8", tlsExpiryDays: "30" },
@@ -185,6 +198,12 @@ for (const kind of kinds) {
       );
     }
     const form = page.locator("[data-slot=monitor-form]");
+    const radio =
+      kind.radio &&
+      form.locator(
+        `[data-name=${kind.radio[0]}] [role=radio][data-value=${kind.radio[1]}]`
+      );
+    await radio?.click();
     // Filled one after another; the form redraws its fields on each input.
     await Object.entries(kind.fields).reduce(async (before, [field, value]) => {
       await before;
@@ -226,6 +245,9 @@ for (const kind of kinds) {
       await expect(form.locator(`select[name=${kind.select[0]}]`)).toHaveValue(
         kind.select[1]
       );
+    }
+    if (radio) {
+      await expect(radio).toHaveAttribute("aria-checked", "true");
     }
     await expect(page.locator("input[name=group]")).toHaveValue(name);
     if (kind.stored) {

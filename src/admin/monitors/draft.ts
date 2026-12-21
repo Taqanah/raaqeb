@@ -60,6 +60,7 @@ import {
   timeoutMaxMs,
   timeoutMinMs,
   tlsProxyMessage,
+  type UdpConfig,
   type WebSocketConfig,
 } from "@/shared/schemas/monitor.ts";
 
@@ -69,6 +70,7 @@ export const typeChoices = [
   "websocket",
   "tcp",
   "tls",
+  "udp",
   "dns",
   "database",
   "docker",
@@ -235,6 +237,12 @@ export interface MonitorDraft {
   /** Whether a TLS monitor accepts a certificate whatever authority signed it. */
   readonly trustAnyIssuer: boolean;
   readonly type: CheckType;
+  /** How a UDP monitor's payload and expected value are written. */
+  readonly udpEncoding: "text" | "hex";
+  /** The value a UDP reply must contain; empty accepts any reply. */
+  readonly udpExpected: string;
+  /** The datagram a UDP monitor sends, as text or as hex bytes. */
+  readonly udpPayload: string;
   readonly url: string;
   readonly user: string;
   /** The text the first message a WebSocket server sends must contain; empty accepts any. */
@@ -285,8 +293,11 @@ export function draftOf(
     ...httpDraft(config?.type === "http" ? config : undefined),
     ...websocketDraft(config?.type === "websocket" ? config : undefined),
     ...tcpDraft(
-      config?.type === "tcp" || config?.type === "tls" ? config : undefined
+      config?.type === "tcp" || config?.type === "tls" || config?.type === "udp"
+        ? config
+        : undefined
     ),
+    ...udpDraft(config?.type === "udp" ? config : undefined),
     ...tlsDraft(config?.type === "tls" ? config : undefined),
     ...dnsDraft(config?.type === "dns" ? config : undefined),
     ...databaseDraft(config, credentials),
@@ -449,9 +460,17 @@ function websocketDraft(config: WebSocketConfig | undefined) {
   };
 }
 
-/** The host and port, which a TCP and a TLS monitor share. */
-function tcpDraft(config: TcpConfig | TlsConfig | undefined) {
+/** The host and port, which a TCP, a TLS and a UDP monitor share. */
+function tcpDraft(config: TcpConfig | TlsConfig | UdpConfig | undefined) {
   return { host: config?.host ?? "", port: text(config?.port) };
+}
+
+function udpDraft(config: UdpConfig | undefined) {
+  return {
+    udpEncoding: config?.encoding ?? ("text" as const),
+    udpExpected: config?.expected ?? "",
+    udpPayload: config?.payload ?? "",
+  };
 }
 
 /** A TLS monitor's own fields; its days before expiry are the draft's one day count, the last to be spread. */
@@ -831,6 +850,19 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         type: "tcp",
         ...domainExpiryOf(draft),
       };
+    case "udp":
+      return {
+        ...(draft.udpEncoding === "hex" && { encoding: "hex" }),
+        expected: optionalText(draft.udpExpected),
+        host: refusals.required("config.host", draft.host),
+        // Sent as typed: a text payload's spaces are bytes too.
+        payload:
+          draft.udpPayload === ""
+            ? refusals.required("config.payload", draft.udpPayload)
+            : draft.udpPayload,
+        port: refusals.number("config.port", draft.port, true),
+        type: "udp",
+      };
     case "tls":
       return {
         host: refusals.required("config.host", draft.host),
@@ -1058,6 +1090,14 @@ function refusalOf(
     type === "mongodb"
   ) {
     return [path, { id: "monitor_error_command_mongodb" }];
+  }
+  // A value written as hex that is not pairs of hex digits names the rule; a length is a length.
+  if (
+    type === "udp" &&
+    issue.code === "custom" &&
+    (path === "config.payload" || path === "config.expected")
+  ) {
+    return [path, { id: "monitor_error_hex" }];
   }
   // One message for every refusal of the address: a scheme that is not ws or wss, a user name or a password, a fragment.
   if (path === "config.url" && type === "websocket") {
@@ -1287,6 +1327,8 @@ const textFields = [
   "timeoutSeconds",
   "tlsExpiryDays",
   "token",
+  "udpExpected",
+  "udpPayload",
   "url",
   "user",
   "wsExpected",
@@ -1386,6 +1428,8 @@ function withChoice(
       return set("method", oneOf(httpMethods, value));
     case "recordType":
       return set("recordType", oneOf(dnsRecordTypes, value));
+    case "udpEncoding":
+      return set("udpEncoding", oneOf(["text", "hex"], value));
     case "startTls":
       return set("startTls", oneOf(["none", ...startTlsProtocols], value));
     case "databaseType":

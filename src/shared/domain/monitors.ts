@@ -25,6 +25,7 @@ export function targetOf(config: MonitorConfig): string | undefined {
       return config.url;
     case "tcp":
     case "tls":
+    case "udp":
       return addressOf(config.host, config.port);
     case "dns":
       return config.name;

@@ -33,6 +33,7 @@ export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   mongodb: "monitor_type_mongodb",
   tcp: "monitor_type_tcp",
   tls: "monitor_type_tls",
+  udp: "monitor_type_udp",
   websocket: "monitor_type_websocket",
 };
 

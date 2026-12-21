@@ -1,0 +1,59 @@
+---
+title: UDP
+description: Watch a UDP service such as NTP or RADIUS with a UDP monitor that sends one datagram and judges the reply, and read the reasons a failed check reports.
+---
+
+A UDP monitor sends one datagram to a host and port and waits for one to come back. UDP has no connection to open, so a reply is the only proof that a service is there: use this monitor for a service that answers what it is sent, such as NTP, RADIUS, a game or VoIP server's status query, or your own protocol. A service that never answers, such as a syslog receiver, cannot be watched this way. For DNS, the [DNS monitor](/en/docs/monitors/dns) asks a real question and reads the records.
+
+## Add a UDP monitor
+
+Select **Add monitor** and choose **UDP** as the **Check type**. The fields every check type shares are on [Monitors](/en/docs/monitors).
+
+| Field | What it means | Default and limits |
+|---|---|---|
+| **Host** | The host name, IPv4 address or IPv6 address to send to. | Required. Write an IPv6 address without square brackets, as `2001:db8::1`. |
+| **Port** | The UDP port. | Required. 1 to 65535. |
+| **Written as** | How the payload and the expected value are written: **Text**, sent as UTF-8, or **Hex bytes** for a binary protocol. | Text. |
+| **Payload** | The datagram to send, exactly as typed. | Required, up to 2048 characters. As hex: pairs of hex digits, with or without spaces. |
+| **Expected value** | What the reply must contain, written the same way as the payload. | Optional, up to 200 characters. |
+
+The check judges the first datagram that comes back from the host and port:
+
+- With no expected value, any reply passes.
+- As text, the reply must contain the expected value. Case matters.
+- As hex, the reply must contain the expected bytes, in order, at any position.
+
+The payload is stored with the monitor's other settings, not encrypted: do not put a secret in it. A host name with both IPv4 and IPv6 addresses is reached over IPv4. A probe can check a UDP monitor.
+
+**Test now** shows the reply, as text or as hex, cut to 200 characters.
+
+## Up, degraded and down
+
+The response time is the time from sending the datagram to the reply, capped by the timeout.
+
+- **Up**: a reply arrived and contained the expected value, if one is set.
+- **Degraded**: as up, slower than the degraded threshold.
+- **Down**: no reply arrived in time, the port answered that it is closed, or the reply did not contain the expected value, on the last attempt.
+
+The reasons a failed check reports:
+
+| Reason | What happened |
+|---|---|
+| Timed out | Nothing came back within the timeout. A lost datagram, a firewall that drops it and a service that does not understand the payload all end here. |
+| DNS lookup failed | The host name did not resolve. |
+| Connection refused | The host answered that nothing listens on the port. Shows both. |
+| Connection failed | The host or the network is unreachable. The code is kept. |
+| An assertion failed | The reply did not contain the expected value. Shows the expected value and the first 200 characters of the reply. |
+| Unknown error | Anything else. The raw error text is kept beside it. |
+
+A datagram can be lost on a healthy network, so keep **Retries before down** above 0.
+
+## Example
+
+To watch an NTP server, set **Host** to `time.example.com`, **Port** to `123`, **Written as** to **Hex bytes** and **Payload** to `1b` followed by 47 pairs of `00`, 96 digits in all: a client request of version 3. Any reply passes; to require a server's answer, set **Expected value** to `1c`, the first byte of a version 3 server reply that is in sync.
+
+## Related pages
+
+- [Monitors](/en/docs/monitors): the schedule, retries, events and retention.
+- [DNS](/en/docs/monitors/dns): a query for one record type.
+- [TCP](/en/docs/monitors/tcp): a port that accepts connections.

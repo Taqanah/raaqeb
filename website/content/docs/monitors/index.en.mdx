@@ -5,7 +5,7 @@ description: What a monitor is, how its checks run, when it goes down and comes 
 
 A monitor is one thing Raaqeb watches. It has a check type, a schedule and a rule for what counts as up. Each scheduled run is a check, and each check ends as up, degraded or down, with a response time, a reason and the number of attempts it took.
 
-Raaqeb has eleven check types, grouped in the form as eight choices:
+Raaqeb has twelve check types, grouped in the form as nine choices:
 
 | Check type | What a check does | Page |
 |---|---|---|
@@ -13,6 +13,7 @@ Raaqeb has eleven check types, grouped in the form as eight choices:
 | WebSocket | Opens a WebSocket connection, optionally sends a message and checks the first one the server sends. | [WebSocket](/en/docs/monitors/websocket) |
 | TCP | Opens a connection to a host and port. | [TCP](/en/docs/monitors/tcp) |
 | TLS certificate | Completes a TLS handshake, directly or after STARTTLS, and judges the certificate. | [TLS certificate](/en/docs/monitors/tls) |
+| UDP | Sends one datagram and judges the reply. | [UDP](/en/docs/monitors/udp) |
 | DNS | Queries one record type and optionally looks for an expected value. | [DNS](/en/docs/monitors/dns) |
 | Database: Postgres, MySQL, Redis, MongoDB | Signs in with a connection URL and runs a query or a command. | [Database](/en/docs/monitors/database) |
 | Docker | Asks the Docker Engine API about one container by name. | [Docker](/en/docs/monitors/docker) |

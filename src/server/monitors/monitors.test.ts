@@ -1448,6 +1448,29 @@ describe("what test now shows of a DNS or TCP check", () => {
     expect(result.ok && result.test.answer).toBe(`pong ${"x".repeat(195)}`);
   });
 
+  test("a UDP check shows the reply as the monitor's values are written", async () => {
+    const store = await storage();
+    const replying = {
+      ...liveIo(),
+      askUdp: () => Promise.resolve(Uint8Array.from([0x24, 0x01, 0xff])),
+    };
+    const udp = (encoding?: "hex"): MonitorInput => ({
+      ...site,
+      config: {
+        encoding,
+        host: "ntp.example.test",
+        payload: "1b",
+        port: 123,
+        type: "udp",
+      },
+    });
+    const hex = await testMonitor(store, key, replying, udp("hex"), undefined);
+    expect(hex.ok && hex.test.result).toBe("up");
+    expect(hex.ok && hex.test.answer).toBe("2401ff");
+    const text = await testMonitor(store, key, replying, udp(), undefined);
+    expect(text.ok && text.test.answer).toBe("$\u0001\ufffd");
+  });
+
   test("a query or a connection that failed shows no records and no address", async () => {
     const store = await storage();
     const refused = Object.assign(new Error("Failed to connect"), {

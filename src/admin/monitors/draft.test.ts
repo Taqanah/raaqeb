@@ -491,6 +491,92 @@ describe("a Docker monitor's fields", () => {
     expect(withField(draft, "startTls", "pop3").startTls).toBe("imap");
   });
 
+  test("a UDP monitor posts its payload as typed, hex only when chosen, and the expected value when there is one", () => {
+    const text = inputOf(
+      typed({
+        host: "status.example.test",
+        port: "9000",
+        type: "udp",
+        udpPayload: " status ",
+      })
+    );
+    expect(postedOf(text).config).toEqual({
+      host: "status.example.test",
+      payload: " status ",
+      port: 9000,
+      type: "udp",
+    });
+    const hex = inputOf(
+      typed({
+        host: "ntp.example.test",
+        port: "123",
+        type: "udp",
+        udpEncoding: "hex",
+        udpExpected: " 24 ",
+        udpPayload: "1b 00",
+      })
+    );
+    expect(postedOf(hex).config).toEqual({
+      encoding: "hex",
+      expected: "24",
+      host: "ntp.example.test",
+      payload: "1b 00",
+      port: 123,
+      type: "udp",
+    });
+  });
+
+  test("a UDP payload is required, and a value chosen as hex that is not hex names the rule", () => {
+    const udp = { host: "ntp.example.test", port: "123", type: "udp" } as const;
+    expect(errorsOf(typed(udp))["config.payload"]?.id).toBe(
+      "monitor_error_required"
+    );
+    const errors = errorsOf(
+      typed({
+        ...udp,
+        udpEncoding: "hex",
+        udpExpected: "ready",
+        udpPayload: "1b0",
+      })
+    );
+    expect(errors["config.payload"]?.id).toBe("monitor_error_hex");
+    expect(errors["config.expected"]?.id).toBe("monitor_error_hex");
+    const long = errorsOf(typed({ ...udp, udpPayload: "a".repeat(2049) }));
+    expect(long["config.payload"]).toEqual({
+      id: "monitor_error_too_long",
+      values: { max: 2048 },
+    });
+    expect(
+      errorsOf(typed({ ...udp, port: "", udpPayload: "a" }))["config.port"]?.id
+    ).toBe("monitor_error_required");
+  });
+
+  test("a stored UDP monitor's draft holds how its payload is written, and a choice the form does not have changes nothing", () => {
+    const draft = draftOf(
+      monitorOf({
+        ...tcpFields,
+        config: {
+          encoding: "hex",
+          expected: "24",
+          host: "ntp.example.test",
+          payload: "1b00",
+          port: 123,
+          type: "udp",
+        },
+      }),
+      noCredentials
+    );
+    expect(draft).toMatchObject({
+      host: "ntp.example.test",
+      port: "123",
+      udpEncoding: "hex",
+      udpExpected: "24",
+      udpPayload: "1b00",
+    });
+    expect(withField(draft, "udpEncoding", "text").udpEncoding).toBe("text");
+    expect(withField(draft, "udpEncoding", "base64").udpEncoding).toBe("hex");
+  });
+
   test("a container left empty is required, and one Docker would refuse names the rule", () => {
     const empty = errorsOf(typed({ type: "docker" }));
     expect(empty["config.container"]?.id).toBe("monitor_error_required");

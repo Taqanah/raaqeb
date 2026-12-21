@@ -29,10 +29,12 @@ import {
 import { startTlsDialogue, startTlsRefusedCode } from "./starttls.ts";
 import type { Connect, ConnectTarget } from "./tcp.ts";
 import type { HandshakeTls, TlsHandshake } from "./tls.ts";
+import type { AskUdp, UdpAsk } from "./udp.ts";
 import type { AskWebSocket, WebSocketAsk } from "./websocket.ts";
 
 /** Everything a check type may borrow. */
 export interface LiveIo extends CheckIo {
+  readonly askUdp: AskUdp;
   readonly askWebSocket: AskWebSocket;
   readonly connect: Connect;
   readonly handshakeTls: HandshakeTls;
@@ -86,6 +88,8 @@ function withinTimeout<T>(
     /** Answers whether this call settled the outcome, so the caller knows it owns closing the socket. */
     reject: (error: unknown) => boolean;
     resolve: (value: T) => boolean;
+    /** Whether the outcome is already settled, as by the timer while the caller was waiting on something else. */
+    settled: () => boolean;
   }) => Promise<Closable>
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -110,6 +114,7 @@ function withinTimeout<T>(
         start({
           reject: (error) => finish(reject, error),
           resolve: (value) => finish(resolve, value),
+          settled: () => settled,
         })
       )
       .then((opened) => {
@@ -305,6 +310,69 @@ export function askWebSocket(
   );
 }
 
+/** What `Bun.udpSocket` is to the adapter. */
+export type UdpOpener = typeof Bun.udpSocket;
+
+/** A host's addresses and their families; an address answers itself. */
+export type AddressLookup = (
+  host: string
+) => Promise<readonly { readonly address: string; readonly family: number }[]>;
+
+/** The platform's own resolver on a thread pool, which is how `Bun.connect` finds a TCP monitor's host. */
+const systemLookup: AddressLookup = (host) =>
+  Bun.dns.lookup(host, { backend: "system" });
+
+/** Sends one datagram to the host and port and answers the first one they send back; rejects on a name that does not resolve, a port that answers "unreachable", a send the system refuses, or the timeout when nothing comes back. */
+export function askUdp(
+  ask: UdpAsk,
+  open: UdpOpener = Bun.udpSocket,
+  lookup: AddressLookup = systemLookup
+): Promise<Uint8Array> {
+  return withinTimeout<Uint8Array>(ask.timeoutMs, async (settle) => {
+    // Looked up here and never by the socket: Bun.udpSocket resolves a name on the main thread, which holds every other check and request until the resolver answers.
+    const addresses = await lookup(ask.host).catch((error: unknown) => {
+      throw Object.assign(new Error(String(error), { cause: error }), {
+        code: "DNSResolutionFailed",
+      });
+    });
+    // An IPv4 address first; a host with only an IPv6 one needs a socket of that family.
+    const target = addresses.find(({ family }) => family === 4) ?? addresses[0];
+    if (!target) {
+      throw Object.assign(new Error(`no address for ${ask.host}`), {
+        code: "DNSResolutionFailed",
+      });
+    }
+    // The timer ended the wait while the name was being looked up: nothing is sent.
+    if (settle.settled()) {
+      return { end: () => undefined };
+    }
+    let socket: Awaited<ReturnType<UdpOpener>> | undefined;
+    const closing = (settled: boolean) => {
+      if (settled) {
+        socket?.close();
+      }
+    };
+    const opened = await open({
+      connect: { hostname: target.address, port: ask.port },
+      ...(target.family === 6 ? { hostname: "::" } : {}),
+      socket: {
+        // The buffer is the socket's own, reused for the next datagram.
+        data: (_socket, data) => closing(settle.resolve(new Uint8Array(data))),
+        error: (error) => closing(settle.reject(error)),
+      },
+    });
+    socket = opened;
+    try {
+      opened.send(ask.payload);
+    } catch (error) {
+      // A send the system refuses (a datagram too large, a local firewall) throws, and nothing else would close the socket.
+      opened.close();
+      throw error;
+    }
+    return { end: () => opened.close() };
+  });
+}
+
 /** A WHOIS reply past this many bytes is no answer; a registry's runs to a few kilobytes. */
 export const whoisReplyBytes = 65_536;
 
@@ -402,6 +470,7 @@ export function liveIo(): LiveIo {
   return {
     // The OAuth 2.0 tokens of the monitors this process checks, kept between their checks.
     tokens: createTokenCache(),
+    askUdp,
     askWebSocket,
     connect: (target) => openConnection(target, Bun.connect),
     fetch,

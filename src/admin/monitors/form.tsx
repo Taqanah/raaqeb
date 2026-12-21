@@ -94,6 +94,7 @@ import { LocationsSection } from "./location-section.tsx";
 import { NotificationsSection } from "./notification-section.tsx";
 import { TestPanel, type TestState } from "./test-panel.tsx";
 import { TlsTarget } from "./tls-parts.tsx";
+import { UdpTarget } from "./udp-parts.tsx";
 
 /** What a save carries beside the input. */
 export interface SaveOptions {
@@ -556,6 +557,15 @@ function Target({
           draft={draft}
           errors={errors}
           listContainers={listContainers}
+          onChoice={onChoice}
+          onField={onField}
+        />
+      );
+    case "udp":
+      return (
+        <UdpTarget
+          draft={draft}
+          errors={errors}
           onChoice={onChoice}
           onField={onField}
         />

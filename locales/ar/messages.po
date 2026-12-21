@@ -1307,6 +1307,10 @@ msgid "monitor_type_tls"
 msgstr "شهادة TLS"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_udp"
+msgstr "UDP"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_dns"
 msgstr "DNS"
 
@@ -1571,6 +1575,10 @@ msgid "monitor_error_host"
 msgstr "أدخل اسم مضيف أو عنوان IP."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_hex"
+msgstr "أدخل أزواجًا من الأرقام الست عشرية، مثل ⁦1b 00⁩."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_dns_name"
 msgstr "أدخل اسم نطاق من حروف لاتينية وأرقام وشرطة وشرطة سفلية، مثل ⁦example.com⁩ أو ⁦_dmarc.example.com⁩."
 
@@ -1793,6 +1801,30 @@ msgstr "ثِق بأي مُصدِر"
 #. js-lingui-explicit-id
 msgid "monitor_field_trust_any_issuer_hint"
 msgstr "يتخطى فحص المُصدِر واسم المضيف، لسلطة شهادات خاصة. ويبقى انتهاء الصلاحية مفحوصًا."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_encoding"
+msgstr "مكتوب بصيغة"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_encoding_text"
+msgstr "نص"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_encoding_hex"
+msgstr "بايتات ست عشرية"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_payload"
+msgstr "المحتوى المرسل"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_payload_hex_hint"
+msgstr "أزواج من الأرقام الست عشرية، بمسافات أو بدونها: ⁦1b 00 00⁩."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_udp_expected_hint"
+msgstr "اختيارية. يجب أن تتضمنها الإجابة، مكتوبةً بصيغة المحتوى نفسها."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"

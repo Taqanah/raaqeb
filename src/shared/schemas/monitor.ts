@@ -38,6 +38,7 @@ export const checkTypes = [
   "websocket",
   "tcp",
   "tls",
+  "udp",
   "dns",
   "postgres",
   "mysql",
@@ -303,6 +304,47 @@ export const tlsConfigSchema = z.object({
 });
 export type TlsConfig = z.infer<typeof tlsConfigSchema>;
 
+/** Room for any datagram a service answers a probe of: an NTP request is 48 bytes, a DNS query under 512. */
+export const udpPayloadMaxLength = 2048;
+
+/** Pairs of hex digits, with space between them or none: `1b 00` or `1b00`. */
+const hexBytes = /^(?:\s*[0-9a-fA-F]{2})+\s*$/;
+
+/**
+ * A UDP monitor's config: the datagram the check sends to the host and
+ * port, and the value the first datagram that comes back must contain. The
+ * payload and the expected value are text, or bytes written in hex when the
+ * protocol is binary.
+ */
+export const udpConfigSchema = z
+  .object({
+    /** Stored only for bytes written in hex; absent means text, sent as UTF-8. */
+    encoding: z.literal("hex").optional(),
+    /** The reply must contain this, written as the payload is; absent accepts any reply. */
+    expected: z.string().trim().min(1).max(observedMaxLength).optional(),
+    /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
+    host: z.union([z.hostname(), ipv6]),
+    payload: z.string().min(1).max(udpPayloadMaxLength),
+    port: z.int().min(1).max(65_535),
+    type: z.literal("udp"),
+  })
+  .superRefine((config, context) => {
+    if (config.encoding !== "hex") {
+      return;
+    }
+    for (const field of ["payload", "expected"] as const) {
+      const written = config[field];
+      if (written !== undefined && !hexBytes.test(written)) {
+        context.addIssue({
+          code: "custom",
+          message: "pairs of hex digits",
+          path: [field],
+        });
+      }
+    }
+  });
+export type UdpConfig = z.infer<typeof udpConfigSchema>;
+
 const withPort = /^(?:\[(?<v6>[^\]]+)\]|(?<v4>[\d.]+)):(?<port>\d{1,5})$/;
 
 /** An IP address, `192.0.2.53:5353` or `[2001:db8::1]:53`: what `setServers` accepts, never a host name. */
@@ -551,6 +593,7 @@ export const monitorConfigSchema = z.discriminatedUnion("type", [
   websocketConfigSchema,
   tcpConfigSchema,
   tlsConfigSchema,
+  udpConfigSchema,
   dnsConfigSchema,
   postgresConfigSchema,
   mysqlConfigSchema,
@@ -581,6 +624,7 @@ export const probeCheckTypes = [
   "websocket",
   "tcp",
   "tls",
+  "udp",
   "dns",
   "postgres",
   "mysql",
