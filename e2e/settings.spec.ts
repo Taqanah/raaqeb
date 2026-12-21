@@ -25,6 +25,24 @@ async function signIn(page: Page, origin: string): Promise<void> {
   await expectPath(page, "/admin/monitors");
 }
 
+test("on a phone the setup check shows the data directory's whole path inside its card", async ({
+  page,
+}) => {
+  await signIn(page, englishOrigin);
+  await page.setViewportSize({ height: 844, width: 320 });
+  await page.goto(`${englishOrigin}/admin/settings/setup-check`);
+  const card = await page.locator("[data-slot=setup-check]").boundingBox();
+  const path = await page
+    .locator("[data-check=data_directory_mode] [data-slot=token]")
+    .first()
+    .boundingBox();
+  if (!(card && path)) {
+    throw new Error("the setup check shows no path");
+  }
+  expect(path.x).toBeGreaterThanOrEqual(card.x);
+  expect(path.x + path.width).toBeLessThanOrEqual(card.x + card.width);
+});
+
 test("the setup check lists what the server can judge, each passed or not: a trusted proxy's request passes, and no email channel needs a fix", async ({
   page,
 }) => {

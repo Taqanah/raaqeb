@@ -44,7 +44,9 @@ function Tokens({ values }: { readonly values: readonly string[] }): ReactNode {
   return (
     <p className="flex flex-wrap gap-1.5">
       {values.map((value) => (
-        <Token key={value}>{value}</Token>
+        <Token className="wrap-anywhere" key={value}>
+          {value}
+        </Token>
       ))}
     </p>
   );

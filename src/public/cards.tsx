@@ -52,7 +52,7 @@ const stageWords: Readonly<Record<OpenStage, MessageId>> = {
 
 const blankLine = /\n\s*\n/;
 
-/** Plain text in paragraphs, each finding its own direction. */
+/** Plain text in paragraphs, each finding its own direction inside a block that starts at the page's edge, as the title above it does. */
 export function Paragraphs({
   content,
 }: {
@@ -64,8 +64,8 @@ export function Paragraphs({
     .filter((paragraph) => paragraph.trim() !== "")
     .map((paragraph, place) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: the paragraphs of one text, in order, never reordered; the same paragraph may repeat
-      <p className="whitespace-pre-line" dir="auto" key={place} lang={lang}>
-        {paragraph}
+      <p className="whitespace-pre-line" key={place} lang={lang}>
+        <span dir="auto">{paragraph}</span>
       </p>
     ));
 }
@@ -143,6 +143,7 @@ export function IncidentRow({
           <Badge
             data-impact={incident.impact}
             data-slot="incident-impact"
+            mark={false}
             variant={impactVariants[incident.impact]}
           >
             {t("public_impact", { impact: t(impactWords[incident.impact]) })}

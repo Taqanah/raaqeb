@@ -640,3 +640,51 @@ test("a hover on a link between views reads nothing; only the click fetches the 
   await expect(page.locator("[data-slot=history]")).toBeVisible();
   expect(histories).toHaveLength(1);
 });
+
+test("on an Arabic page a text written in English starts at the edge its title starts at, on the phone and on the desktop", async ({
+  page,
+  request,
+}) => {
+  const { open } = await ids(request, page);
+  /** How far each text's right edge, where an Arabic page starts, is from its neighbour's above. */
+  const offset = (above: string, below: string) =>
+    page.evaluate(
+      (selectors) => {
+        const [first = 0, second = 0] = selectors.map((selector) => {
+          const range = document.createRange();
+          range.selectNodeContents(
+            document.querySelector(selector) ?? document.body
+          );
+          return range.getBoundingClientRect().right;
+        });
+        return Math.abs(first - second);
+      },
+      [above, below]
+    );
+  for (const viewport of [
+    { height: 844, width: 390 },
+    { height: 800, width: 1280 },
+  ]) {
+    // biome-ignore lint/performance/noAwaitInLoops: one page, one size after the other
+    await page.setViewportSize(viewport);
+    await page.goto(`${englishOrigin}/ar`);
+    const cards = await Promise.all(
+      ["incident-card", "maintenance-card"].map((card) =>
+        offset(`[data-slot=${card}] h2 span`, `[data-slot=${card}] h2 + div p`)
+      )
+    );
+    expect(Math.max(...cards)).toBeLessThan(1);
+    await page.goto(`${englishOrigin}/ar/incidents/${open}`);
+    expect(
+      await offset(
+        "[data-slot=incident-update] span",
+        "[data-slot=incident-update] p"
+      )
+    ).toBeLessThan(1);
+  }
+});
+
+test("an open incident's card shows one status icon", async ({ page }) => {
+  await page.goto(`${englishOrigin}/`);
+  await expect(page.locator("[data-slot=incident-card] svg")).toHaveCount(1);
+});

@@ -52,19 +52,23 @@ test("a status colour the page picked fills its level's marks beside words in in
       "[data-slot=component-status][data-level=degraded_performance]"
     )
   ).toHaveCSS("color", ink);
-  // The open incident's minor impact shares the degraded colour.
-  const minor = page.locator("[data-slot=incident-card] [data-impact=minor]");
-  await expect(minor.locator("[data-slot=badge-mark]")).toHaveCSS(
-    "color",
-    picked
-  );
-  await expect(minor).toHaveCSS("color", ink);
   await expect(
     components.locator("[data-slot=level-icon][data-level=operational]")
   ).toHaveCSS("color", "rgb(22, 163, 74)");
   await expect(
     components.locator("[data-slot=component-status][data-level=operational]")
   ).toHaveCSS("color", "rgb(22, 101, 52)");
+  // The open incident's minor impact shares the degraded colour, on its card and in its own view.
+  const minor = page.locator("[data-impact=minor]");
+  await expect(minor).toHaveCSS("color", ink);
+  await page.click("[data-slot=incident-link]");
+  await expect(
+    page.locator("[data-slot=incident-view] [data-impact=minor]")
+  ).toHaveCSS("color", ink);
+  await expect(minor.locator("[data-slot=badge-mark]")).toHaveCSS(
+    "color",
+    picked
+  );
 });
 
 test("the other locale sits under its prefix: the chrome changes, and so does the content written in it, the rest in the page language", async ({

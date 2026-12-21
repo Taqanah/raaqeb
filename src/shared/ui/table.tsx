@@ -98,8 +98,9 @@ function TableCell({
       {...props}
     >
       {label ? (
-        <span className="me-1.5 text-muted-foreground text-xs sm:hidden">
-          {label}
+        // The space keeps an Arabic label's last letter from joining the value's first; a margin does not.
+        <span className="me-0.5 text-muted-foreground text-xs sm:hidden">
+          {label}{" "}
         </span>
       ) : null}
       {children}
