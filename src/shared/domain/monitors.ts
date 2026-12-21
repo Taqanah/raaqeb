@@ -21,6 +21,7 @@ export function addressOf(host: string, port: number): string {
 export function targetOf(config: MonitorConfig): string | undefined {
   switch (config.type) {
     case "http":
+    case "websocket":
       return config.url;
     case "tcp":
       return addressOf(config.host, config.port);

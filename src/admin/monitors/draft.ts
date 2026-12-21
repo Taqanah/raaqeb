@@ -57,11 +57,13 @@ import {
   timeoutMaxMs,
   timeoutMinMs,
   tlsProxyMessage,
+  type WebSocketConfig,
 } from "@/shared/schemas/monitor.ts";
 
 /** The form's first choice of check type: the three databases sit under one, with a choice of their own beside it. */
 export const typeChoices = [
   "http",
+  "websocket",
   "tcp",
   "dns",
   "database",
@@ -227,6 +229,11 @@ export interface MonitorDraft {
   readonly type: CheckType;
   readonly url: string;
   readonly user: string;
+  /** The text the first message a WebSocket server sends must contain; empty accepts any. */
+  readonly wsExpected: string;
+  /** The message a WebSocket monitor sends once connected; empty sends none. */
+  readonly wsMessage: string;
+  readonly wsUrl: string;
 }
 
 /** A refusal worded through the catalog, with the values its message names. */
@@ -268,6 +275,7 @@ export function draftOf(
   return {
     ...fieldsDraft(monitor),
     ...httpDraft(config?.type === "http" ? config : undefined),
+    ...websocketDraft(config?.type === "websocket" ? config : undefined),
     ...tcpDraft(config?.type === "tcp" ? config : undefined),
     ...dnsDraft(config?.type === "dns" ? config : undefined),
     ...databaseDraft(config, credentials),
@@ -419,6 +427,14 @@ function httpDraft(config: HttpConfig | undefined) {
     tlsExpiry: config?.tlsExpiryDays !== undefined,
     tlsExpiryDays: String(config?.tlsExpiryDays ?? tlsExpiryDefaultDays),
     url: config?.url ?? "",
+  };
+}
+
+function websocketDraft(config: WebSocketConfig | undefined) {
+  return {
+    wsExpected: config?.expected ?? "",
+    wsMessage: config?.message ?? "",
+    wsUrl: config?.url ?? "",
   };
 }
 
@@ -779,6 +795,14 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         endpoint: refusals.required("config.endpoint", draft.dockerEndpoint),
         type: "docker",
       };
+    case "websocket":
+      return {
+        expected: optionalText(draft.wsExpected),
+        // Sent as typed: a frame's spaces may matter to the server.
+        message: draft.wsMessage === "" ? undefined : draft.wsMessage,
+        type: "websocket",
+        url: refusals.required("config.url", draft.wsUrl),
+      };
     case "tcp":
       return {
         host: refusals.required("config.host", draft.host),
@@ -1000,6 +1024,10 @@ function refusalOf(
     type === "mongodb"
   ) {
     return [path, { id: "monitor_error_command_mongodb" }];
+  }
+  // One message for every refusal of the address: a scheme that is not ws or wss, a user name or a password, a fragment.
+  if (path === "config.url" && type === "websocket") {
+    return [path, { id: "monitor_error_websocket_url" }];
   }
   if (segments[0] === "locations") {
     return ["locations", { id: "monitor_error_locations_none" }];
@@ -1227,6 +1255,9 @@ const textFields = [
   "token",
   "url",
   "user",
+  "wsExpected",
+  "wsMessage",
+  "wsUrl",
 ] as const;
 
 /** The text fields an assertion row has, across its kinds. */

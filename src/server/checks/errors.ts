@@ -153,7 +153,7 @@ export function codeOf(error: unknown): string | undefined {
 }
 
 /** The HTTP status an error carries, when it is one. */
-function statusOf(error: unknown): number | undefined {
+export function statusOf(error: unknown): number | undefined {
   if (typeof error === "object" && error !== null && "status" in error) {
     const { status } = error;
     return typeof status === "number" &&

@@ -551,7 +551,8 @@ async function readOriginal(
  * secret the form left out is read from the monitor it edits. It also
  * answers what the check's I/O saw that a row never keeps: the address a
  * TCP check connected to, the records a DNS check's resolver answered, the
- * value a database check's query answered.
+ * value a database check's query answered, the first message a WebSocket
+ * server sent.
  */
 export async function testMonitor(
   storage: MonitorStorage,
@@ -593,6 +594,11 @@ export async function testMonitor(
   } = {};
   const watched: LiveIo = {
     ...io,
+    askWebSocket: async (ask) => {
+      const reply = await io.askWebSocket(ask);
+      seen.answer = reply?.slice(0, observedMaxLength);
+      return reply;
+    },
     connect: async (target) => {
       seen.address = await io.connect(target);
       return seen.address;

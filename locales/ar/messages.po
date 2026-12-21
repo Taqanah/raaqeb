@@ -1295,6 +1295,10 @@ msgid "monitor_type_http"
 msgstr "HTTP"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_websocket"
+msgstr "WebSocket"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_tcp"
 msgstr "TCP"
 
@@ -1527,6 +1531,10 @@ msgid "monitor_error_url_credentials"
 msgstr "ضع اسم المستخدم وكلمة المرور في قسم الاستيثاق، لا في العنوان."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_websocket_url"
+msgstr "أدخل عنوانًا كاملًا يبدأ بـ ws أو wss، بلا اسم مستخدم ولا كلمة مرور ولا جزء بعد #."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_connection_url_postgres"
 msgstr "أدخل رابطًا كاملًا يبدأ بـ postgres أو postgresql ويسمّي المضيف، ولا يسمّي مقبسًا ولا ملف شهادة ولا مضيفًا أو منفذًا آخر."
 
@@ -1665,6 +1673,18 @@ msgstr "الطريقة"
 #. js-lingui-explicit-id
 msgid "monitor_field_url"
 msgstr "عنوان الرابط"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_websocket_message"
+msgstr "الرسالة المرسلة"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_websocket_message_hint"
+msgstr "اختيارية. بعد إرسالها ينتظر الفحص أول رسالة من الخادوم."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_websocket_expected_hint"
+msgstr "اختيارية. يجب أن تتضمن أول رسالة يرسلها الخادوم هذا النص."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_database_type"

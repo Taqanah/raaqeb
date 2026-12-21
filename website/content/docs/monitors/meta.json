@@ -2,6 +2,7 @@
   "title": "المراقبات",
   "pages": [
     "http",
+    "websocket",
     "tcp",
     "dns",
     "database",

@@ -1425,6 +1425,29 @@ describe("what test now shows of a DNS or TCP check", () => {
     expect(result.ok && result.test.records).toBe(undefined);
   });
 
+  test("a WebSocket check shows the first message the server sent, cut as an observed value is", async () => {
+    const store = await storage();
+    const result = await testMonitor(
+      store,
+      key,
+      {
+        ...liveIo(),
+        askWebSocket: () => Promise.resolve(`pong ${"x".repeat(300)}`),
+      },
+      {
+        ...site,
+        config: {
+          expected: "pong",
+          type: "websocket",
+          url: "wss://live.example.test/socket",
+        },
+      },
+      undefined
+    );
+    expect(result.ok && result.test.result).toBe("up");
+    expect(result.ok && result.test.answer).toBe(`pong ${"x".repeat(195)}`);
+  });
+
   test("a query or a connection that failed shows no records and no address", async () => {
     const store = await storage();
     const refused = Object.assign(new Error("Failed to connect"), {

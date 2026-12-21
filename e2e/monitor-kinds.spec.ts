@@ -85,6 +85,15 @@ interface Kind {
 
 const kinds: readonly Kind[] = [
   {
+    fields: {
+      wsExpected: "pong",
+      wsMessage: "ping",
+      wsUrl: "ws://127.0.0.1:1/socket",
+    },
+    target: "ws://127.0.0.1:1/socket",
+    type: "websocket",
+  },
+  {
     fields: { host: "127.0.0.1", port: "9" },
     target: "127.0.0.1:9",
     type: "tcp",

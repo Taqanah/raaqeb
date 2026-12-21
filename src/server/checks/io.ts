@@ -1,5 +1,5 @@
 /**
- * The live I/O the checks borrow: Bun's `fetch`, a TCP
+ * The live I/O the checks borrow: Bun's `fetch` and `WebSocket`, a TCP
  * connection and a TLS handshake over `Bun.connect`, DNS record queries over
  * a `node:dns` resolver, one query to a database (database-io.ts), one
  * request to a Docker daemon (docker-io.ts), the clock and a sleep. The scheduler builds one bundle and hands it to every
@@ -27,9 +27,11 @@ import {
   registrationReadTimeoutMs,
 } from "./registration.ts";
 import type { Connect, ConnectTarget } from "./tcp.ts";
+import type { AskWebSocket, WebSocketAsk } from "./websocket.ts";
 
 /** Everything a check type may borrow. */
 export interface LiveIo extends CheckIo {
+  readonly askWebSocket: AskWebSocket;
   readonly connect: Connect;
   readonly queryDatabase: QueryDatabase;
   readonly readTls: ReadTls;
@@ -184,6 +186,78 @@ export function readPeerCertificate(
   });
 }
 
+/** How Bun 1.5 words a handshake the server answered with HTTP and no upgrade; the status is nowhere else on the error. */
+const refusedHandshake = /Expected 101 status code: (\d{3})$/;
+
+/** At most this much of a message is read as text: enough for any expected value, whatever the server sends. */
+const messageReadLength = 65_536;
+
+/** A message as text: a text frame as it is, a binary one as UTF-8. */
+function textOfMessage(data: unknown): string {
+  const text =
+    data instanceof ArrayBuffer
+      ? new TextDecoder().decode(
+          new Uint8Array(data, 0, Math.min(data.byteLength, messageReadLength))
+        )
+      : String(data);
+  return text.slice(0, messageReadLength);
+}
+
+/** Opens a WebSocket, sends the message when there is one and answers the first message the server sends, or nothing once open when the check waits for none; rejects on a connection error, a refused handshake (with its `status`), a close before the answer, or the timeout. */
+export function askWebSocket(
+  ask: WebSocketAsk,
+  Socket: typeof WebSocket = WebSocket
+): Promise<string | undefined> {
+  return withinTimeout<string | undefined>(
+    ask.timeoutMs,
+    ({ reject, resolve }) => {
+      const socket = new Socket(ask.url);
+      socket.binaryType = "arraybuffer";
+      const closing = (settled: boolean) => {
+        if (settled) {
+          socket.close();
+        }
+      };
+      socket.addEventListener("open", () => {
+        if (ask.message !== undefined) {
+          socket.send(ask.message);
+        }
+        if (!ask.awaitReply) {
+          closing(resolve(undefined));
+        }
+      });
+      socket.addEventListener("message", (event) => {
+        closing(resolve(textOfMessage(event.data)));
+      });
+      socket.addEventListener("error", (event) => {
+        const error: unknown =
+          event instanceof ErrorEvent ? event.error : undefined;
+        if (!(error instanceof Error)) {
+          reject(closedError());
+          return;
+        }
+        const status = refusedHandshake.exec(error.message)?.[1];
+        reject(
+          status === undefined
+            ? error
+            : Object.assign(error, { status: Number(status) })
+        );
+      });
+      socket.addEventListener("close", (event) => {
+        reject(
+          Object.assign(
+            new Error(
+              `the server closed the connection (${event.code}) before its first message`
+            ),
+            { code: "ConnectionClosed" }
+          )
+        );
+      });
+      return Promise.resolve({ end: () => socket.close() });
+    }
+  );
+}
+
 /** A WHOIS reply past this many bytes is no answer; a registry's runs to a few kilobytes. */
 export const whoisReplyBytes = 65_536;
 
@@ -281,6 +355,7 @@ export function liveIo(): LiveIo {
   return {
     // The OAuth 2.0 tokens of the monitors this process checks, kept between their checks.
     tokens: createTokenCache(),
+    askWebSocket,
     connect: (target) => openConnection(target, Bun.connect),
     fetch,
     now: Date.now,

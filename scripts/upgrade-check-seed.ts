@@ -188,6 +188,15 @@ const moreMonitors: readonly {
   readonly url?: string;
 }[] = [
   {
+    config: {
+      expected: "pong",
+      message: "ping",
+      type: "websocket",
+      url: "wss://live.example.test/socket",
+    },
+    name: "Live updates",
+  },
+  {
     config: { host: "db.example.test", port: 5432, type: "tcp" },
     name: "Database port",
   },

@@ -1295,6 +1295,10 @@ msgid "monitor_type_http"
 msgstr "HTTP"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_websocket"
+msgstr "WebSocket"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_tcp"
 msgstr "TCP"
 
@@ -1527,6 +1531,10 @@ msgid "monitor_error_url_credentials"
 msgstr "Put the user name and password under authentication, not in the address."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_websocket_url"
+msgstr "Enter a full address starting with ws or wss, with no user name, password or # part."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_connection_url_postgres"
 msgstr "Enter a full URL starting with postgres or postgresql that names the host, and names no socket, certificate file, or other host or port."
 
@@ -1665,6 +1673,18 @@ msgstr "Method"
 #. js-lingui-explicit-id
 msgid "monitor_field_url"
 msgstr "URL"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_websocket_message"
+msgstr "Message to send"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_websocket_message_hint"
+msgstr "Optional. Once sent, the check waits for the server's first message."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_websocket_expected_hint"
+msgstr "Optional. The first message the server sends must contain this text."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_database_type"

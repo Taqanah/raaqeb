@@ -32,6 +32,7 @@ export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   redis: "monitor_type_redis",
   mongodb: "monitor_type_mongodb",
   tcp: "monitor_type_tcp",
+  websocket: "monitor_type_websocket",
 };
 
 /** A check's response time in the locale's millisecond unit; under 1 ms reads "< 1 ms", never 0. */

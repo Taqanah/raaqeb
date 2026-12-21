@@ -453,8 +453,8 @@ function BasicsSection({
           ),
           value: choice,
         }))}
-        // Six options cannot share one row on a phone: two rows of three, one radio group still.
-        className="grid grid-cols-3 sm:flex"
+        // More options than one row holds: rows of three on a phone and of four beside the test panel, one radio group still.
+        className="grid grid-cols-3 sm:grid-cols-4"
         label={t("monitor_field_check_type")}
         name="type"
         onChoice={onChoice}
@@ -556,6 +556,35 @@ function Target({
           onChoice={onChoice}
           onField={onField}
         />
+      );
+    case "websocket":
+      return (
+        <>
+          <TextField
+            {...common}
+            label={t("monitor_field_url")}
+            name="wsUrl"
+            path="config.url"
+            placeholder="wss://example.com/socket"
+            value={draft.wsUrl}
+          />
+          <TextField
+            {...common}
+            hint={t("monitor_field_websocket_message_hint")}
+            label={t("monitor_field_websocket_message")}
+            name="wsMessage"
+            path="config.message"
+            value={draft.wsMessage}
+          />
+          <TextField
+            {...common}
+            hint={t("monitor_field_websocket_expected_hint")}
+            label={t("monitor_field_expected")}
+            name="wsExpected"
+            path="config.expected"
+            value={draft.wsExpected}
+          />
+        </>
       );
     case "tcp":
       return (

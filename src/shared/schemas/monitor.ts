@@ -34,6 +34,7 @@ import {
 
 export const checkTypes = [
   "http",
+  "websocket",
   "tcp",
   "dns",
   "postgres",
@@ -240,6 +241,28 @@ export const httpConfigSchema = z.object({
     }),
 });
 export type HttpConfig = z.infer<typeof httpConfigSchema>;
+
+const websocketProtocol = /^wss?$/;
+/** Room for a subscribe or a sign-in frame. */
+export const websocketMessageMaxLength = 4096;
+
+/** A WebSocket monitor's config: the address, the text message the check sends once the connection is open, and the text the first message the server sends must contain. With neither, an open connection is up. */
+export const websocketConfigSchema = z.object({
+  expected: z.string().trim().min(1).max(observedMaxLength).optional(),
+  message: z.string().min(1).max(websocketMessageMaxLength).optional(),
+  type: z.literal("websocket"),
+  // A user name or a password in the address would be a credential stored in clear.
+  url: z
+    .url({ protocol: websocketProtocol })
+    .refine((url) => !(URL.canParse(url) && hasCredentials(new URL(url))), {
+      message: "a URL with a user name or a password is refused",
+    })
+    // A WebSocket address carries no fragment: the platform's client throws on one, even an empty one.
+    .refine((url) => !url.includes("#"), {
+      message: "a WebSocket address with a fragment is refused",
+    }),
+});
+export type WebSocketConfig = z.infer<typeof websocketConfigSchema>;
 
 const ipv4 = z.ipv4();
 const ipv6 = z.ipv6();
@@ -499,6 +522,7 @@ export type DockerConfig = z.infer<typeof dockerConfigSchema>;
 
 export const monitorConfigSchema = z.discriminatedUnion("type", [
   httpConfigSchema,
+  websocketConfigSchema,
   tcpConfigSchema,
   dnsConfigSchema,
   postgresConfigSchema,
@@ -527,6 +551,7 @@ export const locationsMax = probesMax + 1;
 /** The check types a probe runs: not Docker, whose daemon is the install's host, and not heartbeat, which the install receives. */
 export const probeCheckTypes = [
   "http",
+  "websocket",
   "tcp",
   "dns",
   "postgres",

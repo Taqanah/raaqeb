@@ -1,0 +1,62 @@
+---
+title: WebSocket
+description: Watch that a server accepts WebSocket connections with a WebSocket monitor, send it a message, check its first message, and read the reasons a failed check reports.
+---
+
+A WebSocket monitor opens a WebSocket connection to an address. It can send one text message and check the first message the server sends. Use it for live-update endpoints, chat and streaming APIs, and any service an [HTTP monitor](/en/docs/monitors/http) reports as up while its socket is not.
+
+## Add a WebSocket monitor
+
+Select **Add monitor** and choose **WebSocket** as the **Check type**. The fields every check type shares are on [Monitors](/en/docs/monitors).
+
+| Field | What it means | Default and limits |
+|---|---|---|
+| **URL** | The address to connect to. | Required. Starts with `ws://` or `wss://`, with no user name, password or `#` fragment. |
+| **Message to send** | A text message sent once the connection is open, as typed. | Optional, up to 4096 characters. |
+| **Expected value** | Text the first message the server sends must contain. | Optional, up to 200 characters. |
+
+What a check waits for depends on the two optional fields:
+
+- With both empty, the check passes as soon as the connection opens.
+- With a message, the check sends it and waits for the server's first message. Any message passes.
+- With an expected value, the check waits for the server's first message, sent on its own or in answer to yours, and passes when that message contains the value. Case matters. A binary message is read as UTF-8 text.
+
+Only the first message is judged. A server that greets before it answers is judged by its greeting.
+
+Raaqeb reads the first 65,536 characters of that message, but the whole message is in memory before it does. A message past 128 MB is refused, and the check is down with "Unknown error" and the text "Message too big"; anything smaller is read whole. A first message of 8 MB costs the process about 30 MB while it is read, and one of 64 MB about 190 MB, which a small install does not have. Point the monitor at an endpoint whose first message is small.
+
+The message is stored with the monitor's other settings, not encrypted: do not put a secret in it. A `wss://` address must present a certificate a well-known authority signed. A probe can check a WebSocket monitor.
+
+**Test now** shows the first message the server sent, cut to 200 characters.
+
+## Up, degraded and down
+
+The response time is the time to an open connection, or to the server's first message when the check waits for one, capped by the timeout.
+
+- **Up**: the connection opened, and the first message arrived and contained the expected value where the check waits for one.
+- **Degraded**: as up, slower than the degraded threshold.
+- **Down**: the connection did not open, no message arrived in time, or the first message did not contain the expected value, on the last attempt.
+
+The reasons a failed check reports:
+
+| Reason | What happened |
+|---|---|
+| Timed out | The connection did not open, or the server sent no message, within the timeout. |
+| DNS lookup failed | The host name did not resolve. |
+| Connection refused | Nothing listens at the host and port. Shows both. |
+| Connection failed | The connection was reset, the server closed it before its first message, or a `wss://` address answered without TLS. The code is kept. |
+| Unexpected status code | The server answered the handshake with an HTTP status other than `101`, such as `401` or `404`. Shows the status. |
+| An assertion failed | The first message did not contain the expected value. Shows the expected value and the first 200 characters of the message. |
+| Certificate expired | The certificate of a `wss://` address is past its end date. |
+| Certificate invalid | The certificate of a `wss://` address is self-signed, for another name, or from an authority Raaqeb does not trust. The code is kept. |
+| Unknown error | Anything else. The raw error text is kept beside it. |
+
+## Example
+
+To watch a GraphQL subscriptions endpoint, set **URL** to `wss://api.example.com/graphql`, **Message to send** to `{"type":"connection_init"}` and **Expected value** to `connection_ack`. The check is up while the server acknowledges the message. When the server accepts the connection and its handlers are stuck, it reports "Timed out"; when a deploy leaves the route behind a sign-in page, it reports "Unexpected status code" with the status.
+
+## Related pages
+
+- [Monitors](/en/docs/monitors): the schedule, retries, events and retention.
+- [HTTP](/en/docs/monitors/http): requests and success rules for the same host.
+- [TCP](/en/docs/monitors/tcp): a port that speaks neither.

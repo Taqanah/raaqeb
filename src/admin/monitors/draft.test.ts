@@ -379,6 +379,43 @@ describe("a Docker monitor's fields", () => {
     });
   });
 
+  test("a WebSocket monitor posts its address, the message as typed and the expected value, and leaves both out when empty", () => {
+    const full = inputOf(
+      typed({
+        type: "websocket",
+        wsExpected: " pong ",
+        wsMessage: ' {"op":"ping"} ',
+        wsUrl: "wss://live.example.test/socket",
+      })
+    );
+    expect(postedOf(full).config).toEqual({
+      expected: "pong",
+      message: ' {"op":"ping"} ',
+      type: "websocket",
+      url: "wss://live.example.test/socket",
+    });
+    const bare = inputOf(
+      typed({ type: "websocket", wsUrl: "ws://live.example.test/" })
+    );
+    expect(postedOf(bare).config).toEqual({
+      type: "websocket",
+      url: "ws://live.example.test/",
+    });
+  });
+
+  test("a WebSocket address that is not ws or wss, or carries a password, names the rule, and an empty one is required", () => {
+    for (const wsUrl of [
+      "https://live.example.test/",
+      "wss://user:secret@live.example.test/",
+      "wss://live.example.test/socket#live",
+    ]) {
+      const errors = errorsOf(typed({ type: "websocket", wsUrl }));
+      expect(errors["config.url"]?.id).toBe("monitor_error_websocket_url");
+    }
+    const blank = errorsOf(typed({ type: "websocket" }));
+    expect(blank["config.url"]?.id).toBe("monitor_error_required");
+  });
+
   test("a container left empty is required, and one Docker would refuse names the rule", () => {
     const empty = errorsOf(typed({ type: "docker" }));
     expect(empty["config.container"]?.id).toBe("monitor_error_required");
