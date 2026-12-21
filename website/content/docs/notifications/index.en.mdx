@@ -28,6 +28,7 @@ A notification channel is a destination your install owns, such as a Slack incom
 | [Microsoft Teams](/en/docs/notifications/teams) | Posts an Adaptive Card to a Teams channel or chat through a workflow's webhook. |
 | [Google Chat](/en/docs/notifications/googlechat) | Posts a card to a Google Chat space through an incoming webhook. |
 | [Mattermost, Rocket.Chat, Zulip, Matrix, Webex](/en/docs/notifications/team-chats) | Posts to one channel, topic, room or space. |
+| [GitHub, GitLab, Gitea issues](/en/docs/notifications/issues) | Opens an issue in a repository and closes it when the monitor recovers. |
 
 Every channel form has these fields, then the fields of its type:
 
@@ -174,7 +175,7 @@ Certificates are always verified. There is no option to skip verification.
 
 ## How secrets are stored
 
-Fields that hold a credential are secret: the webhook URL and signing secret, the SMTP password, the team chats' webhook URLs and access tokens, the Telegram bot token, the phone apps' and Twilio's tokens and keys, the ntfy topic, and the keys, tokens and URLs of the on-call and monitoring tools. Raaqeb seals them together with the install key (AES-256-GCM) before they reach the database. Every other field is stored as typed.
+Fields that hold a credential are secret: the webhook URL and signing secret, the SMTP password, the team chats' webhook URLs and access tokens, the Telegram bot token, the phone apps' and Twilio's tokens and keys, the ntfy topic, the keys, tokens and URLs of the on-call and monitoring tools, and the issue trackers' access tokens. Raaqeb seals them together with the install key (AES-256-GCM) before they reach the database. Every other field is stored as typed.
 
 - A typed secret is write-only. After you save, its field is empty and reads **Stored. Leave it empty to keep it.** Type a new value to replace it.
 - An optional secret, such as the ntfy access token, cannot be emptied from the form once stored. Delete the channel and add it again to clear it.

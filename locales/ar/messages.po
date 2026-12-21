@@ -2995,6 +2995,38 @@ msgid "channel_type_webex_lead"
 msgstr "إلى مساحة عبر بوت."
 
 #. js-lingui-explicit-id
+msgid "channel_type_github"
+msgstr "مشكلات GitHub"
+
+#. js-lingui-explicit-id
+msgid "channel_type_github_lead"
+msgstr "مشكلة تُفتح عند التعطّل وتُغلق عند التعافي."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlabissues"
+msgstr "مشكلات GitLab"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlabissues_lead"
+msgstr "مشكلة تُفتح عند التعطّل وتُغلق عند التعافي."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitea"
+msgstr "مشكلات Gitea"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitea_lead"
+msgstr "مشكلة تُفتح عند التعطّل وتُغلق عند التعافي."
+
+#. js-lingui-explicit-id
+msgid "channel_field_repository"
+msgstr "المستودع"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_repository"
+msgstr "اكتب عنوان صفحة المستودع، مثل ⁦https://github.com/team/web⁩."
+
+#. js-lingui-explicit-id
 msgid "channel_field_zulip_url_hint"
 msgstr "رابط التكامل من النوع Slack-compatible webhook."
 

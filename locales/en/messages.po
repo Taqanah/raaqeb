@@ -2995,6 +2995,38 @@ msgid "channel_type_webex_lead"
 msgstr "To a space through a bot."
 
 #. js-lingui-explicit-id
+msgid "channel_type_github"
+msgstr "GitHub issues"
+
+#. js-lingui-explicit-id
+msgid "channel_type_github_lead"
+msgstr "An issue opened on down and closed on recovery."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlabissues"
+msgstr "GitLab issues"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlabissues_lead"
+msgstr "An issue opened on down and closed on recovery."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitea"
+msgstr "Gitea issues"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitea_lead"
+msgstr "An issue opened on down and closed on recovery."
+
+#. js-lingui-explicit-id
+msgid "channel_field_repository"
+msgstr "Repository"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_repository"
+msgstr "Enter the repository's page, such as https://github.com/team/web."
+
+#. js-lingui-explicit-id
 msgid "channel_field_zulip_url_hint"
 msgstr "The integration URL of a Slack-compatible webhook."
 

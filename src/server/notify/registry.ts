@@ -15,6 +15,7 @@ import {
 import { discordChannel } from "./discord.ts";
 import { emailChannel } from "./email.ts";
 import { googlechatChannel } from "./googlechat.ts";
+import { giteaChannel, githubChannel, gitlabissuesChannel } from "./issues.ts";
 import { ntfyChannel } from "./ntfy.ts";
 import {
   datadogChannel,
@@ -40,7 +41,10 @@ export const notificationChannels: Readonly<
   datadog: datadogChannel,
   discord: discordChannel,
   email: emailChannel,
+  gitea: giteaChannel,
+  github: githubChannel,
   gitlab: gitlabChannel,
+  gitlabissues: gitlabissuesChannel,
   googlechat: googlechatChannel,
   gotify: gotifyChannel,
   ilert: ilertChannel,

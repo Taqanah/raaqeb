@@ -117,6 +117,7 @@ describe("the webhook's send", () => {
 
   test("a failed post fails the send", async () => {
     const transport: Transport = {
+      json: () => Promise.reject(new Error("the webhook asks for no answer")),
       now: () => 0,
       post: () => Promise.reject(new Error("refused")),
       smtp: () => Promise.reject(new Error("the webhook sends no email")),

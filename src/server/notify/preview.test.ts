@@ -59,8 +59,18 @@ async function samples(
   );
 }
 
+const sampleId = "00000000-0000-7000-8000-000000000000";
+/** The keys of the alerts a sample resolves, as an issue's body carries them. */
+const keys = [
+  `${sampleId}:down`,
+  `${sampleId}:degraded`,
+  `probe:${sampleId}:silent`,
+]
+  .map((key) => `<!-- raaqeb:${key} -->`)
+  .join("");
+
 /** A transport that keeps every POST and every mail a send makes. */
-function recording(): {
+function recording(resolves: boolean): {
   readonly mails: MailMessage[];
   readonly posts: { body: string; url: string }[];
   readonly transport: Transport;
@@ -72,6 +82,16 @@ function recording(): {
     posts,
     transport: {
       ...transport,
+      // An issue tracker with every alert's issue open once it is resolved, and none before.
+      json: (url, request) => {
+        if (request.body !== undefined) {
+          posts.push({ body: request.body, headers: request.headers, url });
+        }
+        const issues = resolves
+          ? [{ body: keys, description: keys, iid: 1, number: 1 }]
+          : [];
+        return Promise.resolve(url.endsWith("/user") ? {} : issues);
+      },
       smtp: (_server, message) => {
         mails.push(message);
         return Promise.resolve();
@@ -91,7 +111,10 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
     security: "starttls",
     to: "ops@example.com",
   },
+  gitea: { repository: "https://gitea.example.com/o/r", token: "t" },
+  github: { repository: "https://github.com/o/r", token: "t" },
   gitlab: { authorizationKey: "k", url: "https://gitlab.example.com/x" },
+  gitlabissues: { repository: "https://gitlab.example.com/o/r", token: "t" },
   googlechat: {
     url: "https://chat.googleapis.example.com/v1/spaces/S/messages?key=k&token=t",
   },
@@ -121,7 +144,10 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
 /** The types that show a title, a text and links in a form of their own, each somewhere in the body. */
 const ownForms = new Set<ChannelType>([
   "datadog",
+  "gitea",
+  "github",
   "gitlab",
+  "gitlabissues",
   "gotify",
   "ilert",
   "incidentio",
@@ -169,7 +195,11 @@ async function carried(
   notification: NotificationPayload,
   context: PreviewContext
 ): Promise<Carried> {
-  const { mails, posts, transport } = recording();
+  const { mails, posts, transport } = recording(
+    notification.type === "monitor.recovered" ||
+      notification.type === "monitor.degraded_ended" ||
+      notification.type === "probe.reporting"
+  );
   await notificationChannels[type].send(
     values[type],
     { id: "n1", locale: context.locale, notification, time: context.time },

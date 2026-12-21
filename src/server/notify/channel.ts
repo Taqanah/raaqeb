@@ -34,6 +34,9 @@ export const sendTimeoutMs = 10_000;
 /** The most of a refused answer's body the base reads; the recorded error keeps its start. */
 export const refusedBodyBytes = 1024;
 
+/** The most of a JSON answer the base reads: a page of a hundred issues is well under it. */
+export const answerBytes = 2 * 1024 * 1024;
+
 /** The headers of a channel's JSON POST. */
 export const jsonHeaders: Readonly<Record<string, string>> = {
   "content-type": "application/json",
@@ -79,6 +82,15 @@ export interface MailMessage {
 
 /** What a channel sends with: a POST or an SMTP message the base times, and the clock. */
 export interface Transport {
+  /** A request whose 2xx answer is read as JSON, for a tool that must be asked before it is told. Refused as a POST is, and so is an answer past `answerBytes`. */
+  readonly json: (
+    url: string,
+    request: {
+      readonly body?: string;
+      readonly headers: Readonly<Record<string, string>>;
+      readonly method: "GET" | "PATCH" | "POST" | "PUT";
+    }
+  ) => Promise<unknown>;
   readonly now: () => number;
   /** Resolves on a 2xx answer; rejects on anything else, which the base turns into a failed attempt. Redirects are not followed, so a signed body never lands elsewhere. */
   readonly post: (
@@ -148,9 +160,10 @@ export class StatusError extends Error {
   }
 }
 
-/** The start of an answer's body as text, read no further than `refusedBodyBytes`. */
+/** The start of an answer's body as text, read no further than `max` bytes. */
 async function startOf(
-  body: ReadableStream<Uint8Array> | null
+  body: ReadableStream<Uint8Array> | null,
+  max = refusedBodyBytes
 ): Promise<BodyStart> {
   if (!body) {
     return { cut: false, text: "" };
@@ -162,7 +175,7 @@ async function startOf(
   for await (const chunk of body) {
     chunks.push(chunk);
     size += chunk.length;
-    if (size >= refusedBodyBytes) {
+    if (size >= max) {
       cut = true;
       break;
     }
@@ -200,33 +213,53 @@ export async function attempt(
   send: (transport: Transport) => Promise<void>
 ): Promise<SendOutcome> {
   let target = { host: "", port: 0, proxied: false, timeoutMs: sendTimeoutMs };
+  const exchange = async (
+    url: string,
+    request: {
+      readonly address?: string;
+      readonly body?: string;
+      readonly headers: Readonly<Record<string, string>>;
+      readonly method?: string;
+    }
+  ): Promise<Response> => {
+    const pin = pinnedTo(url, request.address);
+    target = {
+      ...targetOf(url),
+      // The platform's fetch reads the proxy environment for the address it is handed, the pinned one.
+      proxied: proxyFor(new URL(pin.url), undefined, process.env) !== undefined,
+      timeoutMs: sendTimeoutMs,
+    };
+    const response = await io.fetch(pin.url, {
+      body: request.body,
+      headers: { ...request.headers, ...pin.headers },
+      method: request.method ?? "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(sendTimeoutMs),
+      ...(pin.serverName === undefined
+        ? {}
+        : { tls: { serverName: pin.serverName } }),
+    });
+    if (!response.ok) {
+      // A refusal's body often says why: Slack's invalid_token, Telegram's description.
+      throw new StatusError(response.status, await startOf(response.body));
+    }
+    return response;
+  };
   const transport: Transport = {
+    json: async (url, request) => {
+      const { cut, text } = await startOf(
+        (await exchange(url, request)).body,
+        answerBytes
+      );
+      if (cut) {
+        throw new Error("the answer is too long to read");
+      }
+      return JSON.parse(text);
+    },
     now: io.now,
     post: async (url, request) => {
-      const pin = pinnedTo(url, request.address);
-      target = {
-        ...targetOf(url),
-        // The platform's fetch reads the proxy environment for the address it is handed, the pinned one.
-        proxied:
-          proxyFor(new URL(pin.url), undefined, process.env) !== undefined,
-        timeoutMs: sendTimeoutMs,
-      };
-      const response = await io.fetch(pin.url, {
-        body: request.body,
-        headers: { ...request.headers, ...pin.headers },
-        method: request.method ?? "POST",
-        redirect: "manual",
-        signal: AbortSignal.timeout(sendTimeoutMs),
-        ...(pin.serverName === undefined
-          ? {}
-          : { tls: { serverName: pin.serverName } }),
-      });
-      if (!response.ok) {
-        // A refusal's body often says why: Slack's invalid_token, Telegram's description.
-        throw new StatusError(response.status, await startOf(response.body));
-      }
       // Nothing in a success is kept, so its body is not read.
-      await response.body?.cancel();
+      await (await exchange(url, request)).body?.cancel();
     },
     smtp: (server, message) => {
       target = {
