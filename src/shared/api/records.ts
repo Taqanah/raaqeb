@@ -31,6 +31,7 @@ import {
   notificationPayloadSchema,
   notificationStatuses,
 } from "@/shared/schemas/notification.ts";
+import { uptimeFigureSchema } from "@/shared/schemas/overview.ts";
 import {
   pageCustomizationSchema,
   pageImageKindSchema,
@@ -40,6 +41,7 @@ import {
   reasonNameSchema,
   reasonParamsSchema,
 } from "@/shared/schemas/reason.ts";
+import { reportDateSchema } from "@/shared/schemas/report.ts";
 import {
   handSetLevelSchema,
   statusLevelSchema,
@@ -456,6 +458,75 @@ export const pageQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
+
+/** Which outages a list asks for; every part given narrows it. */
+export const outageFilterSchema = z.object({
+  from: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      "Only outages still open or ended after it, in Unix milliseconds."
+    ),
+  monitorId: z.string().min(1).optional().describe("Only this monitor's."),
+  state: z
+    .enum(["open", "ended"])
+    .optional()
+    .describe("Only the ones still open, or only the ones that ended."),
+  to: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("Only outages that started before it, in Unix milliseconds."),
+});
+export const outageQuerySchema = outageFilterSchema.extend(
+  pageQuerySchema.shape
+);
+export type OutageQuery = z.infer<typeof outageQuerySchema>;
+
+/** One outage of one monitor. */
+export const outageRecordSchema = z.object({
+  acknowledgedAt: time("When it was acknowledged").optional(),
+  endedAt: time(
+    "When it ended: the first recovered check, or a pause of the monitor; absent while it is open"
+  ).optional(),
+  monitorId: z.string().describe("The monitor that was down."),
+  monitorName: z.string().describe("The monitor's name now."),
+  reason: reasonNameSchema.describe("Why the check that opened it failed."),
+  startedAt: time("When the first failed check found it down"),
+});
+export type OutageRecord = z.infer<typeof outageRecordSchema>;
+
+/** An acknowledged outage. */
+export const outageAcknowledgedSchema = z.object({
+  acknowledgedAt: time("When it was acknowledged"),
+});
+
+/** The UTC days an uptime is read over, both inclusive. */
+export const uptimeQuerySchema = z.object({
+  from: reportDateSchema.describe("The first UTC day, `yyyy-mm-dd`."),
+  to: reportDateSchema.describe(
+    "The last UTC day, `yyyy-mm-dd`, inclusive; at most a year after the first."
+  ),
+});
+
+const span = (what: string) => z.int().describe(`${what}, in milliseconds.`);
+
+/** A monitor's uptime over a range of UTC days, as its report shows it. */
+export const uptimeRecordSchema = z.object({
+  downtimeMs: span("How long it was down, maintenance left out"),
+  from: z.string().describe("The first UTC day."),
+  maintenanceMs: span("How long maintenance windows covered it"),
+  noDataMs: span("The rest of the range: paused, or no checks ran"),
+  observedMs: span("How long checks observed it"),
+  outages: z.int().describe("How many outages ran in the range."),
+  to: z.string().describe("The last UTC day; today when the range passed it."),
+  uptime: uptimeFigureSchema
+    .optional()
+    .describe("The uptime over the observed time; absent with none."),
+});
 
 /** One page of a list. */
 export function pageOf(item: z.ZodType) {

@@ -14,6 +14,7 @@ import { z } from "zod";
 import type { Permission } from "@/shared/domain/roles.ts";
 import { channelInputSchema } from "@/shared/schemas/channel.ts";
 import { componentInputSchema } from "@/shared/schemas/component.ts";
+import { acknowledgeSchema } from "@/shared/schemas/detail.ts";
 import {
   incidentCreateSchema,
   incidentFieldsSchema,
@@ -50,10 +51,15 @@ import {
   monitorRecordSchema,
   monitorTestRecordSchema,
   notificationRecordSchema,
+  outageAcknowledgedSchema,
+  outageFilterSchema,
+  outageRecordSchema,
   probeRecordSchema,
   statusPageDetailSchema,
   statusPageItemSchema,
   statusPageRecordSchema,
+  uptimeQuerySchema,
+  uptimeRecordSchema,
 } from "./records.ts";
 
 /** Where the management API answers; every path below starts with it. */
@@ -74,6 +80,8 @@ export const managementTags = {
     "The checks Raaqeb runs: create, change, pause, resume, delete, test a draft, and ask for a check now.",
   Locations:
     "The places a monitor can be checked from besides the install: each probe's id, which goes in a monitor's `locations`, and its state. Probes are made in the admin area, with their tokens.",
+  Outages:
+    "When a monitor was down, from its first failed check to its first recovered one, and the uptime that leaves.",
   "Page management":
     "Status pages: their address, language, customization and the components they show.",
 } as const;
@@ -96,6 +104,8 @@ export interface ManagementOperation {
   readonly path: string;
   /** What the matching server function's middleware names (shared/domain/roles.ts); an API key also needs its role to allow it. */
   readonly permission: Permission;
+  /** What the query string takes beside a list's page. */
+  readonly query?: z.ZodObject;
   /** The refusals beside the shared ones, each answered 409 with its reason. */
   readonly refusals?: readonly string[];
   readonly status: 200 | 201 | 202 | 204;
@@ -107,6 +117,9 @@ export interface ManagementOperation {
 export const groupMonitorsSchema = z.object({
   monitorIds: z.array(z.string().min(1)).min(1).max(1000),
 });
+
+/** The outage to acknowledge, by its start. */
+export const outageStartSchema = acknowledgeSchema.pick({ startedAt: true });
 
 /** An update's text fix: its time, stage and statuses stay. */
 export const updateFixBodySchema = updateFixSchema.pick({ message: true });
@@ -246,6 +259,45 @@ export const managementOperations = {
     status: 202,
     summary: "Check a monitor now",
     tag: "Monitors",
+  },
+  listOutages: {
+    answer: outageRecordSchema,
+    description:
+      "Every monitor's outages, newest first; `state=open` is what is down now. The interval of `from` and `to` keeps each outage that ran at any moment of it.",
+    list: true,
+    method: "get",
+    path: "/api/v1/outages",
+    permission: "read",
+    query: outageFilterSchema,
+    status: 200,
+    summary: "List outages",
+    tag: "Outages",
+  },
+  acknowledgeOutage: {
+    answer: outageAcknowledgedSchema,
+    body: outageStartSchema,
+    description:
+      "Marks the monitor's open outage as known, which stops its reminders and nothing else; it cannot be undone. The body names the outage by its start, as the list answers it, so one that opened since is never the one acknowledged.",
+    example: { startedAt: 1_790_362_140_000 },
+    method: "post",
+    path: "/api/v1/monitors/{monitorId}/acknowledge",
+    permission: "acknowledge",
+    refusals: ["no_outage", "acknowledged"],
+    status: 200,
+    summary: "Acknowledge an outage",
+    tag: "Outages",
+  },
+  readUptime: {
+    answer: uptimeRecordSchema,
+    description:
+      "The monitor's uptime over a range of UTC days, with the times it comes from, as its report in the admin area shows them.",
+    method: "get",
+    path: "/api/v1/monitors/{monitorId}/uptime",
+    permission: "read",
+    query: uptimeQuerySchema,
+    status: 200,
+    summary: "Read a monitor's uptime",
+    tag: "Outages",
   },
   listGroups: {
     answer: groupRecordSchema,

@@ -85,6 +85,7 @@ import {
   type ManagementOperation,
   managementOperations,
   managementTags,
+  outageStartSchema,
   updateFixBodySchema,
 } from "./management.ts";
 import {
@@ -108,12 +109,15 @@ import {
   monitorRecordSchema,
   monitorTestRecordSchema,
   notificationRecordSchema,
+  outageAcknowledgedSchema,
+  outageRecordSchema,
   pageLimitDefault,
   pageLimitMax,
   probeRecordSchema,
   statusPageDetailSchema,
   statusPageItemSchema,
   statusPageRecordSchema,
+  uptimeRecordSchema,
 } from "./records.ts";
 
 /** An OpenAPI 3.1 document as plain JSON. */
@@ -1009,6 +1013,7 @@ for (const [id, schema] of [
   ["PageCreate", pageCreateSchema],
   ["PageInput", pageInputSchema],
   ["SeriesInput", seriesInputSchema],
+  ["OutageStart", outageStartSchema],
   ["UpdateFix", updateFixBodySchema],
 ] as const) {
   managementBodies.add(schema, { id });
@@ -1036,10 +1041,13 @@ for (const [id, schema] of [
   ["MonitorDetail", monitorDetailSchema],
   ["MonitorItem", monitorItemSchema],
   ["MonitorTest", monitorTestRecordSchema],
+  ["Outage", outageRecordSchema],
+  ["OutageAcknowledged", outageAcknowledgedSchema],
   ["Probe", probeRecordSchema],
   ["StatusPageDetail", statusPageDetailSchema],
   ["StatusPageItem", statusPageItemSchema],
   ["StatusPageRecord", statusPageRecordSchema],
+  ["Uptime", uptimeRecordSchema],
 ] as const) {
   managementRecords.add(schema, { id });
 }
@@ -1133,6 +1141,29 @@ const refusalWords = {
   503: "`unavailable`: the database is not open, or did not answer.",
 } as const;
 
+/** An operation's own query, a parameter for each field of its schema. */
+function queryParameters(query: z.ZodObject | undefined) {
+  if (!query) {
+    return [];
+  }
+  const { properties = {}, required = [] } = z.toJSONSchema(query);
+  return Object.entries(properties).flatMap(([name, property]) => {
+    if (typeof property === "boolean") {
+      return [];
+    }
+    const { description, ...schema } = property;
+    return [
+      {
+        description,
+        in: "query",
+        name,
+        required: required.includes(name),
+        schema,
+      },
+    ];
+  });
+}
+
 /** One operation of the management API, as the document writes it. */
 function managedOperation(name: string, operation: ManagementOperation) {
   const params = [...operation.path.matchAll(/\{(\w+)\}/g)].map(
@@ -1204,7 +1235,10 @@ function managedOperation(name: string, operation: ManagementOperation) {
           operation.status === 201 ? "Created." : "Done. Never cached.",
       }
     : { description: "Done, with no body." };
-  const takesInput = operation.body !== undefined || operation.list === true;
+  const takesInput =
+    operation.body !== undefined ||
+    operation.list === true ||
+    operation.query !== undefined;
   const refused = (status: keyof typeof refusalWords) => ({
     ...errorContent,
     description: refusalWords[status],
@@ -1212,7 +1246,7 @@ function managedOperation(name: string, operation: ManagementOperation) {
   return {
     description: operation.description,
     operationId: name,
-    parameters: [...params, ...query],
+    parameters: [...params, ...queryParameters(operation.query), ...query],
     ...(operation.body
       ? {
           requestBody: {

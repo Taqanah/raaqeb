@@ -5,7 +5,7 @@ description: Create and change monitors, groups, status pages, components, incid
 
 import { ApiOperation } from "../../../docs/api/view.tsx";
 
-The management API does over HTTP what the admin area does: monitors, groups, status pages, components, incidents and their updates, maintenance windows and series, and notification channels. Every path starts with `/api/v1/`, every body is JSON, and every call carries an API key. Each operation checks the same role and parses the same input as the admin page that does the same thing, so a call the admin would refuse is refused here, with the same reason.
+The management API does over HTTP what the admin area does: monitors with their outages and uptime, groups, status pages, components, incidents and their updates, maintenance windows and series, and notification channels. Every path starts with `/api/v1/`, every body is JSON, and every call carries an API key. Each operation checks the same role and parses the same input as the admin page that does the same thing, so a call the admin would refuse is refused here, with the same reason.
 
 ## API keys
 
@@ -52,6 +52,23 @@ curl -X POST https://status.example.com/api/v1/incidents \
   -d '{"title":{"en":"Slow page loads"},"impact":"minor","stage":"investigating","message":{"en":"We are looking into it."},"statuses":[{"componentId":"'$COMPONENT_ID'","status":"degraded_performance"}]}'
 ```
 
+Ask what is down now and since when, take one of the outages, and read a month's uptime:
+
+```sh
+curl -H "Authorization: Bearer $RAAQEB_KEY" \
+  "https://status.example.com/api/v1/outages?state=open"
+
+curl -X POST https://status.example.com/api/v1/monitors/$MONITOR_ID/acknowledge \
+  -H "Authorization: Bearer $RAAQEB_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"startedAt":'$STARTED_AT'}'
+
+curl -H "Authorization: Bearer $RAAQEB_KEY" \
+  "https://status.example.com/api/v1/monitors/$MONITOR_ID/uptime?from=2026-11-01&to=2026-11-30"
+```
+
+`STARTED_AT` is the outage's `startedAt` from the list, so an outage that opened since is never the one acknowledged.
+
 ## Answers
 
 - **A record** answers as JSON, never cached. A create answers `201`, "check now" `202`, and a delete, a pause, a resume or a group move `204` with no body.
@@ -95,6 +112,12 @@ Each key may make 120 calls at once, then one a second; past that it is refused 
 <ApiOperation path="/api/v1/monitors/{monitorId}/pause" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/resume" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/check" />
+
+### Outages and uptime
+
+<ApiOperation path="/api/v1/outages" />
+<ApiOperation path="/api/v1/monitors/{monitorId}/acknowledge" />
+<ApiOperation path="/api/v1/monitors/{monitorId}/uptime" />
 
 ### Groups
 

@@ -320,3 +320,50 @@ describe('acknowledging an outage (CONTEXT.md "Acknowledge")', () => {
     ).toStrictEqual([undefined]);
   });
 });
+
+describe("the outages a filter keeps", () => {
+  test("come newest first across monitors, a page at a time with how many there are in all, by state, monitor and the time they ran in", async () => {
+    const { monitors, outages } = await repositories();
+    const one = (await monitors.create(site)).id;
+    const two = (await monitors.create({ ...site, name: "Two" })).id;
+    const base = 1_700_000_100_000;
+    await outages.open(one, base, reasons.timeout);
+    await outages.close(one, base + 100);
+    await outages.open(two, base + 50, reasons.timeout);
+    await outages.open(one, base + 200, reasons.timeout);
+    const all = { limit: 10, offset: 0 };
+    const starts = async (
+      filter: Parameters<typeof outages.matching>[0],
+      page = all
+    ) => {
+      const kept = await outages.matching(filter, page);
+      return {
+        starts: kept.outages.map((each) => each.startedAt - base),
+        total: kept.total,
+      };
+    };
+    expect(await starts({})).toEqual({ starts: [200, 50, 0], total: 3 });
+    expect(await starts({}, { limit: 1, offset: 1 })).toEqual({
+      starts: [50],
+      total: 3,
+    });
+    expect(await starts({ state: "open" })).toEqual({
+      starts: [200, 50],
+      total: 2,
+    });
+    expect(await starts({ state: "ended" })).toEqual({ starts: [0], total: 1 });
+    expect(await starts({ monitorId: one })).toEqual({
+      starts: [200, 0],
+      total: 2,
+    });
+    // One that ended as the time starts, or starts as it ends, did not run in it.
+    expect(await starts({ from: base + 100 })).toEqual({
+      starts: [200, 50],
+      total: 2,
+    });
+    expect(await starts({ from: base + 99, to: base + 50 })).toEqual({
+      starts: [0],
+      total: 1,
+    });
+  });
+});

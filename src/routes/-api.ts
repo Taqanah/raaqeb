@@ -17,7 +17,9 @@ import {
 } from "@/shared/api/management.ts";
 import { type ApiError, pageQuerySchema } from "@/shared/api/records.ts";
 import { probeStateOf } from "@/shared/domain/probes.ts";
+import { reportPeriod } from "@/shared/domain/report.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
+import { defaultUptimeTarget, reportMaxDays } from "@/shared/schemas/report.ts";
 import {
   createChannelFn,
   deleteChannelFn,
@@ -48,6 +50,7 @@ import {
   readSeriesFn,
 } from "./-maintenance.ts";
 import {
+  acknowledgeOutageFn,
   changeMonitorsFn,
   checkNowFn,
   createMonitorFn,
@@ -56,6 +59,7 @@ import {
   pauseMonitorsFn,
   readMonitorFormFn,
   readMonitorList,
+  readOutagesFn,
   resumeMonitorsFn,
   testMonitorFn,
   ungroupFn,
@@ -72,6 +76,7 @@ import {
   readPageListFn,
   savePageFn,
 } from "./-pages.ts";
+import { readReportFn } from "./-reports.ts";
 
 /** What an operation's call gets: its path's parameters and the request body as JSON. */
 interface Input {
@@ -183,6 +188,10 @@ function field(body: unknown, name: string): unknown {
 const param = (input: Input, name: string): string => input.params[name] ?? "";
 const ids = (input: Input, name: string) => [param(input, name)];
 
+/** The request's query, handed to a server function whose validator parses it. */
+const queryOf = (input: Input) =>
+  Object.fromEntries(new URL(input.request.url).searchParams);
+
 /** One monitor as its read answers it: the record, the names of its stored credentials and, for a heartbeat monitor, its address. */
 async function monitorRead(id: string): Promise<Outcome> {
   const result = await readMonitorFormFn({ data: { id } });
@@ -263,6 +272,60 @@ const calls: {
     answered(
       await checkNowFn({ data: { id: param(input, "monitorId") } }),
       ({ answer, from }) => ({ answer, from })
+    ),
+  listOutages: async (input) =>
+    answered(
+      await readOutagesFn({ data: unparsed(queryOf(input)) }),
+      (done) => done.page
+    ),
+  readUptime: async (input) => {
+    const days = unparsed<{ from: string; to: string }>(queryOf(input));
+    const result = await readReportFn({
+      data: {
+        ...days,
+        id: param(input, "monitorId"),
+        subject: "monitor",
+        // The report judges against a target; the uptime alone is answered here.
+        target: defaultUptimeTarget,
+      },
+    });
+    if (!result.ok && result.reason === "invalid") {
+      // The days parsed but make no range: the first is no day up to today, or the last is no day from it to a year after.
+      const first =
+        reportPeriod(days.from, days.from, Date.now()) === undefined;
+      return refused({
+        issues: [
+          first
+            ? { message: "not a day up to today", path: ["from"] }
+            : {
+                message: `not a day from \`from\` to ${reportMaxDays - 1} days after it`,
+                path: ["to"],
+              },
+        ],
+        ok: false,
+        reason: "invalid",
+      });
+    }
+    return answered(result, ({ report: { from, subject, to } }) => ({
+      downtimeMs: subject.figures.downtimeMs,
+      from,
+      maintenanceMs: subject.figures.maintenanceMs,
+      noDataMs: subject.figures.noDataMs,
+      observedMs: subject.figures.observedMs,
+      outages: subject.figures.outages,
+      to,
+      uptime: subject.uptime,
+    }));
+  },
+  acknowledgeOutage: async (input) =>
+    answered(
+      await acknowledgeOutageFn({
+        data: {
+          ...unparsed<{ startedAt: number }>(input.body),
+          id: param(input, "monitorId"),
+        },
+      }),
+      ({ acknowledgedAt }) => ({ acknowledgedAt })
     ),
   listGroups: async () =>
     answered(await readMonitorList(), (done) => {

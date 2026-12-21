@@ -6,10 +6,18 @@
  * stops its reminders. Never deleted by retention or the size budget;
  * only with its monitor. Rows never leave this file.
  */
-import { sql } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { type ReasonCode, reasonName } from "@/shared/schemas/reason.ts";
 import type { Executor } from "./connection.ts";
+
+/** Which outages to list: every part given narrows it. A time counts an outage that ran at any moment of `[from, to)`. */
+export interface OutageFilter {
+  readonly from?: number;
+  readonly monitorId?: string;
+  readonly state?: "ended" | "open";
+  readonly to?: number;
+}
 
 export interface OutagesRepository {
   /** Acknowledges the monitor's outage that started at `startedAt` at this time, when it is still open and nobody acknowledged it; answers the acknowledged outage or nothing. */
@@ -22,6 +30,11 @@ export interface OutagesRepository {
   close: (monitorId: string, endedAt: number) => Promise<Outage | undefined>;
   /** The outages of one monitor, newest first; with `since`, only those still open or ended after it. */
   list: (monitorId: string, since?: number) => Promise<Outage[]>;
+  /** One page of the outages the filter keeps, across monitors, newest first, and how many it keeps in all. */
+  matching: (
+    filter: OutageFilter,
+    page: { readonly limit: number; readonly offset: number }
+  ) => Promise<{ readonly outages: Outage[]; readonly total: number }>;
   /** Every outage still open, across monitors, in key order. */
   ongoing: () => Promise<Outage[]>;
   /** Opens an outage for an active monitor that has none open and was not changed since the check started; answers whether one was opened. A paused monitor gets none. */
@@ -107,6 +120,29 @@ export function outagesRepository(executor: Executor): OutagesRepository {
         read.set(row.monitor_id, list);
       }
       return read;
+    },
+    matching: async ({ from, monitorId, state, to }, { limit, offset }) => {
+      const kept = and(
+        monitorId === undefined
+          ? undefined
+          : sql`${outages.monitorId} = ${monitorId}`,
+        state === "open" ? sql`${outages.endedAt} IS NULL` : undefined,
+        state === "ended" ? sql`${outages.endedAt} IS NOT NULL` : undefined,
+        from === undefined
+          ? undefined
+          : sql`(${outages.endedAt} IS NULL OR ${outages.endedAt} > ${from})`,
+        to === undefined ? undefined : sql`${outages.startedAt} < ${to}`
+      );
+      const where = kept ? sql` WHERE ${kept}` : sql``;
+      const [counted, rows] = await Promise.all([
+        executor.rows<{ total: number }>(
+          sql`SELECT CAST(COUNT(*) AS INTEGER) AS total FROM ${outages}${where}`
+        ),
+        executor.rows<OutageRow>(
+          sql`SELECT ${columns} FROM ${outages}${where} ORDER BY ${outages.startedAt} DESC, ${outages.monitorId} LIMIT ${limit} OFFSET ${offset}`
+        ),
+      ]);
+      return { outages: rows.map(outageOf), total: counted[0]?.total ?? 0 };
     },
     ongoing: async () => {
       const rows = await executor.rows<OutageRow>(

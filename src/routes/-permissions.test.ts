@@ -42,6 +42,7 @@ const expected: Readonly<Record<string, string>> = {
   "-monitors.ts readMonitorChoicesFn": "OAERV",
   "-monitors.ts readMonitorFormFn": "OAERV",
   "-monitors.ts readMonitorDetailFn": "OAERV",
+  "-monitors.ts readOutagesFn": "OAERV",
   "-monitors.ts readSpanChecksFn": "OAERV",
   "-monitors.ts readCheckRecordFn": "OAERV",
   "-pages.ts readComponentListFn": "OAERV",

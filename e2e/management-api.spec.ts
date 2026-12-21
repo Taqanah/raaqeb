@@ -384,3 +384,74 @@ test("a body that is not JSON is malformed, a path no operation has is not found
   expect(method.status).toBe(405);
   expect(method.headers.get("allow")).toBe("GET, POST");
 });
+
+test("a key asks what is down and since when, takes the outage once, and reads the monitor's uptime", async () => {
+  // Nothing listens there, so its first check opens an outage.
+  const created = await call("POST", "/monitors", {
+    config: { type: "http", url: "http://127.0.0.1:1/" },
+    intervalMs: 3_600_000,
+    name: "Down site",
+    retries: 0,
+    timeoutMs: 1000,
+  });
+  const { id: monitorId } = await created.json();
+  const open = async () => {
+    const path = `/outages?state=open&monitorId=${monitorId}`;
+    const listed = await call("GET", path, undefined, "viewer");
+    expect(listed.status).toBe(200);
+    return listed.json();
+  };
+  await expect.poll(async () => (await open()).total).toBe(1);
+  const {
+    items: [outage],
+  } = await open();
+  expect(outage).toEqual({
+    monitorId,
+    monitorName: "Down site",
+    reason: "connection_refused",
+    startedAt: expect.any(Number),
+  });
+  const { startedAt } = outage;
+  expect((await call("GET", "/outages?state=closed")).status).toBe(422);
+
+  const path = `/monitors/${monitorId}/acknowledge`;
+  const taken = await call("POST", path, { startedAt }, "responder");
+  expect(taken.status).toBe(200);
+  const { acknowledgedAt } = await taken.json();
+  const again = await call("POST", path, { startedAt });
+  expect(again.status).toBe(409);
+  expect(await again.json()).toEqual({ reason: "acknowledged" });
+  expect((await open()).items[0].acknowledgedAt).toBe(acknowledgedAt);
+
+  const day = new Date(startedAt).toISOString().slice(0, 10);
+  const uptime = await call(
+    "GET",
+    `/monitors/${monitorId}/uptime?from=${day}&to=${day}`
+  );
+  expect(uptime.status).toBe(200);
+  expect(await uptime.json()).toMatchObject({ from: day, outages: 1 });
+  const noDays = await call("GET", `/monitors/${monitorId}/uptime`);
+  expect(noDays.status).toBe(422);
+  expect((await noDays.json()).issues[0].path).toEqual(["from"]);
+  const refusedAt = async (from: string, to: string) => {
+    const answer = await call(
+      "GET",
+      `/monitors/${monitorId}/uptime?from=${from}&to=${to}`
+    );
+    expect(answer.status).toBe(422);
+    return (await answer.json()).issues[0].path;
+  };
+  expect(await refusedAt("2026-02-31", day)).toEqual(["from"]);
+  expect(await refusedAt("2999-01-01", "2999-01-02")).toEqual(["from"]);
+  expect(await refusedAt(day, "2020-01-01")).toEqual(["to"]);
+  expect(await refusedAt("2020-01-01", day)).toEqual(["to"]);
+  // A range is 366 days at most, both ends counted.
+  const yearOf = (to: string) =>
+    call("GET", `/monitors/${monitorId}/uptime?from=2024-10-12&to=${to}`);
+  expect((await yearOf("2025-10-12")).status).toBe(200);
+  expect(await refusedAt("2024-10-12", "2025-10-13")).toEqual(["to"]);
+  expect(
+    (await call("GET", `/monitors/gone/uptime?from=${day}&to=${day}`)).status
+  ).toBe(404);
+  await call("DELETE", `/monitors/${monitorId}`);
+});

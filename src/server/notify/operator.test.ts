@@ -430,6 +430,7 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
     {
       outages: {
         acknowledge: () => Promise.resolve(undefined),
+        matching: () => Promise.resolve({ outages: [], total: 0 }),
         close: () => Promise.resolve(undefined),
         list: () => Promise.resolve([]),
         since: () => Promise.resolve(new Map()),
@@ -643,6 +644,7 @@ describe("edges of the reminders", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
+          matching: () => Promise.resolve({ outages: [], total: 0 }),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
@@ -672,6 +674,7 @@ describe("edges of the reminders", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
+          matching: () => Promise.resolve({ outages: [], total: 0 }),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
@@ -1024,6 +1027,7 @@ describe("a window's end whose open outages cannot be read yet", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
+          matching: () => Promise.resolve({ outages: [], total: 0 }),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),

@@ -993,14 +993,15 @@ describe("the management API in the OpenAPI document", () => {
     }
   });
 
-  test("an spec with a record in its path answers 404, one with a body or a page's query 400 and 422, and one with a refusal of its own 409", () => {
+  test("an spec with a record in its path answers 404, one with a body or a query 422, a body's 400 too, and one with a refusal of its own 409", () => {
     for (const { name, spec, raw } of entries) {
       const statuses = Object.keys(raw.responses);
       const has = (status: string) => statuses.includes(status);
       expect(`${name} 404: ${has("404")}`).toBe(
         `${name} 404: ${spec.path.includes("{")}`
       );
-      const takesInput = spec.body !== undefined || spec.list;
+      const takesInput =
+        spec.body !== undefined || spec.query !== undefined || spec.list;
       expect(`${name} 422: ${has("422")}`).toBe(
         `${name} 422: ${Boolean(takesInput)}`
       );
@@ -1026,13 +1027,15 @@ describe("the management API in the OpenAPI document", () => {
     }
   });
 
-  test("a list takes a page's limit and offset and answers a page of its records", () => {
+  test("an operation takes the query its table names, and a list a page's limit and offset after it", () => {
     for (const { name, spec, raw } of entries) {
       const query = (raw.parameters ?? [])
         .filter((parameter) => parameter.in === "query")
         .map((parameter) => parameter.name);
-      const listed = spec.list === true;
-      expect(query, name).toEqual(listed ? ["limit", "offset"] : []);
+      expect(query, name).toEqual([
+        ...Object.keys(spec.query?.shape ?? {}),
+        ...(spec.list ? ["limit", "offset"] : []),
+      ]);
     }
   });
 

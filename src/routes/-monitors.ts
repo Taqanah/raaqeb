@@ -37,8 +37,13 @@ import {
   testMonitor,
   ungroupMonitors,
 } from "@/server/monitors/monitors.ts";
+import {
+  listOutages,
+  type OutageListResult,
+} from "@/server/monitors/outages.ts";
 import { dismissGettingStarted } from "@/server/settings/getting-started.ts";
 import { readOperatorClock } from "@/server/settings/operator.ts";
+import { outageQuerySchema } from "@/shared/api/records.ts";
 import { longestCheckMs } from "@/shared/domain/checks.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import {
@@ -269,6 +274,15 @@ export const acknowledgeOutageFn = createServerFn({ method: "POST" })
   .handler(
     ({ context, data }): Promise<AcknowledgeResult> =>
       acknowledgeOutage(context.storage, context.scheduler, data, Date.now())
+  );
+
+/** One page of the outages across monitors, which the management API lists. */
+export const readOutagesFn = createServerFn({ method: "GET" })
+  .middleware([permitted("read")])
+  .validator(outageQuerySchema)
+  .handler(
+    ({ context, data }): Promise<OutageListResult> =>
+      listOutages(context.storage, data)
   );
 
 /** Dismisses the getting-started checklist for good. */
