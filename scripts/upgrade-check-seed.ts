@@ -224,6 +224,16 @@ const moreMonitors: readonly {
   },
   {
     config: {
+      host: "api.example.test",
+      port: 443,
+      service: "shop.v1.Orders",
+      tls: true,
+      type: "grpc",
+    },
+    name: "Orders API",
+  },
+  {
+    config: {
       address: "pg.example.test:5432",
       query: "SELECT 1",
       type: "postgres",

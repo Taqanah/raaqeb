@@ -1,0 +1,53 @@
+---
+title: gRPC
+description: Watch a gRPC server or one of its services with a gRPC monitor that asks the gRPC health checking protocol, in plain HTTP/2 or over TLS, and read the reasons a failed check reports.
+---
+
+A gRPC monitor calls `grpc.health.v1.Health/Check`, the standard gRPC health checking protocol, and is up when the server answers `SERVING`. It asks about the server as a whole or about one service by name. The server must register the health service: most gRPC libraries ship one, and it is the same call Kubernetes' gRPC probe and `grpc_health_probe` make.
+
+## Add a gRPC monitor
+
+Select **Add monitor** and choose **gRPC** as the **Check type**. The fields every check type shares are on [Monitors](/en/docs/monitors).
+
+| Field | What it means | Default and limits |
+|---|---|---|
+| **Host** | The host name, IPv4 address or IPv6 address to connect to. | Required. Write an IPv6 address without square brackets, as `2001:db8::1`. |
+| **Port** | The TCP port. | Required. 1 to 65535. |
+| **Connect over TLS** | On: HTTP/2 over TLS, with the certificate verified against the well-known authorities. Off: plain HTTP/2, as most servers inside a cluster speak. | Off. |
+| **Service** | The service name the server is asked about, as its proto file writes it, such as `shop.v1.Orders`. | Optional, up to 120 characters: letters, digits, `_` and `.`. Empty asks about the server as a whole. |
+
+The check sends no metadata and no credentials. A probe can check a gRPC monitor.
+
+An install loads its HTTP/2 client when its first gRPC check runs. From then on the process uses about 30 MB more memory; an install with no gRPC monitor uses none of it.
+
+## Up, degraded and down
+
+The response time is the time from opening the connection to the end of the reply, capped by the timeout. Each attempt opens its own connection.
+
+- **Up**: the server answered `SERVING`.
+- **Degraded**: as up, slower than the degraded threshold.
+- **Down**: the connection failed, the call failed, or the server answered another status, on the last attempt.
+
+The reasons a failed check reports:
+
+| Reason | What happened |
+|---|---|
+| Timed out | The connection or the reply did not finish within the timeout. |
+| DNS lookup failed | The host name did not resolve. |
+| Connection refused | Nothing listens at the host and port. Shows both. |
+| Connection failed | The connection was reset or closed, or the port does not speak what was asked: HTTP/1.1 only, TLS where plain was chosen, or plain where TLS was. The code is kept. |
+| Certificate expired | Over TLS, the certificate is past its end date. |
+| Certificate invalid | Over TLS, the certificate is self-signed, for another name, or from an authority Raaqeb does not trust. The code is kept. |
+| Unexpected status code | The call itself failed. Expected `0` shows the gRPC status the server answered, and the error text names it with the server's message: `12 UNIMPLEMENTED` from a server with no health service, `5 NOT_FOUND` for a service name it does not know. Expected `200` shows the HTTP status of a server that is not a gRPC server. |
+| An assertion failed | The server answered a status other than `SERVING`: `NOT_SERVING`, `UNKNOWN` or `SERVICE_UNKNOWN`. Shows it. |
+| Unknown error | Anything else. The raw error text is kept beside it. |
+
+## Example
+
+To watch the orders service of an API inside your network, set **Host** to `orders.internal`, **Port** to `50051` and **Service** to `shop.v1.Orders`, and leave **Connect over TLS** off. When a deploy starts the server before its database is reachable and the service reports `NOT_SERVING`, the check reports "An assertion failed" with `NOT_SERVING`, while a [TCP monitor](/en/docs/monitors/tcp) on the same port would stay up.
+
+## Related pages
+
+- [Monitors](/en/docs/monitors): the schedule, retries, events and retention.
+- [HTTP](/en/docs/monitors/http): a REST or gRPC-Web endpoint on the same host.
+- [TLS certificate](/en/docs/monitors/tls): a warning before the server's certificate expires.

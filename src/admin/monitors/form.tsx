@@ -82,6 +82,7 @@ import {
   type SectionProps,
   TextField,
 } from "./form-parts.tsx";
+import { GrpcTarget } from "./grpc-parts.tsx";
 import { HeartbeatPanel, HeartbeatSection } from "./heartbeat-parts.tsx";
 import {
   CaptureSection,
@@ -559,6 +560,15 @@ function Target({
           listContainers={listContainers}
           onChoice={onChoice}
           onField={onField}
+        />
+      );
+    case "grpc":
+      return (
+        <GrpcTarget
+          draft={draft}
+          errors={errors}
+          onField={onField}
+          onFlag={onFlag}
         />
       );
     case "udp":

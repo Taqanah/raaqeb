@@ -1,6 +1,6 @@
 /**
  * One check of any monitor (CONTEXT.md "Check", "Check type"): the dispatch
- * on the check type onto the HTTP, WebSocket, TCP, TLS, UDP, DNS, database and Docker checks over the one live I/O
+ * on the check type onto the HTTP, WebSocket, TCP, TLS, UDP, gRPC, DNS, database and Docker checks over the one live I/O
  * bundle. The scheduler runs due monitors through it, and the monitor form's
  * "test now" runs one without recording it. A heartbeat monitor
  * has no check to run here: the scheduler evaluates its window (heartbeat.ts).
@@ -11,6 +11,7 @@ import type { Monitor } from "@/shared/schemas/monitor.ts";
 import { runDatabaseCheck } from "./database.ts";
 import { runDnsCheck } from "./dns.ts";
 import { runDockerCheck } from "./docker.ts";
+import { runGrpcCheck } from "./grpc.ts";
 import { runHttpCheck } from "./http.ts";
 import type { LiveIo } from "./io.ts";
 import { runTcpCheck } from "./tcp.ts";
@@ -41,6 +42,8 @@ export function runCheck(
       return runTlsCheck({ ...monitor, config }, io);
     case "udp":
       return runUdpCheck({ ...monitor, config }, io);
+    case "grpc":
+      return runGrpcCheck({ ...monitor, config }, io);
     case "dns":
       return runDnsCheck({ ...monitor, config }, io);
     case "postgres":

@@ -20,6 +20,7 @@ import {
 } from "./dns.ts";
 import type { RequestDocker } from "./docker.ts";
 import { requestDocker } from "./docker-io.ts";
+import type { CallGrpc, GrpcCall, GrpcReply } from "./grpc.ts";
 import type { CheckIo } from "./http.ts";
 import { createTokenCache } from "./oauth2.ts";
 import {
@@ -36,6 +37,7 @@ import type { AskWebSocket, WebSocketAsk } from "./websocket.ts";
 export interface LiveIo extends CheckIo {
   readonly askUdp: AskUdp;
   readonly askWebSocket: AskWebSocket;
+  readonly callGrpc: CallGrpc;
   readonly connect: Connect;
   readonly handshakeTls: HandshakeTls;
   readonly queryDatabase: QueryDatabase;
@@ -310,6 +312,85 @@ export function askWebSocket(
   );
 }
 
+/** `node:http2`, loaded by the first gRPC check, so an install with no gRPC monitor never pays for it: about 8 MB to load and 30 MB in use, measured on Bun 1.5. Bun's `fetch` speaks HTTP/2 only over TLS and shows no trailers, where gRPC keeps its status. */
+const loadHttp2 = () => import("node:http2");
+
+/** What the adapter needs of `node:http2`; a test hands in a `connect` that trusts its own CA. */
+export type Http2Loader = () => Promise<
+  Pick<Awaited<ReturnType<typeof loadHttp2>>, "connect">
+>;
+
+/** A health reply is seven bytes; a reply past this is no answer. */
+const grpcReplyBytes = 4096;
+
+/** A header as text: gRPC's are single-valued. */
+function headerText(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Makes one unary gRPC call over a fresh HTTP/2 connection and answers its statuses and its reply; rejects on a connection error, a connection that ended with no answer, a reply past the cap or the timeout. */
+export function callGrpc(
+  call: GrpcCall,
+  load: Http2Loader = loadHttp2
+): Promise<GrpcReply> {
+  return withinTimeout<GrpcReply>(call.timeoutMs, async (settle) => {
+    const { connect } = await load();
+    const session = connect(call.authority);
+    const closing = (settled: boolean) => {
+      if (settled) {
+        session.destroy();
+      }
+    };
+    const failing = (error: unknown) => closing(settle.reject(error));
+    session.on("error", failing);
+    const stream = session.request({
+      ":method": "POST",
+      ":path": call.path,
+      "content-type": "application/grpc",
+      te: "trailers",
+    });
+    let head: Record<string, unknown> | undefined;
+    let trailers: Record<string, unknown> = {};
+    const chunks: Uint8Array[] = [];
+    let read = 0;
+    stream.on("response", (headers) => {
+      head = headers;
+    });
+    stream.on("trailers", (headers) => {
+      trailers = headers;
+    });
+    stream.on("data", (chunk: Uint8Array) => {
+      read += chunk.byteLength;
+      if (read > grpcReplyBytes) {
+        failing(new Error("the gRPC reply is past its cap"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.on("error", failing);
+    stream.on("end", () => {
+      // A stream that ends with no headers is a connection the server closed: one that speaks TLS asked in plain, or the reverse.
+      if (head === undefined) {
+        failing(closedError());
+        return;
+      }
+      const status = headerText(trailers["grpc-status"] ?? head["grpc-status"]);
+      closing(
+        settle.resolve({
+          body: Bun.concatArrayBuffers(chunks, grpcReplyBytes, true),
+          grpcMessage: headerText(
+            trailers["grpc-message"] ?? head["grpc-message"]
+          ),
+          grpcStatus: status === undefined ? undefined : Number(status),
+          httpStatus: Number(head[":status"]),
+        })
+      );
+    });
+    stream.end(call.body);
+    return { end: () => session.destroy() };
+  });
+}
+
 /** What `Bun.udpSocket` is to the adapter. */
 export type UdpOpener = typeof Bun.udpSocket;
 
@@ -472,6 +553,7 @@ export function liveIo(): LiveIo {
     tokens: createTokenCache(),
     askUdp,
     askWebSocket,
+    callGrpc,
     connect: (target) => openConnection(target, Bun.connect),
     fetch,
     handshakeTls: (target) => handshakeTls(target, Bun.connect),

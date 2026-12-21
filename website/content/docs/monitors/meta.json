@@ -6,6 +6,7 @@
     "tcp",
     "tls",
     "udp",
+    "grpc",
     "dns",
     "database",
     "docker",

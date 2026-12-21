@@ -30,6 +30,7 @@ function io() {
   const live: LiveIo = {
     askUdp: () => Promise.reject(new Error("not in this test")),
     askWebSocket: () => Promise.reject(new Error("not in this test")),
+    callGrpc: () => Promise.reject(new Error("not in this test")),
     connect: () => {
       used.push("connect");
       return Promise.resolve("192.0.2.1");

@@ -577,6 +577,74 @@ describe("a Docker monitor's fields", () => {
     expect(withField(draft, "udpEncoding", "base64").udpEncoding).toBe("hex");
   });
 
+  test("a gRPC monitor posts its host and port, TLS only when on, and the service when there is one", () => {
+    const plain = inputOf(
+      typed({ host: "api.example.test", port: "50051", type: "grpc" })
+    );
+    expect(postedOf(plain).config).toEqual({
+      host: "api.example.test",
+      port: 50_051,
+      type: "grpc",
+    });
+    const secure = inputOf(
+      typed({
+        grpcService: " shop.v1.Orders ",
+        grpcTls: true,
+        host: "api.example.test",
+        port: "443",
+        type: "grpc",
+      })
+    );
+    expect(postedOf(secure).config).toEqual({
+      host: "api.example.test",
+      port: 443,
+      service: "shop.v1.Orders",
+      tls: true,
+      type: "grpc",
+    });
+  });
+
+  test("a gRPC service name a proto file could not hold names the rule, and the port is required", () => {
+    const grpc = { host: "api.example.test", type: "grpc" } as const;
+    const named = errorsOf(
+      typed({ ...grpc, grpcService: "shop/Orders", port: "443" })
+    );
+    expect(named["config.service"]?.id).toBe("monitor_error_grpc_service");
+    const long = errorsOf(
+      typed({ ...grpc, grpcService: "a".repeat(121), port: "443" })
+    );
+    expect(long["config.service"]?.id).toBe("monitor_error_too_long");
+    expect(errorsOf(typed(grpc))["config.port"]?.id).toBe(
+      "monitor_error_required"
+    );
+  });
+
+  test("a stored gRPC monitor's draft holds its service and its TLS choice", () => {
+    const draft = draftOf(
+      monitorOf({
+        ...tcpFields,
+        config: {
+          host: "api.example.test",
+          port: 443,
+          service: "shop.v1.Orders",
+          tls: true,
+          type: "grpc",
+        },
+      }),
+      noCredentials
+    );
+    expect(draft).toMatchObject({
+      grpcService: "shop.v1.Orders",
+      grpcTls: true,
+      host: "api.example.test",
+      port: "443",
+    });
+    expect(draftOf(monitorOf(tcpFields), noCredentials)).toMatchObject({
+      grpcService: "",
+      grpcTls: false,
+    });
+  });
+
   test("a container left empty is required, and one Docker would refuse names the rule", () => {
     const empty = errorsOf(typed({ type: "docker" }));
     expect(empty["config.container"]?.id).toBe("monitor_error_required");

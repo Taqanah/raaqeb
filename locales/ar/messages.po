@@ -1311,6 +1311,10 @@ msgid "monitor_type_udp"
 msgstr "UDP"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_grpc"
+msgstr "gRPC"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_dns"
 msgstr "DNS"
 
@@ -1579,6 +1583,10 @@ msgid "monitor_error_hex"
 msgstr "أدخل أزواجًا من الأرقام الست عشرية، مثل ⁦1b 00⁩."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_grpc_service"
+msgstr "أدخل اسم الخدمة كما يكتبه ملف proto، مثل ⁦shop.v1.Orders⁩."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_dns_name"
 msgstr "أدخل اسم نطاق من حروف لاتينية وأرقام وشرطة وشرطة سفلية، مثل ⁦example.com⁩ أو ⁦_dmarc.example.com⁩."
 
@@ -1825,6 +1833,22 @@ msgstr "أزواج من الأرقام الست عشرية، بمسافات أو
 #. js-lingui-explicit-id
 msgid "monitor_field_udp_expected_hint"
 msgstr "اختيارية. يجب أن تتضمنها الإجابة، مكتوبةً بصيغة المحتوى نفسها."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_tls"
+msgstr "اتصل عبر TLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_tls_hint"
+msgstr "يتحقق من شهادة الخادوم. اتركه معطّلًا لـ HTTP/2 غير المعمّى."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_service"
+msgstr "الخدمة"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_service_hint"
+msgstr "اختيارية. اتركها فارغة للسؤال عن الخادوم كله."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"

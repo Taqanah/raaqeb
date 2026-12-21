@@ -1311,6 +1311,10 @@ msgid "monitor_type_udp"
 msgstr "UDP"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_grpc"
+msgstr "gRPC"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_dns"
 msgstr "DNS"
 
@@ -1579,6 +1583,10 @@ msgid "monitor_error_hex"
 msgstr "Enter pairs of hex digits, such as 1b 00."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_grpc_service"
+msgstr "Enter a service name as its proto file writes it, such as shop.v1.Orders."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_dns_name"
 msgstr "Enter a domain name of Latin letters, digits, dashes and underscores, such as example.com or _dmarc.example.com."
 
@@ -1825,6 +1833,22 @@ msgstr "Pairs of hex digits, with or without spaces: 1b 00 00."
 #. js-lingui-explicit-id
 msgid "monitor_field_udp_expected_hint"
 msgstr "Optional. The reply must contain it, written the same way as the payload."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_tls"
+msgstr "Connect over TLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_tls_hint"
+msgstr "Verifies the server's certificate. Leave off for plain HTTP/2."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_service"
+msgstr "Service"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_grpc_service_hint"
+msgstr "Optional. Empty asks about the server as a whole."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"

@@ -152,7 +152,7 @@ _Avoid_: ping, run, probe (that is a process), attempt (that is one try inside a
 
 **Check type**:
 Arabic: نوع الفحص
-The way a monitor watches its target: HTTP, WebSocket, TCP, TLS, UDP, DNS, Postgres, MySQL, Redis, MongoDB, Docker, heartbeat, and later others.
+The way a monitor watches its target: HTTP, WebSocket, TCP, TLS, UDP, gRPC, DNS, Postgres, MySQL, Redis, MongoDB, Docker, heartbeat, and later others.
 _Avoid_: monitor type, probe type
 
 **Confirmation count**:

@@ -34,6 +34,7 @@ import {
   defaultAssertions,
   dnsRecordTypes,
   dockerSocketPath,
+  type GrpcConfig,
   type HeartbeatConfig,
   type HttpConfig,
   httpMethods,
@@ -71,6 +72,7 @@ export const typeChoices = [
   "tcp",
   "tls",
   "udp",
+  "grpc",
   "dns",
   "database",
   "docker",
@@ -172,6 +174,10 @@ export interface MonitorDraft {
   readonly grace: string;
   readonly graceUnit: DurationUnit;
   readonly group: string;
+  /** The service a gRPC monitor asks about; empty asks about the server as a whole. */
+  readonly grpcService: string;
+  /** Whether a gRPC monitor connects over TLS. */
+  readonly grpcTls: boolean;
   readonly headers: readonly HeaderDraft[];
   readonly host: string;
   readonly ignoreTlsErrors: boolean;
@@ -293,10 +299,15 @@ export function draftOf(
     ...httpDraft(config?.type === "http" ? config : undefined),
     ...websocketDraft(config?.type === "websocket" ? config : undefined),
     ...tcpDraft(
-      config?.type === "tcp" || config?.type === "tls" || config?.type === "udp"
+      config?.type === "tcp" ||
+        config?.type === "tls" ||
+        config?.type === "udp" ||
+        config?.type === "grpc"
         ? config
         : undefined
     ),
+    grpcService: config?.type === "grpc" ? (config.service ?? "") : "",
+    grpcTls: config?.type === "grpc" && config.tls === true,
     ...udpDraft(config?.type === "udp" ? config : undefined),
     ...tlsDraft(config?.type === "tls" ? config : undefined),
     ...dnsDraft(config?.type === "dns" ? config : undefined),
@@ -460,8 +471,10 @@ function websocketDraft(config: WebSocketConfig | undefined) {
   };
 }
 
-/** The host and port, which a TCP, a TLS and a UDP monitor share. */
-function tcpDraft(config: TcpConfig | TlsConfig | UdpConfig | undefined) {
+/** The host and port, which a TCP, a TLS, a UDP and a gRPC monitor share. */
+function tcpDraft(
+  config: TcpConfig | TlsConfig | UdpConfig | GrpcConfig | undefined
+) {
   return { host: config?.host ?? "", port: text(config?.port) };
 }
 
@@ -850,6 +863,14 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         type: "tcp",
         ...domainExpiryOf(draft),
       };
+    case "grpc":
+      return {
+        host: refusals.required("config.host", draft.host),
+        port: refusals.number("config.port", draft.port, true),
+        service: optionalText(draft.grpcService),
+        ...(draft.grpcTls && { tls: true }),
+        type: "grpc",
+      };
     case "udp":
       return {
         ...(draft.udpEncoding === "hex" && { encoding: "hex" }),
@@ -1179,6 +1200,9 @@ function wordingOf(issue: z.core.$ZodIssue, path: string): FieldError {
   if (path === "config.host") {
     return { id: "monitor_error_host" };
   }
+  if (path === "config.service" && issue.code === "invalid_format") {
+    return { id: "monitor_error_grpc_service" };
+  }
   if (path === "config.name") {
     return { id: "monitor_error_dns_name" };
   }
@@ -1307,6 +1331,7 @@ const textFields = [
   "expected",
   "grace",
   "group",
+  "grpcService",
   "host",
   "name",
   "oauthAudience",

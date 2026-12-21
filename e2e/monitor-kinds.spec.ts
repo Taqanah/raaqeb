@@ -101,6 +101,11 @@ const kinds: readonly Kind[] = [
     type: "tcp",
   },
   {
+    fields: { grpcService: "shop.v1.Orders", host: "127.0.0.1", port: "6" },
+    target: "127.0.0.1:6",
+    type: "grpc",
+  },
+  {
     fields: {
       host: "127.0.0.1",
       port: "7",

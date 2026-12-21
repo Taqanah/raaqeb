@@ -39,6 +39,7 @@ export const checkTypes = [
   "tcp",
   "tls",
   "udp",
+  "grpc",
   "dns",
   "postgres",
   "mysql",
@@ -345,6 +346,33 @@ export const udpConfigSchema = z
   });
 export type UdpConfig = z.infer<typeof udpConfigSchema>;
 
+/** A gRPC service name as a `.proto` file writes it, `package.Service`. */
+const grpcServiceName = /^[\w.]+$/;
+/** Longer than any service name, and short enough for a one-byte length in the request. */
+export const grpcServiceMaxLength = 120;
+
+/**
+ * A gRPC monitor's config: the host and port asked `grpc.health.v1.Health/Check`
+ * (the gRPC health checking protocol), over TLS or in plain HTTP/2, and the
+ * service whose health is asked for.
+ */
+export const grpcConfigSchema = z.object({
+  /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
+  host: z.union([z.hostname(), ipv6]),
+  port: z.int().min(1).max(65_535),
+  /** The service the server is asked about; absent asks about the server as a whole. */
+  service: z
+    .string()
+    .trim()
+    .regex(grpcServiceName)
+    .max(grpcServiceMaxLength)
+    .optional(),
+  /** Stored only when on: the connection is TLS, verified against the well-known CAs; absent is plain HTTP/2. */
+  tls: z.literal(true).optional(),
+  type: z.literal("grpc"),
+});
+export type GrpcConfig = z.infer<typeof grpcConfigSchema>;
+
 const withPort = /^(?:\[(?<v6>[^\]]+)\]|(?<v4>[\d.]+)):(?<port>\d{1,5})$/;
 
 /** An IP address, `192.0.2.53:5353` or `[2001:db8::1]:53`: what `setServers` accepts, never a host name. */
@@ -594,6 +622,7 @@ export const monitorConfigSchema = z.discriminatedUnion("type", [
   tcpConfigSchema,
   tlsConfigSchema,
   udpConfigSchema,
+  grpcConfigSchema,
   dnsConfigSchema,
   postgresConfigSchema,
   mysqlConfigSchema,
@@ -625,6 +654,7 @@ export const probeCheckTypes = [
   "tcp",
   "tls",
   "udp",
+  "grpc",
   "dns",
   "postgres",
   "mysql",

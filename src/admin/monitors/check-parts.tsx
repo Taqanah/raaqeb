@@ -25,6 +25,7 @@ export const resultWords: Readonly<Record<CheckResult, MessageId>> = {
 export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   dns: "monitor_type_dns",
   docker: "monitor_type_docker",
+  grpc: "monitor_type_grpc",
   heartbeat: "monitor_type_heartbeat",
   http: "monitor_type_http",
   mysql: "monitor_type_mysql",
