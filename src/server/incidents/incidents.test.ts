@@ -1267,6 +1267,51 @@ describe("an incident's subscriber events", () => {
     ]);
   });
 
+  test("one opened, updated and resolved with notify off announces nothing, and is written all the same", async () => {
+    const { storage } = await opened();
+    const web = await component(storage, "الموقع");
+    const { announce, events } = recorder(storage);
+    const incident = saved(
+      await createIncident(
+        storage,
+        {
+          ...opening([{ componentId: web, status: "major_outage" }]),
+          notify: false,
+        },
+        author,
+        announce
+      )
+    );
+    await postUpdate(
+      storage,
+      incident.id,
+      {
+        message: { ar: "عرفنا السبب." },
+        notify: false,
+        stage: "identified",
+        statuses: [{ componentId: web, status: "partial_outage" }],
+      },
+      author,
+      announce
+    );
+    const resolved = saved(
+      await postUpdate(
+        storage,
+        incident.id,
+        {
+          keep: false,
+          message: { ar: "حُلّت." },
+          notify: false,
+          stage: "resolved",
+        },
+        author,
+        announce
+      )
+    );
+    expect(resolved.updates).toHaveLength(3);
+    expect(events).toEqual([]);
+  });
+
   test("a refused write announces nothing, and neither do an edit, a fix of an update's text or a delete", async () => {
     const { storage } = await opened();
     const web = await component(storage, "الموقع");

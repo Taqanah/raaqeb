@@ -68,6 +68,7 @@ describe("the new incident's draft", () => {
     expect(newIncidentDraftOf(blank, "ar")).toEqual({
       impact: "none",
       message: none,
+      notify: true,
       stage: "investigating",
       statuses: [],
       title: none,
@@ -92,6 +93,7 @@ describe("the new incident's draft", () => {
     ).toEqual({
       impact: "critical",
       message: none,
+      notify: true,
       stage: "investigating",
       statuses: [
         { componentId: "web", status: "partial_outage" },
@@ -107,6 +109,7 @@ describe("the new incident's draft", () => {
         {
           impact: "minor",
           message: { ar: " نحقق. ", en: " " },
+          notify: false,
           stage: "identified",
           statuses: [{ componentId: "web", status: "degraded_performance" }],
           title: { ar: " بطء ", en: "Slow" },
@@ -117,6 +120,7 @@ describe("the new incident's draft", () => {
       input: {
         impact: "minor",
         message: { ar: "نحقق." },
+        notify: false,
         stage: "identified",
         statuses: [{ componentId: "web", status: "degraded_performance" }],
         title: { ar: "بطء", en: "Slow" },
@@ -142,6 +146,7 @@ describe("the new incident's draft", () => {
         {
           impact: "minor",
           message: { ar: "", en: "Looking into it." },
+          notify: true,
           stage: "investigating",
           statuses: [{ componentId: "web", status: "degraded_performance" }],
           title: { ar: "", en: "Slow" },
@@ -182,6 +187,7 @@ describe("an update's draft", () => {
     expect(updateDraftOf(stored)).toEqual({
       keep: false,
       message: none,
+      notify: true,
       stage: "identified",
       statuses: [
         { componentId: "web", status: "partial_outage" },
@@ -197,6 +203,7 @@ describe("an update's draft", () => {
           ...updateDraftOf(stored),
           keep: true,
           message: { ar: "نتابع.", en: "Watching." },
+          notify: false,
           stage: "monitoring",
         },
         "ar"
@@ -204,6 +211,7 @@ describe("an update's draft", () => {
     ).toEqual({
       input: {
         message: { ar: "نتابع.", en: "Watching." },
+        notify: false,
         stage: "monitoring",
         statuses: [
           { componentId: "web", status: "partial_outage" },
@@ -221,12 +229,18 @@ describe("an update's draft", () => {
           ...updateDraftOf(stored),
           keep: true,
           message: arabic("حُلّت."),
+          notify: false,
           stage: "resolved",
         },
         "ar"
       )
     ).toEqual({
-      input: { keep: true, message: { ar: "حُلّت." }, stage: "resolved" },
+      input: {
+        keep: true,
+        message: { ar: "حُلّت." },
+        notify: false,
+        stage: "resolved",
+      },
       ok: true,
     });
   });
@@ -253,6 +267,7 @@ describe("an update's draft", () => {
         {
           keep: false,
           message: arabic("نتابع."),
+          notify: true,
           stage: "monitoring",
           statuses: [],
         },

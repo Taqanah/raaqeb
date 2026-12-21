@@ -405,7 +405,7 @@ export const managementOperations = {
     answer: incidentRecordSchema,
     body: incidentCreateSchema,
     description:
-      "Publishes an incident with its first update, which names each affected component and the status it sets; the pages' subscribers are told.",
+      "Publishes an incident with its first update, which names each affected component and the status it sets; the pages' subscribers are told unless `notify` is false.",
     example: {
       impact: "minor",
       message: { en: "We are looking into slow page loads." },
@@ -458,7 +458,7 @@ export const managementOperations = {
     answer: incidentRecordSchema,
     body: incidentUpdateSchema,
     description:
-      "Adds an update: an open stage with every affected component's status, or the resolving one, which keeps the statuses on components set by hand (`keep`) or returns them to what they were. The pages' subscribers are told.",
+      "Adds an update: an open stage with every affected component's status, or the resolving one, which keeps the statuses on components set by hand (`keep`) or returns them to what they were. The pages' subscribers are told unless `notify` is false.",
     example: {
       message: { en: "A fix is out; we are watching." },
       stage: "monitoring",

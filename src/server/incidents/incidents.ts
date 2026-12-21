@@ -202,7 +202,7 @@ async function existing(storage: IncidentStorage): Promise<Set<string>> {
   return new Set((await storage.components.list()).map((each) => each.id));
 }
 
-/** Opens an incident with its first update, written by `author`; one that names no component that exists is refused as invalid. Its subscribers hear "incident published" through `announce`. */
+/** Opens an incident with its first update, written by `author`; one that names no component that exists is refused as invalid. Its subscribers hear "incident published" through `announce`, unless the operator chose not to tell them. */
 export async function createIncident(
   storage: IncidentStorage,
   input: IncidentCreateInput,
@@ -228,7 +228,9 @@ export async function createIncident(
       }
     );
     await storage.bump();
-    await announce({ incidentId: incident.id, type: "incident.published" });
+    if (input.notify !== false) {
+      await announce({ incidentId: incident.id, type: "incident.published" });
+    }
     return { incident, ok: true };
   } catch (error) {
     return error instanceof NoAffectedComponentError
@@ -317,7 +319,7 @@ async function writing(
   return { before, handSet: [], statuses };
 }
 
-/** Adds an update written by `author` to an open incident; the resolving one resolves it. An update names every component the incident affects and may add one. Its subscribers hear "incident updated" through `announce`. */
+/** Adds an update written by `author` to an open incident; the resolving one resolves it. An update names every component the incident affects and may add one. Its subscribers hear "incident updated" through `announce`, unless the operator chose not to tell them. */
 export async function postUpdate(
   storage: IncidentStorage,
   id: string,
@@ -362,7 +364,9 @@ export async function postUpdate(
       return now.resolvedAt === undefined ? changed : resolved;
     }
     await storage.bump();
-    await announce({ incidentId: id, type: "incident.updated" });
+    if (input.notify !== false) {
+      await announce({ incidentId: id, type: "incident.updated" });
+    }
     return { incident: posted, ok: true };
   } catch {
     return unavailable;

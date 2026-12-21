@@ -18,7 +18,7 @@ An incident names the components it affects, so at least one [component](/en/doc
 5. Under **Affected components**, tick each component the problem touches and choose the status the incident sets on it.
 6. Select **Publish incident**.
 
-The incident is public as soon as it is published, and its subscribers are notified. There is no draft.
+The incident is public as soon as it is published, and its subscribers are notified. Untick **Notify subscribers** to publish it without telling them. There is no draft.
 
 | Field | Rule |
 | --- | --- |
@@ -64,6 +64,8 @@ Open the incident from the **Incidents** list. Under **New update**:
 
 An update may add an affected component and never removes one, so the incident stays on every page it reached. A component the problem no longer touches stays ticked; set it to **Operational**.
 
+Untick **Notify subscribers** for an update they need no message about, such as a correction. The choice is for that update alone, and is on again for the next one.
+
 Each update is stamped with the time it is posted and the operator's email. Visitors never see the email.
 
 If another update was posted since you opened the page, the update is refused and the page shows the incident as it is now. Check your update and post it again. A ticked component deleted meanwhile is left out of the update, and an incident whose components were all deleted is deleted with them.
@@ -104,7 +106,7 @@ A page shows only its own components in an incident's list of affected component
 
 ## What subscribers receive
 
-Confirmed subscribers of every published page that shows an affected component receive:
+Confirmed subscribers of every published page that shows an affected component receive, unless **Notify subscribers** was unticked:
 
 | Event | When |
 | --- | --- |

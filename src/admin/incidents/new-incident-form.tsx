@@ -44,6 +44,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card.tsx";
+import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import {
   Field,
@@ -130,6 +131,9 @@ export function NewIncidentForm({
     if (chosen) {
       setDraft((current) => ({ ...current, stage: chosen }));
     }
+  }, []);
+  const onNotify = useCallback((notify: boolean) => {
+    setDraft((current) => ({ ...current, notify }));
   }, []);
   const onStatuses = useCallback((statuses: IncidentStatus[]) => {
     setDraft((current) => ({ ...current, statuses }));
@@ -248,6 +252,7 @@ export function NewIncidentForm({
               required={language}
               value={draft.message}
             />
+            <NotifyChoice notify={draft.notify} onNotify={onNotify} />
           </CardContent>
         </Card>
         <Card>
@@ -287,6 +292,29 @@ export function NewIncidentForm({
         </Card>
       </form>
     </Page>
+  );
+}
+
+/** Whether the subscribers of the pages the incident reaches are told of this write. */
+export function NotifyChoice({
+  notify,
+  onNotify,
+}: {
+  readonly notify: boolean;
+  readonly onNotify: (notify: boolean) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Field className="w-auto" orientation="horizontal">
+      <Checkbox
+        checked={notify}
+        data-slot="incident-notify"
+        id="notify"
+        name="notify"
+        onCheckedChange={onNotify}
+      />
+      <FieldLabel htmlFor="notify">{t("incident_field_notify")}</FieldLabel>
+    </Field>
   );
 }
 

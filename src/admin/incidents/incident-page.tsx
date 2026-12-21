@@ -99,7 +99,7 @@ import {
   StageBadge,
   When,
 } from "./incident-words.tsx";
-import { ImpactChoice } from "./new-incident-form.tsx";
+import { ImpactChoice, NotifyChoice } from "./new-incident-form.tsx";
 import { StageSteps } from "./stage-steps.tsx";
 
 /** A fix's refusals: an invalid one is its text, the only field it has. */
@@ -326,6 +326,9 @@ function UpdateEditor({
   const onStatuses = useCallback((statuses: IncidentStatus[]) => {
     setDraft((current) => ({ ...current, statuses }));
   }, []);
+  const onNotify = useCallback((notify: boolean) => {
+    setDraft((current) => ({ ...current, notify }));
+  }, []);
   const onKeep = useCallback((checked: boolean) => {
     setDraft((current) => ({ ...current, keep: checked }));
   }, []);
@@ -363,6 +366,7 @@ function UpdateEditor({
         ...draft,
         keep: false,
         message: contentDraftOf(undefined),
+        notify: true,
       };
       setDraft(next);
       report({ draft: next, kind: "saved" });
@@ -404,6 +408,7 @@ function UpdateEditor({
             required={language}
             value={draft.message}
           />
+          <NotifyChoice notify={draft.notify} onNotify={onNotify} />
           {resolving ? (
             <Field>
               {byHand ? (

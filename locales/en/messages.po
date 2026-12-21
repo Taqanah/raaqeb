@@ -3962,6 +3962,10 @@ msgid "incident_field_message_hint"
 msgstr "Plain text, no formatting. Each paragraph takes its own language's direction."
 
 #. js-lingui-explicit-id
+msgid "incident_field_notify"
+msgstr "Notify subscribers"
+
+#. js-lingui-explicit-id
 msgid "incident_section_components"
 msgstr "Affected components"
 

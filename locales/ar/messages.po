@@ -3962,6 +3962,10 @@ msgid "incident_field_message_hint"
 msgstr "نص عادي بلا تنسيق. كل فقرة تتخذ اتجاه لغتها."
 
 #. js-lingui-explicit-id
+msgid "incident_field_notify"
+msgstr "إرسال إشعار إلى المشتركين"
+
+#. js-lingui-explicit-id
 msgid "incident_section_components"
 msgstr "المكوّنات المتأثرة"
 

@@ -267,6 +267,12 @@ test("the admin's writes reach a confirmed subscriber: an incident published and
   await page.fill("textarea[name=message-en]", "A slow relay.");
   await page.click("[data-slot=post-update]");
   await expect(page.locator("[data-slot=incident-update]")).toHaveCount(2);
+  // One posted with the choice off queues nothing, and the next starts with it on again.
+  await page.click("[data-slot=incident-notify]");
+  await page.fill("textarea[name=message-en]", "The relay's name, corrected.");
+  await page.click("[data-slot=post-update]");
+  await expect(page.locator("[data-slot=incident-update]")).toHaveCount(3);
+  await expect(page.locator("[data-slot=incident-notify]")).toBeChecked();
   await page.goto(`${englishOrigin}/admin/maintenance/new`);
   await page.fill("input[name=title-en]", "Relay swap");
   await page.fill("textarea[name=message-en]", "We replace the relay.");

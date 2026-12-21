@@ -81,6 +81,9 @@ export interface Incident extends IncidentFields {
 const titleSchema = contentSchema(incidentTitleMaxLength);
 const messageSchema = contentSchema(incidentMessageMaxLength);
 
+/** Whether the pages' subscribers are told; they are unless it is false. */
+const notifySchema = z.boolean().optional();
+
 /** Each affected component's status; a component named twice keeps its first. */
 const statusesSchema = z
   .array(
@@ -103,6 +106,7 @@ export const incidentFieldsSchema = z.object({
 /** A new incident: its fields and its first update, which starts it at an open stage with at least one affected component. */
 export const incidentCreateSchema = incidentFieldsSchema.extend({
   message: messageSchema,
+  notify: notifySchema,
   stage: openStageSchema,
   statuses: statusesSchema.refine((statuses) => statuses.length > 0),
 });
@@ -112,12 +116,14 @@ export type IncidentCreateInput = z.infer<typeof incidentCreateSchema>;
 export const incidentUpdateSchema = z.union([
   z.object({
     message: messageSchema,
+    notify: notifySchema,
     stage: openStageSchema,
     statuses: statusesSchema.refine((statuses) => statuses.length > 0),
   }),
   z.object({
     keep: z.boolean(),
     message: messageSchema,
+    notify: notifySchema,
     stage: z.literal("resolved"),
   }),
 ]);

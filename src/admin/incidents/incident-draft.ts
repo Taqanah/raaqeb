@@ -40,6 +40,8 @@ import type { StatusLevel } from "@/shared/schemas/status.ts";
 export interface NewIncidentDraft {
   readonly impact: ImpactLevel;
   readonly message: ContentDraft;
+  /** Whether the pages' subscribers are told. */
+  readonly notify: boolean;
   readonly stage: OpenStage;
   /** The affected components with their status, in the order they were added. */
   readonly statuses: readonly IncidentStatus[];
@@ -50,6 +52,8 @@ export interface UpdateDraft {
   /** On resolving: components set by hand keep the status the incident set rather than return to the status they had before. */
   readonly keep: boolean;
   readonly message: ContentDraft;
+  /** Whether the pages' subscribers are told. */
+  readonly notify: boolean;
   readonly stage: IncidentStage;
   readonly statuses: readonly IncidentStatus[];
 }
@@ -88,6 +92,7 @@ export function newIncidentDraftOf(
   return {
     impact: impactFor(worstStatus(statuses.map((each) => each.status))),
     message: emptyText,
+    notify: true,
     stage: "investigating",
     statuses,
     title: { ...emptyText, [language]: form.prefill?.title ?? "" },
@@ -107,6 +112,7 @@ export function updateDraftOf(incident: Incident): UpdateDraft {
   return {
     keep: false,
     message: emptyText,
+    notify: true,
     stage: incidentStage(incident),
     statuses: latestStatuses(incident),
   };
@@ -120,9 +126,15 @@ export function updateInputOf(
   return parsed(
     incidentUpdateSchema.safeParse(
       draft.stage === "resolved"
-        ? { keep: draft.keep, message: draft.message, stage: draft.stage }
+        ? {
+            keep: draft.keep,
+            message: draft.message,
+            notify: draft.notify,
+            stage: draft.stage,
+          }
         : {
             message: draft.message,
+            notify: draft.notify,
             stage: draft.stage,
             statuses: draft.statuses,
           }
