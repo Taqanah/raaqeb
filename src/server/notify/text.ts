@@ -78,6 +78,21 @@ const wording: Readonly<
   },
 };
 
+/** What a job that reported its own failure carried, a line for each part it gave. */
+function failureLines(
+  failure: { exitCode?: number; message?: string } | undefined,
+  line: (label: MessageId, value: string) => string
+): string[] {
+  const lines: string[] = [];
+  if (failure?.exitCode !== undefined) {
+    lines.push(line("channel_line_exit_code", String(failure.exitCode)));
+  }
+  if (failure?.message !== undefined) {
+    lines.push(line("channel_line_message", failure.message));
+  }
+  return lines;
+}
+
 /** The text of one notification in the payload's language. */
 export async function notificationText(
   payload: ChannelPayload
@@ -135,14 +150,8 @@ export async function notificationText(
     );
     lines.push(line("channel_line_locations", joinNames(locale, names)));
   }
-  if ("failure" in notification.data && notification.data.failure) {
-    const { exitCode, message } = notification.data.failure;
-    if (exitCode !== undefined) {
-      lines.push(line("channel_line_exit_code", String(exitCode)));
-    }
-    if (message !== undefined) {
-      lines.push(line("channel_line_message", message));
-    }
+  if ("failure" in notification.data) {
+    lines.push(...failureLines(notification.data.failure, line));
   }
   if ("downForMs" in notification.data) {
     lines.push(
@@ -183,6 +192,10 @@ export async function notificationText(
     lines.push(line("channel_line_registration_expires", when(expiresAt)));
   }
   lines.push(line("channel_line_time", when(notification.timestamp)));
+  // The operator's own words come last, so a channel's length cut takes them before the reason.
+  if (monitor.description !== undefined) {
+    lines.push(line("channel_line_description", monitor.description));
+  }
   const links: TextLink[] = [];
   const link = (label: MessageId, words: MessageId, url: string) =>
     links.push({ line: line(label, url), url, words: messages._(words) });

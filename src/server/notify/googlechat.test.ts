@@ -125,6 +125,15 @@ describe("the Google Chat channel", () => {
     expect(body.fallbackText).toStartWith(`${name} is down\n`);
   });
 
+  test("the monitor's description keeps its line breaks in the paragraph", async () => {
+    const { card } = await posted(
+      sampleDownOf({ description: "Restart api\nThen page Sara" })
+    );
+    expect(paragraph(card)).toEndWith(
+      "<br>Description: Restart api<br>Then page Sara"
+    );
+  });
+
   test("a URL's ampersand is escaped in the paragraph like any other, which Chat reads back", async () => {
     const { card } = await posted(
       sampleDownOf({ target: "https://api.example.test/a?b=1&c=2" })

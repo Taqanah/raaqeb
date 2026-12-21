@@ -27,6 +27,10 @@ export const notificationMonitorSchema = z.object({
       "The monitor's page in the admin area, at the public address; absent when the install stores none."
     ),
   checkType: z.enum(checkTypes).describe("The monitor's check type."),
+  description: z
+    .string()
+    .optional()
+    .describe("The monitor's description; absent when it has none."),
   id: z.string().describe("The monitor's id."),
   name: z.string().describe("The monitor's name."),
   target: z

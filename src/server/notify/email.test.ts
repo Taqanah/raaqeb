@@ -300,6 +300,28 @@ describe("a notification's HTML part", () => {
     expect(html).toContain("https://<wbr>api.example.test/<wbr>health</span>");
   });
 
+  test("shows the monitor's description once, line by line and in its own direction", async () => {
+    const html = await htmlOf({
+      ...payload,
+      notification: {
+        ...notification,
+        data: {
+          ...notification.data,
+          monitor: {
+            ...notification.data.monitor,
+            description: "Restart <api>\nThen page Sara",
+          },
+        },
+      },
+    });
+    const shown = htmlText(html).split("\n");
+    expect(shown.filter((each) => each.includes("Restart"))).toEqual([
+      "Restart <api>",
+    ]);
+    expect(shown).toContain("Then page Sara");
+    expect(html).toContain('dir="auto"');
+  });
+
   test("opens each link from a button with its words, and shows no address as text", async () => {
     const text = await notificationText(withIncident);
     const html = notificationHtml(withIncident, text);

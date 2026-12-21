@@ -49,7 +49,7 @@ export function sendMail(
   );
 }
 
-/** A notification's HTML part: from Raaqeb, a monitor's name as its heading in place of the line that names it, the other lines with the monitor's target left to right, and each link as a button with its words. The channel's preview shows the same. */
+/** A notification's HTML part: from Raaqeb, a monitor's name as its heading in place of the line that names it, its description as prose, the other lines with the monitor's target left to right, and each link as a button with its words. The channel's preview shows the same. */
 export function notificationHtml(
   payload: ChannelPayload,
   text: NotificationText
@@ -61,14 +61,18 @@ export function notificationHtml(
   return mailHtml({
     buttons: text.links.map(({ url, words }) => ({ url, words })),
     heading: monitor?.name,
-    // text.ts writes a monitor's line first.
-    lines: (monitor ? text.lines.slice(1) : text.lines).map((line) => ({
+    // text.ts writes a monitor's line first and its description last.
+    lines: (monitor
+      ? text.lines.slice(1, monitor.description === undefined ? undefined : -1)
+      : text.lines
+    ).map((line) => ({
       text: line,
       token: target !== undefined && line.includes(target) ? target : undefined,
     })),
     locale,
     sentence: text.sentence,
     subject: text.subject,
+    update: monitor?.description,
   });
 }
 

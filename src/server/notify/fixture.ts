@@ -34,7 +34,10 @@ export function sampleSend(
 
 /** A down notification of the sample monitor, with what the test changes on it. */
 export function sampleDownOf(
-  monitor: Partial<typeof sampleMonitor> & { adminUrl?: string }
+  monitor: Partial<typeof sampleMonitor> & {
+    adminUrl?: string;
+    description?: string;
+  }
 ): NotificationPayload {
   return {
     data: { monitor: { ...sampleMonitor, ...monitor }, reason: "timeout" },

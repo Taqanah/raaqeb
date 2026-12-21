@@ -76,10 +76,9 @@ export const teamsChannel: NotificationChannel = {
                   color: colour,
                 },
                 block(text.sentence),
-                ...text.lines.map((line) => ({
-                  ...block(line),
-                  spacing: "None",
-                })),
+                ...text.lines
+                  .flatMap((line) => line.split("\n"))
+                  .map((line) => ({ ...block(line), spacing: "None" })),
               ],
               msteams: { width: "Full" },
               type: "AdaptiveCard",

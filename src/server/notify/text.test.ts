@@ -82,6 +82,20 @@ describe("a notification as text", () => {
     ).toBe(false);
   });
 
+  test("the monitor's description is the last line, so a channel's length cut takes it before anything else", async () => {
+    const described: NotificationPayload = {
+      data: {
+        monitor: { ...monitor, description: "Restart api\nThen page Sara" },
+        reason: "timeout",
+      },
+      timestamp,
+      type: "monitor.down",
+    };
+    expect((await notificationText(sent(described))).lines.at(-1)).toBe(
+      "الوصف: Restart api\nThen page Sara"
+    );
+  });
+
   test("a MongoDB monitor down for TLS required is told to add ?tls=true, never MySQL's fix", async () => {
     const text = await notificationText(
       sent(

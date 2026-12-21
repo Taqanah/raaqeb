@@ -494,6 +494,9 @@ function BasicsSection({
           onChange={onField}
           value={draft.description}
         />
+        <FieldDescription>
+          {t("monitor_field_description_hint")}
+        </FieldDescription>
         <Problem errors={errors} path="description" />
       </Field>
     </Section>

@@ -31,6 +31,16 @@ const texts = (card: { body: { text: string }[] }) =>
   card.body.map((each) => each.text);
 
 describe("the Teams channel", () => {
+  test("each line of the monitor's description is a text block of its own", async () => {
+    const { card } = await posted(
+      sampleDownOf({ description: "Restart api\nThen page Sara" })
+    );
+    expect(texts(card).slice(-2)).toEqual([
+      "Description: Restart api",
+      "Then page Sara",
+    ]);
+  });
+
   test("a down notification in Arabic is posted to the workflow's URL as the recorded sample: an Adaptive Card of the subject, the sentence and one text block a line, the monitor's page as a button, read right to left", async () => {
     expect(await posted(sampleDown, "ar")).toEqual({
       body: {

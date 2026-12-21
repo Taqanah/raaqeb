@@ -106,6 +106,25 @@ describe("what a monitor event sends", () => {
     });
   });
 
+  test("the monitor's description goes with its notifications, and an empty one is left out", () => {
+    const described = monitor({ description: "Restart api, then page Sara" });
+    const expected = {
+      data: {
+        monitor: {
+          ...sampleMonitorData,
+          description: "Restart api, then page Sara",
+        },
+      },
+    };
+    expect(notificationOf(down, described, address)).toMatchObject(expected);
+    expect(reminderOf(described, opened, address, t0 + hour)).toMatchObject(
+      expected
+    );
+    const empty = notificationOf(down, monitor({ description: "" }), address);
+    expect(empty?.data).toHaveProperty("monitor.name");
+    expect(empty?.data).not.toHaveProperty("monitor.description");
+  });
+
   test("down of a monitor checked from several locations names the ones that saw it, the main location with no name", () => {
     const sent = notificationOf(
       {

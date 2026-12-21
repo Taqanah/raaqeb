@@ -57,6 +57,7 @@ function monitorOf(
       adminUrl: `${publicAddress}/admin/monitors/${encodeURIComponent(monitor.id)}`,
     }),
     checkType: monitor.config.type,
+    ...(monitor.description && { description: monitor.description }),
     id: monitor.id,
     name: monitor.name,
     target: monitor.target ?? null,

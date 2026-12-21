@@ -98,6 +98,7 @@ Its subject is `Main website is down`. The lines each event carries:
 | Domain expiring | `{monitor}: the domain registration expires soon` | Domain, Time left, Expires, Time, Link |
 
 - A heartbeat monitor has no target, so its messages have no Target line.
+- A monitor with a description has a Description line, the last before the links. Where a channel limits a message's length, the description is what gets cut.
 - The reason is the [reason](/en/docs/monitors) the check ended with, in words, such as `Timed out` or `Unexpected status code`.
 - Times are written in the install's time zone, clock and calendar, with the zone's name.
 - The Link line opens the monitor in the admin area, and the down notification's last line opens a new incident prefilled with the monitor. Both are made from the public address, so they are left out when the install stores none. See [the public address](/en/docs/get-started#onboarding).

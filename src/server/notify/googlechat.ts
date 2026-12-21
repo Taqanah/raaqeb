@@ -40,6 +40,7 @@ export const googlechatChannel: NotificationChannel = {
                       textParagraph: {
                         text: [text.sentence, "", ...text.lines]
                           .map(escaped)
+                          .map((line) => line.replaceAll("\n", "<br>"))
                           .join("<br>"),
                       },
                     },

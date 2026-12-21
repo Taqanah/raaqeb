@@ -37,7 +37,7 @@ export interface MailContent {
   readonly sentence: string;
   /** The document's title. */
   readonly subject: string;
-  /** An incident update's own words, each paragraph in the direction of its first letter. */
+  /** An operator's own words, an incident update's or a monitor's description, each paragraph in the direction of its first letter. */
   readonly update?: string;
 }
 
