@@ -5,6 +5,13 @@
  */
 import type { ChannelType } from "@/shared/schemas/channel.ts";
 import type { NotificationChannel } from "./channel.ts";
+import {
+  matrixChannel,
+  mattermostChannel,
+  rocketchatChannel,
+  webexChannel,
+  zulipChannel,
+} from "./chats.ts";
 import { discordChannel } from "./discord.ts";
 import { emailChannel } from "./email.ts";
 import { googlechatChannel } from "./googlechat.ts";
@@ -37,14 +44,19 @@ export const notificationChannels: Readonly<
   ilert: ilertChannel,
   incidentio: incidentioChannel,
   jsm: jsmChannel,
+  matrix: matrixChannel,
+  mattermost: mattermostChannel,
   newrelic: newrelicChannel,
   ntfy: ntfyChannel,
   pagerduty: pagerdutyChannel,
+  rocketchat: rocketchatChannel,
   signl4: signl4Channel,
   slack: slackChannel,
   splunk: splunkChannel,
   squadcast: squadcastChannel,
   teams: teamsChannel,
   telegram: telegramChannel,
+  webex: webexChannel,
   webhook: webhookChannel,
+  zulip: zulipChannel,
 };

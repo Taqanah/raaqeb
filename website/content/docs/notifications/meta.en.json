@@ -10,6 +10,7 @@
     "pagerduty",
     "on-call-tools",
     "teams",
-    "googlechat"
+    "googlechat",
+    "team-chats"
   ]
 }

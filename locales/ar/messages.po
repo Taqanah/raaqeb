@@ -2895,6 +2895,62 @@ msgid "channel_type_googlechat_lead"
 msgstr "إلى مساحة عبر Incoming Webhook."
 
 #. js-lingui-explicit-id
+msgid "channel_type_mattermost"
+msgstr "Mattermost"
+
+#. js-lingui-explicit-id
+msgid "channel_type_mattermost_lead"
+msgstr "إلى قناة عبر Incoming Webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_rocketchat"
+msgstr "Rocket.Chat"
+
+#. js-lingui-explicit-id
+msgid "channel_type_rocketchat_lead"
+msgstr "إلى قناة عبر Incoming Webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_zulip"
+msgstr "Zulip"
+
+#. js-lingui-explicit-id
+msgid "channel_type_zulip_lead"
+msgstr "إلى موضوع عبر بوت Incoming Webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_matrix"
+msgstr "Matrix"
+
+#. js-lingui-explicit-id
+msgid "channel_type_matrix_lead"
+msgstr "إلى غرفة عبر رمز وصول لحساب."
+
+#. js-lingui-explicit-id
+msgid "channel_type_webex"
+msgstr "Webex"
+
+#. js-lingui-explicit-id
+msgid "channel_type_webex_lead"
+msgstr "إلى مساحة عبر بوت."
+
+#. js-lingui-explicit-id
+msgid "channel_field_zulip_url_hint"
+msgstr "رابط التكامل من النوع Slack-compatible webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_field_homeserver_hint"
+msgstr "عنوان الخادوم الذي فيه الحساب، مثل ⁦https://matrix.org⁩، لا عنوان التطبيق."
+
+#. js-lingui-explicit-id
+msgid "channel_field_room_id"
+msgstr "معرّف الغرفة"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_matrix_room"
+msgstr "اكتب معرّف الغرفة الذي يبدأ بـ ⁦!⁩، لا عنوانها الذي يبدأ بـ ⁦#⁩."
+
+#. js-lingui-explicit-id
 msgid "channel_field_slack_url_hint"
 msgstr "رابط Incoming Webhook من Slack، ويبدأ عادة بـ ⁦https://hooks.slack.com⁩. يُحفظ معمّى ولا يُعرض بعد الحفظ."
 

@@ -1,0 +1,35 @@
+---
+title: Mattermost, Rocket.Chat, Zulip, Matrix and Webex
+description: What each team chat channel needs, what it posts, and how to send Raaqeb's notifications to it.
+---
+
+Each of these channels posts every notification to one place in a team chat, in the channel language, as the [Slack](/en/docs/notifications/slack) channel does: the subject, the sentence, one label and value per line, then **Open the monitor** and **Open an incident** as links.
+
+## What you need first
+
+Every channel has the [common fields](/en/docs/notifications#channels), then these. A webhook URL and an access token are secrets: stored encrypted with the install key and never shown after saving.
+
+| Channel type | Where to get it | Fields |
+| --- | --- | --- |
+| **Mattermost** | Add an **Incoming Webhook** under **Integrations** and pick its channel. | **URL** |
+| **Rocket.Chat** | Add an **Incoming** integration, pick its channel and enable it. | **URL** |
+| **Zulip** | Add a bot of the type **Incoming webhook**, open its link icon, pick **Slack-compatible webhook**, the channel and a single topic, then choose **Copy URL**. | **URL** |
+| **Matrix** | An account for Raaqeb that has joined the room, and its access token. The room's settings show its internal ID. | **Server**, the homeserver's address such as `https://matrix.org`; **Access token**; **Room ID**, which starts with `!` |
+| **Webex** | A bot, its access token, and the ID of the space it was added to, from the Webex API's list of rooms. | **Access token** and **Room ID** |
+
+- **Matrix**: a room with encryption on still takes the message, but it arrives unencrypted and the room's apps mark it so. Use a room without encryption.
+- **Webex**: a personal access token from the developer site stops after 12 hours. Use a bot's.
+
+## What is sent
+
+| Channel type | Request | Body |
+| --- | --- | --- |
+| **Mattermost**, **Rocket.Chat**, **Zulip** | `POST` to the webhook URL | `text`, in markdown |
+| **Matrix** | `PUT` to `/_matrix/client/v3/rooms/<room ID>/send/m.room.message/<notification ID>` | an `m.text` message, plain and as HTML |
+| **Webex** | `POST` to `https://webexapis.com/v1/messages` | `roomId` and `markdown` |
+
+A monitor's name and a job's message show as typed: a mention, a link or a mark in them does nothing. Zulip is the exception for `*`, `_` and `~`, which it has no way to escape. A retry of a Matrix message carries the same notification ID, so a message that arrived is not posted twice.
+
+## When a send fails
+
+Retries, timeouts and reason codes are those of [every channel](/en/docs/notifications#when-a-send-fails). For Matrix and Webex, `401` means the token was refused, and `403` or `404` that the account or the bot is not in the room.

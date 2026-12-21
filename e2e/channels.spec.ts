@@ -267,6 +267,13 @@ const chats: readonly ChatCase[] = [
     type: "googlechat",
   },
   {
+    carries: "text",
+    fields: { url: `${sinkOrigin}/ok/mattermost-${token}` },
+    path: `/ok/mattermost-${token}`,
+    summary: `127.0.0.1:${sinkPort}`,
+    type: "mattermost",
+  },
+  {
     carries: "type",
     fields: { url: `${sinkOrigin}/ok/teams-${token}` },
     path: `/ok/teams-${token}`,

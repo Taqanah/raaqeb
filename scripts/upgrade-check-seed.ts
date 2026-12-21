@@ -119,6 +119,32 @@ const moreChannels: readonly {
     },
     type: "googlechat",
   },
+  {
+    config: {},
+    secrets: { url: "https://mattermost.example.test/hooks/abcdef" },
+    type: "mattermost",
+  },
+  {
+    config: {},
+    secrets: { url: "https://rocketchat.example.test/hooks/abc/def" },
+    type: "rocketchat",
+  },
+  {
+    config: {},
+    secrets: {
+      url: "https://zulip.example.test/api/v1/external/slack_incoming?api_key=abcdef&stream=ops&topic=alerts",
+    },
+    type: "zulip",
+  },
+  {
+    config: {
+      roomId: "!abcdef:example.test",
+      server: "https://matrix.example.test",
+    },
+    secrets: { token: "syt_abcdef" },
+    type: "matrix",
+  },
+  { config: { roomId: "abcdef" }, secrets: { token: "abcdef" }, type: "webex" },
 ];
 
 /** The monitors the fixture lacks: its install holds an HTTP, a DNS and a heartbeat monitor. A database monitor's connection URL is its credential. */

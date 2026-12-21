@@ -81,6 +81,8 @@ export interface Transport {
       readonly address?: string;
       readonly body: string;
       readonly headers: Readonly<Record<string, string>>;
+      /** Matrix takes a message only as a PUT; every other receiver takes a POST. */
+      readonly method?: "PUT";
     }
   ) => Promise<void>;
   /** Resolves once the server accepted the message; rejects with what refused it. Certificates are always verified. */
@@ -205,7 +207,7 @@ export async function attempt(
       const response = await io.fetch(pin.url, {
         body: request.body,
         headers: { ...request.headers, ...pin.headers },
-        method: "POST",
+        method: request.method ?? "POST",
         redirect: "manual",
         signal: AbortSignal.timeout(sendTimeoutMs),
         ...(pin.serverName === undefined

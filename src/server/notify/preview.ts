@@ -73,7 +73,7 @@ const titled = async (payload: ChannelPayload): Promise<Shown> => {
   };
 };
 
-/** What each type's message carries of a notification, as its receiver shows it: a chat message's links as the words that open them, ntfy's, the on-call tools', Teams' and Google Chat's as its buttons; Slack's, Discord's and Telegram's markup escapes and the length cuts are left out, since the receiver undoes the first and no sample reaches the second. */
+/** What each type's message carries of a notification, as its receiver shows it: a chat message's links as the words that open them, ntfy's, the on-call tools', Teams' and Google Chat's as its buttons; a chat's markup escapes and the length cuts are left out, since the receiver undoes the first and no sample reaches the second. */
 const shownBy: Readonly<
   Record<ChannelType, (payload: ChannelPayload) => Promise<Shown>>
 > = {
@@ -94,9 +94,12 @@ const shownBy: Readonly<
   ilert: titled,
   incidentio: titled,
   jsm: titled,
+  matrix: chat,
+  mattermost: chat,
   newrelic: titled,
   ntfy: titled,
   pagerduty: titled,
+  rocketchat: chat,
   signl4: titled,
   slack: chat,
   splunk: titled,
@@ -116,6 +119,7 @@ const shownBy: Readonly<
       subject: undefined,
     };
   },
+  webex: chat,
   // The JSON body as sent, indented to be read.
   webhook: (payload) =>
     Promise.resolve({
@@ -125,6 +129,7 @@ const shownBy: Readonly<
       links: [],
       subject: undefined,
     }),
+  zulip: chat,
 };
 
 /** An HTTPS monitor that notifies every event and reminds at the default interval. */

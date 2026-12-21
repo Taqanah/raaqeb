@@ -98,16 +98,21 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
   ilert: { integrationKey: "k" },
   incidentio: { token: "t", url: "https://incidentio.example.com/x" },
   jsm: { apiKey: "k" },
+  matrix: { roomId: "!r:e", server: "https://matrix.example.com", token: "t" },
+  mattermost: { url: "https://mattermost.example.com/hooks/x" },
   newrelic: { licenseKey: "k", region: "us" },
   ntfy: { server: "https://ntfy.example.com", topic: "ops" },
   pagerduty: { routingKey: "R0uT1nGk3yR0uT1nGk3yR0uT1nGk3yAb" },
+  rocketchat: { url: "https://rocketchat.example.com/hooks/x/y" },
   signl4: { url: "https://signl4.example.com/webhook/s" },
   slack: { url: "https://hooks.slack.example.com/services/T/B/x" },
   splunk: { token: "t", url: "https://splunk.example.com:8088/event" },
   squadcast: { url: "https://squadcast.example.com/x" },
   teams: { url: "https://teams.example.com/workflows/1/triggers/manual" },
   telegram: { botToken: "1:x", chatId: "1" },
+  webex: { roomId: "r", token: "t" },
   webhook: { secret: `whsec_${"A".repeat(43)}=`, url: "https://example.com" },
+  zulip: { url: "https://zulip.example.com/api/v1/external/slack_incoming" },
 };
 
 /** The tools that show an alert in a form of their own, each value somewhere in its body. */
@@ -183,6 +188,27 @@ async function carried(
           htmlEntities,
           (_, name: string) => htmlCharacters[name] ?? ""
         )
+      );
+    case "matrix":
+      return chatOf(
+        sent.formatted_body.replaceAll("<br>", "\n").replaceAll("&#x27;", "'"),
+        /\n<a href="([^"]*)">([^<]*)<\/a>/g,
+        (text) =>
+          text.replace(
+            htmlEntities,
+            (_, name: string) => htmlCharacters[name] ?? ""
+          )
+      );
+    case "mattermost":
+    case "rocketchat":
+    case "webex":
+    case "zulip":
+      return chatOf(
+        (sent.text ?? sent.markdown)
+          .replaceAll("  \n", "\n")
+          .replace(/\n\[(.*?)\]\((.*?)\)/g, "\n[$2]($1)"),
+        /\n\[(.*?)\]\((.*?)\)/g,
+        (text) => text.replace(/\\(.)/g, "$1")
       );
     case "slack":
       return chatOf(sent.text, /\n<([^|>]*)\|([^>]*)>/g, (text) =>

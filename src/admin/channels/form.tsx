@@ -124,16 +124,21 @@ const typeIcons: Readonly<Record<ChannelType, typeof BellIcon>> = {
   ilert: SirenIcon,
   incidentio: SirenIcon,
   jsm: SirenIcon,
+  matrix: MessageCircleIcon,
+  mattermost: HashIcon,
   newrelic: ChartLineIcon,
   ntfy: BellIcon,
   pagerduty: SirenIcon,
+  rocketchat: HashIcon,
   signl4: SirenIcon,
   slack: HashIcon,
   splunk: ChartLineIcon,
   squadcast: SirenIcon,
   teams: UsersIcon,
   telegram: SendIcon,
+  webex: MessageCircleIcon,
   webhook: WebhookIcon,
+  zulip: HashIcon,
 };
 /** The email channel's address fields: a person's address keeps the page's face; every other declared value is a machine token. */
 const emailAddresses = new Set(["from", "to"]);

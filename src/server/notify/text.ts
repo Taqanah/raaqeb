@@ -229,6 +229,34 @@ export function chatText(text: NotificationText): string {
   return `${text.subject}\n\n${plainText({ ...text, links: [] }).trimEnd()}`;
 }
 
+/**
+ * What markdown reads in a text: a URL, which is left whole for its reader to
+ * link; the marks a backslash escapes, but for a `_` inside a word, which no
+ * reader takes for a mark and an address may hold; and what no backslash stops, a tag, a
+ * mention, a reference to an issue and the middle of a link.
+ */
+const markup =
+  /(https?:\/\/(?:(?!\]\()[^\s<])+)|([*~`]|_(?![A-Za-z0-9])|(?<![A-Za-z0-9])_)|#|<(?=\S)|(?<![A-Za-z0-9])@|\](?=\()/g;
+
+/** A space no one sees, which parts a character from what would give it a meaning. */
+const zeroWidthSpace = "\u200B";
+
+/** The text as markdown that shows it as typed, so a monitor's name or a job's message formats nothing, links nothing and calls no one. */
+export function escapedMarkdown(text: string, backslashes = true): string {
+  return text.replace(
+    markup,
+    (match, url: string | undefined, mark: string | undefined) => {
+      if (url !== undefined) {
+        return url;
+      }
+      if (mark !== undefined) {
+        return backslashes ? `\\${mark}` : mark;
+      }
+      return `${match}${zeroWidthSpace}`;
+    }
+  );
+}
+
 const ellipsis = "…";
 
 /** The text cut to at most `max` units as `measure` counts them (UTF-16 code units by default), ending in an ellipsis when cut. A cut falls between graphemes, so a letter keeps its marks and a flag stays whole. */

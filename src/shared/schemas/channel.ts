@@ -31,6 +31,11 @@ export const channelTypes = [
   "newrelic",
   "teams",
   "googlechat",
+  "mattermost",
+  "rocketchat",
+  "zulip",
+  "matrix",
+  "webex",
 ] as const;
 export const channelTypeSchema = z.enum(channelTypes);
 export type ChannelType = z.infer<typeof channelTypeSchema>;
@@ -630,6 +635,83 @@ export const googlechatDeclaration: ChannelDeclaration = {
   type: "googlechat",
 };
 
+/** Mattermost: a channel's incoming webhook, whose URL carries its key. */
+export const mattermostDeclaration: ChannelDeclaration = {
+  fields: [urlField],
+  label: "channel_type_mattermost",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "mattermost",
+};
+
+/** Rocket.Chat: an incoming webhook integration, whose URL carries its token. */
+export const rocketchatDeclaration: ChannelDeclaration = {
+  fields: [urlField],
+  label: "channel_type_rocketchat",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "rocketchat",
+};
+
+/** Zulip: the URL of its Slack-compatible incoming webhook, which carries the bot's key and names the channel and topic. */
+export const zulipDeclaration: ChannelDeclaration = {
+  fields: [{ ...urlField, hint: "channel_field_zulip_url_hint" }],
+  label: "channel_type_zulip",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "zulip",
+};
+
+/** A room's ID as Matrix gives it; an alias starts with # and names one. */
+const matrixRoomShape = /^![\x21-\x7e]{1,254}$/;
+
+/** Matrix: an account writes to one room through its homeserver. */
+export const matrixDeclaration: ChannelDeclaration = {
+  fields: [
+    {
+      hint: "channel_field_homeserver_hint",
+      kind: "url",
+      label: "channel_field_server",
+      name: "server",
+      secret: false,
+      value: webhookUrl,
+    },
+    keyField("token", "channel_field_access_token"),
+    {
+      kind: "text",
+      label: "channel_field_room_id",
+      name: "roomId",
+      refusal: "channel_refused_matrix_room",
+      secret: false,
+      value: z.string().regex(matrixRoomShape),
+    },
+  ],
+  label: "channel_type_matrix",
+  localized: true,
+  // A room's ID is 44 characters, wider than a phone's list.
+  summary: (values) => hostOf(values.server),
+  type: "matrix",
+};
+
+/** Webex: a bot writes to one space. */
+export const webexDeclaration: ChannelDeclaration = {
+  fields: [
+    keyField("token", "channel_field_access_token"),
+    {
+      kind: "text",
+      label: "channel_field_room_id",
+      name: "roomId",
+      refusal: "channel_refused_key",
+      secret: false,
+      value: z.string().regex(keyShape),
+    },
+  ],
+  label: "channel_type_webex",
+  localized: true,
+  summary: () => "webexapis.com",
+  type: "webex",
+};
+
 export const channelDeclarations: Readonly<
   Record<ChannelType, ChannelDeclaration>
 > = {
@@ -641,16 +723,21 @@ export const channelDeclarations: Readonly<
   ilert: ilertDeclaration,
   incidentio: incidentioDeclaration,
   jsm: jsmDeclaration,
+  matrix: matrixDeclaration,
+  mattermost: mattermostDeclaration,
   newrelic: newrelicDeclaration,
   ntfy: ntfyDeclaration,
   pagerduty: pagerdutyDeclaration,
+  rocketchat: rocketchatDeclaration,
   signl4: signl4Declaration,
   slack: slackDeclaration,
   splunk: splunkDeclaration,
   squadcast: squadcastDeclaration,
   teams: teamsDeclaration,
   telegram: telegramDeclaration,
+  webex: webexDeclaration,
   webhook: webhookDeclaration,
+  zulip: zulipDeclaration,
 };
 
 /** A URL's host, or nothing readable when it does not parse. */

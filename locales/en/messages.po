@@ -2895,6 +2895,62 @@ msgid "channel_type_googlechat_lead"
 msgstr "To a space through an incoming webhook."
 
 #. js-lingui-explicit-id
+msgid "channel_type_mattermost"
+msgstr "Mattermost"
+
+#. js-lingui-explicit-id
+msgid "channel_type_mattermost_lead"
+msgstr "To a channel through an incoming webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_rocketchat"
+msgstr "Rocket.Chat"
+
+#. js-lingui-explicit-id
+msgid "channel_type_rocketchat_lead"
+msgstr "To a channel through an incoming webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_zulip"
+msgstr "Zulip"
+
+#. js-lingui-explicit-id
+msgid "channel_type_zulip_lead"
+msgstr "To a topic through an incoming webhook bot."
+
+#. js-lingui-explicit-id
+msgid "channel_type_matrix"
+msgstr "Matrix"
+
+#. js-lingui-explicit-id
+msgid "channel_type_matrix_lead"
+msgstr "To a room through an account's access token."
+
+#. js-lingui-explicit-id
+msgid "channel_type_webex"
+msgstr "Webex"
+
+#. js-lingui-explicit-id
+msgid "channel_type_webex_lead"
+msgstr "To a space through a bot."
+
+#. js-lingui-explicit-id
+msgid "channel_field_zulip_url_hint"
+msgstr "The integration URL of a Slack-compatible webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_field_homeserver_hint"
+msgstr "The homeserver's address, such as https://matrix.org, not the app's."
+
+#. js-lingui-explicit-id
+msgid "channel_field_room_id"
+msgstr "Room ID"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_matrix_room"
+msgstr "Enter the room's ID, which starts with !, not its address with #."
+
+#. js-lingui-explicit-id
 msgid "channel_field_slack_url_hint"
 msgstr "The incoming webhook URL from Slack, usually starting with https://hooks.slack.com. Stored encrypted and never shown after saving."
 
