@@ -142,7 +142,7 @@ _Avoid_: logging level, debug mode
 
 **Certificate record**:
 Arabic: بيانات الشهادة
-What Raaqeb knows about an HTTPS monitor's current certificate. One per monitor, replaced when the certificate changes; not a history.
+What Raaqeb knows about the current certificate of an HTTPS monitor or of a monitor of check type TLS. One per monitor, replaced when the certificate changes; not a history.
 _Avoid_: TLS info, cert log, certificate history
 
 **Check**:
@@ -152,7 +152,7 @@ _Avoid_: ping, run, probe (that is a process), attempt (that is one try inside a
 
 **Check type**:
 Arabic: نوع الفحص
-The way a monitor watches its target: HTTP, WebSocket, TCP, DNS, Postgres, MySQL, Redis, MongoDB, Docker, heartbeat, and later others.
+The way a monitor watches its target: HTTP, WebSocket, TCP, TLS, DNS, Postgres, MySQL, Redis, MongoDB, Docker, heartbeat, and later others.
 _Avoid_: monitor type, probe type
 
 **Confirmation count**:

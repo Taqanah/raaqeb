@@ -26,13 +26,16 @@ import {
   type RegistrationIo,
   registrationReadTimeoutMs,
 } from "./registration.ts";
+import { startTlsDialogue, startTlsRefusedCode } from "./starttls.ts";
 import type { Connect, ConnectTarget } from "./tcp.ts";
+import type { HandshakeTls, TlsHandshake } from "./tls.ts";
 import type { AskWebSocket, WebSocketAsk } from "./websocket.ts";
 
 /** Everything a check type may borrow. */
 export interface LiveIo extends CheckIo {
   readonly askWebSocket: AskWebSocket;
   readonly connect: Connect;
+  readonly handshakeTls: HandshakeTls;
   readonly queryDatabase: QueryDatabase;
   readonly readTls: ReadTls;
   readonly requestDocker: RequestDocker;
@@ -146,44 +149,88 @@ export function openConnection(
   });
 }
 
-/** Completes a TLS handshake without verifying the peer and answers its leaf certificate; rejects on a connection error or the timeout. */
-export function readPeerCertificate(
+/** Completes a TLS handshake without refusing an unverified peer, after the protocol's STARTTLS when the target names one, and answers the leaf certificate with what the verification found; rejects on a connection error, a refused STARTTLS or the timeout. */
+export function handshakeTls(
   target: TlsTarget,
   connect: SocketOpener
-): Promise<PeerCertificate> {
+): Promise<TlsHandshake> {
   return withinTimeout(target.timeoutMs, ({ reject, resolve }) => {
-    const socket: Handlers = {
+    const failures = {
       close: () => {
         reject(closedError());
       },
-      connectError: (_socket, error) => {
+      connectError: (_socket: unknown, error: Error) => {
         reject(error);
       },
+      error: (_socket: unknown, error: Error) => {
+        reject(error);
+      },
+    };
+    const secure: Handlers = {
+      ...failures,
       data: () => undefined,
-      error: (_socket, error) => {
-        reject(error);
-      },
       // A leaf that arrived is the answer whatever the verification said (a name mismatch fails it with a readable leaf); no leaf means the handshake did not happen, as on a port that speaks no TLS (probed on Bun 1.4.5).
       handshake: (opened, _success, authorizationError) => {
         const peer: PeerCertificate | undefined = opened.getPeerCertificate();
         const settled = peer?.fingerprint256
-          ? resolve(peer)
+          ? resolve({ peer, verifyError: authorizationError ?? undefined })
           : reject(authorizationError ?? closedError());
         if (settled) {
           opened.end();
         }
       },
     };
-    return connect({
-      hostname: target.host,
-      port: target.port,
-      socket,
-      tls: {
-        rejectUnauthorized: false,
-        ...(target.serverName ? { serverName: target.serverName } : {}),
+    const tls = {
+      rejectUnauthorized: false,
+      ...(target.serverName ? { serverName: target.serverName } : {}),
+    };
+    const to = { hostname: target.host, port: target.port };
+    if (target.startTls === undefined) {
+      return connect({ ...to, socket: secure, tls });
+    }
+    const dialogue = startTlsDialogue(target.startTls);
+    let upgraded = false;
+    const plain: Handlers = {
+      ...failures,
+      data: (opened, data) => {
+        // The plain socket still hears the handshake's own bytes.
+        if (upgraded) {
+          return;
+        }
+        const step = dialogue.read(data);
+        if ("send" in step) {
+          opened.write(step.send);
+        } else if ("upgrade" in step) {
+          upgraded = true;
+          opened.upgradeTLS({ socket: secure, tls });
+        } else if (
+          "refused" in step &&
+          reject(
+            Object.assign(
+              new Error(`the server refused STARTTLS: ${step.refused}`),
+              { code: startTlsRefusedCode }
+            )
+          )
+        ) {
+          opened.end();
+        }
       },
-    });
+      open: (opened) => {
+        if (dialogue.opening) {
+          opened.write(dialogue.opening);
+        }
+      },
+    };
+    return connect({ ...to, socket: plain });
   });
+}
+
+/** Completes a TLS handshake without verifying the peer and answers its leaf certificate; rejects on a connection error or the timeout. */
+export async function readPeerCertificate(
+  target: TlsTarget,
+  connect: SocketOpener
+): Promise<PeerCertificate> {
+  return (await handshakeTls(target, connect)).peer;
 }
 
 /** How Bun 1.5 words a handshake the server answered with HTTP and no upgrade; the status is nowhere else on the error. */
@@ -358,6 +405,7 @@ export function liveIo(): LiveIo {
     askWebSocket,
     connect: (target) => openConnection(target, Bun.connect),
     fetch,
+    handshakeTls: (target) => handshakeTls(target, Bun.connect),
     now: Date.now,
     queryDatabase: (query) => queryOnce(query, liveDrivers),
     readTls: (target) => readPeerCertificate(target, Bun.connect),

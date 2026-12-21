@@ -27,7 +27,7 @@ scrape_configs:
 
 ## The metrics
 
-Every metric is a gauge, labelled `monitor` (the monitor's name, which two monitors may share), `monitor_id` (its id, which never repeats and keeps two monitors of one name apart), `group` (its group, empty when it has none) and `check_type` (`http`, `websocket`, `tcp`, `dns`, `postgres`, `mysql`, `redis`, `mongodb`, `docker` or `heartbeat`).
+Every metric is a gauge, labelled `monitor` (the monitor's name, which two monitors may share), `monitor_id` (its id, which never repeats and keeps two monitors of one name apart), `group` (its group, empty when it has none) and `check_type` (`http`, `websocket`, `tcp`, `tls`, `dns`, `postgres`, `mysql`, `redis`, `mongodb`, `docker` or `heartbeat`).
 
 | Metric | Value |
 |---|---|
@@ -37,7 +37,7 @@ Every metric is a gauge, labelled `monitor` (the monitor's name, which two monit
 | `raaqeb_monitor_response_seconds` | The latest check's response time in seconds. Absent while paused, and for a check with no response time. |
 | `raaqeb_monitor_last_check_timestamp_seconds` | When the latest check started, in seconds since the Unix epoch. |
 | `raaqeb_monitor_uptime_ratio` | The share of the monitor's observed time over the last seven UTC days, today included, that it was not down, from 0 to 1, labelled `window="7d"`. Maintenance windows and gaps in the checks are left out, as on the status page. Absent while the monitor has no observed time. A paused monitor keeps the ratio it earned. |
-| `raaqeb_certificate_expiry_timestamp_seconds` | When the monitor's TLS certificate expires, in seconds since the Unix epoch. Present for an HTTPS monitor with the certificate expiry option on, once Raaqeb has read the certificate. |
+| `raaqeb_certificate_expiry_timestamp_seconds` | When the monitor's TLS certificate expires, in seconds since the Unix epoch. Present for an HTTPS monitor with the certificate expiry option on and for a TLS certificate monitor, once Raaqeb has read the certificate. |
 | `raaqeb_build_info` | Always `1`, labelled with the running `version`. |
 
 A paused monitor has no `raaqeb_monitor_up`, because its latest check is from before it stopped; its time is no data, as on the status page.

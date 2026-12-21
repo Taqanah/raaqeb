@@ -42,7 +42,8 @@ export type FlagChange = (
     | "reminder"
     | "renewHeartbeatUrl"
     | "shareCredentials"
-    | "tlsExpiry",
+    | "tlsExpiry"
+    | "trustAnyIssuer",
   on: boolean
 ) => void;
 

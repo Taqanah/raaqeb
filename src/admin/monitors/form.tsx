@@ -93,6 +93,7 @@ import {
 import { LocationsSection } from "./location-section.tsx";
 import { NotificationsSection } from "./notification-section.tsx";
 import { TestPanel, type TestState } from "./test-panel.tsx";
+import { TlsTarget } from "./tls-parts.tsx";
 
 /** What a save carries beside the input. */
 export interface SaveOptions {
@@ -478,6 +479,7 @@ function BasicsSection({
         listContainers={listContainers}
         onChoice={onChoice}
         onField={onField}
+        onFlag={onFlag}
       />
       {draft.type === "http" || draft.type === "tcp" || draft.type === "dns" ? (
         <DomainExpiryField draft={draft} onFlag={onFlag} />
@@ -533,7 +535,8 @@ function Target({
   listContainers,
   onChoice,
   onField,
-}: Pick<SectionProps, "draft" | "errors" | "onChoice" | "onField"> & {
+  onFlag,
+}: SectionProps & {
   readonly listContainers: ListContainers;
 }): ReactNode {
   const { t } = useMessages();
@@ -555,6 +558,15 @@ function Target({
           listContainers={listContainers}
           onChoice={onChoice}
           onField={onField}
+        />
+      );
+    case "tls":
+      return (
+        <TlsTarget
+          draft={draft}
+          errors={errors}
+          onField={onField}
+          onFlag={onFlag}
         />
       );
     case "websocket":

@@ -7,6 +7,14 @@ import type {
   CertificateRecord,
   CertificateWarning,
 } from "@/shared/schemas/certificate.ts";
+import type { MonitorConfig } from "@/shared/schemas/monitor.ts";
+
+/** How many days before expiry the monitor's certificate warns, or nothing: the check type reads no certificate, or an HTTP monitor's expiry option is off. */
+export function expiryDaysOf(config: MonitorConfig): number | undefined {
+  return config.type === "http" || config.type === "tls"
+    ? config.tlsExpiryDays
+    : undefined;
+}
 
 /** Whether the certificate expires within `days` of `now`, or already has. */
 export function certificateExpiresWithin(

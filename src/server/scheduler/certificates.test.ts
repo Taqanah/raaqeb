@@ -514,6 +514,29 @@ describe("the certificate warnings the pass raises", () => {
     expect(w.raised).toHaveLength(1);
   });
 
+  test("a TLS monitor's certificate is read through its STARTTLS and warns at the monitor's own days", async () => {
+    // 20 days left: inside this monitor's 30, outside the default 14.
+    const w = warning(
+      [],
+      [{ ...peer, valid_to: new Date(now + 20 * day).toUTCString() }]
+    );
+    const tls = monitorOf("m1", {
+      host: "mail.example.test",
+      port: 587,
+      startTls: "smtp",
+      tlsExpiryDays: 30,
+      type: "tls",
+    });
+    w.pass.run(now, [tls]);
+    await w.pass.idle();
+    expect(w.targets).toMatchObject([
+      { host: "mail.example.test", port: 587, startTls: "smtp" },
+    ]);
+    expect(w.raised).toMatchObject([
+      { kind: "certificate_expiring", monitorId: "m1", warning: "threshold" },
+    ]);
+  });
+
   test("the last day's warning follows once a day or less is left", async () => {
     const w = warning([{ ...soon, warned: "threshold" }]);
     const monitors = [monitorOf("m1", https)];

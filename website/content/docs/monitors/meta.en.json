@@ -4,6 +4,7 @@
     "http",
     "websocket",
     "tcp",
+    "tls",
     "dns",
     "database",
     "docker",

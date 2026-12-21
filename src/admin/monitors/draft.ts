@@ -53,7 +53,10 @@ import {
   retentionDaysMax,
   retentionDaysMin,
   retriesMax,
+  type StartTlsProtocol,
+  startTlsProtocols,
   type TcpConfig,
+  type TlsConfig,
   timeoutMaxMs,
   timeoutMinMs,
   tlsProxyMessage,
@@ -65,6 +68,7 @@ export const typeChoices = [
   "http",
   "websocket",
   "tcp",
+  "tls",
   "dns",
   "database",
   "docker",
@@ -212,6 +216,8 @@ export interface MonitorDraft {
   readonly scheduleKind: ScheduleKind;
   /** Whether its credentials travel to its probes. */
   readonly shareCredentials: boolean;
+  /** The protocol a TLS monitor asks to upgrade first; `none` is TLS from the first byte. */
+  readonly startTls: StartTlsProtocol | "none";
   /** The stored auth kind, whose secret an empty field keeps. */
   readonly storedAuth: "basic" | "bearer" | "oauth2" | undefined;
   /** Whether a client key is stored, which an empty field keeps. */
@@ -226,6 +232,8 @@ export interface MonitorDraft {
   readonly tlsExpiry: boolean;
   readonly tlsExpiryDays: string;
   readonly token: string;
+  /** Whether a TLS monitor accepts a certificate whatever authority signed it. */
+  readonly trustAnyIssuer: boolean;
   readonly type: CheckType;
   readonly url: string;
   readonly user: string;
@@ -276,7 +284,10 @@ export function draftOf(
     ...fieldsDraft(monitor),
     ...httpDraft(config?.type === "http" ? config : undefined),
     ...websocketDraft(config?.type === "websocket" ? config : undefined),
-    ...tcpDraft(config?.type === "tcp" ? config : undefined),
+    ...tcpDraft(
+      config?.type === "tcp" || config?.type === "tls" ? config : undefined
+    ),
+    ...tlsDraft(config?.type === "tls" ? config : undefined),
     ...dnsDraft(config?.type === "dns" ? config : undefined),
     ...databaseDraft(config, credentials),
     ...dockerDraft(config?.type === "docker" ? config : undefined),
@@ -438,8 +449,18 @@ function websocketDraft(config: WebSocketConfig | undefined) {
   };
 }
 
-function tcpDraft(config: TcpConfig | undefined) {
+/** The host and port, which a TCP and a TLS monitor share. */
+function tcpDraft(config: TcpConfig | TlsConfig | undefined) {
   return { host: config?.host ?? "", port: text(config?.port) };
+}
+
+/** A TLS monitor's own fields; its days before expiry are the draft's one day count, the last to be spread. */
+function tlsDraft(config: TlsConfig | undefined) {
+  return {
+    startTls: config?.startTls ?? ("none" as const),
+    trustAnyIssuer: config?.trustAnyIssuer === true,
+    ...(config && { tlsExpiryDays: String(config.tlsExpiryDays) }),
+  };
 }
 
 function dnsDraft(config: DnsConfig | undefined) {
@@ -809,6 +830,19 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         port: refusals.number("config.port", draft.port, true),
         type: "tcp",
         ...domainExpiryOf(draft),
+      };
+    case "tls":
+      return {
+        host: refusals.required("config.host", draft.host),
+        port: refusals.number("config.port", draft.port, true),
+        ...(draft.startTls !== "none" && { startTls: draft.startTls }),
+        tlsExpiryDays: refusals.number(
+          "config.tlsExpiryDays",
+          draft.tlsExpiryDays,
+          true
+        ),
+        ...(draft.trustAnyIssuer && { trustAnyIssuer: true }),
+        type: "tls",
       };
     case "dns":
       return {
@@ -1352,6 +1386,8 @@ function withChoice(
       return set("method", oneOf(httpMethods, value));
     case "recordType":
       return set("recordType", oneOf(dnsRecordTypes, value));
+    case "startTls":
+      return set("startTls", oneOf(["none", ...startTlsProtocols], value));
     case "databaseType":
       return set("type", oneOf(databaseCheckTypes, value));
     case "type":

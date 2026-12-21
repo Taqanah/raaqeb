@@ -1,6 +1,6 @@
 /**
  * The certificate reader (CONTEXT.md "Certificate record"): reads the leaf certificate of an HTTPS monitor with the expiry
- * option on over its own TLS connection, every 12 hours and when the monitor
+ * option on, and of a TLS monitor, over its own TLS connection, every 12 hours and when the monitor
  * has no record yet (a new monitor, or one whose address changed and whose
  * record the monitors module removed). It does no I/O beyond the injected
  * `readTls`; the scheduler's certificate pass (`scheduler/certificates.ts`)
@@ -9,13 +9,18 @@
  * reader's business.
  */
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type {
+  Monitor,
+  StartTlsProtocol,
+  TlsConfig,
+} from "@/shared/schemas/monitor.ts";
 
-/** A connection target for the TLS read; `serverName` is the SNI, absent for an IP literal. */
+/** A connection target for the TLS read; `serverName` is the SNI, absent for an IP literal, and `startTls` the protocol asked to upgrade a plain connection first. */
 export interface TlsTarget {
   readonly host: string;
   readonly port: number;
   readonly serverName: string | undefined;
+  readonly startTls?: StartTlsProtocol | undefined;
   readonly timeoutMs: number;
 }
 
@@ -52,11 +57,26 @@ export const certificateReadIntervalMs = 12 * 60 * 60 * 1000;
 /** The reader's own timeout for one connection and handshake. */
 export const certificateReadTimeoutMs = 10_000;
 
-/** Where the monitor's certificate is read, or nothing: the monitor is not HTTPS or its expiry option is off. */
+/** Where a TLS monitor's handshake happens, within `timeoutMs`. */
+export function tlsTarget(config: TlsConfig, timeoutMs: number): TlsTarget {
+  const { host, port, startTls } = config;
+  return {
+    host,
+    port,
+    serverName: isIpLiteral(host) ? undefined : host,
+    startTls,
+    timeoutMs,
+  };
+}
+
+/** Where the monitor's certificate is read, or nothing: the monitor is neither a TLS monitor nor HTTPS, or its expiry option is off. */
 export function certificateTarget(
   monitor: Pick<Monitor, "config">
 ): TlsTarget | undefined {
   const { config } = monitor;
+  if (config.type === "tls") {
+    return tlsTarget(config, certificateReadTimeoutMs);
+  }
   if (config.type !== "http" || config.tlsExpiryDays === undefined) {
     return;
   }

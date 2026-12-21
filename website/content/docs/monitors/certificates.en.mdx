@@ -1,9 +1,9 @@
 ---
 title: Certificate record
-description: How Raaqeb records an HTTPS monitor's TLS certificate and warns before it expires.
+description: How Raaqeb records the TLS certificate of an HTTPS or TLS certificate monitor and warns before it expires.
 ---
 
-For an HTTPS monitor with the certificate warning on, Raaqeb keeps a certificate record: what it knows about the certificate the site serves now. It reads the certificate on its own schedule, shows it on the monitor's page, and sends the certificate expiring event before the certificate runs out.
+For an HTTPS monitor with the certificate warning on, and for every TLS certificate monitor, Raaqeb keeps a certificate record: what it knows about the certificate the site serves now. It reads the certificate on its own schedule, shows it on the monitor's page, and sends the certificate expiring event before the certificate runs out.
 
 ## Switch it on
 
@@ -15,6 +15,8 @@ The option is on the [HTTP](/en/docs/monitors/http) monitor form, in **Certifica
 | **Before it expires** | How many days before expiry the first warning goes. | 14 days. 1 to 365. |
 
 **Certificate expiring** then appears under **Events that notify**, on by default.
+
+A [TLS certificate monitor](/en/docs/monitors/tls) always keeps a certificate record, for a mail or LDAP server or any other that does not speak HTTP. Its form has the days alone, and the record is read at the monitor's host and port, after its STARTTLS when it names one.
 
 ## What the record holds
 

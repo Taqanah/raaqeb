@@ -1,7 +1,7 @@
 /**
  * The certificate reader's pass (CONTEXT.md "Certificate record"
  * TLS, 2.3): on the scheduler's tick, at most once a minute and never twice
- * at once, it reads the due certificate of every unpaused HTTPS monitor with
+ * at once, it reads the due certificate of every unpaused TLS monitor and HTTPS monitor with
  * the expiry option on, one connection at a time, beside the checks and
  * never in their way, and stores what it read. A failed read leaves the
  * record as it was and is tried again an hour later, not on the next pass;
@@ -24,7 +24,10 @@ import {
 } from "@/server/checks/certificate.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { CertificatesRepository } from "@/server/storage/certificates.ts";
-import { certificateWarningDue } from "@/shared/domain/certificates.ts";
+import {
+  certificateWarningDue,
+  expiryDaysOf,
+} from "@/shared/domain/certificates.ts";
 import type {
   CertificateRecord,
   CertificateWarning,
@@ -216,25 +219,24 @@ async function raised(
   }
 }
 
-/** The warning due for an unpaused HTTPS monitor with the expiry option and the event on and a channel selected, at its own threshold; nothing for any other. */
+/** The warning due for an unpaused TLS monitor, or HTTPS monitor with the expiry option, with the event on and a channel selected, at its own threshold; nothing for any other. */
 function warningOf(
   monitor: CertificateMonitor,
   record: CertificateRecord,
   now: number
 ): CertificateWarning | undefined {
-  const { config } = monitor;
+  const days = expiryDaysOf(monitor.config);
   // A warning switched off, or with no channel to take it, is neither raised nor remembered, so switching it on or selecting a channel later still sends it.
   if (
     monitor.paused ||
     !monitor.events.includes("certificate_expiring") ||
     monitor.channels.length === 0 ||
-    config.type !== "http" ||
-    config.tlsExpiryDays === undefined ||
+    days === undefined ||
     certificateTarget(monitor) === undefined
   ) {
     return;
   }
-  return certificateWarningDue(record, config.tlsExpiryDays, now);
+  return certificateWarningDue(record, days, now);
 }
 
 function triedLately(triedAt: number | undefined, now: number): boolean {

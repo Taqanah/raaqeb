@@ -416,6 +416,81 @@ describe("a Docker monitor's fields", () => {
     expect(blank["config.url"]?.id).toBe("monitor_error_required");
   });
 
+  test("a TLS monitor posts its host, port, protocol and days, and what is off or direct is left out", () => {
+    const direct = inputOf(
+      typed({ host: "ldap.example.test", port: "636", type: "tls" })
+    );
+    expect(postedOf(direct).config).toEqual({
+      host: "ldap.example.test",
+      port: 636,
+      tlsExpiryDays: 14,
+      type: "tls",
+    });
+    const upgraded = inputOf(
+      typed({
+        host: "mail.example.test",
+        port: "587",
+        startTls: "smtp",
+        tlsExpiryDays: "30",
+        trustAnyIssuer: true,
+        type: "tls",
+      })
+    );
+    expect(postedOf(upgraded).config).toEqual({
+      host: "mail.example.test",
+      port: 587,
+      startTls: "smtp",
+      tlsExpiryDays: 30,
+      trustAnyIssuer: true,
+      type: "tls",
+    });
+  });
+
+  test("a TLS monitor's days before expiry are required and run from 1 to 365", () => {
+    const at = (tlsExpiryDays: string) =>
+      errorsOf(
+        typed({
+          host: "mail.example.test",
+          port: "465",
+          tlsExpiryDays,
+          type: "tls",
+        })
+      )["config.tlsExpiryDays"]?.id;
+    expect(at("")).toBe("monitor_error_required");
+    expect(at("366")).toBe("monitor_error_range");
+    const portless = errorsOf(
+      typed({ host: "mail.example.test", type: "tls" })
+    );
+    expect(portless["config.port"]?.id).toBe("monitor_error_required");
+  });
+
+  test("a stored TLS monitor's draft holds its protocol, its days and its trust, and a choice the form does not have changes nothing", () => {
+    const draft = draftOf(
+      monitorOf({
+        ...tcpFields,
+        config: {
+          host: "mail.example.test",
+          port: 143,
+          startTls: "imap",
+          tlsExpiryDays: 45,
+          trustAnyIssuer: true,
+          type: "tls",
+        },
+      }),
+      noCredentials
+    );
+    expect(draft).toMatchObject({
+      host: "mail.example.test",
+      port: "143",
+      startTls: "imap",
+      tlsExpiryDays: "45",
+      trustAnyIssuer: true,
+    });
+    expect(withField(draft, "startTls", "ldap").startTls).toBe("ldap");
+    expect(withField(draft, "startTls", "none").startTls).toBe("none");
+    expect(withField(draft, "startTls", "pop3").startTls).toBe("imap");
+  });
+
   test("a container left empty is required, and one Docker would refuse names the rule", () => {
     const empty = errorsOf(typed({ type: "docker" }));
     expect(empty["config.container"]?.id).toBe("monitor_error_required");

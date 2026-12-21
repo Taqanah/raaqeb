@@ -99,6 +99,12 @@ const kinds: readonly Kind[] = [
     type: "tcp",
   },
   {
+    fields: { host: "127.0.0.1", port: "8", tlsExpiryDays: "30" },
+    select: ["startTls", "imap"],
+    target: "127.0.0.1:8",
+    type: "tls",
+  },
+  {
     fields: {
       dnsName: "example.test",
       expected: "mail.example.com",

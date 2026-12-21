@@ -17,6 +17,7 @@ import {
   mongoUrlFits,
   readOnlyCommandOf,
 } from "@/shared/domain/mongodb.ts";
+import { tlsExpiryDefaultDays } from "./certificate.ts";
 import type { ChannelChoice } from "./channel.ts";
 import type { CaptureHeader, CheckResult } from "./check.ts";
 import {
@@ -36,6 +37,7 @@ export const checkTypes = [
   "http",
   "websocket",
   "tcp",
+  "tls",
   "dns",
   "postgres",
   "mysql",
@@ -276,6 +278,30 @@ export const tcpConfigSchema = z.object({
   type: z.literal("tcp"),
 });
 export type TcpConfig = z.infer<typeof tcpConfigSchema>;
+
+/** The protocols whose plain connection a TLS monitor asks to upgrade (STARTTLS) before the handshake. */
+export const startTlsProtocols = ["smtp", "imap", "ldap"] as const;
+export type StartTlsProtocol = (typeof startTlsProtocols)[number];
+
+/**
+ * A TLS monitor's config: the host and port whose certificate the check
+ * reads over a TLS handshake, from the first byte or after the protocol's
+ * STARTTLS. The certificate must be within its dates and verify, and it
+ * warns before it expires as an HTTPS monitor's does.
+ */
+export const tlsConfigSchema = z.object({
+  /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
+  host: z.union([z.hostname(), ipv6]),
+  port: z.int().min(1).max(65_535),
+  /** The protocol asked to upgrade a plain connection; absent is TLS from the first byte. */
+  startTls: z.enum(startTlsProtocols).optional(),
+  /** Days before expiry that warn. */
+  tlsExpiryDays: z.int().min(1).max(365).default(tlsExpiryDefaultDays),
+  /** Stored only when on: the check accepts a certificate whatever authority signed it and whatever name it carries, as a private CA's; its dates are judged all the same. */
+  trustAnyIssuer: z.literal(true).optional(),
+  type: z.literal("tls"),
+});
+export type TlsConfig = z.infer<typeof tlsConfigSchema>;
 
 const withPort = /^(?:\[(?<v6>[^\]]+)\]|(?<v4>[\d.]+)):(?<port>\d{1,5})$/;
 
@@ -524,6 +550,7 @@ export const monitorConfigSchema = z.discriminatedUnion("type", [
   httpConfigSchema,
   websocketConfigSchema,
   tcpConfigSchema,
+  tlsConfigSchema,
   dnsConfigSchema,
   postgresConfigSchema,
   mysqlConfigSchema,
@@ -553,6 +580,7 @@ export const probeCheckTypes = [
   "http",
   "websocket",
   "tcp",
+  "tls",
   "dns",
   "postgres",
   "mysql",

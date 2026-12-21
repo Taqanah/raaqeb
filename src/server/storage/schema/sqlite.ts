@@ -330,7 +330,7 @@ export const captures = sqliteTable(
   (table) => [primaryKey({ columns: [table.monitorId, table.startedAt] })]
 );
 
-/** What Raaqeb knows about an HTTPS monitor's current certificate (CONTEXT.md "Certificate record"): one row per monitor, replaced when the fingerprint changes. */
+/** What Raaqeb knows about the current certificate of an HTTPS or TLS monitor (CONTEXT.md "Certificate record"): one row per monitor, replaced when the fingerprint changes. */
 export const certificateRecords = sqliteTable("certificate_records", {
   monitorId: text("monitor_id")
     .primaryKey()

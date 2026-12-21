@@ -1303,6 +1303,10 @@ msgid "monitor_type_tcp"
 msgstr "TCP"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_tls"
+msgstr "شهادة TLS"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_dns"
 msgstr "DNS"
 
@@ -1769,6 +1773,26 @@ msgstr "اسم مضيف أو عنوان IPv4 أو عنوان IPv6. اكتب عن
 #. js-lingui-explicit-id
 msgid "monitor_field_port"
 msgstr "المنفذ"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_starttls"
+msgstr "STARTTLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_starttls_none"
+msgstr "بلا: TLS من أول بايت"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_starttls_hint"
+msgstr "المنافذ 465 و993 و636 تبدأ بـ TLS مباشرة، و587 و143 و389 ترقّي الاتصال إليه."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_trust_any_issuer"
+msgstr "ثِق بأي مُصدِر"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_trust_any_issuer_hint"
+msgstr "يتخطى فحص المُصدِر واسم المضيف، لسلطة شهادات خاصة. ويبقى انتهاء الصلاحية مفحوصًا."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"

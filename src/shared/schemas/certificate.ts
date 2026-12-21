@@ -1,6 +1,6 @@
 /**
- * The certificate record (CONTEXT.md "Certificate record"): what Raaqeb knows about an HTTPS monitor's current certificate. One
- * per monitor with the expiry option on, replaced when the fingerprint
+ * The certificate record (CONTEXT.md "Certificate record"): what Raaqeb knows about the current certificate of an HTTPS monitor with the expiry option on, or of a TLS monitor. One
+ * per monitor, replaced when the fingerprint
  * changes; no history in v1.
  */
 import { z } from "zod";

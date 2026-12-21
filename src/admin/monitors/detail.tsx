@@ -9,7 +9,10 @@
  * to the moment the server read the page, so hydration sees the same text.
  */
 import { type ReactNode, useCallback, useState } from "react";
-import { certificateExpiresWithin } from "@/shared/domain/certificates.ts";
+import {
+  certificateExpiresWithin,
+  expiryDaysOf,
+} from "@/shared/domain/certificates.ts";
 import { dayZoom, zoomedChart } from "@/shared/domain/chart.ts";
 import { spanChecksShown } from "@/shared/domain/checks.ts";
 import { registrationExpiring } from "@/shared/domain/registrations.ts";
@@ -1024,10 +1027,7 @@ function CertificateCard({
   readonly record: CertificateRecord;
 }): ReactNode {
   const { locale, t } = useMessages();
-  const days =
-    (monitor.config.type === "http"
-      ? monitor.config.tlsExpiryDays
-      : undefined) ?? tlsExpiryDefaultDays;
+  const days = expiryDaysOf(monitor.config) ?? tlsExpiryDefaultDays;
   let warning: ReactNode = null;
   if (record.validTo <= now) {
     warning = <Badge variant="down">{t("monitor_certificate_expired")}</Badge>;

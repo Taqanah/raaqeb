@@ -129,7 +129,8 @@ function EventChoices({
 }): ReactNode {
   const { locale, t } = useMessages();
   const withCertificate =
-    draft.type === "http" && draft.tlsExpiry && isHttps(draft.url);
+    draft.type === "tls" ||
+    (draft.type === "http" && draft.tlsExpiry && isHttps(draft.url));
   const withRegistration =
     draft.domainExpiry && registrationHostOf(draft) !== undefined;
   const shown = monitorEventKinds.filter((kind) => {

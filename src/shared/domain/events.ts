@@ -2,8 +2,8 @@
  * Which monitor events notify a monitor's channels (CONTEXT.md "Monitor
  * event"): the ones switched on that can happen for it. Down and
  * recovered can for every monitor; the degraded pair only with a
- * response-time threshold; certificate expiring only for an https monitor
- * with the expiry option on; domain expiring only for an HTTP, TCP or DNS
+ * response-time threshold; certificate expiring only for a TLS monitor and
+ * for an https monitor with the expiry option on; domain expiring only for an HTTP, TCP or DNS
  * monitor whose host is in a domain, with the domain expiry option on. The
  * form greys what cannot happen, and the scheduler sends nothing for it.
  * No I/O.
@@ -26,9 +26,10 @@ export function eventApplies(
     case "certificate_expiring": {
       const { config } = monitor;
       return (
-        config.type === "http" &&
-        config.tlsExpiryDays !== undefined &&
-        config.url.toLowerCase().startsWith("https:")
+        config.type === "tls" ||
+        (config.type === "http" &&
+          config.tlsExpiryDays !== undefined &&
+          config.url.toLowerCase().startsWith("https:"))
       );
     }
     case "domain_expiring":

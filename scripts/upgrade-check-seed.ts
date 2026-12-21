@@ -202,6 +202,17 @@ const moreMonitors: readonly {
   },
   {
     config: {
+      host: "mail.example.test",
+      port: 587,
+      startTls: "smtp",
+      tlsExpiryDays: 21,
+      trustAnyIssuer: true,
+      type: "tls",
+    },
+    name: "Mail certificate",
+  },
+  {
+    config: {
       address: "pg.example.test:5432",
       query: "SELECT 1",
       type: "postgres",

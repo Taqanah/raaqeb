@@ -1303,6 +1303,10 @@ msgid "monitor_type_tcp"
 msgstr "TCP"
 
 #. js-lingui-explicit-id
+msgid "monitor_type_tls"
+msgstr "TLS certificate"
+
+#. js-lingui-explicit-id
 msgid "monitor_type_dns"
 msgstr "DNS"
 
@@ -1769,6 +1773,26 @@ msgstr "A host name, an IPv4 address or an IPv6 address. Write an IPv6 address w
 #. js-lingui-explicit-id
 msgid "monitor_field_port"
 msgstr "Port"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_starttls"
+msgstr "STARTTLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_starttls_none"
+msgstr "None: TLS from the first byte"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_starttls_hint"
+msgstr "Ports 465, 993 and 636 speak TLS at once; 587, 143 and 389 upgrade."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_trust_any_issuer"
+msgstr "Trust any issuer"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_trust_any_issuer_hint"
+msgstr "Skips the issuer and host name checks, for a private CA. Expiry still counts."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"
