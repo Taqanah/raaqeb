@@ -95,6 +95,7 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
   googlechat: {
     url: "https://chat.googleapis.example.com/v1/spaces/S/messages?key=k&token=t",
   },
+  gotify: { server: "https://gotify.example.com", token: "t" },
   ilert: { integrationKey: "k" },
   incidentio: { token: "t", url: "https://incidentio.example.com/x" },
   jsm: { apiKey: "k" },
@@ -103,6 +104,7 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
   newrelic: { licenseKey: "k", region: "us" },
   ntfy: { server: "https://ntfy.example.com", topic: "ops" },
   pagerduty: { routingKey: "R0uT1nGk3yR0uT1nGk3yR0uT1nGk3yAb" },
+  pushover: { token: "t", userKey: "u" },
   rocketchat: { url: "https://rocketchat.example.com/hooks/x/y" },
   signl4: { url: "https://signl4.example.com/webhook/s" },
   slack: { url: "https://hooks.slack.example.com/services/T/B/x" },
@@ -110,19 +112,22 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
   squadcast: { url: "https://squadcast.example.com/x" },
   teams: { url: "https://teams.example.com/workflows/1/triggers/manual" },
   telegram: { botToken: "1:x", chatId: "1" },
+  twilio: { accountSid: "AC", authToken: "t", phone: "+1", sender: "R" },
   webex: { roomId: "r", token: "t" },
   webhook: { secret: `whsec_${"A".repeat(43)}=`, url: "https://example.com" },
   zulip: { url: "https://zulip.example.com/api/v1/external/slack_incoming" },
 };
 
-/** The tools that show an alert in a form of their own, each value somewhere in its body. */
-const alertTools = new Set<ChannelType>([
+/** The types that show a title, a text and links in a form of their own, each somewhere in the body. */
+const ownForms = new Set<ChannelType>([
   "datadog",
   "gitlab",
+  "gotify",
   "ilert",
   "incidentio",
   "jsm",
   "newrelic",
+  "pushover",
   "signl4",
   "splunk",
   "squadcast",
@@ -178,6 +183,15 @@ async function carried(
       html: mail.html,
       links: [],
       subject: mail.subject,
+    };
+  }
+  if (type === "twilio") {
+    return {
+      body: new URLSearchParams(posts[0]?.body).get("Body") ?? "",
+      buttons: [],
+      html: undefined,
+      links: [],
+      subject: undefined,
     };
   }
   const sent = JSON.parse(posts[0]?.body ?? "{}");
@@ -342,7 +356,7 @@ describe("the notification preview", () => {
         expect(sent).toHaveLength(9);
         for (const [index, preview] of previews.entries()) {
           const carriedText = sent[index];
-          if (alertTools.has(type)) {
+          if (ownForms.has(type)) {
             const body = carriedText?.body ?? "";
             for (const part of [
               preview.subject ?? "",

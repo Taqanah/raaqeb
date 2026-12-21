@@ -2883,6 +2883,66 @@ msgid "channel_type_ntfy_lead"
 msgstr "إشعار على الهاتف عبر موضوع ntfy."
 
 #. js-lingui-explicit-id
+msgid "channel_type_pushover"
+msgstr "Pushover"
+
+#. js-lingui-explicit-id
+msgid "channel_type_pushover_lead"
+msgstr "إشعار على الهاتف لمستخدم أو مجموعة."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gotify"
+msgstr "Gotify"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gotify_lead"
+msgstr "إشعار على الهاتف عبر خادوم لديك."
+
+#. js-lingui-explicit-id
+msgid "channel_type_twilio"
+msgstr "Twilio SMS"
+
+#. js-lingui-explicit-id
+msgid "channel_type_twilio_lead"
+msgstr "رسالة نصية إلى هاتف واحد."
+
+#. js-lingui-explicit-id
+msgid "channel_field_app_token"
+msgstr "رمز التطبيق"
+
+#. js-lingui-explicit-id
+msgid "channel_field_pushover_user"
+msgstr "مفتاح المستخدم أو المجموعة"
+
+#. js-lingui-explicit-id
+msgid "channel_field_account_sid"
+msgstr "Account SID"
+
+#. js-lingui-explicit-id
+msgid "channel_field_auth_token"
+msgstr "Auth Token"
+
+#. js-lingui-explicit-id
+msgid "channel_field_sms_sender_hint"
+msgstr "رقم من Twilio، أو Sender ID، أو Messaging Service SID."
+
+#. js-lingui-explicit-id
+msgid "channel_field_phone"
+msgstr "رقم الهاتف"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_account_sid"
+msgstr "اكتب Account SID: الحرفان AC، ثم 32 حرفًا ورقمًا."
+
+#. js-lingui-explicit-id
+msgid "channel_refused_sms_sender"
+msgstr "اكتب رقم هاتف، أو Sender ID من 11 حرفًا على الأكثر، أو SID يبدأ بـ MG."
+
+#. js-lingui-explicit-id
+msgid "channel_refused_phone"
+msgstr "اكتبه مع رمز الدولة وعلامة +، مثل ⁦+966500000000⁩."
+
+#. js-lingui-explicit-id
 msgid "channel_type_pagerduty_lead"
 msgstr "تنبيه إلى فريق المناوبة عبر مفتاح التكامل."
 

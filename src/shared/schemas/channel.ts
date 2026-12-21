@@ -19,6 +19,9 @@ export const channelTypes = [
   "discord",
   "telegram",
   "ntfy",
+  "pushover",
+  "gotify",
+  "twilio",
   "pagerduty",
   "incidentio",
   "ilert",
@@ -712,6 +715,78 @@ export const webexDeclaration: ChannelDeclaration = {
   type: "webex",
 };
 
+/** Pushover: an application writes to one user or group. */
+export const pushoverDeclaration: ChannelDeclaration = {
+  fields: [
+    keyField("token", "channel_field_app_token"),
+    keyField("userKey", "channel_field_pushover_user"),
+  ],
+  label: "channel_type_pushover",
+  localized: true,
+  summary: () => "api.pushover.net",
+  type: "pushover",
+};
+
+/** Gotify: an application on the operator's own server. */
+export const gotifyDeclaration: ChannelDeclaration = {
+  fields: [
+    {
+      kind: "url",
+      label: "channel_field_server",
+      name: "server",
+      secret: false,
+      value: webhookUrl,
+    },
+    keyField("token", "channel_field_app_token"),
+  ],
+  label: "channel_type_gotify",
+  localized: true,
+  summary: (values) => hostOf(values.server),
+  type: "gotify",
+};
+
+const accountSidShape = /^AC[0-9a-f]{32}$/i;
+/** What a text message comes from: a number or short code, a sender ID of up to 11 letters and digits, or a Messaging Service. */
+const smsSenderShape = /^(?:\+?\d{3,15}|[A-Za-z0-9 ]{1,11}|MG[0-9a-fA-F]{32})$/;
+/** A phone number in E.164. */
+const phoneShape = /^\+[1-9]\d{6,14}$/;
+
+/** Twilio: a text message to one phone. */
+export const twilioDeclaration: ChannelDeclaration = {
+  fields: [
+    {
+      kind: "text",
+      label: "channel_field_account_sid",
+      name: "accountSid",
+      refusal: "channel_refused_account_sid",
+      secret: false,
+      value: z.string().regex(accountSidShape),
+    },
+    keyField("authToken", "channel_field_auth_token"),
+    {
+      hint: "channel_field_sms_sender_hint",
+      kind: "text",
+      label: "channel_field_from",
+      name: "sender",
+      refusal: "channel_refused_sms_sender",
+      secret: false,
+      value: z.string().regex(smsSenderShape),
+    },
+    {
+      kind: "text",
+      label: "channel_field_phone",
+      name: "phone",
+      refusal: "channel_refused_phone",
+      secret: false,
+      value: z.string().regex(phoneShape),
+    },
+  ],
+  label: "channel_type_twilio",
+  localized: true,
+  summary: (values) => values.phone ?? "",
+  type: "twilio",
+};
+
 export const channelDeclarations: Readonly<
   Record<ChannelType, ChannelDeclaration>
 > = {
@@ -720,6 +795,7 @@ export const channelDeclarations: Readonly<
   email: emailDeclaration,
   gitlab: gitlabDeclaration,
   googlechat: googlechatDeclaration,
+  gotify: gotifyDeclaration,
   ilert: ilertDeclaration,
   incidentio: incidentioDeclaration,
   jsm: jsmDeclaration,
@@ -728,6 +804,7 @@ export const channelDeclarations: Readonly<
   newrelic: newrelicDeclaration,
   ntfy: ntfyDeclaration,
   pagerduty: pagerdutyDeclaration,
+  pushover: pushoverDeclaration,
   rocketchat: rocketchatDeclaration,
   signl4: signl4Declaration,
   slack: slackDeclaration,
@@ -735,6 +812,7 @@ export const channelDeclarations: Readonly<
   squadcast: squadcastDeclaration,
   teams: teamsDeclaration,
   telegram: telegramDeclaration,
+  twilio: twilioDeclaration,
   webex: webexDeclaration,
   webhook: webhookDeclaration,
   zulip: zulipDeclaration,

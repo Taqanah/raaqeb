@@ -11,7 +11,11 @@ import {
   webexDeclaration,
   zulipDeclaration,
 } from "@/shared/schemas/channel.ts";
-import { jsonHeaders, type NotificationChannel } from "./channel.ts";
+import {
+  jsonHeaders,
+  type NotificationChannel,
+  underServer,
+} from "./channel.ts";
 import {
   chatText,
   escapedMarkdown,
@@ -49,14 +53,11 @@ export const mattermostChannel = webhookChat(mattermostDeclaration);
 export const rocketchatChannel = webhookChat(rocketchatDeclaration);
 export const zulipChannel = webhookChat(zulipDeclaration, false);
 
-const trailingSlashes = /\/+$/;
-
 export const matrixChannel: NotificationChannel = {
   declaration: matrixDeclaration,
   generate: {},
   send: async (values, payload, transport) => {
     const text = await notificationText(payload);
-    const server = (values.server ?? "").replace(trailingSlashes, "");
     const room = encodeURIComponent(values.roomId ?? "");
     const links = text.links.map(
       ({ url, words }) =>
@@ -64,7 +65,10 @@ export const matrixChannel: NotificationChannel = {
     );
     // The transaction id is the notification's, so a retry of a message that arrived adds no second one.
     await transport.post(
-      `${server}/_matrix/client/v3/rooms/${room}/send/m.room.message/${payload.id}`,
+      underServer(
+        values.server,
+        `/_matrix/client/v3/rooms/${room}/send/m.room.message/${payload.id}`
+      ),
       {
         body: JSON.stringify({
           body: [chatText(text), ...text.links.map((each) => each.line)].join(

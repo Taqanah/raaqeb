@@ -2883,6 +2883,66 @@ msgid "channel_type_ntfy_lead"
 msgstr "A phone notification through an ntfy topic."
 
 #. js-lingui-explicit-id
+msgid "channel_type_pushover"
+msgstr "Pushover"
+
+#. js-lingui-explicit-id
+msgid "channel_type_pushover_lead"
+msgstr "A phone notification to a user or a group."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gotify"
+msgstr "Gotify"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gotify_lead"
+msgstr "A phone notification through a server of yours."
+
+#. js-lingui-explicit-id
+msgid "channel_type_twilio"
+msgstr "Twilio SMS"
+
+#. js-lingui-explicit-id
+msgid "channel_type_twilio_lead"
+msgstr "A text message to one phone."
+
+#. js-lingui-explicit-id
+msgid "channel_field_app_token"
+msgstr "Application token"
+
+#. js-lingui-explicit-id
+msgid "channel_field_pushover_user"
+msgstr "User or group key"
+
+#. js-lingui-explicit-id
+msgid "channel_field_account_sid"
+msgstr "Account SID"
+
+#. js-lingui-explicit-id
+msgid "channel_field_auth_token"
+msgstr "Auth Token"
+
+#. js-lingui-explicit-id
+msgid "channel_field_sms_sender_hint"
+msgstr "A Twilio number, a sender ID or a Messaging Service SID."
+
+#. js-lingui-explicit-id
+msgid "channel_field_phone"
+msgstr "Phone number"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_account_sid"
+msgstr "Enter the Account SID: AC, then 32 letters and digits."
+
+#. js-lingui-explicit-id
+msgid "channel_refused_sms_sender"
+msgstr "Enter a phone number, a sender ID of up to 11 letters, or an SID that starts with MG."
+
+#. js-lingui-explicit-id
+msgid "channel_refused_phone"
+msgstr "Enter it with + and the country code, such as +966500000000."
+
+#. js-lingui-explicit-id
 msgid "channel_type_pagerduty_lead"
 msgstr "An alert to your on-call team through an integration key."
 

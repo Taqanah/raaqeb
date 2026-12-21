@@ -20,6 +20,8 @@ A notification channel is a destination your install owns, such as a Slack incom
 | [Discord](/en/docs/notifications/discord) | Posts to a Discord channel through a webhook. |
 | [Telegram](/en/docs/notifications/telegram) | A bot writes to one chat, group or channel. |
 | [ntfy](/en/docs/notifications/ntfy) | Publishes a phone notification to an ntfy topic. |
+| [Pushover, Gotify](/en/docs/notifications/phones) | Shows a notification on a phone. |
+| [Twilio SMS](/en/docs/notifications/phones) | Sends a text message to one phone. |
 | [PagerDuty](/en/docs/notifications/pagerduty) | Opens an alert on a PagerDuty service and resolves it when the monitor recovers. |
 | [incident.io, ilert, SIGNL4, Squadcast, Jira Service Management, GitLab alerts](/en/docs/notifications/on-call-tools) | Opens an alert in the tool and resolves it when the monitor recovers. |
 | [Splunk, Datadog, New Relic](/en/docs/notifications/on-call-tools) | Stores each notification as an event. |
@@ -73,7 +75,7 @@ Reminders fall at the outage's start plus whole multiples of the interval. Raaqe
 
 ## What a notification says
 
-Every channel type but the webhook writes the notification as text in its channel language: one short sentence, then one label and value per line. A URL, a target or a time always sits on a line of its own, never inside a sentence, so an Arabic message reads right to left and a URL stays whole.
+Every channel type but the webhook writes the notification as text in its channel language (a text message carries the subject alone): one short sentence, then one label and value per line. A URL, a target or a time always sits on a line of its own, never inside a sentence, so an Arabic message reads right to left and a URL stays whole.
 
 A down notification in English, as an email carries it:
 
@@ -172,7 +174,7 @@ Certificates are always verified. There is no option to skip verification.
 
 ## How secrets are stored
 
-Fields that hold a credential are secret: the webhook URL and signing secret, the SMTP password, the team chats' webhook URLs and access tokens, the Telegram bot token, the ntfy topic and access token, and the keys, tokens and URLs of the on-call and monitoring tools. Raaqeb seals them together with the install key (AES-256-GCM) before they reach the database. Every other field is stored as typed.
+Fields that hold a credential are secret: the webhook URL and signing secret, the SMTP password, the team chats' webhook URLs and access tokens, the Telegram bot token, the phone apps' and Twilio's tokens and keys, the ntfy topic, and the keys, tokens and URLs of the on-call and monitoring tools. Raaqeb seals them together with the install key (AES-256-GCM) before they reach the database. Every other field is stored as typed.
 
 - A typed secret is write-only. After you save, its field is empty and reads **Stored. Leave it empty to keep it.** Type a new value to replace it.
 - An optional secret, such as the ntfy access token, cannot be emptied from the form once stored. Delete the channel and add it again to clear it.

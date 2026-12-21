@@ -56,6 +56,25 @@ const moreChannels: readonly {
   },
   {
     config: {},
+    secrets: { token: "abcdef", userKey: "abcdef" },
+    type: "pushover",
+  },
+  {
+    config: { server: "https://gotify.example.test" },
+    secrets: { token: "abcdef" },
+    type: "gotify",
+  },
+  {
+    config: {
+      accountSid: `AC${"0".repeat(32)}`,
+      phone: "+966500000000",
+      sender: "Raaqeb",
+    },
+    secrets: { authToken: "abcdef" },
+    type: "twilio",
+  },
+  {
+    config: {},
     secrets: { routingKey: "R0uT1nGk3yR0uT1nGk3yR0uT1nGk3yAb" },
     type: "pagerduty",
   },

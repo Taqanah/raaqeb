@@ -1,0 +1,35 @@
+---
+title: Pushover, Gotify and Twilio SMS
+description: What the phone notification and text message channels need, what each one sends, and how loud it is.
+---
+
+These channels reach a phone. Pushover and Gotify show a notification in an app, as [ntfy](/en/docs/notifications/ntfy) does, and Twilio sends a text message. All three write in the channel language.
+
+## What you need first
+
+Every channel has the [common fields](/en/docs/notifications#channels), then these. A token and a key are secrets: stored encrypted with the install key and never shown after saving.
+
+| Channel type | Where to get it | Fields |
+| --- | --- | --- |
+| **Pushover** | Create an application at [pushover.net](https://pushover.net/apps/build). The user key is on your dashboard; a group has a key of its own. | **Application token** and **User or group key** |
+| **Gotify** | Add an application under **Apps** on your Gotify server. A client's token cannot send. | **Server**, such as `https://push.example.com`, and **Application token** |
+| **Twilio SMS** | Copy the Account SID and Auth Token from the Twilio Console. | **Account SID**, **Auth Token**, **Sender** and **Phone number** |
+
+- **Sender** is a Twilio number or short code, an alphanumeric sender ID of up to 11 characters, or the SID of a Messaging Service, which starts with `MG`. Which of them reaches a phone depends on the country.
+- **Phone number** is one number with `+` and its country code, such as `+966500000000`. Add a channel for each phone.
+
+## What is sent
+
+| Channel type | Title | Text | Tap | Down and its reminder | Everything else |
+| --- | --- | --- | --- | --- | --- |
+| **Pushover** | The subject | The sentence and the lines, cut to 1024 characters | Shows **Open the monitor** | Priority `1`, which sounds through quiet hours | Priority `0` |
+| **Gotify** | The subject | The sentence, the lines and the links | Opens the monitor | Priority `8`, which vibrates | Priority `5` |
+| **Twilio SMS** | None | The subject alone, such as `Main website is down` | None | | |
+
+A text message is billed by its length, and an Arabic one holds 70 characters, so it carries only the subject.
+
+## When a send fails
+
+Retries, timeouts and reason codes are those of [every channel](/en/docs/notifications#when-a-send-fails). `unexpected_status` with `400` or `401` means the service refused a key, a token or a number, and **Error text** says which.
+
+A text message is marked sent when Twilio accepts it. Whether the phone received it is in Twilio's message log.

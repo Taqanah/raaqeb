@@ -61,7 +61,7 @@ const chat = async (payload: ChannelPayload): Promise<Shown> => {
   };
 };
 
-/** A title over a body, the links as buttons under it: how ntfy, the on-call tools, Teams and Google Chat show a notification. */
+/** A title over a body, the links as buttons under it: how the phone apps, the on-call tools, Teams and Google Chat show a notification. */
 const titled = async (payload: ChannelPayload): Promise<Shown> => {
   const text = await notificationText(payload);
   return {
@@ -73,7 +73,7 @@ const titled = async (payload: ChannelPayload): Promise<Shown> => {
   };
 };
 
-/** What each type's message carries of a notification, as its receiver shows it: a chat message's links as the words that open them, ntfy's, the on-call tools', Teams' and Google Chat's as its buttons; a chat's markup escapes and the length cuts are left out, since the receiver undoes the first and no sample reaches the second. */
+/** What each type's message carries of a notification, as its receiver shows it: a chat message's links as the words that open them, the phone apps', the on-call tools', Teams' and Google Chat's as its buttons; a chat's markup escapes and the length cuts are left out, since the receiver undoes the first and no sample reaches the second. */
 const shownBy: Readonly<
   Record<ChannelType, (payload: ChannelPayload) => Promise<Shown>>
 > = {
@@ -91,6 +91,7 @@ const shownBy: Readonly<
   },
   gitlab: titled,
   googlechat: titled,
+  gotify: titled,
   ilert: titled,
   incidentio: titled,
   jsm: titled,
@@ -99,6 +100,7 @@ const shownBy: Readonly<
   newrelic: titled,
   ntfy: titled,
   pagerduty: titled,
+  pushover: titled,
   rocketchat: chat,
   signl4: titled,
   slack: chat,
@@ -119,6 +121,14 @@ const shownBy: Readonly<
       subject: undefined,
     };
   },
+  // A text message is billed by its length, so it carries the subject alone.
+  twilio: async (payload) => ({
+    body: (await notificationText(payload)).subject,
+    buttons: [],
+    html: undefined,
+    links: [],
+    subject: undefined,
+  }),
   webex: chat,
   // The JSON body as sent, indented to be read.
   webhook: (payload) =>

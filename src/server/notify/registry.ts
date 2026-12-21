@@ -28,6 +28,7 @@ import {
   squadcastChannel,
 } from "./oncall.ts";
 import { pagerdutyChannel } from "./pagerduty.ts";
+import { gotifyChannel, pushoverChannel, twilioChannel } from "./push.ts";
 import { slackChannel } from "./slack.ts";
 import { teamsChannel } from "./teams.ts";
 import { telegramChannel } from "./telegram.ts";
@@ -41,6 +42,7 @@ export const notificationChannels: Readonly<
   email: emailChannel,
   gitlab: gitlabChannel,
   googlechat: googlechatChannel,
+  gotify: gotifyChannel,
   ilert: ilertChannel,
   incidentio: incidentioChannel,
   jsm: jsmChannel,
@@ -49,6 +51,7 @@ export const notificationChannels: Readonly<
   newrelic: newrelicChannel,
   ntfy: ntfyChannel,
   pagerduty: pagerdutyChannel,
+  pushover: pushoverChannel,
   rocketchat: rocketchatChannel,
   signl4: signl4Channel,
   slack: slackChannel,
@@ -56,6 +59,7 @@ export const notificationChannels: Readonly<
   squadcast: squadcastChannel,
   teams: teamsChannel,
   telegram: telegramChannel,
+  twilio: twilioChannel,
   webex: webexChannel,
   webhook: webhookChannel,
   zulip: zulipChannel,

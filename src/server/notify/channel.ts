@@ -40,6 +40,13 @@ export const jsonHeaders: Readonly<Record<string, string>> = {
   "user-agent": "Raaqeb",
 };
 
+const trailingSlashes = /\/+$/;
+
+/** A path under a server's address, which may be typed with a path of its own and a slash at its end. */
+export function underServer(server: string | undefined, path: string): string {
+  return `${(server ?? "").replace(trailingSlashes, "")}${path}`;
+}
+
 /** One SMTP attempt gives up after this long: a relay may hold its greeting for seconds. */
 export const smtpTimeoutMs = 30_000;
 
