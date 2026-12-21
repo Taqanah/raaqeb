@@ -6159,6 +6159,10 @@ msgid "setting_api_key_create"
 msgstr "أنشئ المفتاح"
 
 #. js-lingui-explicit-id
+msgid "setting_api_key_refused_full"
+msgstr "يتسع الحساب لـ {count} مفتاحًا لم تنتهِ صلاحيته على الأكثر، فأبطِل واحدًا منها لتنشئ غيره."
+
+#. js-lingui-explicit-id
 msgid "setting_api_key_refused_role"
 msgstr "هذا الدور أعلى من دورك."
 

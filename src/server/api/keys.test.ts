@@ -127,6 +127,46 @@ describe("a new API key", () => {
   });
 });
 
+describe("the keys of one account", () => {
+  test("stop at 50 that have not expired: the next is refused until one is revoked or expires, and another account still makes its own", async () => {
+    const { location, store } = await storage();
+    const viewer = await operator(location, "v", "viewer");
+    const other = await operator(location, "o", "viewer");
+    const input = { name: "ci", role: "viewer" } as const;
+    const make = async (who: Operator, days: 7 | null, now: number) => {
+      const made = await createApiKey(
+        store,
+        who,
+        { ...input, expiresInDays: days },
+        now
+      );
+      return made.ok ? made.key.id : made.reason;
+    };
+    const first = await make(viewer, 7, 1000);
+    for (let made = 2; made <= 49; made += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each key is counted before the next is asked for
+      await make(viewer, null, 1000);
+    }
+    const fiftieth = await make(viewer, null, 1000);
+    expect((await store.apiKeys.ofAccount("v")).map((one) => one.id)).toContain(
+      fiftieth
+    );
+    expect(await make(viewer, null, 1000)).toBe("full");
+    expect(await store.apiKeys.ofAccount("v")).toHaveLength(50);
+    expect(await make(other, null, 1000)).not.toBe("full");
+
+    await revokeApiKey(store, viewer, fiftieth);
+    expect(await make(viewer, null, 1000)).not.toBe("full");
+    expect(await make(viewer, null, 1000)).toBe("full");
+    // The first one expires: it stays listed and no longer counts.
+    expect(await make(viewer, null, 1000 + 7 * day)).not.toBe("full");
+    expect(await make(viewer, null, 1000 + 7 * day)).toBe("full");
+    const all = await store.apiKeys.ofAccount("v");
+    expect(all.map((one) => one.id)).toContain(first);
+    expect(all).toHaveLength(51);
+  });
+});
+
 describe("the keys page", () => {
   test("shows an operator their own keys and the roles a new one may carry, and no one else's to a role that does not manage the team", async () => {
     const { location, store } = await storage();

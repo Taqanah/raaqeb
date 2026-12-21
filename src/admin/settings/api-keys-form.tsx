@@ -27,6 +27,7 @@ import {
   type ApiKeysView,
   apiKeyLifetimes,
   apiKeyNameMaxLength,
+  apiKeysMax,
 } from "@/shared/schemas/api-key.ts";
 import {
   AlertDialog,
@@ -74,6 +75,14 @@ const lifetimeWords: Readonly<Record<ApiKeyLifetime, MessageId>> = {
   30: "setting_api_key_expiry_30",
   90: "setting_api_key_expiry_90",
   365: "setting_api_key_expiry_365",
+};
+
+const refusalWords: Readonly<
+  Record<Extract<ApiKeyCreateResult, { ok: false }>["reason"], MessageId>
+> = {
+  full: "setting_api_key_refused_full",
+  role: "setting_api_key_refused_role",
+  unavailable: "setting_unavailable",
 };
 
 const never = "never";
@@ -183,11 +192,7 @@ function NewKeyForm({
           if (result.ok) {
             onMade(result.secret);
           } else {
-            setRefused(
-              result.reason === "role"
-                ? "setting_api_key_refused_role"
-                : "setting_unavailable"
-            );
+            setRefused(refusalWords[result.reason]);
           }
         },
         () => {
@@ -272,7 +277,11 @@ function NewKeyForm({
           </FieldGroup>
         </CardContent>
         <FormFooter
-          outcome={refused ? <FieldError>{t(refused)}</FieldError> : null}
+          outcome={
+            refused ? (
+              <FieldError>{t(refused, { count: apiKeysMax })}</FieldError>
+            ) : null
+          }
         >
           <Button data-slot="api-key-create" disabled={pending} type="submit">
             {t("setting_api_key_create")}

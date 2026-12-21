@@ -87,7 +87,7 @@ export async function createApiKey(
   const secret = newApiKeySecret();
   const id = crypto.randomUUID();
   try {
-    await storage.apiKeys.create({
+    const made = await storage.apiKeys.create({
       accountId: operator.id,
       createdAt: now,
       expiresAt:
@@ -97,6 +97,9 @@ export async function createApiKey(
       role: input.role,
       tokenHash: hashApiKey(secret),
     });
+    if (!made) {
+      return { ok: false, reason: "full" };
+    }
     const key = await storage.apiKeys.find(id);
     return key ? { key, ok: true, secret } : unavailable;
   } catch {

@@ -8,7 +8,7 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { type Role, roles } from "@/shared/domain/roles.ts";
-import type { ApiKey } from "@/shared/schemas/api-key.ts";
+import { type ApiKey, apiKeysMax } from "@/shared/schemas/api-key.ts";
 import type { Executor } from "./connection.ts";
 
 /** A key as it is written: its account, its secret's hash, its lifetime. */
@@ -23,7 +23,8 @@ export interface ApiKeyRow {
 }
 
 export interface ApiKeysRepository {
-  create: (row: ApiKeyRow) => Promise<void>;
+  /** Writes the key; false, and nothing written, while the account holds as many live keys as it may. */
+  create: (row: ApiKeyRow) => Promise<boolean>;
   find: (id: string) => Promise<ApiKey | undefined>;
   /** Every key, expired ones included, the newest first. */
   list: () => Promise<ApiKey[]>;
@@ -87,11 +88,11 @@ export function apiKeysRepository(executor: Executor): ApiKeysRepository {
       )
     ).map(keyOf);
   return {
-    create: async (row) => {
-      await executor.run(
-        sql`INSERT INTO ${apiKeys} (${name(apiKeys.id)}, ${name(apiKeys.accountId)}, ${name(apiKeys.name)}, ${name(apiKeys.role)}, ${name(apiKeys.tokenHash)}, ${name(apiKeys.createdAt)}, ${name(apiKeys.expiresAt)}) VALUES (${row.id}, ${row.accountId}, ${row.name}, ${row.role}, ${row.tokenHash}, ${row.createdAt}, ${row.expiresAt})`
-      );
-    },
+    // Counted in the insert itself, so calls in flight together cannot all pass one count.
+    create: async (row) =>
+      (await executor.run(
+        sql`INSERT INTO ${apiKeys} (${name(apiKeys.id)}, ${name(apiKeys.accountId)}, ${name(apiKeys.name)}, ${name(apiKeys.role)}, ${name(apiKeys.tokenHash)}, ${name(apiKeys.createdAt)}, ${name(apiKeys.expiresAt)}) SELECT ${row.id}, ${row.accountId}, ${row.name}, ${row.role}, ${row.tokenHash}, ${row.createdAt}, ${row.expiresAt} WHERE (SELECT count(*) FROM ${apiKeys} WHERE ${apiKeys.accountId} = ${row.accountId} AND (${apiKeys.expiresAt} IS NULL OR ${apiKeys.expiresAt} > ${row.createdAt})) < ${apiKeysMax}`
+      )) > 0,
     find: async (id) => (await select(sql`${apiKeys.id} = ${id}`))[0],
     list: () => select(sql`1 = 1`),
     ofAccount: (accountId) => select(sql`${apiKeys.accountId} = ${accountId}`),

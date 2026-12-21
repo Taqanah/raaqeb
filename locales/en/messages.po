@@ -6159,6 +6159,10 @@ msgid "setting_api_key_create"
 msgstr "Create key"
 
 #. js-lingui-explicit-id
+msgid "setting_api_key_refused_full"
+msgstr "An account holds at most {count} keys that have not expired: revoke one to create another."
+
+#. js-lingui-explicit-id
 msgid "setting_api_key_refused_role"
 msgstr "That role is above your own."
 

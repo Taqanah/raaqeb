@@ -9,6 +9,9 @@ import { roleSchema } from "./team.ts";
 
 export const apiKeyNameMaxLength = 60;
 
+/** The most keys an account holds that have not expired: each brings an API allowance of its own. */
+export const apiKeysMax = 50;
+
 /** How long a new key works, in days; none never expires. */
 export const apiKeyLifetimes = [7, 30, 90, 365] as const;
 export type ApiKeyLifetime = (typeof apiKeyLifetimes)[number];
@@ -59,8 +62,8 @@ export type ApiKeyCreateResult =
       /** The key itself, shown this once. */
       readonly secret: string;
     }
-  /** `role`: wider than the account's own. */
-  | { readonly ok: false; readonly reason: "role" | "unavailable" };
+  /** `full`: the account holds as many live keys as it may; `role`: wider than the account's own. */
+  | { readonly ok: false; readonly reason: "full" | "role" | "unavailable" };
 
 export type ApiKeysResult =
   | { readonly keys: readonly ApiKey[]; readonly ok: true }
