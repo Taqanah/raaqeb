@@ -68,6 +68,7 @@ import {
 } from "@/shared/ui/field.tsx";
 import {
   BellIcon,
+  ChartLineIcon,
   HashIcon,
   MailIcon,
   MessageCircleIcon,
@@ -115,12 +116,21 @@ const noErrors: ChannelFieldErrors = {};
 
 /** Each channel type's icon on its card. */
 const typeIcons: Readonly<Record<ChannelType, typeof BellIcon>> = {
+  datadog: ChartLineIcon,
   discord: MessageSquareIcon,
   email: MailIcon,
+  gitlab: SirenIcon,
   googlechat: MessageCircleIcon,
+  ilert: SirenIcon,
+  incidentio: SirenIcon,
+  jsm: SirenIcon,
+  newrelic: ChartLineIcon,
   ntfy: BellIcon,
   pagerduty: SirenIcon,
+  signl4: SirenIcon,
   slack: HashIcon,
+  splunk: ChartLineIcon,
+  squadcast: SirenIcon,
   teams: UsersIcon,
   telegram: SendIcon,
   webhook: WebhookIcon,

@@ -20,6 +20,15 @@ export const channelTypes = [
   "telegram",
   "ntfy",
   "pagerduty",
+  "incidentio",
+  "ilert",
+  "signl4",
+  "squadcast",
+  "jsm",
+  "gitlab",
+  "splunk",
+  "datadog",
+  "newrelic",
   "teams",
   "googlechat",
 ] as const;
@@ -433,6 +442,158 @@ export const pagerdutyDeclaration: ChannelDeclaration = {
   type: "pagerduty",
 };
 
+/** A webhook URL that carries its own secret. */
+const urlField: ChannelField = {
+  kind: "url",
+  label: "channel_field_url",
+  name: "url",
+  secret: true,
+  value: webhookUrl,
+};
+
+/** A key or token a service issued: printable ASCII with no spaces, since a header takes nothing else. */
+const keyShape = /^[\x21-\x7e]{1,1024}$/;
+
+const keyField = (
+  name: string,
+  label: MessageId,
+  hint?: MessageId
+): ChannelField => ({
+  ...(hint === undefined ? {} : { hint }),
+  kind: "text",
+  label,
+  name,
+  refusal: "channel_refused_key",
+  secret: true,
+  value: z.string().regex(keyShape),
+});
+
+/** incident.io: an HTTP alert source, its address and its token. */
+export const incidentioDeclaration: ChannelDeclaration = {
+  fields: [
+    urlField,
+    keyField(
+      "token",
+      "channel_field_access_token",
+      "channel_field_incidentio_token_hint"
+    ),
+  ],
+  label: "channel_type_incidentio",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "incidentio",
+};
+
+/** ilert: an API alert source, which its key picks. */
+export const ilertDeclaration: ChannelDeclaration = {
+  fields: [keyField("integrationKey", "channel_field_routing_key")],
+  label: "channel_type_ilert",
+  localized: true,
+  summary: () => "api.ilert.com",
+  type: "ilert",
+};
+
+/** SIGNL4: a team's webhook, whose URL ends in the team's secret. */
+export const signl4Declaration: ChannelDeclaration = {
+  fields: [urlField],
+  label: "channel_type_signl4",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "signl4",
+};
+
+/** Squadcast: a service's Incident Webhook, whose URL carries its key. */
+export const squadcastDeclaration: ChannelDeclaration = {
+  fields: [urlField],
+  label: "channel_type_squadcast",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "squadcast",
+};
+
+/** Jira Service Management: an API integration in its Operations, which took over Opsgenie's alert API. */
+export const jsmDeclaration: ChannelDeclaration = {
+  fields: [
+    keyField("apiKey", "channel_field_api_key", "channel_field_jsm_key_hint"),
+  ],
+  label: "channel_type_jsm",
+  localized: true,
+  summary: () => "api.atlassian.com",
+  type: "jsm",
+};
+
+/** GitLab: a project's HTTP alert endpoint, on gitlab.com or a server of the operator's own. */
+export const gitlabDeclaration: ChannelDeclaration = {
+  fields: [
+    urlField,
+    keyField("authorizationKey", "channel_field_authorization_key"),
+  ],
+  label: "channel_type_gitlab",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "gitlab",
+};
+
+/** Splunk: an HTTP Event Collector's event endpoint and its token. */
+export const splunkDeclaration: ChannelDeclaration = {
+  fields: [
+    { ...urlField, hint: "channel_field_splunk_url_hint" },
+    keyField("token", "channel_field_access_token"),
+  ],
+  label: "channel_type_splunk",
+  localized: true,
+  summary: (values) => hostOf(values.url),
+  type: "splunk",
+};
+
+/** A Datadog site as its site parameter names it; the app's own address is not one. */
+const datadogSiteShape =
+  /^(?!app\.)(?:[a-z0-9]+\.)?(?:datadoghq\.com|datadoghq\.eu|ddog-gov\.com)$/;
+
+/** Datadog: an event on the site the organization is in. */
+export const datadogDeclaration: ChannelDeclaration = {
+  fields: [
+    {
+      initial: "datadoghq.com",
+      kind: "text",
+      label: "channel_field_datadog_site",
+      name: "site",
+      refusal: "channel_refused_datadog_site",
+      secret: false,
+      value: z.string().regex(datadogSiteShape),
+    },
+    keyField("apiKey", "channel_field_api_key"),
+  ],
+  label: "channel_type_datadog",
+  localized: true,
+  summary: (values) => values.site ?? "",
+  type: "datadog",
+};
+
+/** New Relic: a custom event in the region that keeps the account's data. */
+export const newrelicDeclaration: ChannelDeclaration = {
+  fields: [
+    {
+      initial: "us",
+      kind: "select",
+      label: "channel_field_region",
+      name: "region",
+      options: [
+        { label: "channel_region_us", value: "us" },
+        { label: "channel_region_eu", value: "eu" },
+        { label: "channel_region_jp", value: "jp" },
+      ],
+      secret: false,
+      value: z.enum(["us", "eu", "jp"]),
+    },
+    keyField("licenseKey", "channel_field_license_key"),
+  ],
+  label: "channel_type_newrelic",
+  localized: true,
+  summary: () => "newrelic.com",
+  type: "newrelic",
+};
+
 /** Microsoft Teams: a workflow's webhook in the Workflows app, which posts an Adaptive Card to a channel or chat. Its URL carries a signature and so counts as a secret. Any http or https URL, so a Power Automate trigger URL of any region works. */
 export const teamsDeclaration: ChannelDeclaration = {
   fields: [
@@ -472,12 +633,21 @@ export const googlechatDeclaration: ChannelDeclaration = {
 export const channelDeclarations: Readonly<
   Record<ChannelType, ChannelDeclaration>
 > = {
+  datadog: datadogDeclaration,
   discord: discordDeclaration,
   email: emailDeclaration,
+  gitlab: gitlabDeclaration,
   googlechat: googlechatDeclaration,
+  ilert: ilertDeclaration,
+  incidentio: incidentioDeclaration,
+  jsm: jsmDeclaration,
+  newrelic: newrelicDeclaration,
   ntfy: ntfyDeclaration,
   pagerduty: pagerdutyDeclaration,
+  signl4: signl4Declaration,
   slack: slackDeclaration,
+  splunk: splunkDeclaration,
+  squadcast: squadcastDeclaration,
   teams: teamsDeclaration,
   telegram: telegramDeclaration,
   webhook: webhookDeclaration,

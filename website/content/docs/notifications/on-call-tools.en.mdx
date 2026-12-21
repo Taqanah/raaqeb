@@ -1,0 +1,66 @@
+---
+title: On-call and monitoring tools
+description: How to send alerts to incident.io, ilert, SIGNL4, Squadcast, Jira Service Management and GitLab, and events to Splunk, Datadog and New Relic.
+---
+
+These channel types work as the [PagerDuty](/en/docs/notifications/pagerduty) channel does: each notification is an alert with a key made from the monitor and the kind of problem, in the channel language.
+
+- **incident.io, ilert, SIGNL4, Squadcast, Jira Service Management and GitLab** keep alerts. A monitor that goes down opens one, and its recovery resolves the same alert.
+- **Splunk, Datadog and New Relic** store events. Each notification is one event, and what pages someone is a rule you make there.
+
+## What you need first
+
+Every channel has the [common fields](/en/docs/notifications#channels), then these. A URL, a key and a token are secrets: stored encrypted with the install key and never shown after saving.
+
+| Channel type | Where to get it | Fields |
+| --- | --- | --- |
+| **incident.io** | Add an **HTTP** alert source under **Alerts**. | **URL** and **Access token** of the alert source. An incident.io API key is not accepted. |
+| **ilert** | Add an alert source of the type **API**. | **Integration key** of the alert source. |
+| **SIGNL4** | The team's webhook address, `https://connect.signl4.com/webhook/` and the team's or integration's secret. | **URL** |
+| **Squadcast** | On the service, open **Alert Sources** and choose **Incident Webhook**. | **URL** |
+| **Jira Service Management** | In **Operations**, add an **API** integration to a team. | **API key** of the integration. An Atlassian API token is not accepted. |
+| **GitLab alerts** | In the project, open **Settings**, **Monitor**, **Alerts** and add an **HTTP Endpoint** integration. Its **View credentials** tab shows both values. | **URL** and **Authorization key** |
+| **Splunk** | Add an **HTTP Event Collector** token. | **URL** in full, such as `https://splunk.example.com:8088/services/collector/event`, and the token as **Access token**. |
+| **Datadog** | Add an API key under **Organization Settings**. | **Datadog site**, such as `datadoghq.com` or `us5.datadoghq.com`, and **API key**. |
+| **New Relic** | Copy the account's license key. | **Region** that keeps the account's data, and **License key**. |
+
+A Splunk server with a self-signed certificate refuses the send: certificates are always verified.
+
+## Which alerts open and resolve
+
+| Monitor event | Alert key ends in | What it does | Severity |
+| --- | --- | --- | --- |
+| **Down** | `:down` | Opens an alert, then resolves the monitor's degraded alert if one is open. | critical |
+| **Reminder** | `:down` | Opens it again. A tool that groups by key adds it to the open alert. | critical |
+| **Recovered** | `:down` | Resolves the alert. | info |
+| **Degraded started**, **Degraded ended** | `:degraded` | Opens and resolves an alert of its own. | warning, info |
+| **Certificate expiring**, **Domain expiring** | `:certificate`, `:domain` | Opens an alert that stays open until you resolve it. | warning |
+| **Send test** | `:test` | Opens an alert, which you resolve in the tool. | info |
+
+- SIGNL4 does not group by key: each reminder opens a new alert there. The recovery resolves them all, since they carry one external ID.
+
+How each tool is told the severity:
+
+| Channel type | critical | warning | info |
+| --- | --- | --- | --- |
+| **ilert** priority | `HIGH` | `LOW` | `LOW` |
+| **Squadcast** and **Jira Service Management** priority | `P1` | `P3` | `P5` |
+| **GitLab** severity | `critical` | `medium` | `info` |
+| **Datadog** priority | `1` | `3` | `5` |
+| **Datadog** status | `error` | `warn` | `ok` |
+
+incident.io gets it as `severity` in the alert's metadata. SIGNL4 gets none.
+
+## Finding the events
+
+Splunk and New Relic get the same attributes: `title`, `message`, `key`, `source` (the monitor's target), `severity`, and `status`, which is `open` or `resolved`.
+
+- **Splunk**: the event's `source` is `raaqeb` and its source type is `_json`.
+- **New Relic**: `SELECT * FROM RaaqebNotification WHERE status = 'open'`.
+- **Datadog**: `source:raaqeb` in Event Management. Events with one key are grouped.
+
+New Relic answers a send before it reads the event, so a send marked sent can still be dropped there for bad data.
+
+## When a send fails
+
+Retries, timeouts and reason codes are those of [every channel](/en/docs/notifications#when-a-send-fails). `unexpected_status` with `401` or `403` means the tool refused the key or the token.

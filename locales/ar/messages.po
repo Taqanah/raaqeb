@@ -2987,6 +2987,130 @@ msgid "channel_field_googlechat_url_hint"
 msgstr "رابط Webhook من إعدادات المساحة في Google Chat، ويبدأ عادة بـ ⁦https://chat.googleapis.com⁩. يُحفظ معمّى ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
+msgid "channel_type_incidentio"
+msgstr "incident.io"
+
+#. js-lingui-explicit-id
+msgid "channel_type_incidentio_lead"
+msgstr "تنبيه عبر مصدر تنبيهات HTTP."
+
+#. js-lingui-explicit-id
+msgid "channel_type_ilert"
+msgstr "ilert"
+
+#. js-lingui-explicit-id
+msgid "channel_type_ilert_lead"
+msgstr "تنبيه إلى فريق المناوبة عبر مصدر تنبيهات API."
+
+#. js-lingui-explicit-id
+msgid "channel_type_signl4"
+msgstr "SIGNL4"
+
+#. js-lingui-explicit-id
+msgid "channel_type_signl4_lead"
+msgstr "تنبيه إلى فريق المناوبة عبر Webhook الفريق."
+
+#. js-lingui-explicit-id
+msgid "channel_type_squadcast"
+msgstr "Squadcast"
+
+#. js-lingui-explicit-id
+msgid "channel_type_squadcast_lead"
+msgstr "حادثة عبر Incident Webhook لخدمة."
+
+#. js-lingui-explicit-id
+msgid "channel_type_jsm"
+msgstr "Jira Service Management"
+
+#. js-lingui-explicit-id
+msgid "channel_type_jsm_lead"
+msgstr "تنبيه في Operations عبر تكامل API."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlab"
+msgstr "تنبيهات GitLab"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlab_lead"
+msgstr "تنبيه في مشروع عبر HTTP Endpoint."
+
+#. js-lingui-explicit-id
+msgid "channel_type_splunk"
+msgstr "Splunk"
+
+#. js-lingui-explicit-id
+msgid "channel_type_splunk_lead"
+msgstr "حدث عبر HTTP Event Collector."
+
+#. js-lingui-explicit-id
+msgid "channel_type_datadog"
+msgstr "Datadog"
+
+#. js-lingui-explicit-id
+msgid "channel_type_datadog_lead"
+msgstr "حدث في Event Management عبر مفتاح الواجهة البرمجية."
+
+#. js-lingui-explicit-id
+msgid "channel_type_newrelic"
+msgstr "New Relic"
+
+#. js-lingui-explicit-id
+msgid "channel_type_newrelic_lead"
+msgstr "حدث مخصص عبر مفتاح الترخيص."
+
+#. js-lingui-explicit-id
+msgid "channel_field_incidentio_token_hint"
+msgstr "رمز مصدر تنبيهات HTTP نفسه، لا مفتاح الواجهة البرمجية."
+
+#. js-lingui-explicit-id
+msgid "channel_field_api_key"
+msgstr "مفتاح الواجهة البرمجية"
+
+#. js-lingui-explicit-id
+msgid "channel_field_jsm_key_hint"
+msgstr "مفتاح تكامل API في Operations، لا ⁦Atlassian API token⁩."
+
+#. js-lingui-explicit-id
+msgid "channel_field_authorization_key"
+msgstr "مفتاح التخويل"
+
+#. js-lingui-explicit-id
+msgid "channel_field_license_key"
+msgstr "مفتاح الترخيص"
+
+#. js-lingui-explicit-id
+msgid "channel_field_splunk_url_hint"
+msgstr "كاملًا: ⁦https://splunk.example.com:8088/services/collector/event⁩"
+
+#. js-lingui-explicit-id
+msgid "channel_field_datadog_site"
+msgstr "موقع Datadog"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_datadog_site"
+msgstr "اكتب موقعًا من مواقع Datadog، مثل ⁦datadoghq.com⁩ أو ⁦us5.datadoghq.com⁩."
+
+#. js-lingui-explicit-id
+msgid "channel_field_region"
+msgstr "المنطقة"
+
+#. js-lingui-explicit-id
+msgid "channel_region_us"
+msgstr "الولايات المتحدة"
+
+#. js-lingui-explicit-id
+msgid "channel_region_eu"
+msgstr "الاتحاد الأوروبي"
+
+#. js-lingui-explicit-id
+msgid "channel_region_jp"
+msgstr "اليابان"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_key"
+msgstr "اكتبه كما تعرضه الخدمة، دون مسافات."
+
+#. js-lingui-explicit-id
 msgid "auth_forgot_title"
 msgstr "استعادة كلمة المرور"
 

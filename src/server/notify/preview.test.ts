@@ -82,6 +82,7 @@ function recording(): {
 
 /** Values each type's send needs to reach a recording transport. */
 const values: Readonly<Record<ChannelType, Record<string, string>>> = {
+  datadog: { apiKey: "k", site: "datadoghq.com" },
   discord: { url: "https://discord.example.com/api/webhooks/1/t" },
   email: {
     from: "alerts@example.com",
@@ -90,16 +91,37 @@ const values: Readonly<Record<ChannelType, Record<string, string>>> = {
     security: "starttls",
     to: "ops@example.com",
   },
+  gitlab: { authorizationKey: "k", url: "https://gitlab.example.com/x" },
   googlechat: {
     url: "https://chat.googleapis.example.com/v1/spaces/S/messages?key=k&token=t",
   },
+  ilert: { integrationKey: "k" },
+  incidentio: { token: "t", url: "https://incidentio.example.com/x" },
+  jsm: { apiKey: "k" },
+  newrelic: { licenseKey: "k", region: "us" },
   ntfy: { server: "https://ntfy.example.com", topic: "ops" },
   pagerduty: { routingKey: "R0uT1nGk3yR0uT1nGk3yR0uT1nGk3yAb" },
+  signl4: { url: "https://signl4.example.com/webhook/s" },
   slack: { url: "https://hooks.slack.example.com/services/T/B/x" },
+  splunk: { token: "t", url: "https://splunk.example.com:8088/event" },
+  squadcast: { url: "https://squadcast.example.com/x" },
   teams: { url: "https://teams.example.com/workflows/1/triggers/manual" },
   telegram: { botToken: "1:x", chatId: "1" },
   webhook: { secret: `whsec_${"A".repeat(43)}=`, url: "https://example.com" },
 };
+
+/** The tools that show an alert in a form of their own, each value somewhere in its body. */
+const alertTools = new Set<ChannelType>([
+  "datadog",
+  "gitlab",
+  "ilert",
+  "incidentio",
+  "jsm",
+  "newrelic",
+  "signl4",
+  "splunk",
+  "squadcast",
+]);
 
 type Carried = Omit<NotificationPreview, "type">;
 
@@ -243,7 +265,8 @@ async function carried(
       };
     default:
       return {
-        body: JSON.stringify(sent),
+        // incident.io's markdown line breaks read back.
+        body: JSON.stringify(sent).replaceAll("  \\n", "\\n"),
         buttons: [],
         html: undefined,
         links: [],
@@ -293,7 +316,17 @@ describe("the notification preview", () => {
         expect(sent).toHaveLength(9);
         for (const [index, preview] of previews.entries()) {
           const carriedText = sent[index];
-          if (type === "webhook") {
+          if (alertTools.has(type)) {
+            const body = carriedText?.body ?? "";
+            for (const part of [
+              preview.subject ?? "",
+              preview.body,
+              ...preview.buttons.map((each) => each.url),
+            ]) {
+              expect(part).not.toBe("");
+              expect(body).toContain(JSON.stringify(part).slice(1, -1));
+            }
+          } else if (type === "webhook") {
             expect(JSON.parse(preview.body)).toEqual(
               JSON.parse(carriedText?.body ?? "")
             );

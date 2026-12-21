@@ -2987,6 +2987,130 @@ msgid "channel_field_googlechat_url_hint"
 msgstr "The webhook URL from the space's settings in Google Chat, usually starting with https://chat.googleapis.com. Stored encrypted and never shown after saving."
 
 #. js-lingui-explicit-id
+msgid "channel_type_incidentio"
+msgstr "incident.io"
+
+#. js-lingui-explicit-id
+msgid "channel_type_incidentio_lead"
+msgstr "An alert through an HTTP alert source."
+
+#. js-lingui-explicit-id
+msgid "channel_type_ilert"
+msgstr "ilert"
+
+#. js-lingui-explicit-id
+msgid "channel_type_ilert_lead"
+msgstr "An alert to your on-call team through an API alert source."
+
+#. js-lingui-explicit-id
+msgid "channel_type_signl4"
+msgstr "SIGNL4"
+
+#. js-lingui-explicit-id
+msgid "channel_type_signl4_lead"
+msgstr "An alert to the team on duty through its webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_squadcast"
+msgstr "Squadcast"
+
+#. js-lingui-explicit-id
+msgid "channel_type_squadcast_lead"
+msgstr "An incident through a service's Incident Webhook."
+
+#. js-lingui-explicit-id
+msgid "channel_type_jsm"
+msgstr "Jira Service Management"
+
+#. js-lingui-explicit-id
+msgid "channel_type_jsm_lead"
+msgstr "An alert in Operations through an API integration."
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlab"
+msgstr "GitLab alerts"
+
+#. js-lingui-explicit-id
+msgid "channel_type_gitlab_lead"
+msgstr "An alert in a project through its HTTP Endpoint."
+
+#. js-lingui-explicit-id
+msgid "channel_type_splunk"
+msgstr "Splunk"
+
+#. js-lingui-explicit-id
+msgid "channel_type_splunk_lead"
+msgstr "An event through an HTTP Event Collector."
+
+#. js-lingui-explicit-id
+msgid "channel_type_datadog"
+msgstr "Datadog"
+
+#. js-lingui-explicit-id
+msgid "channel_type_datadog_lead"
+msgstr "An event in Event Management through an API key."
+
+#. js-lingui-explicit-id
+msgid "channel_type_newrelic"
+msgstr "New Relic"
+
+#. js-lingui-explicit-id
+msgid "channel_type_newrelic_lead"
+msgstr "A custom event through a license key."
+
+#. js-lingui-explicit-id
+msgid "channel_field_incidentio_token_hint"
+msgstr "The HTTP alert source's own token, not an API key."
+
+#. js-lingui-explicit-id
+msgid "channel_field_api_key"
+msgstr "API key"
+
+#. js-lingui-explicit-id
+msgid "channel_field_jsm_key_hint"
+msgstr "The key of an API integration in Operations, not an Atlassian API token."
+
+#. js-lingui-explicit-id
+msgid "channel_field_authorization_key"
+msgstr "Authorization key"
+
+#. js-lingui-explicit-id
+msgid "channel_field_license_key"
+msgstr "License key"
+
+#. js-lingui-explicit-id
+msgid "channel_field_splunk_url_hint"
+msgstr "In full: https://splunk.example.com:8088/services/collector/event"
+
+#. js-lingui-explicit-id
+msgid "channel_field_datadog_site"
+msgstr "Datadog site"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_datadog_site"
+msgstr "Enter a Datadog site, such as datadoghq.com or us5.datadoghq.com."
+
+#. js-lingui-explicit-id
+msgid "channel_field_region"
+msgstr "Region"
+
+#. js-lingui-explicit-id
+msgid "channel_region_us"
+msgstr "United States"
+
+#. js-lingui-explicit-id
+msgid "channel_region_eu"
+msgstr "European Union"
+
+#. js-lingui-explicit-id
+msgid "channel_region_jp"
+msgstr "Japan"
+
+#. js-lingui-explicit-id
+msgid "channel_refused_key"
+msgstr "Enter it as the service shows it, with no spaces."
+
+#. js-lingui-explicit-id
 msgid "auth_forgot_title"
 msgstr "Password recovery"
 

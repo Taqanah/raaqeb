@@ -62,6 +62,52 @@ const moreChannels: readonly {
   {
     config: {},
     secrets: {
+      token: "abcdef",
+      url: "https://api.incident.io/v2/alert_events/http/01ABCDEF",
+    },
+    type: "incidentio",
+  },
+  { config: {}, secrets: { integrationKey: "il1api0abcdef" }, type: "ilert" },
+  {
+    config: {},
+    secrets: { url: "https://connect.signl4.com/webhook/abcdef" },
+    type: "signl4",
+  },
+  {
+    config: {},
+    secrets: { url: "https://api.squadcast.com/v2/incidents/api/abcdef" },
+    type: "squadcast",
+  },
+  { config: {}, secrets: { apiKey: "abcdef" }, type: "jsm" },
+  {
+    config: {},
+    secrets: {
+      authorizationKey: "abcdef",
+      url: "https://gitlab.example.test/ops/web/alerts/notify/http/abcdef.json",
+    },
+    type: "gitlab",
+  },
+  {
+    config: {},
+    secrets: {
+      token: "abcdef",
+      url: "https://splunk.example.test:8088/services/collector/event",
+    },
+    type: "splunk",
+  },
+  {
+    config: { site: "datadoghq.eu" },
+    secrets: { apiKey: "abcdef" },
+    type: "datadog",
+  },
+  {
+    config: { region: "eu" },
+    secrets: { licenseKey: "abcdef" },
+    type: "newrelic",
+  },
+  {
+    config: {},
+    secrets: {
       url: "https://prod-12.westeurope.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke?sig=abcdef",
     },
     type: "teams",

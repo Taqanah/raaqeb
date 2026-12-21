@@ -128,7 +128,7 @@ interface BodyStart {
 }
 
 /** An answer outside 2xx, which the base records as the status it saw, with the start of its body. */
-class StatusError extends Error {
+export class StatusError extends Error {
   readonly body: BodyStart;
   readonly status: number;
   constructor(status: number, body: BodyStart) {

@@ -61,7 +61,7 @@ const chat = async (payload: ChannelPayload): Promise<Shown> => {
   };
 };
 
-/** A title over a body, the links as buttons under it: how ntfy, PagerDuty, Teams and Google Chat show a notification. */
+/** A title over a body, the links as buttons under it: how ntfy, the on-call tools, Teams and Google Chat show a notification. */
 const titled = async (payload: ChannelPayload): Promise<Shown> => {
   const text = await notificationText(payload);
   return {
@@ -73,10 +73,11 @@ const titled = async (payload: ChannelPayload): Promise<Shown> => {
   };
 };
 
-/** What each type's message carries of a notification, as its receiver shows it: a chat message's links as the words that open them, ntfy's, PagerDuty's, Teams' and Google Chat's as its buttons; Slack's, Discord's and Telegram's markup escapes and the length cuts are left out, since the receiver undoes the first and no sample reaches the second. */
+/** What each type's message carries of a notification, as its receiver shows it: a chat message's links as the words that open them, ntfy's, the on-call tools', Teams' and Google Chat's as its buttons; Slack's, Discord's and Telegram's markup escapes and the length cuts are left out, since the receiver undoes the first and no sample reaches the second. */
 const shownBy: Readonly<
   Record<ChannelType, (payload: ChannelPayload) => Promise<Shown>>
 > = {
+  datadog: titled,
   discord: chat,
   email: async (payload) => {
     const text = await notificationText(payload);
@@ -88,10 +89,18 @@ const shownBy: Readonly<
       subject: text.subject,
     };
   },
+  gitlab: titled,
   googlechat: titled,
+  ilert: titled,
+  incidentio: titled,
+  jsm: titled,
+  newrelic: titled,
   ntfy: titled,
   pagerduty: titled,
+  signl4: titled,
   slack: chat,
+  splunk: titled,
+  squadcast: titled,
   teams: titled,
   // Telegram writes a link it would drop as its plain line (telegram.ts).
   telegram: async (payload) => {

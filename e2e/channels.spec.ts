@@ -274,6 +274,16 @@ const chats: readonly ChatCase[] = [
     type: "teams",
   },
   {
+    carries: "title",
+    fields: {
+      authorizationKey: `key-${token}`,
+      url: `${sinkOrigin}/ok/gitlab-${token}`,
+    },
+    path: `/ok/gitlab-${token}`,
+    summary: `127.0.0.1:${sinkPort}`,
+    type: "gitlab",
+  },
+  {
     carries: "routing_key",
     fields: { routingKey: "R0uT1nGk3yR0uT1nGk3yR0uT1nGk3yAb" },
     summary: "events.pagerduty.com",
