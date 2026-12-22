@@ -203,12 +203,12 @@ async function onboard(
   }
   await page.click(continueButton);
   await expectPath(page, "/onboarding/account");
-  // The from-release may predate the account screen's name field.
+  await page.fill("input[name=email]", email);
+  // The from-release may predate the name field; the count waits for nothing, so the email comes first.
   const name = page.locator("input[name=name]");
   if ((await name.count()) > 0) {
     await name.fill("Operator");
   }
-  await page.fill("input[name=email]", email);
   await page.fill("input[name=password]", password);
   await page.click(continueButton);
   await expectPath(page, "/admin/monitors");
