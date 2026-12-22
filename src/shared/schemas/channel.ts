@@ -89,8 +89,6 @@ export interface ChannelField {
 /** What a channel type declares for the admin area. */
 export interface ChannelDeclaration {
   readonly fields: readonly ChannelField[];
-  /** The type's chip, like HTTP or TCP for a check type. */
-  readonly label: MessageId;
   /** Whether its messages are text in the channel language; the webhook's payload is machine values and never localized. */
   readonly localized: boolean;
   /** What the list shows of a channel from its values, secrets included, never a secret itself: the webhook's host, the email's recipients. */
@@ -107,17 +105,33 @@ const webhookUrl = z
   // Port 0 reaches nothing.
   .refine((url) => !URL.canParse(url) || new URL(url).port !== "0");
 
-/** The generic webhook: a signed JSON POST to one URL, which counts as a secret since it often carries a token. */
+/** A receiver's URL, any http or https one. It counts as a secret, since it often carries a token. */
+const urlField = (hint?: MessageId): ChannelField => ({
+  ...(hint && { hint }),
+  kind: "url",
+  label: "channel_field_url",
+  name: "url",
+  secret: true,
+  value: webhookUrl,
+});
+
+/** A channel whose messages are text, which every type but the webhook is. */
+const textChannel = (
+  declaration: Omit<ChannelDeclaration, "localized">
+): ChannelDeclaration => ({ ...declaration, localized: true });
+
+/** A text channel that is only a URL. */
+const urlChannel = (type: ChannelType, hint?: MessageId): ChannelDeclaration =>
+  textChannel({
+    fields: [urlField(hint)],
+    summary: (values) => hostOf(values.url),
+    type,
+  });
+
+/** The generic webhook: a signed JSON POST to one URL. */
 export const webhookDeclaration: ChannelDeclaration = {
   fields: [
-    {
-      hint: "channel_field_url_hint",
-      kind: "url",
-      label: "channel_field_url",
-      name: "url",
-      secret: true,
-      value: webhookUrl,
-    },
+    urlField("channel_field_url_hint"),
     {
       hint: "channel_field_signing_secret_hint",
       kind: "generated",
@@ -127,7 +141,6 @@ export const webhookDeclaration: ChannelDeclaration = {
       value: z.string().regex(signingSecretShape),
     },
   ],
-  label: "channel_type_webhook",
   localized: false,
   summary: (values) => hostOf(values.url),
   type: "webhook",
@@ -229,7 +242,7 @@ const port = z
   .refine((text) => Number(text) >= 1 && Number(text) <= 65_535);
 
 /** The email channel: an SMTP server and who it writes from and to. The password is sealed; the rest is stored in clear. */
-export const emailDeclaration: ChannelDeclaration = {
+export const emailDeclaration = textChannel({
   fields: [
     {
       hint: "channel_field_from_hint",
@@ -311,47 +324,21 @@ export const emailDeclaration: ChannelDeclaration = {
       when: withSmtpUser,
     },
   ],
-  label: "channel_type_email",
-  localized: true,
   summary: (values) => recipientsOf(values.to ?? "").join(", "),
   type: "email",
-};
+});
 
 /** Slack: an incoming webhook, whose URL carries its token and so counts as a secret. Any http or https URL, so a Slack-compatible receiver works too. */
-export const slackDeclaration: ChannelDeclaration = {
-  fields: [
-    {
-      hint: "channel_field_slack_url_hint",
-      kind: "url",
-      label: "channel_field_url",
-      name: "url",
-      secret: true,
-      value: webhookUrl,
-    },
-  ],
-  label: "channel_type_slack",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "slack",
-};
+export const slackDeclaration = urlChannel(
+  "slack",
+  "channel_field_slack_url_hint"
+);
 
 /** Discord: a channel's webhook, whose URL carries its token and so counts as a secret. */
-export const discordDeclaration: ChannelDeclaration = {
-  fields: [
-    {
-      hint: "channel_field_discord_url_hint",
-      kind: "url",
-      label: "channel_field_url",
-      name: "url",
-      secret: true,
-      value: webhookUrl,
-    },
-  ],
-  label: "channel_type_discord",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "discord",
-};
+export const discordDeclaration = urlChannel(
+  "discord",
+  "channel_field_discord_url_hint"
+);
 
 /** A Telegram bot token as @BotFather gives it: the bot's id, a colon, then its secret. */
 const botTokenShape = /^\d{1,20}:[\w-]{30,}$/;
@@ -359,7 +346,7 @@ const botTokenShape = /^\d{1,20}:[\w-]{30,}$/;
 const chatIdShape = /^(?:-?\d{1,20}|@[A-Za-z]\w{4,31})$/;
 
 /** Telegram: a bot writes to one chat. The token is sealed; the chat id is kept in clear. */
-export const telegramDeclaration: ChannelDeclaration = {
+export const telegramDeclaration = textChannel({
   fields: [
     {
       hint: "channel_field_bot_token_hint",
@@ -380,11 +367,9 @@ export const telegramDeclaration: ChannelDeclaration = {
       value: z.string().regex(chatIdShape),
     },
   ],
-  label: "channel_type_telegram",
-  localized: true,
   summary: (values) => values.chatId ?? "",
   type: "telegram",
-};
+});
 
 /** The ntfy server a new channel starts at. */
 export const ntfyPublicServer = "https://ntfy.sh";
@@ -398,7 +383,7 @@ const ntfyServer = webhookUrl.refine(
 const topicShape = /^[\w-]{1,64}$/;
 
 /** ntfy: a topic on a server. On a public server the topic's name is its only protection, so it is sealed, as is the optional access token. */
-export const ntfyDeclaration: ChannelDeclaration = {
+export const ntfyDeclaration = textChannel({
   fields: [
     {
       hint: "channel_field_server_hint",
@@ -431,17 +416,15 @@ export const ntfyDeclaration: ChannelDeclaration = {
       value: z.string().regex(/^\S{1,1024}$/),
     },
   ],
-  label: "channel_type_ntfy",
-  localized: true,
   summary: (values) => hostOf(values.server),
   type: "ntfy",
-};
+});
 
 /** A PagerDuty integration key, which an Events API v2 integration shows as 32 letters and digits. */
 const routingKeyShape = /^[A-Za-z0-9]{32}$/;
 
 /** PagerDuty: a service's Events API v2 integration. Its key picks the service the alerts open on, so it is sealed. The Events API takes only a key, so the list shows PagerDuty's host in place of an address. */
-export const pagerdutyDeclaration: ChannelDeclaration = {
+export const pagerdutyDeclaration = textChannel({
   fields: [
     {
       hint: "channel_field_routing_key_hint",
@@ -453,20 +436,9 @@ export const pagerdutyDeclaration: ChannelDeclaration = {
       value: z.string().regex(routingKeyShape),
     },
   ],
-  label: "channel_type_pagerduty",
-  localized: true,
   summary: () => "events.pagerduty.com",
   type: "pagerduty",
-};
-
-/** A webhook URL that carries its own secret. */
-const urlField: ChannelField = {
-  kind: "url",
-  label: "channel_field_url",
-  name: "url",
-  secret: true,
-  value: webhookUrl,
-};
+});
 
 /** A key or token a service issued: printable ASCII with no spaces, since a header takes nothing else. */
 const keyShape = /^[\x21-\x7e]{1,1024}$/;
@@ -476,7 +448,7 @@ const keyField = (
   label: MessageId,
   hint?: MessageId
 ): ChannelField => ({
-  ...(hint === undefined ? {} : { hint }),
+  ...(hint && { hint }),
   kind: "text",
   label,
   name,
@@ -486,89 +458,67 @@ const keyField = (
 });
 
 /** incident.io: an HTTP alert source, its address and its token. */
-export const incidentioDeclaration: ChannelDeclaration = {
+export const incidentioDeclaration = textChannel({
   fields: [
-    urlField,
+    urlField(),
     keyField(
       "token",
       "channel_field_access_token",
       "channel_field_incidentio_token_hint"
     ),
   ],
-  label: "channel_type_incidentio",
-  localized: true,
   summary: (values) => hostOf(values.url),
   type: "incidentio",
-};
+});
 
 /** ilert: an API alert source, which its key picks. */
-export const ilertDeclaration: ChannelDeclaration = {
+export const ilertDeclaration = textChannel({
   fields: [keyField("integrationKey", "channel_field_routing_key")],
-  label: "channel_type_ilert",
-  localized: true,
   summary: () => "api.ilert.com",
   type: "ilert",
-};
+});
 
 /** SIGNL4: a team's webhook, whose URL ends in the team's secret. */
-export const signl4Declaration: ChannelDeclaration = {
-  fields: [urlField],
-  label: "channel_type_signl4",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "signl4",
-};
+export const signl4Declaration = urlChannel("signl4");
 
 /** Squadcast: a service's Incident Webhook, whose URL carries its key. */
-export const squadcastDeclaration: ChannelDeclaration = {
-  fields: [urlField],
-  label: "channel_type_squadcast",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "squadcast",
-};
+export const squadcastDeclaration = urlChannel("squadcast");
 
 /** Jira Service Management: an API integration in its Operations, which took over Opsgenie's alert API. */
-export const jsmDeclaration: ChannelDeclaration = {
+export const jsmDeclaration = textChannel({
   fields: [
     keyField("apiKey", "channel_field_api_key", "channel_field_jsm_key_hint"),
   ],
-  label: "channel_type_jsm",
-  localized: true,
   summary: () => "api.atlassian.com",
   type: "jsm",
-};
+});
 
 /** GitLab: a project's HTTP alert endpoint, on gitlab.com or a server of the operator's own. */
-export const gitlabDeclaration: ChannelDeclaration = {
+export const gitlabDeclaration = textChannel({
   fields: [
-    urlField,
+    urlField(),
     keyField("authorizationKey", "channel_field_authorization_key"),
   ],
-  label: "channel_type_gitlab",
-  localized: true,
   summary: (values) => hostOf(values.url),
   type: "gitlab",
-};
+});
 
 /** Splunk: an HTTP Event Collector's event endpoint and its token. */
-export const splunkDeclaration: ChannelDeclaration = {
+export const splunkDeclaration = textChannel({
   fields: [
-    { ...urlField, hint: "channel_field_splunk_url_hint" },
+    urlField("channel_field_splunk_url_hint"),
     keyField("token", "channel_field_access_token"),
   ],
-  label: "channel_type_splunk",
-  localized: true,
   summary: (values) => hostOf(values.url),
   type: "splunk",
-};
+});
 
 /** A Datadog site as its site parameter names it; the app's own address is not one. */
 const datadogSiteShape =
   /^(?!app\.)(?:[a-z0-9]+\.)?(?:datadoghq\.com|datadoghq\.eu|ddog-gov\.com)$/;
 
 /** Datadog: an event on the site the organization is in. */
-export const datadogDeclaration: ChannelDeclaration = {
+export const datadogDeclaration = textChannel({
   fields: [
     {
       initial: "datadoghq.com",
@@ -581,14 +531,12 @@ export const datadogDeclaration: ChannelDeclaration = {
     },
     keyField("apiKey", "channel_field_api_key"),
   ],
-  label: "channel_type_datadog",
-  localized: true,
   summary: (values) => values.site ?? "",
   type: "datadog",
-};
+});
 
 /** New Relic: a custom event in the region that keeps the account's data. */
-export const newrelicDeclaration: ChannelDeclaration = {
+export const newrelicDeclaration = textChannel({
   fields: [
     {
       initial: "us",
@@ -605,80 +553,39 @@ export const newrelicDeclaration: ChannelDeclaration = {
     },
     keyField("licenseKey", "channel_field_license_key"),
   ],
-  label: "channel_type_newrelic",
-  localized: true,
   summary: () => "newrelic.com",
   type: "newrelic",
-};
+});
 
 /** Microsoft Teams: a workflow's webhook in the Workflows app, which posts an Adaptive Card to a channel or chat. Its URL carries a signature and so counts as a secret. Any http or https URL, so a Power Automate trigger URL of any region works. */
-export const teamsDeclaration: ChannelDeclaration = {
-  fields: [
-    {
-      hint: "channel_field_teams_url_hint",
-      kind: "url",
-      label: "channel_field_url",
-      name: "url",
-      secret: true,
-      value: webhookUrl,
-    },
-  ],
-  label: "channel_type_teams",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "teams",
-};
+export const teamsDeclaration = urlChannel(
+  "teams",
+  "channel_field_teams_url_hint"
+);
 
 /** Google Chat: a space's incoming webhook, whose URL carries a key and a token and so counts as a secret. Any http or https URL, so a receiver that takes Google Chat's body works too. */
-export const googlechatDeclaration: ChannelDeclaration = {
-  fields: [
-    {
-      hint: "channel_field_googlechat_url_hint",
-      kind: "url",
-      label: "channel_field_url",
-      name: "url",
-      secret: true,
-      value: webhookUrl,
-    },
-  ],
-  label: "channel_type_googlechat",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "googlechat",
-};
+export const googlechatDeclaration = urlChannel(
+  "googlechat",
+  "channel_field_googlechat_url_hint"
+);
 
 /** Mattermost: a channel's incoming webhook, whose URL carries its key. */
-export const mattermostDeclaration: ChannelDeclaration = {
-  fields: [urlField],
-  label: "channel_type_mattermost",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "mattermost",
-};
+export const mattermostDeclaration = urlChannel("mattermost");
 
 /** Rocket.Chat: an incoming webhook integration, whose URL carries its token. */
-export const rocketchatDeclaration: ChannelDeclaration = {
-  fields: [urlField],
-  label: "channel_type_rocketchat",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "rocketchat",
-};
+export const rocketchatDeclaration = urlChannel("rocketchat");
 
 /** Zulip: the URL of its Slack-compatible incoming webhook, which carries the bot's key and names the channel and topic. */
-export const zulipDeclaration: ChannelDeclaration = {
-  fields: [{ ...urlField, hint: "channel_field_zulip_url_hint" }],
-  label: "channel_type_zulip",
-  localized: true,
-  summary: (values) => hostOf(values.url),
-  type: "zulip",
-};
+export const zulipDeclaration = urlChannel(
+  "zulip",
+  "channel_field_zulip_url_hint"
+);
 
 /** A room's ID as Matrix gives it; an alias starts with # and names one. */
 const matrixRoomShape = /^![\x21-\x7e]{1,254}$/;
 
 /** Matrix: an account writes to one room through its homeserver. */
-export const matrixDeclaration: ChannelDeclaration = {
+export const matrixDeclaration = textChannel({
   fields: [
     {
       hint: "channel_field_homeserver_hint",
@@ -698,15 +605,13 @@ export const matrixDeclaration: ChannelDeclaration = {
       value: z.string().regex(matrixRoomShape),
     },
   ],
-  label: "channel_type_matrix",
-  localized: true,
   // A room's ID is 44 characters, wider than a phone's list.
   summary: (values) => hostOf(values.server),
   type: "matrix",
-};
+});
 
 /** Webex: a bot writes to one space. */
-export const webexDeclaration: ChannelDeclaration = {
+export const webexDeclaration = textChannel({
   fields: [
     keyField("token", "channel_field_access_token"),
     {
@@ -718,26 +623,22 @@ export const webexDeclaration: ChannelDeclaration = {
       value: z.string().regex(keyShape),
     },
   ],
-  label: "channel_type_webex",
-  localized: true,
   summary: () => "webexapis.com",
   type: "webex",
-};
+});
 
 /** Pushover: an application writes to one user or group. */
-export const pushoverDeclaration: ChannelDeclaration = {
+export const pushoverDeclaration = textChannel({
   fields: [
     keyField("token", "channel_field_app_token"),
     keyField("userKey", "channel_field_pushover_user"),
   ],
-  label: "channel_type_pushover",
-  localized: true,
   summary: () => "api.pushover.net",
   type: "pushover",
-};
+});
 
 /** Gotify: an application on the operator's own server. */
-export const gotifyDeclaration: ChannelDeclaration = {
+export const gotifyDeclaration = textChannel({
   fields: [
     {
       kind: "url",
@@ -748,11 +649,9 @@ export const gotifyDeclaration: ChannelDeclaration = {
     },
     keyField("token", "channel_field_app_token"),
   ],
-  label: "channel_type_gotify",
-  localized: true,
   summary: (values) => hostOf(values.server),
   type: "gotify",
-};
+});
 
 const accountSidShape = /^AC[0-9a-f]{32}$/i;
 /** What a text message comes from: a number or short code, a sender ID of up to 11 letters and digits, or a Messaging Service. */
@@ -761,7 +660,7 @@ const smsSenderShape = /^(?:\+?\d{3,15}|[A-Za-z0-9 ]{1,11}|MG[0-9a-fA-F]{32})$/;
 const phoneShape = /^\+[1-9]\d{6,14}$/;
 
 /** Twilio: a text message to one phone. */
-export const twilioDeclaration: ChannelDeclaration = {
+export const twilioDeclaration = textChannel({
   fields: [
     {
       kind: "text",
@@ -790,11 +689,9 @@ export const twilioDeclaration: ChannelDeclaration = {
       value: z.string().regex(phoneShape),
     },
   ],
-  label: "channel_type_twilio",
-  localized: true,
   summary: (values) => values.phone ?? "",
   type: "twilio",
-};
+});
 
 export const channelDeclarations: Readonly<
   Record<ChannelType, ChannelDeclaration>

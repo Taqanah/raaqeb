@@ -8,17 +8,13 @@ import {
   pushoverDeclaration,
   twilioDeclaration,
 } from "@/shared/schemas/channel.ts";
-import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import {
+  isDown,
   jsonHeaders,
   type NotificationChannel,
   underServer,
 } from "./channel.ts";
 import { clip, notificationText, plainText } from "./text.ts";
-
-const isDown = (notification: NotificationPayload): boolean =>
-  notification.type === "monitor.down" ||
-  notification.type === "monitor.reminder";
 
 /** The most characters Pushover takes in a message and in a title. */
 const pushoverMessageMax = 1024;

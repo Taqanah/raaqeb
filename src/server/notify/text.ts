@@ -26,7 +26,9 @@ export interface TextLink extends NotificationLink {
 }
 
 export interface NotificationText {
-  /** The label-value lines after the sentence. */
+  /** The one of the lines that carries the monitor's description, for a channel that shows it as prose. */
+  readonly description?: string | undefined;
+  /** The label-value lines after the sentence; the first names the monitor, the probe or the channel. */
   readonly lines: readonly string[];
   /** After the lines: the monitor's page, then the open-incident link. */
   readonly links: readonly TextLink[];
@@ -201,8 +203,12 @@ export async function notificationText(
   }
   lines.push(line("channel_line_time", when(notification.timestamp)));
   // The operator's own words come last, so a channel's length cut takes them before the reason.
-  if (monitor.description !== undefined) {
-    lines.push(line("channel_line_description", monitor.description));
+  const description =
+    monitor.description === undefined
+      ? undefined
+      : line("channel_line_description", monitor.description);
+  if (description !== undefined) {
+    lines.push(description);
   }
   const links: TextLink[] = [];
   const link = (label: MessageId, words: MessageId, url: string) =>
@@ -219,6 +225,7 @@ export async function notificationText(
   }
   const { sentence, subject } = wording[notification.type];
   return {
+    description,
     lines,
     links,
     sentence: messages._(sentence),
@@ -235,6 +242,14 @@ export function plainText(text: NotificationText): string {
 /** The chat form of a notification without its links, which each chat channel writes after it in its own markup: the subject as its first line, a blank line, then the plain-text body. */
 export function chatText(text: NotificationText): string {
   return `${text.subject}\n\n${plainText({ ...text, links: [] }).trimEnd()}`;
+}
+
+/** The text with `&`, `<` and `>` as entities, which Slack (its formatting off too), Google Chat and Telegram read back as typed, so a name makes no link, mention or tag. */
+export function escaped(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
 /**

@@ -7,15 +7,7 @@
  */
 import { slackDeclaration } from "@/shared/schemas/channel.ts";
 import { jsonHeaders, type NotificationChannel } from "./channel.ts";
-import { chatText, notificationText } from "./text.ts";
-
-/** Slack reads `&`, `<` and `>` as markup even with formatting off, so a name cannot make a link or a mention. */
-function escaped(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
+import { chatText, escaped, notificationText } from "./text.ts";
 
 export const slackChannel: NotificationChannel = {
   declaration: slackDeclaration,

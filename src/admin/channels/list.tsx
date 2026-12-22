@@ -138,7 +138,7 @@ function ListBody({
             </TableCell>
             <TableCell>
               <Badge variant="outline">
-                {t(channelDeclarations[channel.type].label)}
+                {t(`channel_type_${channel.type}`)}
               </Badge>
             </TableCell>
             <TableCell>

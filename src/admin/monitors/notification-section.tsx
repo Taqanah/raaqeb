@@ -12,10 +12,7 @@ import { type ReactNode, useCallback } from "react";
 import { formatUnit, normalizeDigits } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import {
-  type ChannelChoice,
-  channelDeclarations,
-} from "@/shared/schemas/channel.ts";
+import type { ChannelChoice } from "@/shared/schemas/channel.ts";
 import {
   isCalled,
   type MonitorEventKind,
@@ -308,9 +305,7 @@ function ChannelChoiceRow({
       />
       <FieldLabel className="flex items-center gap-2" htmlFor={id}>
         <bdi>{channel.name}</bdi>
-        <Badge variant="outline">
-          {t(channelDeclarations[channel.type].label)}
-        </Badge>
+        <Badge variant="outline">{t(`channel_type_${channel.type}`)}</Badge>
       </FieldLabel>
     </Field>
   );

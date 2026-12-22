@@ -6,7 +6,7 @@
  */
 import { telegramDeclaration } from "@/shared/schemas/channel.ts";
 import { jsonHeaders, type NotificationChannel } from "./channel.ts";
-import { chatText, clip, notificationText } from "./text.ts";
+import { chatText, clip, escaped, notificationText } from "./text.ts";
 
 /** The longest text sendMessage takes, counted after its HTML is read. */
 const textMax = 4096;
@@ -23,14 +23,6 @@ export function telegramLinks(url: string): boolean {
   }
   const { hostname } = new URL(url);
   return hostname.includes(".") || hostname.startsWith("[");
-}
-
-/** Text as Telegram's HTML reads it back: every `&`, `<` and `>` outside a tag must be an entity. */
-function escaped(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 export const telegramChannel: NotificationChannel = {

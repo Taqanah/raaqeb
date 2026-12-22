@@ -7,15 +7,7 @@
  */
 import { googlechatDeclaration } from "@/shared/schemas/channel.ts";
 import { jsonHeaders, type NotificationChannel } from "./channel.ts";
-import { chatText, notificationText } from "./text.ts";
-
-/** Text as Chat's HTML reads it back: a card paragraph is HTML, so `&`, `<` and `>` must be entities. */
-function escaped(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
+import { chatText, escaped, notificationText } from "./text.ts";
 
 export const googlechatChannel: NotificationChannel = {
   declaration: googlechatDeclaration,

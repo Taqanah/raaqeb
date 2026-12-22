@@ -452,7 +452,7 @@ function TypeField({
         <Field>
           <FieldLabel>{t("channel_field_type")}</FieldLabel>
           <span className="text-sm">
-            {t(channelDeclarations[form.channel.type].label)}
+            {t(`channel_type_${form.channel.type}`)}
           </span>
         </Field>
         {form.summary === "" ? null : (
@@ -486,7 +486,7 @@ function TypeField({
               <OptionCardBody
                 description={t(`channel_type_${each}_lead`)}
                 icon={<Icon />}
-                title={t(channelDeclarations[each].label)}
+                title={t(`channel_type_${each}`)}
               />
             </OptionCard>
           );

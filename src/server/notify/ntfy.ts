@@ -7,7 +7,7 @@
  */
 import { ntfyDeclaration } from "@/shared/schemas/channel.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
-import { jsonHeaders, type NotificationChannel } from "./channel.ts";
+import { isDown, jsonHeaders, type NotificationChannel } from "./channel.ts";
 import { clip, notificationText, plainText } from "./text.ts";
 
 /** The most UTF-8 bytes ntfy takes in a message and in a title; it refuses more rather than cut it. */
@@ -46,11 +46,7 @@ export const ntfyChannel: NotificationChannel = {
           messageMaxBytes,
           bytes
         ),
-        priority:
-          payload.notification.type === "monitor.down" ||
-          payload.notification.type === "monitor.reminder"
-            ? highPriority
-            : defaultPriority,
+        priority: isDown(payload.notification) ? highPriority : defaultPriority,
         title: clip(text.subject, titleMaxBytes, bytes),
         topic: values.topic,
         ...(click === undefined ? {} : { click }),

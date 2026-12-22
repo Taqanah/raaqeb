@@ -61,14 +61,14 @@ export function notificationHtml(
   return mailHtml({
     buttons: text.links.map(({ url, words }) => ({ url, words })),
     heading: monitor?.name,
-    // text.ts writes a monitor's line first and its description last.
-    lines: (monitor
-      ? text.lines.slice(1, monitor.description === undefined ? undefined : -1)
-      : text.lines
-    ).map((line) => ({
-      text: line,
-      token: target !== undefined && line.includes(target) ? target : undefined,
-    })),
+    lines: text.lines
+      .slice(monitor ? 1 : 0)
+      .filter((line) => line !== text.description)
+      .map((line) => ({
+        text: line,
+        token:
+          target !== undefined && line.includes(target) ? target : undefined,
+      })),
     locale,
     sentence: text.sentence,
     subject: text.subject,

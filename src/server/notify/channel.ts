@@ -47,6 +47,11 @@ export function underServer(server: string | undefined, path: string): string {
   return `${(server ?? "").replace(trailingSlashes, "")}${path}`;
 }
 
+/** Whether a monitor is down as the notification goes, which the phone apps make louder. */
+export const isDown = (notification: NotificationPayload): boolean =>
+  notification.type === "monitor.down" ||
+  notification.type === "monitor.reminder";
+
 /** One SMTP attempt gives up after this long: a relay may hold its greeting for seconds. */
 export const smtpTimeoutMs = 30_000;
 
