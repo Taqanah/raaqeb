@@ -103,6 +103,37 @@ describe("the Postgres test run", () => {
   );
 
   test.if(process.env.RAAQEB_TEST_DATABASE_URL !== undefined)(
+    "a run that ends drops its tests' copies and leaves the databases others keep beside it",
+    async () => {
+      const server = new URL(process.env.RAAQEB_TEST_DATABASE_URL ?? "");
+      const name = `raaqeb_test_beside_${process.pid}`;
+      server.pathname = `/${name}`;
+      const drop = await takeDatabase(server.toString());
+      server.pathname = "/postgres";
+      const admin = new SQL({ max: 1, url: server.toString() });
+      // A seed the memory benchmark keeps, a run someone named, and the two kinds of copy.
+      const kept = [`${name}_2`, `${name}_floor_1a2b3c`];
+      const copies = [`${name}_copy_1`, `${name}_copy_migrated`];
+      try {
+        for (const database of [...kept, ...copies]) {
+          // biome-ignore lint/performance/noAwaitInLoops: one connection
+          await admin.unsafe(`CREATE DATABASE "${database}"`);
+        }
+        await drop?.();
+        const left: { datname: string }[] =
+          await admin`SELECT datname FROM pg_database WHERE starts_with(datname, ${name}) ORDER BY datname`;
+        expect(left.map(({ datname }) => datname)).toEqual(kept);
+      } finally {
+        for (const database of [...kept, ...copies]) {
+          // biome-ignore lint/performance/noAwaitInLoops: one connection
+          await admin.unsafe(`DROP DATABASE IF EXISTS "${database}"`);
+        }
+        await admin.close();
+      }
+    }
+  );
+
+  test.if(process.env.RAAQEB_TEST_DATABASE_URL !== undefined)(
     "first runs that start at once on a missing database: one takes it, the others are refused, none fails",
     async () => {
       const server = new URL(process.env.RAAQEB_TEST_DATABASE_URL ?? "");

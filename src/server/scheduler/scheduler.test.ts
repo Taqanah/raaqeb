@@ -128,7 +128,7 @@ async function harness(
   /** How far the machine's clock was set from the time that passed. */
   let set = 0;
   const now = () => base + offset + set;
-  const scratch = await scratchDatabase();
+  const scratch = await scratchDatabase({ migrated: true });
   const opened = await openStorage(scratch.location, { ...options, now });
   if (!opened.ok) {
     throw new Error(opened.message);
@@ -3460,20 +3460,25 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ],
   ];
 
+  /** The play with what its steps make the scheduler log kept off the run's output. */
+  async function quietly(...story: Parameters<typeof play>): Promise<string> {
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      return await play(...story);
+    } finally {
+      quiet.mockRestore();
+    }
+  }
+
   for (const [title, steps, one, held, thresholds, reminderMs] of cases) {
     test(title, async () => {
-      const quiet = spyOn(process.stderr, "write").mockImplementation(
-        () => true
+      expect(await quietly(steps, thresholds ?? threeTwo, reminderMs)).toBe(
+        held
       );
-      try {
-        expect(await play(steps, {}, reminderMs)).toBe(one);
-        await closeOpen();
-        expect(await play(steps, thresholds ?? threeTwo, reminderMs)).toBe(
-          held
-        );
-      } finally {
-        quiet.mockRestore();
-      }
+    });
+
+    test(`the same checks with no thresholds, told at each: ${title}`, async () => {
+      expect(await quietly(steps, {}, reminderMs)).toBe(one);
     });
   }
 

@@ -11,6 +11,7 @@
  */
 
 import { SQL } from "bun";
+import { copiesOf } from "@/server/storage/fixture.ts";
 
 const composeServer = "postgres://raaqeb:raaqeb@localhost:5432";
 const composeCommand = "docker compose up -d";
@@ -55,7 +56,13 @@ export async function takeDatabase(
   });
   return async () => {
     try {
-      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      // Its own, and the copies a test that ran out of time left beside it.
+      const left: { datname: string }[] =
+        await admin`SELECT datname FROM pg_database WHERE datname = ${name} OR starts_with(datname, ${copiesOf(name)})`;
+      for (const { datname } of left) {
+        // biome-ignore lint/performance/noAwaitInLoops: one connection
+        await admin.unsafe(`DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`);
+      }
     } finally {
       await admin.close();
     }

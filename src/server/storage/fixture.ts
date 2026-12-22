@@ -7,7 +7,8 @@
  * database wipe each other's tables: give each its own. Not product code.
  */
 import { SQL } from "bun";
-import type { Connection } from "./connection.ts";
+import { type Connection, closeConnection } from "./connection.ts";
+import { migrateDatabase } from "./migrate.ts";
 import { openPostgres } from "./postgres.ts";
 import { openSqlite, sqliteFileName } from "./sqlite.ts";
 import type { DatabaseLocation } from "./storage.ts";
@@ -27,15 +28,22 @@ export function fixtureBackend(
 }
 
 /**
- * A database with nothing in it: a fresh temp SQLite file, or the Postgres
- * database with its public schema dropped and recreated. Call `cleanup`
- * when done.
+ * A fresh temp SQLite file, or the Postgres database with nothing in it; `cleanup` when done.
+ * `migrated`, for a file of many tests: on Postgres a database of the test's own with every
+ * migration in it, which a test before it that ran out of time and goes on cannot reach.
  */
-export async function scratchDatabase(): Promise<{
+export async function scratchDatabase({
+  migrated = false,
+}: {
+  readonly migrated?: boolean;
+} = {}): Promise<{
   location: DatabaseLocation;
   cleanup: () => Promise<void>;
 }> {
   const url = fixtureUrl();
+  if (url && migrated) {
+    return await copyOfMigrated(url);
+  }
   if (url) {
     await resetPostgres(url);
     return {
@@ -61,9 +69,70 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
+/** What the copies beside a test database begin with. The memory benchmark keeps databases beside it too. */
+export const copiesOf = (name: string) => `${name}_copy_`;
+
+/** The one database that holds every migration and no more, made once by this process. */
+let migratedOnce: Promise<string> | undefined;
+let copies = 0;
+
+/** A copy of the migrated database, made in one statement where running the migrations is some two hundred. */
+async function copyOfMigrated(url: string): Promise<{
+  location: DatabaseLocation;
+  cleanup: () => Promise<void>;
+}> {
+  const name = new URL(url).pathname.slice(1);
+  const at = (database: string) => {
+    const beside = new URL(url);
+    beside.pathname = `/${database}`;
+    return beside.toString();
+  };
+  // Beside the run's own database: `takeDatabase` drops the copies when the run ends.
+  const onServer = async (statements: readonly string[]) => {
+    const admin = new SQL({ max: 1, url: at("postgres") });
+    try {
+      for (const statement of statements) {
+        // biome-ignore lint/performance/noAwaitInLoops: one after another by design
+        await admin.unsafe(statement);
+      }
+    } finally {
+      await admin.close();
+    }
+  };
+  const drop = (database: string) =>
+    `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`;
+  const make = (database: string, from: string) =>
+    onServer([
+      drop(database),
+      `CREATE DATABASE "${database}" TEMPLATE "${from}"`,
+    ]);
+  migratedOnce ??= (async () => {
+    const migrated = `${copiesOf(name)}migrated`;
+    await make(migrated, "template0");
+    const connection = await connectTo({
+      backend: "postgres",
+      url: at(migrated),
+    });
+    const result = await migrateDatabase(connection);
+    await closeConnection(connection);
+    if (!result.ok) {
+      throw new Error(result.message);
+    }
+    return migrated;
+  })();
+  copies += 1;
+  const own = `${copiesOf(name)}${copies}`;
+  await make(own, await migratedOnce);
+  return {
+    cleanup: () => onServer([drop(own)]),
+    location: { backend: "postgres", url: at(own) },
+  };
+}
+
 /** Drops everything in the public schema of the test database. */
 async function resetPostgres(url: string): Promise<void> {
-  const client = new SQL(url);
+  // One connection: the driver opens ten, and every suite on the machine shares the server's hundred.
+  const client = new SQL({ max: 1, url });
   try {
     await client.unsafe("DROP SCHEMA public CASCADE");
     await client.unsafe("CREATE SCHEMA public");
@@ -92,7 +161,7 @@ export async function runSql(
       connection.client.close();
     }
   }
-  const client = new SQL({ bigint: true, url: location.url });
+  const client = new SQL({ bigint: true, max: 1, url: location.url });
   try {
     let index = 0;
     const numbered = text.replace(/\?/g, () => {
