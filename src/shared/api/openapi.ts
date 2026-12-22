@@ -284,6 +284,8 @@ const tags = {
     "A published status page's view documents, images, summary, badge and feed, public to anyone.",
   Subscriptions:
     "A subscription's confirm and unsubscribe links, as the subscriber's email or webhook carries them.",
+  "Webhook monitors":
+    "The address an outside alerting tool posts to when an alert opens or closes.",
   Webhooks:
     "What Raaqeb sends: a webhook channel's signed notifications, and a subscriber's webhook's events.",
 } as const;
@@ -315,7 +317,7 @@ const pathParameterWords = {
     "A UTC month, `yyyy-mm`, as a history document's `month`, `previous` and `next` give it.",
   slug: "The status page's slug: the last part of its address `/status/<slug>`.",
   token:
-    "The secret in the URL Raaqeb gave out: a heartbeat monitor's, shown in its Heartbeat URL panel, or a subscription's, in the links its subscriber was sent.",
+    "The secret in the URL Raaqeb gave out: a heartbeat or webhook monitor's, shown in its URL panel, or a subscription's, in the links its subscriber was sent.",
   windowId:
     "The maintenance window's id: `id` in its record, as the management API's window list answers it, or as a status page's overview's windows, a day of a component's bar or a history entry gives it.",
 } as const;
@@ -401,6 +403,40 @@ const ingestFailure = {
   ],
   responses: ingestResponses,
   summary: "Record a failed heartbeat",
+};
+
+/** An alerting tool's call to a webhook monitor: the body says, by the monitor's own paths, which alert opened or closed. */
+const alertCall = {
+  description:
+    "Tells a webhook monitor that an alert of an outside alerting tool opened or closed. The monitor reads the JSON body by the paths and values it was saved with: Axiom's custom webhook notifier says `Open` and `Closed` at `action`, Alertmanager and Grafana `firing` and `resolved` at `status`. A monitor that is not down goes down at the next tick, about a second later, with the reason \"The alerting tool reported an open alert\" and the alert's own words; it recovers when its last open alert closes. Sending again changes nothing and answers 200. The body is at most 64 KB and carries its length.",
+  parameters: [pathParameter("token", schemaOf(heartbeatTokenSchema))],
+  requestBody: {
+    content: { "application/json": { schema: { type: "object" } } },
+    description: "The tool's own webhook body.",
+    required: true,
+  },
+  responses: {
+    200: plainText("OK", "The alert was opened or closed, or already was."),
+    400: plainText("the body is not JSON", "The body could not be read."),
+    401: plainText(
+      "Unauthorized",
+      "The call lacks a header the monitor asks for, or its value. Nothing changed."
+    ),
+    404: plainText("Not Found", "No webhook monitor has this token."),
+    409: plainText(
+      "the monitor already holds 100 open alerts",
+      "The monitor holds as many open alerts as it may, so the call opened none."
+    ),
+    422: plainText(
+      'no text at "action"',
+      "The body does not say a state the monitor knows, or lacks the alert's key; the text says which. Nothing changed."
+    ),
+    503: plainText(
+      "Service Unavailable",
+      "The database is not open or did not answer."
+    ),
+  },
+  summary: "Open or close an alert",
 };
 
 /** The reverse proxy's question before it issues a certificate on demand, as Caddy's `on_demand_tls { ask … }` asks it. */
@@ -1378,7 +1414,7 @@ export function openApiDocument(): OpenApiDocument {
     },
     info: {
       description:
-        "Raaqeb's API. The public endpoints: a status page's read-only status data (its view documents, images, Statuspage-compatible summary, badge and feed), heartbeat ingest, the monitors' metrics for Prometheus behind a bearer token, the protocol a probe speaks behind its own, and a subscription's confirm and unsubscribe. The management API under `/api/v1/`: monitors, groups, status pages, components, incidents, maintenance and notification channels, behind an API key, each operation checking the same role and input as the admin area does. Its webhooks are what Raaqeb sends.",
+        "Raaqeb's API. The public endpoints: a status page's read-only status data (its view documents, images, Statuspage-compatible summary, badge and feed), heartbeat ingest, a webhook monitor's alerts, the monitors' metrics for Prometheus behind a bearer token, the protocol a probe speaks behind its own, and a subscription's confirm and unsubscribe. The management API under `/api/v1/`: monitors, groups, status pages, components, incidents, maintenance and notification channels, behind an API key, each operation checking the same role and input as the admin area does. Its webhooks are what Raaqeb sends.",
       title: "Raaqeb API",
       version: "1",
     },
@@ -1404,6 +1440,9 @@ export function openApiDocument(): OpenApiDocument {
           post: { ...ingestFailure, requestBody: messageBody },
         }
       ),
+      "/api/webhook/{token}": pathItem("AlertCall", "Webhook monitors", {
+        post: alertCall,
+      }),
       "/subscriptions/{token}/confirm": subscriptionAction("confirm"),
       "/subscriptions/{token}/unsubscribe": subscriptionAction("unsubscribe"),
       "/metrics": pathItem("Metrics", "Meta", { get: metrics }),

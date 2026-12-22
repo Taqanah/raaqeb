@@ -3,6 +3,7 @@
   "pages": [
     "management",
     "heartbeats",
+    "webhook-monitors",
     "status-pages",
     "subscriptions",
     "webhooks",

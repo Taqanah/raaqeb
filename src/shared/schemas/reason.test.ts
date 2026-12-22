@@ -41,6 +41,7 @@ describe("the reason dictionary", () => {
       oauth2_token_failed: 28,
       tls_proxy_unsupported: 29,
       proxy_failed: 30,
+      alert_open: 31,
     });
   });
 

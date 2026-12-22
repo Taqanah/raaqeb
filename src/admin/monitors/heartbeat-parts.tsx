@@ -27,6 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card.tsx";
+import { cn } from "@/shared/ui/cn.ts";
 import { CopyButton } from "@/shared/ui/copy-button.tsx";
 import { Field, FieldLabel } from "@/shared/ui/field.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
@@ -171,14 +172,39 @@ export function HeartbeatSection({
   );
 }
 
-/** One heartbeat of the list: when it arrived, whether the job succeeded or failed, and for a failure its exit code and message; the source address under them. */
+/** The panel's words by the monitor's check type: a heartbeat's job, or a webhook monitor's alerting tool. */
+const panelWords = {
+  heartbeat: {
+    failed: "monitor_heartbeat_status_failed",
+    hint: "monitor_heartbeat_hint",
+    none: "monitor_heartbeat_none",
+    ok: "monitor_heartbeat_status_ok",
+    recent: "monitor_heartbeat_recent",
+    title: "monitor_heartbeat_title",
+    withheld: "monitor_heartbeat_withheld",
+  },
+  webhook: {
+    failed: "monitor_webhook_status_open",
+    hint: "monitor_webhook_hint",
+    none: "monitor_webhook_none",
+    ok: "monitor_webhook_status_closed",
+    recent: "monitor_webhook_recent",
+    title: "monitor_webhook_title",
+    withheld: "monitor_webhook_withheld",
+  },
+} as const satisfies Record<string, Record<string, MessageId>>;
+type PanelKind = keyof typeof panelWords;
+
+/** One call of the list: when it arrived, whether the job succeeded or failed (or the alert closed or opened), and for a failure its exit code and message; the source address under them. */
 function HeartbeatRow({
   clock,
   heartbeat,
+  kind,
   slot,
 }: {
   readonly clock: TimeOptions;
   readonly heartbeat: Heartbeat;
+  readonly kind: PanelKind;
   readonly slot?: string;
 }): ReactNode {
   const { locale, t } = useMessages();
@@ -194,9 +220,7 @@ function HeartbeatRow({
           {formatDateTimeWithZone(locale, heartbeat.arrivedAt, clock)}
         </span>
         <Badge variant={failure ? "down" : "up"}>
-          {failure
-            ? t("monitor_heartbeat_status_failed")
-            : t("monitor_heartbeat_status_ok")}
+          {t(panelWords[kind][failure ? "failed" : "ok"])}
         </Badge>
         {failure?.exitCode === undefined ? null : (
           <span className="flex items-center gap-1 text-muted-foreground">
@@ -218,25 +242,32 @@ function HeartbeatRow({
   );
 }
 
-/** The panel beside a heartbeat monitor's form and on its detail page: its URL once saved, the lines a job runs, the latest heartbeats, and on the form the switch for a new URL. */
+/** The panel beside a heartbeat or webhook monitor's form and on its detail page: its URL once saved, the lines a heartbeat's job runs, the latest calls, and on the form the switch for a new URL. */
 export function HeartbeatPanel({
   clock,
   heartbeat,
+  kind = "heartbeat",
   onFlag,
   renew,
 }: {
   readonly clock: TimeOptions | undefined;
   readonly heartbeat: HeartbeatView | undefined;
+  readonly kind?: PanelKind;
   /** The form's switch for a new URL; the detail page has none. */
   readonly onFlag?: FlagChange;
   readonly renew?: boolean;
 }): ReactNode {
   const { t } = useMessages();
+  const words = panelWords[kind];
   return (
-    <Card className="lg:sticky lg:top-20" data-slot="heartbeat-panel">
+    // Beside the form it follows the scroll; on the monitor's page it sits in the column, where a sticky card would cover the cards below it.
+    <Card
+      className={cn(onFlag && "lg:sticky lg:top-20")}
+      data-slot="heartbeat-panel"
+    >
       <CardHeader divided>
-        <CardTitle>{t("monitor_heartbeat_title")}</CardTitle>
-        <CardDescription>{t("monitor_heartbeat_hint")}</CardDescription>
+        <CardTitle>{t(words.title)}</CardTitle>
+        <CardDescription>{t(words.hint)}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {heartbeat ? (
@@ -246,7 +277,7 @@ export function HeartbeatPanel({
                 className="text-muted-foreground text-sm"
                 data-slot="heartbeat-url-withheld"
               >
-                {t("monitor_heartbeat_withheld")}
+                {t(words.withheld)}
               </p>
             ) : (
               <>
@@ -255,42 +286,45 @@ export function HeartbeatPanel({
                   slot="heartbeat-url"
                   text={heartbeat.url}
                 />
-                <div className="flex flex-col gap-1.5 text-muted-foreground text-sm">
-                  <span>{t("monitor_heartbeat_command")}</span>
-                  <Copyable
-                    copy="heartbeat-command"
-                    text={curlLine(heartbeat.url)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5 text-muted-foreground text-sm">
-                  <span>{t("monitor_heartbeat_fail_command")}</span>
-                  <Copyable
-                    copy="heartbeat-fail-command"
-                    text={curlLine(`${heartbeat.url}${heartbeatFailSuffix}`)}
-                  />
-                </div>
+                {kind === "heartbeat" ? (
+                  <>
+                    <div className="flex flex-col gap-1.5 text-muted-foreground text-sm">
+                      <span>{t("monitor_heartbeat_command")}</span>
+                      <Copyable
+                        copy="heartbeat-command"
+                        text={curlLine(heartbeat.url)}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5 text-muted-foreground text-sm">
+                      <span>{t("monitor_heartbeat_fail_command")}</span>
+                      <Copyable
+                        copy="heartbeat-fail-command"
+                        text={curlLine(
+                          `${heartbeat.url}${heartbeatFailSuffix}`
+                        )}
+                      />
+                    </div>
+                  </>
+                ) : null}
               </>
             )}
             {heartbeat.recent.length > 0 && clock ? (
               <div className="flex flex-col gap-2 text-sm">
-                <span className="text-muted-foreground">
-                  {t("monitor_heartbeat_recent")}
-                </span>
+                <span className="text-muted-foreground">{t(words.recent)}</span>
                 <ul className="flex flex-col divide-y" data-slot="heartbeats">
                   {heartbeat.recent.map((each, index) => (
                     <HeartbeatRow
                       clock={clock}
                       heartbeat={each}
                       key={each.arrivedAt}
+                      kind={kind}
                       slot={index === 0 ? "last-heartbeat" : undefined}
                     />
                   ))}
                 </ul>
               </div>
             ) : (
-              <p className="text-muted-foreground text-sm">
-                {t("monitor_heartbeat_none")}
-              </p>
+              <p className="text-muted-foreground text-sm">{t(words.none)}</p>
             )}
             {onFlag ? (
               <FlagField

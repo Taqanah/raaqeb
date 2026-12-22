@@ -125,6 +125,11 @@ Arabic: إقرار
 The operator marking a monitor's open outage as known, once and with no undo; an acknowledged outage records when, not who. It stops that outage's reminders and nothing else: checks go on, the outage stays open, recovered is sent, and the next outage reminds again. Never shown on a status page or sent in a notification.
 _Avoid_: mute, snooze, silence, resolve (an outage ends only with a recovered check)
 
+**Alert**:
+Arabic: تنبيه (تنبيه من أداة خارجية where the sentence could mean Raaqeb's own)
+What an outside alerting tool (Axiom, Alertmanager, Grafana) raises when its rule fires and closes when it resolves, told to a webhook monitor by a call to the monitor's unique URL. Open from the call that says so until the call that closes it. Never a message Raaqeb sends: that is an operator notification.
+_Avoid_: alarm, incident (the human record), event (a monitor event is Raaqeb's own)
+
 **Assertion**:
 Arabic: معيار (الجمع: معايير)
 One rule in an HTTP monitor's success rules, such as "status code in 2xx" or "body contains X".
@@ -152,7 +157,7 @@ _Avoid_: ping, run, probe (that is a process), attempt (that is one try inside a
 
 **Check type**:
 Arabic: نوع الفحص
-The way a monitor watches its target: HTTP, WebSocket, TCP, TLS, UDP, gRPC, DNS, Postgres, MySQL, Redis, MongoDB, Docker, heartbeat, and later others.
+The way a monitor watches its target: HTTP, WebSocket, TCP, TLS, UDP, gRPC, DNS, Postgres, MySQL, Redis, MongoDB, Docker, heartbeat, webhook, and later others.
 _Avoid_: monitor type, probe type
 
 **Confirmation count**:
@@ -315,6 +320,11 @@ Arabic: هدف التوفّر
 The uptime a report judges against, 99.9 unless the operator types another. It belongs to the report that is asked for and to no monitor, and is met when uptime, not rounded, reaches it.
 _Avoid_: SLA (a promise made to someone else; the target is only the figure it usually names), objective, threshold
 
+**Webhook monitor**:
+Arabic: مراقبة Webhook
+A monitor whose state an outside alerting tool sets by calling the monitor's unique URL: down while any alert the tool told it of is open, up once the last one is closed. It expects no call on a schedule, so silence is never late; whether the tool itself still runs is a heartbeat monitor's to watch.
+_Avoid_: alert monitor, push monitor, incoming webhook (that names the call's transport), external endpoint
+
 ### Notifications
 
 **Monitor event**:
@@ -456,7 +466,7 @@ _Avoid_: draft, live, visible, private (that is a published page with page acces
 
 **Rate rule**:
 Arabic: قاعدة حدّ الطلبات
-How many requests of one kind (a sign-in, a subscription, a page password try, a heartbeat's failure report) one client network may send at once, and how soon it may send one more. A request past its rule is refused before Raaqeb reads it, and the client is told when to try again. A signed-in operator's sign-ins, reset emails and subscriptions count like anyone's, and the few saves that send mail or check their password count for their account wherever they come from; their other saves are never refused.
+How many requests of one kind (a sign-in, a subscription, a page password try, a heartbeat's failure report, a call to a webhook monitor) one client network may send at once, and how soon it may send one more. A request past its rule is refused before Raaqeb reads it, and the client is told when to try again. A signed-in operator's sign-ins, reset emails and subscriptions count like anyone's, and the few saves that send mail or check their password count for their account wherever they come from; their other saves are never refused.
 _Avoid_: rate limit (any service's cap, such as a platform's 429), throttle, quota
 
 **Render pace**:

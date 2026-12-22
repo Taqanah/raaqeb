@@ -175,6 +175,7 @@ const expected: Readonly<Record<string, string>> = {
   "api/heartbeat/$token/fail.ts GET": "public",
   "api/heartbeat/$token/fail.ts HEAD": "public",
   "api/heartbeat/$token/fail.ts POST": "public",
+  "api/webhook/$token.ts POST": "public",
   // A probe, with its own bearer token.
   "api/probe/v1/assignments.ts GET": "public",
   "api/probe/v1/results.ts POST": "public",

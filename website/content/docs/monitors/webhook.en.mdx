@@ -1,0 +1,130 @@
+---
+title: Webhook
+description: Let an alert in Axiom, Alertmanager or Grafana open and close a monitor's outage, through the tool's own webhook.
+---
+
+A webhook monitor is set by an outside alerting tool. The tool posts to the monitor's unique URL when one of its alerts opens, and again when it closes. The monitor is down while any alert it was told of is open, and up once the last one is closed. Use it for a problem only your logs or metrics show, such as failed sign-in mail, so that its outage, reminders, notification channels and status page are Raaqeb's. Webhook monitors are in the releases after 0.3.
+
+A webhook monitor expects no call on a schedule: silence is never late. To learn that the tool itself stopped, give it a [heartbeat monitor](/en/docs/monitors/heartbeat) of its own.
+
+## Add a webhook monitor
+
+Select **Add monitor** and choose **Webhook** as the **Check type**. Under **Alerting tool**, choose the **Tool**: **Axiom**, **Alertmanager** or **Grafana** fills in where that tool's default webhook body says an alert opened or closed. **Other** shows those fields, to fit any tool that posts JSON:
+
+| Field | What it means | Default and limits |
+|---|---|---|
+| **State path** | The JSON path of the field that says the alert's state, such as `action` or `status`. | Required. Keys separated by dots, with indexes in square brackets, such as `alerts[0].status`. Up to 200 characters. |
+| **Values that mean open** | The values at the state path that open the alert. | At least one, up to 10, separated by commas. Letter case is ignored. |
+| **Values that mean closed** | The values that close it. | The same. A value cannot be in both lists. |
+| **Message paths** | Paths whose text becomes the outage's message, joined in this order. | Optional, up to 3. The message is cut to 256 characters. |
+| **Alert key path** | The path of the value that tells one alert from another, such as the alert rule's id. | Optional. Empty reads every call as one alert, which any closed call ends. A key is up to 512 characters. |
+| **Required headers** | Headers every call must carry, each with its value. | Optional, up to 20. Stored encrypted; the values are never shown after saving. |
+
+What each tool's choice fills in:
+
+| Tool | State path | Open | Closed | Message paths | Alert key path |
+|---|---|---|---|---|---|
+| **Axiom** | `action` | `Open` | `Closed` | `event.title`, `event.description` | `event.monitorID` |
+| **Alertmanager** | `status` | `firing` | `resolved` | `commonLabels.alertname`, `commonAnnotations.summary` | `groupKey` |
+| **Grafana** | `status` | `firing` | `resolved` | `title` | `groupKey` |
+
+A webhook monitor has no interval, timeout, retries or degraded threshold, and is never degraded. The form hides those fields and saves their defaults; the [management API](/en/docs/api/management) still requires and answers them. The other shared fields are on [Monitors](/en/docs/monitors).
+
+The **Webhook URL** panel shows the URL once the monitor is saved, and the **Latest calls**: for each, when it arrived, whether it said **Open** or **Closed**, an open call's message, and the source address. To retire a URL that leaked, switch on **A new URL on save** and select **Save**: the old URL stops working at once.
+
+## Connect Axiom [#axiom]
+
+1. In Raaqeb, add a webhook monitor with **Tool** set to **Axiom**. To ask for a secret, add a required header, for example the name `X-Raaqeb-Secret` and a long random value. Select **Save** and copy the URL from the **Webhook URL** panel.
+2. In Axiom, select **Notifiers**, then **New notifier**, name it, and select **Custom webhook**.
+3. In **Webhook URL**, paste the monitor's URL. Axiom takes only `https://` URLs, so the install needs its public address on HTTPS.
+4. Leave **Webhook body** as Axiom's default. It carries what the monitor reads:
+
+   ```json
+   {
+     "action": "{{.Action}}",
+     "event": {
+       "monitorID": "{{.MonitorID}}",
+       "title": "{{.Title}}",
+       "description": "{{.Description}}"
+     }
+   }
+   ```
+
+   Axiom's default has more fields than these; the monitor ignores the rest.
+5. If the monitor has a required header, add it under **Webhook secret headers** with the same name and value.
+6. Select **Create**, then add the notifier to the Axiom monitor that should drive this one.
+
+When the Axiom monitor triggers, Axiom posts `"action": "Open"`: about a second later the Raaqeb monitor is down, with the alert's title in the check's details and in the down notification. When it resolves, Axiom posts `"action": "Closed"` and the monitor recovers. Axiom sends `Closed` for threshold and anomaly monitors only: a match monitor or a new values monitor opens an alert that Axiom never closes, so [close it by hand](#close-by-hand) or drive the webhook monitor from a threshold monitor. With **Notify by group** on, every group of one Axiom monitor carries the same `event.monitorID`, so the Raaqeb monitor would recover when the first group closes while another still fires: leave it off, or, when it groups by one field, choose **Other** and set **Alert key path** to `event.groupValues[0]`.
+
+To try the setup without waiting for an alert, post the two bodies yourself:
+
+```sh
+curl -fsS -H 'content-type: application/json' -H 'X-Raaqeb-Secret: <value>' \
+  -d '{"action":"Open","event":{"monitorID":"test","title":"Trying the webhook"}}' \
+  https://status.example.com/api/webhook/<token>
+curl -fsS -H 'content-type: application/json' -H 'X-Raaqeb-Secret: <value>' \
+  -d '{"action":"Closed","event":{"monitorID":"test"}}' \
+  https://status.example.com/api/webhook/<token>
+```
+
+The first opens an outage and sends the down notification; the second closes it.
+
+## Connect Alertmanager or Grafana
+
+Alertmanager posts one body for each group of alerts, `firing` while any alert of the group fires and `resolved` when all have. Keep `send_resolved` on, which is its default:
+
+```yaml
+receivers:
+  - name: raaqeb
+    webhook_configs:
+      - url: https://status.example.com/api/webhook/<token>
+        http_config:
+          authorization:
+            credentials: <secret>
+```
+
+With `authorization` as above, Alertmanager sends `Authorization: Bearer <secret>`: give the monitor a required header named `Authorization` with the value `Bearer <secret>`. A group with many alerts makes a large body; set `max_alerts` if it could pass 64 KB.
+
+In Grafana, add a contact point of the **Webhook** integration with the monitor's URL, and leave **Disable resolved message** off. For a secret, set the **Authorization Header** scheme and credentials there, and the same `Authorization` header on the monitor.
+
+## The call
+
+The URL has this form, on the install's public address:
+
+```text
+https://status.example.com/api/webhook/<token>
+```
+
+The token is 22 characters of letters, digits, `-` and `_`. Anyone who has the URL, and the required headers when the monitor asks for them, can open and close its alerts, so treat it as a secret. Send a `POST` with a JSON body of at most 64 KB that carries its `Content-Length`.
+
+| Call | Answer |
+|---|---|
+| A body that says open or closed | `200` with the text `OK`. Sending the same call again changes nothing and still answers `200`, as does a closed call with nothing open. |
+| A required header missing, or with another value | `401`. Nothing changes. |
+| A body that is not JSON | `400`. Nothing changes. |
+| No text at the state path, a value in neither list, or no key at the alert key path | `422`, with the reason as text. Nothing changes, so a wrong setup shows in the tool's own delivery log. |
+| An open call when the monitor already holds 100 open alerts | `409`. Lower the number of keys: an alert key path that changes on every call, such as a timestamp, never closes. |
+| An unknown or malformed token, or a heartbeat monitor's | `404`. |
+| A body over 64 KB, or sent without its length | `413`. |
+| Past the monitor's [rate rule](/en/docs/operate/reverse-proxy#rate-rules): 30 at once, then one every 2 seconds, counted by the token | `429` with `Retry-After`. |
+| A body that has not arrived whole within 2 seconds | `408`, and the connection is closed. |
+| The database did not answer | `503`. |
+
+Raaqeb keeps, of each accepted call, its arrival time, its source address, whether it said open or closed and an open call's message, for the monitor's latest 100 calls; never the body. A paused monitor still takes calls, so an alert that closes while it is paused is closed when you resume.
+
+## Up and down
+
+Raaqeb checks a webhook monitor like any other, once a minute and about a second after each call: the check is down with the reason "The alerting tool reported an open alert" while an alert is open, and up otherwise. So its time between calls is observed time, and it counts as up. The message of an outage is that of the alert that opened first.
+
+With an **Alert key path**, each key is its own alert: the monitor stays down until every one that opened has closed. Without one, the monitor has a single alert.
+
+### Close an alert by hand [#close-by-hand]
+
+An alert whose closing call never comes, because its rule was deleted or the tool never sends one, keeps the monitor down. Post the closing body yourself with the alert's key, as in the Axiom example above. A tool's test button may send only an opening call, which leaves the monitor down the same way. Saving the monitor with another state path, another alert key path to read, without a closed value it had, or as another check type also closes all its open alerts, since no call could close them any more. Any other change leaves them open, clearing the alert key path included: any closed call then ends them all.
+
+## Related pages
+
+- [Monitors](/en/docs/monitors): events, reminders, pausing and retention.
+- [Heartbeat](/en/docs/monitors/heartbeat): to notice an alerting tool that stopped.
+- [Public address](/en/docs/get-started#onboarding): the address the webhook URL is built on.
+- [The call's reference](/en/docs/api/webhook-monitors).

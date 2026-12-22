@@ -10,6 +10,7 @@
 import { inArray, type SQL, sql } from "drizzle-orm";
 import { targetOf } from "@/shared/domain/monitors.ts";
 import {
+  isCalled,
   type Monitor,
   type MonitorChoice,
   type MonitorFields,
@@ -32,14 +33,16 @@ export interface MonitorsRepository {
   allCredentials: () => Promise<ReadonlyMap<string, string>>;
   /** Every monitor's id, name and target, in creation order: one query with no join, for the command palette. */
   choices: () => Promise<MonitorChoice[]>;
-  /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat monitor, a new token; answers it with its id. */
+  /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat or webhook monitor, a new token; answers it with its id. */
   create: (input: MonitorFields, credentials?: string) => Promise<Monitor>;
   /** The monitor's sealed credentials, or nothing when it has none or does not exist. */
   credentialsOf: (id: string) => Promise<string | undefined>;
   /** The monitor with that id, or nothing. */
   find: (id: string) => Promise<Monitor | undefined>;
-  /** A heartbeat monitor's token, or nothing for another check type or an unknown id. */
+  /** A heartbeat or webhook monitor's token, or nothing for another check type or an unknown id. */
   heartbeatTokenOf: (id: string) => Promise<string | undefined>;
+  /** The id of the monitor whose unique URL carries this token, or nothing: one seek of its unique index. */
+  idOfToken: (token: string) => Promise<string | undefined>;
   /** Every monitor, with its group and tags, in creation order. */
   list: () => Promise<Monitor[]>;
   /** The group and tag names in use, each list in code point order. */
@@ -61,7 +64,7 @@ export interface MonitorsRepository {
     ids: readonly string[],
     name: string | undefined
   ) => Promise<number>;
-  /** Replaces every field of the monitor and its sealed credentials (none clears them), keeping its id and paused state; nothing when the id is unknown. A heartbeat monitor keeps its token unless asked to renew it, gets one when it had none, and any other check type has none. */
+  /** Replaces every field of the monitor and its sealed credentials (none clears them), keeping its id and paused state; nothing when the id is unknown. A heartbeat or webhook monitor keeps its token unless asked to renew it, gets one when it had none, and any other check type has none. */
   update: (
     id: string,
     input: MonitorFields,
@@ -441,7 +444,7 @@ export function monitorsRepository(
         const groupId = await groupIdFor(tx, input.group);
         const placed = placementOf(input);
         await tx.run(
-          sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${placed.share}, ${credentials ?? null}, ${input.config.type === "heartbeat" ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time})`
+          sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${placed.share}, ${credentials ?? null}, ${isCalled(input.config.type) ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time})`
         );
         await linkTags(tx, id, input.tags);
         await linkChannels(tx, id, input.channels);
@@ -464,6 +467,12 @@ export function monitorsRepository(
         sql`SELECT ${monitors.heartbeatToken} AS token FROM ${monitors} WHERE ${monitors.id} = ${id}`
       );
       return row?.token ?? undefined;
+    },
+    idOfToken: async (token) => {
+      const [row] = await executor.rows<{ id: string }>(
+        sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${monitors.heartbeatToken} = ${token} LIMIT 1`
+      );
+      return row?.id;
     },
     list: () => read(executor, sql``),
     organization: async () => {
@@ -547,9 +556,9 @@ export function monitorsRepository(
         if (!existing) {
           return;
         }
-        // A heartbeat monitor keeps its URL unless asked to renew it; any other check type has none.
+        // A heartbeat or webhook monitor keeps its URL unless asked to renew it; any other check type has none.
         let token: string | null = null;
-        if (input.config.type === "heartbeat") {
+        if (isCalled(input.config.type)) {
           token =
             existing.token === null || options?.renewHeartbeatToken
               ? newToken()

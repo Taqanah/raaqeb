@@ -188,6 +188,22 @@ describe("the failure detail of a container that is not running", () => {
     );
   });
 
+  test("shows an open alert's words as text that follows its own direction, as a failing heartbeat's message", () => {
+    const html = render(
+      "ar",
+      <FailureDetail
+        failure={{
+          error: "فشل بريد تسجيل الدخول",
+          params: { reason: "alert_open" },
+        }}
+      />
+    );
+    expect(html).toContain('dir="auto"');
+    expect(html).not.toContain(
+      'data-slot="token" dir="ltr">فشل بريد تسجيل الدخول'
+    );
+  });
+
   test("shows the exit code and the message a failing heartbeat carried, and no exit line when it gave none", () => {
     const withCode = render(
       "en",

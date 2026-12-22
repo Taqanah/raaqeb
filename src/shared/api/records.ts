@@ -115,12 +115,12 @@ export const monitorDetailSchema = monitorRecordSchema.extend({
         .string()
         .optional()
         .describe(
-          "The address the job calls; it holds the monitor's token, so keep it as a password. Only a key whose role edits monitors reads it."
+          "The address the job or the alerting tool calls; it holds the monitor's token, so keep it as a password. Only a key whose role edits monitors reads it."
         ),
     })
     .optional()
     .describe(
-      "A heartbeat monitor's address and its last heartbeat; none for another check type."
+      "A heartbeat or webhook monitor's address and its last call; none for another check type."
     ),
 });
 

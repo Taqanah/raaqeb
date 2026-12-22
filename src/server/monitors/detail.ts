@@ -52,7 +52,7 @@ import {
   type SpanChecksPage,
   type SpanChecksResult,
 } from "@/shared/schemas/detail.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import { isCalled, type Monitor } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { LocationState } from "@/shared/schemas/probe.ts";
 import { dayView, readMonitorDays } from "./days.ts";
@@ -140,7 +140,8 @@ export async function readMonitorDetail(
         ? now - chartRangeMs[range]
         : Math.floor((now - chartRangeMs[range]) / bucketMs) * bucketMs);
     const chartTo = zoom?.to ?? now;
-    const heartbeat = monitor.config.type === "heartbeat";
+    // No check of a heartbeat or webhook monitor has a response time to chart.
+    const heartbeat = isCalled(monitor.config.type);
     const rawFrom = rawChecksFrom(storage, monitor, now);
     const [
       coverage,

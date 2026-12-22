@@ -1,0 +1,20 @@
+---
+title: Webhook monitors
+description: The address an outside alerting tool posts to when one of its alerts opens or closes.
+---
+
+import { ApiOperation } from "../../../docs/api/view.tsx";
+
+A webhook monitor is down while an alert an outside alerting tool told it of is open. Each webhook monitor has its own URL with a token, shown in its **Webhook URL** panel once saved, and reads the tool's JSON body by the paths and values it was saved with; [webhook monitors](/en/docs/monitors/webhook) covers the setup, for Axiom step by step. A call that opens an alert, as Axiom's default body says it:
+
+```sh
+curl -fsS -H 'content-type: application/json' \
+  -d '{"action":"Open","event":{"monitorID":"CabI3w142069etTgd0","title":"Sign-in mail is failing"}}' \
+  https://status.example.com/api/webhook/<token>
+```
+
+The token is the credential, with every header the monitor asks for when it asks for any. Anyone who has them can open and close the monitor's alerts.
+
+## Open or close an alert
+
+<ApiOperation path="/api/webhook/{token}" />

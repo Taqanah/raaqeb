@@ -1447,6 +1447,127 @@ const cronFields: MonitorFields = {
 const beating = (fields: Partial<MonitorDraft>): MonitorDraft =>
   typed({ type: "heartbeat", ...fields });
 
+describe("a webhook monitor's fields", () => {
+  test("a new one posts Axiom's paths and values, the default schedule and no credentials", () => {
+    const posted = postedOf(inputOf(typed({ type: "webhook" })));
+    expect(posted.config).toEqual({
+      downValues: ["Open"],
+      keyPath: "event.monitorID",
+      messagePaths: ["event.title", "event.description"],
+      statePath: "action",
+      type: "webhook",
+      upValues: ["Closed"],
+    });
+    expect(posted).toMatchObject({ intervalMs: 60_000, retries: 2 });
+    expect(posted.credentials).toEqual({ headers: [] });
+  });
+
+  test("choosing a tool fills its paths, Other keeps them, and an empty key path posts none", () => {
+    const grafana = withField(
+      typed({ type: "webhook" }),
+      "webhookTool",
+      "grafana"
+    );
+    expect(postedOf(inputOf(grafana)).config).toMatchObject({
+      downValues: ["firing"],
+      keyPath: "groupKey",
+      statePath: "status",
+      upValues: ["resolved"],
+    });
+    const other = withField(
+      withField(grafana, "webhookTool", "other"),
+      "downValues",
+      "firing, ALERTING"
+    );
+    expect(other.statePath).toBe("status");
+    expect(
+      postedOf(inputOf({ ...other, keyPath: " ", messagePaths: "" })).config
+    ).toEqual({
+      downValues: ["firing", "ALERTING"],
+      messagePaths: [],
+      statePath: "status",
+      type: "webhook",
+      upValues: ["resolved"],
+    });
+  });
+
+  test("a stored monitor opens under the tool its paths are, or under Other", () => {
+    const toolOf = (keyPath: string) =>
+      draftOf(
+        monitorOf({
+          ...heartbeatFields,
+          config: {
+            downValues: ["firing"],
+            keyPath,
+            messagePaths: ["title"],
+            statePath: "status",
+            type: "webhook",
+            upValues: ["resolved"],
+          },
+        }),
+        noCredentials
+      ).webhookTool;
+    expect(toolOf("groupKey")).toBe("grafana");
+    expect(toolOf("alerts[0].fingerprint")).toBe("other");
+  });
+
+  test("an unreadable path, a missing value and a header's left-out secret are refused on their fields", () => {
+    const errors = errorsOf(
+      typed({
+        downValues: "",
+        headers: [
+          { key: "h0", name: "X-Secret", storedName: undefined, value: "" },
+        ],
+        messagePaths: "event.title, items[*].name",
+        statePath: "a..b",
+        type: "webhook",
+        webhookTool: "other",
+      })
+    );
+    expect(errors["config.statePath"]?.id).toBe("monitor_error_json_path");
+    expect(errors["config.messagePaths"]?.id).toBe("monitor_error_json_path");
+    expect(errors["config.downValues"]).toBeDefined();
+    expect(errors["credentials.headers.0.value"]?.id).toBe(
+      "monitor_error_required"
+    );
+  });
+
+  test("a value typed as both open and closed is refused on the closed values, saying why", () => {
+    const errors = errorsOf(
+      typed({
+        downValues: "Open, closed",
+        type: "webhook",
+        upValues: "Closed",
+        webhookTool: "other",
+      })
+    );
+    expect(errors["config.upValues"]?.id).toBe("monitor_error_state_values");
+  });
+
+  test("the headers a call must carry are posted as credentials, a stored value left empty kept", () => {
+    const posted = postedOf(
+      inputOf(
+        typed({
+          auth: "bearer",
+          headers: [
+            {
+              key: "h0",
+              name: "X-Raaqeb-Secret",
+              storedName: "X-Raaqeb-Secret",
+              value: "",
+            },
+          ],
+          token: "an HTTP monitor's, typed before the type changed",
+          type: "webhook",
+        })
+      )
+    );
+    expect(posted.credentials).toEqual({
+      headers: [{ name: "X-Raaqeb-Secret" }],
+    });
+  });
+});
+
 describe("a duplicate's draft", () => {
   const notified: Partial<MonitorFields> = {
     channels: ["c1", "c2"],

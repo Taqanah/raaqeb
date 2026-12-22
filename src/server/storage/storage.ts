@@ -9,6 +9,7 @@ import {
   type OperatorAccountsRepository,
   operatorAccountsRepository,
 } from "./accounts.ts";
+import { type AlertsRepository, alertsRepository } from "./alerts.ts";
 import { type ApiKeysRepository, apiKeysRepository } from "./api-keys.ts";
 import { type AuditRepository, auditRepository } from "./audit.ts";
 import { type AuthDatabase, authDatabase } from "./auth.ts";
@@ -103,6 +104,8 @@ export function defaultDatabaseLocation(
 }
 
 export interface Storage {
+  /** The open alerts of the webhook monitors (CONTEXT.md "Alert"). */
+  readonly alerts: AlertsRepository;
   readonly apiKeys: ApiKeysRepository;
   /** The audit log (CONTEXT.md "Audit entry"). */
   readonly audit: AuditRepository;
@@ -252,6 +255,7 @@ export async function openStorage(
     notes,
     ok: true,
     storage: {
+      alerts: alertsRepository(run),
       apiKeys: apiKeysRepository(run),
       audit: auditRepository(run),
       authDatabase: authDatabase(connection),

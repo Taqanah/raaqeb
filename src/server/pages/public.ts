@@ -332,6 +332,7 @@ const apiRoutes: readonly RegExp[] = [
   /^\/api\/auth\/./,
   /^\/api\/(custom-domain|openapi\.json|v2\/summary\.json)$/,
   /^\/api\/heartbeat\/[^/]+(\/fail)?$/,
+  /^\/api\/webhook\/[^/]+$/,
   /^\/api\/probe\/v1\/(assignments|results)$/,
   // The management API answers its own not-found under its prefix.
   /^\/api\/v1\/./,

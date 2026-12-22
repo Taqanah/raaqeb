@@ -47,6 +47,7 @@ export const checkTypes = [
   "mongodb",
   "docker",
   "heartbeat",
+  "webhook",
 ] as const;
 export const checkTypeSchema = z.enum(checkTypes);
 export type CheckType = z.infer<typeof checkTypeSchema>;
@@ -63,6 +64,11 @@ export type DatabaseCheckType = (typeof databaseCheckTypes)[number];
 /** Whether the check type is a database monitor's. */
 export function isDatabaseCheckType(type: string): type is DatabaseCheckType {
   return databaseCheckTypes.some((each) => each === type);
+}
+
+/** The check types whose monitor is called at its unique URL and reaches no target: no "test now", no response time, no probe. */
+export function isCalled(type: string): type is "heartbeat" | "webhook" {
+  return type === "heartbeat" || type === "webhook";
 }
 
 /** The six monitor events (CONTEXT.md "Monitor event"), in the order the form lists them. */
@@ -449,6 +455,53 @@ export const heartbeatConfigSchema = z.object({
 });
 export type HeartbeatConfig = z.infer<typeof heartbeatConfigSchema>;
 
+export const bodyPathMaxLength = 200;
+export const stateValueMaxLength = 100;
+export const stateValuesMax = 10;
+export const messagePathsMax = 3;
+
+/** A JSON path into a call's body, in the grammar the JSON assertions read. */
+const bodyPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(bodyPathMaxLength)
+  .refine((path) => parseJsonPath(path) !== undefined, {
+    message: "a JSON path the call's body cannot be read with",
+  });
+
+/** The values at the state path that mean one state, compared without regard to case. */
+const stateValues = z
+  .array(z.string().trim().min(1).max(stateValueMaxLength))
+  .min(1)
+  .max(stateValuesMax);
+
+/**
+ * A webhook monitor's config (CONTEXT.md "Webhook monitor"): the path of the alert's state in a
+ * call's body, the values that mean open and closed, the paths of the outage's message, and the
+ * path of the key that tells alerts apart. The headers a call must carry are credentials.
+ */
+export const webhookConfigSchema = z
+  .object({
+    /** The values that say the alert is open: the monitor goes down. */
+    downValues: stateValues,
+    /** Absent reads every call as the monitor's one alert. */
+    keyPath: bodyPath.optional(),
+    messagePaths: z.array(bodyPath).max(messagePathsMax).default([]),
+    statePath: bodyPath,
+    type: z.literal("webhook"),
+    /** The values that say the alert is closed. */
+    upValues: stateValues,
+  })
+  .refine(
+    ({ downValues, upValues }) => {
+      const down = new Set(downValues.map((value) => value.toLowerCase()));
+      return upValues.every((value) => !down.has(value.toLowerCase()));
+    },
+    { message: "a value means open or closed, never both", path: ["upValues"] }
+  );
+export type WebhookConfig = z.infer<typeof webhookConfigSchema>;
+
 /** The schemes a connection URL may start with, by check type; Bun's drivers read each. */
 export const connectionUrlSchemes: Readonly<
   Record<DatabaseCheckType, readonly string[]>
@@ -630,6 +683,7 @@ export const monitorConfigSchema = z.discriminatedUnion("type", [
   mongodbConfigSchema,
   dockerConfigSchema,
   heartbeatConfigSchema,
+  webhookConfigSchema,
 ]);
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
@@ -647,7 +701,7 @@ export const probesMax = 20;
 /** A monitor's locations: the main one and every probe. */
 export const locationsMax = probesMax + 1;
 
-/** The check types a probe runs: not Docker, whose daemon is the install's host, and not heartbeat, which the install receives. */
+/** The check types a probe runs: not Docker, whose daemon is the install's host, and not heartbeat or webhook, whose calls the install receives. */
 export const probeCheckTypes = [
   "http",
   "websocket",
@@ -689,7 +743,7 @@ export const monitorFieldsSchema = z.object({
     .min(intervalMinMs)
     .max(intervalMaxMs)
     .describe(
-      "How often the check runs, in milliseconds. A heartbeat monitor is judged by its schedule's windows instead: send the default, 60000."
+      "How often the check runs, in milliseconds. A heartbeat monitor is judged by its schedule's windows instead: send the default, 60000. A webhook monitor records its state this often."
     ),
   name: label(nameMaxLength),
   /** Absent follows the install default. */
@@ -708,7 +762,7 @@ export const monitorFieldsSchema = z.object({
     .min(0)
     .max(retriesMax)
     .describe(
-      "How many times one check tries again before it is down. A heartbeat monitor has no check to repeat: send the default, 2."
+      "How many times one check tries again before it is down. A heartbeat or webhook monitor has no check to repeat: send the default, 2."
     ),
   /** Whether its sealed credentials travel to its probes; absent never. */
   shareCredentials: z.boolean().optional(),
@@ -718,7 +772,7 @@ export const monitorFieldsSchema = z.object({
     .min(timeoutMinMs)
     .max(timeoutMaxMs)
     .describe(
-      "How long one attempt may take, in milliseconds. A heartbeat monitor has no check to time out: send the default, 10000."
+      "How long one attempt may take, in milliseconds. A heartbeat or webhook monitor has no check to time out: send the default, 10000."
     ),
 });
 export type MonitorFields = z.infer<typeof monitorFieldsSchema>;
@@ -813,6 +867,27 @@ export const monitorInputSchema = monitorFieldsSchema
       });
     }
     refuseLocations(input, context);
+    // A header a webhook monitor's call must carry needs a value: an empty one would ask for nothing.
+    if (config.type === "webhook") {
+      // Its only secret is the headers a call must carry: an auth saved and never asked for would read as a secret the caller needs.
+      if (credentials?.auth !== undefined) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "a webhook monitor checks its caller by required headers, not by an auth",
+          path: ["credentials", "auth"],
+        });
+      }
+      for (const [index, header] of (credentials?.headers ?? []).entries()) {
+        if (header.value === "") {
+          context.addIssue({
+            code: "custom",
+            message: "a required header needs a value",
+            path: ["credentials", "headers", index, "value"],
+          });
+        }
+      }
+    }
     if (config.type !== "http") {
       return;
     }
@@ -979,7 +1054,7 @@ export type MonitorChangeInput = z.infer<typeof monitorChangeInputSchema>;
 export const monitorEditSchema = z.object({
   id: z.string().min(1),
   input: monitorInputSchema,
-  /** A heartbeat monitor gets a new token on this save; the old URL stops working. */
+  /** A heartbeat or webhook monitor gets a new token on this save; the old URL stops working. */
   renewHeartbeatUrl: z.boolean().optional(),
 });
 export type MonitorEditInput = z.infer<typeof monitorEditSchema>;
@@ -1024,7 +1099,7 @@ export type MonitorFormResult =
   | {
       readonly ok: true;
       readonly credentials: CredentialsView;
-      /** A stored heartbeat monitor's URL and last heartbeat; none for a new monitor or another check type. */
+      /** A stored heartbeat or webhook monitor's URL and latest calls; none for a new monitor or another check type. */
       readonly heartbeat: HeartbeatView | undefined;
       readonly monitor: Monitor | undefined;
       readonly options: MonitorFormOptions;

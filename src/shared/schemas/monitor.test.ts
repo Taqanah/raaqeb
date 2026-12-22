@@ -386,6 +386,59 @@ describe("the other check types", () => {
     ).toBe(false);
   });
 
+  test("a webhook monitor names its state path, with open and closed values that never overlap", () => {
+    const webhook = (fields: Record<string, unknown>) =>
+      monitorConfigSchema.safeParse({
+        downValues: ["firing"],
+        statePath: "status",
+        type: "webhook",
+        upValues: ["resolved"],
+        ...fields,
+      });
+    expect(webhook({}).data).toEqual({
+      downValues: ["firing"],
+      messagePaths: [],
+      statePath: "status",
+      type: "webhook",
+      upValues: ["resolved"],
+    });
+    expect(webhook({ keyPath: "alerts[0].fingerprint" }).success).toBe(true);
+    expect(webhook({ keyPath: "alerts[*].fingerprint" }).success).toBe(false);
+    expect(webhook({ statePath: "" }).success).toBe(false);
+    expect(webhook({ upValues: [] }).success).toBe(false);
+    expect(webhook({ upValues: ["Firing"] }).success).toBe(false);
+  });
+
+  test("a webhook monitor's only secret is its required headers: an auth is refused on its field", () => {
+    const posted = (credentials: unknown) =>
+      monitorInputSchema.safeParse({
+        channels: [],
+        config: {
+          downValues: ["firing"],
+          statePath: "status",
+          type: "webhook",
+          upValues: ["resolved"],
+        },
+        credentials,
+        events: [],
+        intervalMs: 60_000,
+        name: "Alerts",
+        retries: 2,
+        tags: [],
+        timeoutMs: 10_000,
+      });
+    expect(
+      posted({ headers: [{ name: "X-Secret", value: "s3cret" }] }).success
+    ).toBe(true);
+    const refused = posted({
+      auth: { kind: "bearer", token: "s3cret" },
+      headers: [],
+    });
+    expect(refused.error?.issues.map((issue) => issue.path.join("."))).toEqual([
+      "credentials.auth",
+    ]);
+  });
+
   test("a heartbeat's every N runs from 20 seconds to 30 days; a longer schedule is a cron expression", () => {
     const every = (everyMs: number) =>
       monitorConfigSchema.safeParse({

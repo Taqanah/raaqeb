@@ -117,6 +117,7 @@ import {
   subscriptionTokenSchema,
   tooManyRequests,
 } from "./shared/schemas/subscription.ts";
+import { webhookPathPrefix } from "./shared/schemas/webhook.ts";
 
 /**
  * The build this entry serves. Compiled, the entry sits at the root of the
@@ -701,7 +702,11 @@ function ruleOf(request: Request, pathname: string): RateRule | undefined {
   ) {
     return;
   }
-  if (lower.startsWith(heartbeatPathPrefix)) {
+  // A call to a webhook monitor is counted as a heartbeat's is, by its token.
+  if (
+    lower.startsWith(heartbeatPathPrefix) ||
+    lower.startsWith(webhookPathPrefix)
+  ) {
     return "heartbeat";
   }
   if (pathname.startsWith(serverFunctions)) {
@@ -772,14 +777,22 @@ function takeRate(
   return admission.rates.take(rule, rate, network);
 }
 
-/** What a heartbeat call's token earns before its body is read: its own bucket when a monitor has it; 404 for text that is no token or a token no monitor has, the lookup paid for with the network's ordinary allowance; 503 with no database to ask or one that fails. */
+/** Whether the address is a webhook monitor's, in any letter case, as the router matches it. */
+function isWebhookCall(pathname: string): boolean {
+  return pathname.toLowerCase().startsWith(webhookPathPrefix);
+}
+
+/** What a heartbeat or webhook call's token earns before its body is read: its own bucket when a monitor has it; 404 for text that is no token or a token no monitor has, the lookup paid for with the network's ordinary allowance; 503 with no database to ask or one that fails. */
 async function heartbeatClient(
   admission: Admission,
   pathname: string,
   address: string,
   keep: () => boolean
 ): Promise<string | Response> {
-  const token = pathname.slice(heartbeatPathPrefix.length).split("/")[0] ?? "";
+  const prefix = isWebhookCall(pathname)
+    ? webhookPathPrefix
+    : heartbeatPathPrefix;
+  const token = pathname.slice(prefix.length).split("/")[0] ?? "";
   if (admission.tokens.has(token)) {
     return `token ${token}`;
   }
@@ -889,17 +902,26 @@ async function admit(
   if (request.body === null) {
     return {};
   }
-  return placeFor(admission.places[groupOf[rule]], rule, known);
+  return placeFor(
+    admission.places[groupOf[rule]],
+    readOf(rule, pathname),
+    known
+  );
+}
+
+/** How much of a body must arrive by the deadline: a heartbeat's head, which is all its route reads, else the whole body within a stranger's limit, a webhook call's JSON included. */
+function readOf(rule: RateRule, pathname: string): number {
+  return rule === "heartbeat" && !isWebhookCall(pathname)
+    ? heartbeatBodyReadBytes
+    : strangerBodyLimitBytes;
 }
 
 /** A place in the request's group, and how much of its body must arrive by the deadline: the heartbeat's head, else the whole body, which `oversized` holds to a stranger's limit. Past the places a known browser's sign-in passes uncounted, held to the deadline still, and a stranger's is answered 503. */
 function placeFor(
   places: BodyBudget,
-  rule: RateRule,
+  read: number,
   known: KnownBrowser | undefined
 ): Admitted | Response {
-  const read =
-    rule === "heartbeat" ? heartbeatBodyReadBytes : strangerBodyLimitBytes;
   const place = places();
   if (!place) {
     return known ? { read } : busyAnswer();

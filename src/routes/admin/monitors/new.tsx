@@ -13,6 +13,7 @@ import {
 } from "@/routes/-monitors.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
+  isCalled,
   type Monitor,
   type MonitorInput,
   newMonitorSearchSchema,
@@ -54,20 +55,19 @@ function NewMonitorPage() {
     (input: MonitorInput) => testFn({ data: { input } }),
     [testFn]
   );
-  // A new heartbeat monitor lands on its edit page, where its URL shows; any other on its detail page.
+  // A new heartbeat or webhook monitor lands on its edit page, where its URL shows; any other on its detail page.
   const saved = useCallback(
     (monitor: Monitor) => {
       toast(t("monitor_created"));
-      const next =
-        monitor.config.type === "heartbeat"
-          ? router.navigate({
-              params: { id: monitor.id },
-              to: "/admin/monitors/$id/edit",
-            })
-          : router.navigate({
-              params: { id: monitor.id },
-              to: "/admin/monitors/$id",
-            });
+      const next = isCalled(monitor.config.type)
+        ? router.navigate({
+            params: { id: monitor.id },
+            to: "/admin/monitors/$id/edit",
+          })
+        : router.navigate({
+            params: { id: monitor.id },
+            to: "/admin/monitors/$id",
+          });
       next.catch(() => undefined);
     },
     [router, t, toast]

@@ -334,6 +334,56 @@ test("a heartbeat monitor on a cron schedule saves, opens its edit page, and kee
   ).toHaveAttribute("aria-checked", "true");
 });
 
+test("a webhook monitor goes down on the tool's open call and recovers on its closed call", async ({
+  page,
+  request,
+}) => {
+  const name = unique("hook");
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/monitors/new`);
+  await page.fill("input[name=name]", name);
+  await page.click("[data-name=type] [role=radio][data-value=webhook]");
+  await expect(
+    page.locator("[data-name=webhookTool] [role=radio][data-value=axiom]")
+  ).toHaveAttribute("aria-checked", "true");
+  await page.fill("input[name=group]", name);
+  await untickChannels(page);
+  await page.click("[data-slot=save-monitor]");
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(editPath);
+  const shown = page.locator("[data-slot=heartbeat-url]");
+  await expect(shown).toContainText(`${englishOrigin}/api/webhook/`);
+  const url = (await shown.textContent()) ?? "";
+  const says = (action: string) =>
+    request.post(url, {
+      data: {
+        action,
+        event: { monitorID: "CabI3w142069etTgd0", title: `${name} is failing` },
+      },
+    });
+  // The scheduler takes the call at its next tick, so the page is read again until it shows; before its first check the monitor has no state badge to wait for.
+  const stateAfterReload = async () => {
+    await page.reload();
+    await page.locator("[data-slot=monitor-summary]").waitFor();
+    const state = page.locator(
+      "[data-slot=monitor-summary] [data-slot=monitor-state]"
+    );
+    return (await state.count()) === 0
+      ? undefined
+      : await state.getAttribute("data-state");
+  };
+  expect((await says("Open")).status()).toBe(200);
+  await page.goto(page.url().replace("/edit", ""));
+  await expect.poll(stateAfterReload).toBe("down");
+  await expect(page.locator("[data-slot=last-heartbeat]")).toContainText(
+    `${name} is failing`
+  );
+  expect((await says("Closed")).status()).toBe(200);
+  await expect.poll(stateAfterReload).toBe("up");
+  await expect(
+    page.locator("[data-slot=last-heartbeat][data-failed]")
+  ).toHaveCount(0);
+});
+
 test("the form refuses a bad field of each check type beside the field, focuses the first, and saves nothing", async ({
   page,
 }) => {

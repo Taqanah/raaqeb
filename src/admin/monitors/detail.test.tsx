@@ -183,6 +183,48 @@ describe("the detail's state", () => {
   });
 });
 
+describe("a webhook monitor's page", () => {
+  test("shows its URL and its latest call in place of the chart, with no job's command lines", () => {
+    const base = detail("off");
+    const call = {
+      arrivedAt: now - minute,
+      failure: { exitCode: undefined, message: "Sign-in mail is failing" },
+      sourceIp: "203.0.113.7",
+    };
+    const html = render(
+      "en",
+      <MonitorDetailView
+        clock={clock}
+        detail={{
+          ...base,
+          chart: undefined,
+          heartbeat: {
+            last: call,
+            recent: [call],
+            url: "https://status.example.test/api/webhook/abc",
+          },
+          monitor: {
+            ...base.monitor,
+            config: {
+              downValues: ["Open"],
+              messagePaths: [],
+              statePath: "action",
+              type: "webhook",
+              upValues: ["Closed"],
+            },
+            target: undefined,
+          },
+        }}
+        onRange={noRange}
+        openRecord={noRecord}
+      />
+    );
+    expect(html).toContain('data-slot="heartbeat-url"');
+    expect(html).toContain("Sign-in mail is failing");
+    expect(html).not.toContain('data-copy="heartbeat-command"');
+  });
+});
+
 describe("sentences come whole from the catalog", () => {
   test("the last check is one message with the time in it", () => {
     expect(page("en", "off")).toContain("Last check: 1 minute ago");

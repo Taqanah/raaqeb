@@ -26,6 +26,7 @@ import {
 import type { LiveIo } from "@/server/checks/io.ts";
 import { createRegistrationReader } from "@/server/checks/registration.ts";
 import { runCheck } from "@/server/checks/run.ts";
+import { evaluateAlerts } from "@/server/checks/webhook.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { openCredentials } from "@/server/monitors/credentials.ts";
 import { createOperatorNotifications } from "@/server/notify/operator.ts";
@@ -43,7 +44,10 @@ import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import type { CheckOutcome, CheckResult } from "@/shared/schemas/check.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
 import type { CheckAsked } from "@/shared/schemas/detail.ts";
-import type { Heartbeat } from "@/shared/schemas/heartbeat.ts";
+import type {
+  Heartbeat,
+  HeartbeatFailure,
+} from "@/shared/schemas/heartbeat.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
 import {
   checkableByProbe,
@@ -118,6 +122,7 @@ function sentWith(
 /** What the scheduler needs of storage; the storage module satisfies it. */
 export type SchedulerStorage = Pick<
   Storage,
+  | "alerts"
   | "audit"
   | "bump"
   | "certificates"
@@ -552,11 +557,13 @@ export function createScheduler(
         ? undefined
         : await storage.outages.close(monitor.id, check.startedAt);
     const { detail } = outcome;
-    // What the failing heartbeat behind a heartbeat_failed check carried, for the notification.
-    const failure =
-      detail?.params.reason === "heartbeat_failed"
-        ? { exitCode: detail.params.exitCode, message: detail.error }
-        : undefined;
+    // What the failing heartbeat behind a heartbeat_failed check carried, or the alert's own words, for the notification.
+    let failure: HeartbeatFailure | undefined;
+    if (detail?.params.reason === "heartbeat_failed") {
+      failure = { exitCode: detail.params.exitCode, message: detail.error };
+    } else if (detail?.params.reason === "alert_open") {
+      failure = { exitCode: undefined, message: detail.error };
+    }
     const settlement = {
       check,
       closed,
@@ -614,6 +621,12 @@ export function createScheduler(
         entry &&
         evaluateWindow(entry, now, failed).then((outcome) => ({ outcome }))
       );
+    }
+    if (monitor.config.type === "webhook") {
+      // A webhook monitor's check reads what the tool's calls left open.
+      return storage.alerts
+        .first(monitor.id)
+        .then((open) => ({ outcome: evaluateAlerts(monitor.id, open, now) }));
     }
     if (
       monitor.locations !== undefined &&
@@ -1006,6 +1019,10 @@ export function createScheduler(
       }
       const startedAt = flightStarts.get(monitorId);
       if (startedAt !== undefined) {
+        // A webhook monitor's check in flight may have read its alerts before the call that asks: one more follows it.
+        if (monitor?.config.type === "webhook") {
+          requested.add(monitorId);
+        }
         return { answer: "running", from: startedAt };
       }
       requested.add(monitorId);

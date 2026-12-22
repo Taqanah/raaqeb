@@ -142,6 +142,7 @@ function broken(store: Storage): Storage {
       credentialsOf: failing,
       find: failing,
       heartbeatTokenOf: failing,
+      idOfToken: failing,
       list: failing,
       organization: failing,
       pause: failing,

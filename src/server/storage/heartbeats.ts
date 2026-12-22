@@ -13,7 +13,7 @@ import type {
 import type { Executor } from "./connection.ts";
 
 export interface HeartbeatsRepository {
-  /** Whether a heartbeat monitor has this token: one seek of its unique index. */
+  /** Whether a heartbeat or webhook monitor has this token: one seek of its unique index. */
   knows: (token: string) => Promise<boolean>;
   /** The newest heartbeat of each of these monitors that reported failure, even when a heartbeat that says the job ran came after it; with `before`, the newest that arrived before that time. */
   lastFailures: (
@@ -29,12 +29,13 @@ export interface HeartbeatsRepository {
   prune: (monitorId: string, keep: number) => Promise<void>;
   /** The monitor's newest `limit` heartbeats, newest first. */
   recent: (monitorId: string, limit: number) => Promise<readonly Heartbeat[]>;
-  /** Stores a heartbeat for the heartbeat monitor with this token and answers its id, or nothing when no heartbeat monitor has the token; `failure` marks a call that said the job failed. A second heartbeat in the same millisecond is the same row. */
+  /** Stores a call for the monitor of this check type and token and answers its id, or nothing when no such monitor has it. `failure` marks a failed job or an opened alert. A second call in the same millisecond is the same row. */
   record: (
     token: string,
     arrivedAt: number,
     sourceIp: string | undefined,
-    failure?: HeartbeatFailure
+    failure?: HeartbeatFailure,
+    checkType?: "heartbeat" | "webhook"
   ) => Promise<string | undefined>;
 }
 
@@ -116,10 +117,16 @@ export function heartbeatsRepository(executor: Executor): HeartbeatsRepository {
       );
       return rows.map(heartbeatOf);
     },
-    record: async (token, arrivedAt, sourceIp, failure) => {
-      // One statement: the token names a heartbeat monitor (only they hold one) or nothing is written; a second call in the same millisecond updates the one row, so it still answers the monitor.
+    record: async (
+      token,
+      arrivedAt,
+      sourceIp,
+      failure,
+      checkType = "heartbeat"
+    ) => {
+      // One statement: the token names a monitor of this check type or nothing is written; a second call in the same millisecond updates the one row, so it still answers the monitor.
       const rows = await executor.rows<{ monitor_id: string }>(
-        sql`INSERT INTO ${heartbeats} (${column("monitor_id")}, ${column("arrived_at")}, ${column("source_ip")}, ${column("failed")}, ${column("exit_code")}, ${column("message")}) SELECT ${monitors.id}, ${arrivedAt}, ${sourceIp ?? null}, ${failure ? 1 : 0}, ${failure?.exitCode ?? null}, ${failure?.message ?? null} FROM ${monitors} WHERE ${monitors.heartbeatToken} = ${token} ON CONFLICT (${column("monitor_id")}, ${column("arrived_at")}) DO UPDATE SET ${column("source_ip")} = excluded.${column("source_ip")}, ${column("failed")} = excluded.${column("failed")}, ${column("exit_code")} = excluded.${column("exit_code")}, ${column("message")} = excluded.${column("message")} RETURNING ${column("monitor_id")} AS monitor_id`
+        sql`INSERT INTO ${heartbeats} (${column("monitor_id")}, ${column("arrived_at")}, ${column("source_ip")}, ${column("failed")}, ${column("exit_code")}, ${column("message")}) SELECT ${monitors.id}, ${arrivedAt}, ${sourceIp ?? null}, ${failure ? 1 : 0}, ${failure?.exitCode ?? null}, ${failure?.message ?? null} FROM ${monitors} WHERE ${monitors.heartbeatToken} = ${token} AND ${monitors.checkType} = ${checkType} ON CONFLICT (${column("monitor_id")}, ${column("arrived_at")}) DO UPDATE SET ${column("source_ip")} = excluded.${column("source_ip")}, ${column("failed")} = excluded.${column("failed")}, ${column("exit_code")} = excluded.${column("exit_code")}, ${column("message")} = excluded.${column("message")} RETURNING ${column("monitor_id")} AS monitor_id`
       );
       return rows[0]?.monitor_id;
     },

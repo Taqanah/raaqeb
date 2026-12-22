@@ -152,7 +152,7 @@ From 0.3, Raaqeb counts each request sent with a body, and each request under `/
 | Asking for a password reset email | 3 | 60 seconds | client |
 | Subscribing to a status page | 5 | 2 minutes | client |
 | A private page's password | 10 | 6 seconds | client |
-| A heartbeat call that carries a body | 30 | 2 seconds | its monitor's token |
+| A heartbeat call that carries a body, or a call to a [webhook monitor](/en/docs/monitors/webhook) | 30 | 2 seconds | its monitor's token |
 | Anything else, starting a sign-in through single sign-on included | 20 | 1 second | client |
 
 - **Past its rule,** a request is answered `429` with `Retry-After`, the seconds until it may be sent again. The sign-in form says "Too many attempts. Wait a moment and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."

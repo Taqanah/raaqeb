@@ -65,6 +65,7 @@ import { Route as AdminSettingsStorageRouteImport } from "./routes/admin/setting
 import { Route as ApiAuthSplatRouteImport } from "./routes/api/auth/$.ts";
 import { Route as ApiV1SplatRouteImport } from "./routes/api/v1/$.ts";
 import { Route as ApiV2SummaryDotjsonRouteImport } from "./routes/api/v2/summary[.]json.ts";
+import { Route as ApiWebhookTokenRouteImport } from "./routes/api/webhook/$token.ts";
 import { Route as SubscriptionsTokenIndexRouteImport } from "./routes/subscriptions/$token/index.tsx";
 import { Route as SubscriptionsTokenConfirmRouteImport } from "./routes/subscriptions/$token/confirm.ts";
 import { Route as SubscriptionsTokenUnsubscribeRouteImport } from "./routes/subscriptions/$token/unsubscribe.ts";
@@ -382,6 +383,11 @@ const ApiV2SummaryDotjsonRoute = ApiV2SummaryDotjsonRouteImport.update({
   path: "/api/v2/summary.json",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ApiWebhookTokenRoute = ApiWebhookTokenRouteImport.update({
+  id: "/api/webhook/$token",
+  path: "/api/webhook/$token",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const SubscriptionsTokenIndexRoute = SubscriptionsTokenIndexRouteImport.update({
   id: "/subscriptions/$token/",
   path: "/subscriptions/$token/",
@@ -605,6 +611,7 @@ export interface FileRoutesByFullPath {
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/v1/$": typeof ApiV1SplatRoute;
   "/api/v2/summary.json": typeof ApiV2SummaryDotjsonRoute;
+  "/api/webhook/$token": typeof ApiWebhookTokenRoute;
   "/subscriptions/$token/confirm": typeof SubscriptionsTokenConfirmRoute;
   "/subscriptions/$token/unsubscribe": typeof SubscriptionsTokenUnsubscribeRoute;
   "/{-$locale}/history/$month": typeof Char123LocaleChar125HistoryMonthRoute;
@@ -691,6 +698,7 @@ export interface FileRoutesByTo {
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/v1/$": typeof ApiV1SplatRoute;
   "/api/v2/summary.json": typeof ApiV2SummaryDotjsonRoute;
+  "/api/webhook/$token": typeof ApiWebhookTokenRoute;
   "/subscriptions/$token/confirm": typeof SubscriptionsTokenConfirmRoute;
   "/subscriptions/$token/unsubscribe": typeof SubscriptionsTokenUnsubscribeRoute;
   "/{-$locale}/history/$month": typeof Char123LocaleChar125HistoryMonthRoute;
@@ -781,6 +789,7 @@ export interface FileRoutesById {
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/v1/$": typeof ApiV1SplatRoute;
   "/api/v2/summary.json": typeof ApiV2SummaryDotjsonRoute;
+  "/api/webhook/$token": typeof ApiWebhookTokenRoute;
   "/subscriptions/$token/confirm": typeof SubscriptionsTokenConfirmRoute;
   "/subscriptions/$token/unsubscribe": typeof SubscriptionsTokenUnsubscribeRoute;
   "/{-$locale}/history/$month": typeof Char123LocaleChar125HistoryMonthRoute;
@@ -872,6 +881,7 @@ export interface FileRouteTypes {
     | "/api/auth/$"
     | "/api/v1/$"
     | "/api/v2/summary.json"
+    | "/api/webhook/$token"
     | "/subscriptions/$token/confirm"
     | "/subscriptions/$token/unsubscribe"
     | "/{-$locale}/history/$month"
@@ -958,6 +968,7 @@ export interface FileRouteTypes {
     | "/api/auth/$"
     | "/api/v1/$"
     | "/api/v2/summary.json"
+    | "/api/webhook/$token"
     | "/subscriptions/$token/confirm"
     | "/subscriptions/$token/unsubscribe"
     | "/{-$locale}/history/$month"
@@ -1047,6 +1058,7 @@ export interface FileRouteTypes {
     | "/api/auth/$"
     | "/api/v1/$"
     | "/api/v2/summary.json"
+    | "/api/webhook/$token"
     | "/subscriptions/$token/confirm"
     | "/subscriptions/$token/unsubscribe"
     | "/{-$locale}/history/$month"
@@ -1107,6 +1119,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
   ApiV1SplatRoute: typeof ApiV1SplatRoute;
   ApiV2SummaryDotjsonRoute: typeof ApiV2SummaryDotjsonRoute;
+  ApiWebhookTokenRoute: typeof ApiWebhookTokenRoute;
   SubscriptionsTokenConfirmRoute: typeof SubscriptionsTokenConfirmRoute;
   SubscriptionsTokenUnsubscribeRoute: typeof SubscriptionsTokenUnsubscribeRoute;
   Char123LocaleChar125HistoryMonthRoute: typeof Char123LocaleChar125HistoryMonthRoute;
@@ -1528,6 +1541,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ApiV2SummaryDotjsonRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/api/webhook/$token": {
+      id: "/api/webhook/$token";
+      path: "/api/webhook/$token";
+      fullPath: "/api/webhook/$token";
+      preLoaderRoute: typeof ApiWebhookTokenRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/subscriptions/$token/": {
       id: "/subscriptions/$token/";
       path: "/subscriptions/$token";
@@ -1884,6 +1904,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
   ApiV2SummaryDotjsonRoute: ApiV2SummaryDotjsonRoute,
+  ApiWebhookTokenRoute: ApiWebhookTokenRoute,
   SubscriptionsTokenConfirmRoute: SubscriptionsTokenConfirmRoute,
   SubscriptionsTokenUnsubscribeRoute: SubscriptionsTokenUnsubscribeRoute,
   Char123LocaleChar125HistoryMonthRoute: Char123LocaleChar125HistoryMonthRoute,

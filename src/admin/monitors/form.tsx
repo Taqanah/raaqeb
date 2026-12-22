@@ -31,6 +31,7 @@ import {
   defaultQueries,
   dnsRecordTypes,
   httpMethods,
+  isCalled,
   isDatabaseCheckType,
   type Monitor,
   type MonitorEventKind,
@@ -96,6 +97,7 @@ import { NotificationsSection } from "./notification-section.tsx";
 import { TestPanel, type TestState } from "./test-panel.tsx";
 import { TlsTarget } from "./tls-parts.tsx";
 import { UdpTarget } from "./udp-parts.tsx";
+import { WebhookSection } from "./webhook-parts.tsx";
 
 /** What a save carries beside the input. */
 export interface SaveOptions {
@@ -325,11 +327,7 @@ export function MonitorForm({
       >
         <div className="flex min-w-0 flex-col gap-6">
           <BasicsSection {...sections} listContainers={listContainers} />
-          {draft.type === "heartbeat" ? (
-            <HeartbeatSection {...sections} />
-          ) : (
-            <ScheduleSection {...sections} />
-          )}
+          <CheckSection {...sections} {...rowActions} />
           {draft.type === "http" ? (
             <>
               <SuccessRuleSection {...sections} {...rowActions} />
@@ -354,10 +352,11 @@ export function MonitorForm({
             onFlag={onFlag}
           />
         </div>
-        {draft.type === "heartbeat" ? (
+        {isCalled(draft.type) ? (
           <HeartbeatPanel
             clock={clock}
             heartbeat={heartbeat}
+            kind={draft.type}
             onFlag={onFlag}
             renew={draft.renewHeartbeatUrl}
           />
@@ -367,6 +366,17 @@ export function MonitorForm({
       </form>
     </Page>
   );
+}
+
+/** What says when the monitor is checked: a heartbeat's schedule, a webhook's alerting tool, or the check's own schedule. */
+function CheckSection(props: SectionProps & RowActions): ReactNode {
+  if (props.draft.type === "heartbeat") {
+    return <HeartbeatSection {...props} />;
+  }
+  if (props.draft.type === "webhook") {
+    return <WebhookSection {...props} />;
+  }
+  return <ScheduleSection {...props} />;
 }
 
 /** The row a remove button names in its `data-index`. */
@@ -545,7 +555,8 @@ function Target({
   const common = { errors, onField, variant: "token" } as const;
   switch (draft.type) {
     case "heartbeat":
-      // A heartbeat monitor reaches nothing: its job calls it.
+    case "webhook":
+      // A heartbeat or webhook monitor reaches nothing: it is called.
       return null;
     case "postgres":
     case "mysql":

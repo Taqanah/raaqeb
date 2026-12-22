@@ -13,6 +13,7 @@ import {
   pauseMonitors,
   resumeMonitors,
 } from "@/server/monitors/monitors.ts";
+import { receiveAlertCall } from "@/server/monitors/webhook.ts";
 import { type FakeSmtp, fakeSmtp, parse } from "@/server/notify/fixture.ts";
 import type { SubscriberEvent } from "@/server/notify/subscribers.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
@@ -477,6 +478,21 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(s.checkNow(id).answer).toBe("running");
     await s.tick();
     h.release();
+    await s.idle();
+    expect(await h.count(id)).toBe(1);
+  });
+
+  test("no check follows the one in flight that check now met: only a webhook monitor's call asks for one", async () => {
+    const h = await harness();
+    const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
+    const s = scheduler(h);
+    h.setMode("held");
+    await s.tick();
+    expect(s.checkNow(id).answer).toBe("running");
+    h.release();
+    await s.idle();
+    h.advance(1000);
+    await s.tick();
     await s.idle();
     expect(await h.count(id)).toBe(1);
   });
@@ -1649,6 +1665,144 @@ describe("heartbeat monitors", () => {
       spy.mockRestore();
     }
     expect(written.some((line) => line.includes(never.id))).toBe(true);
+  });
+});
+
+describe("webhook monitors", () => {
+  /** Axiom's custom webhook notifier, as its default body says it. */
+  const axiom: MonitorInput["config"] = {
+    downValues: ["Open"],
+    keyPath: "event.monitorID",
+    messagePaths: ["event.title"],
+    statePath: "action",
+    type: "webhook",
+    upValues: ["Closed"],
+  };
+
+  /** A webhook monitor and its tool: each call goes through the ingest, with this scheduler asked for the check. */
+  async function tool(h: Harness, s: ReturnType<typeof scheduler>) {
+    const monitor = await h.storage.monitors.create(input("Mail", axiom));
+    const token = await h.storage.monitors.heartbeatTokenOf(monitor.id);
+    const says = async (action: string, monitorID = "CabI3w142069etTgd0") => {
+      const response = await receiveAlertCall(
+        { boot: { installKey: key }, scheduler: s, storage: h.storage },
+        token ?? "",
+        new Request("http://raaqeb.test/", {
+          body: JSON.stringify({
+            action,
+            event: { monitorID, title: "Sign-in mail is failing" },
+          }),
+          method: "POST",
+        }),
+        undefined
+      );
+      expect(response.status).toBe(200);
+    };
+    return { id: monitor.id, says };
+  }
+
+  test("Axiom's open call opens the outage with the alert's title, and its closed call closes it", async () => {
+    const h = await harness();
+    const s = scheduler(h);
+    const mail = await tool(h, s);
+    await s.tick();
+    await s.idle();
+    await mail.says("Open");
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    const checks = await h.storage.checks.range(
+      mail.id,
+      0,
+      Number.MAX_SAFE_INTEGER
+    );
+    expect(checks.at(-1)?.reason).toBe(reasons.alert_open);
+    const detail = await h.storage.checks.detail(
+      mail.id,
+      checks.at(-1)?.startedAt ?? 0
+    );
+    expect(detail?.error).toBe("Sign-in mail is failing");
+    expect((await h.storage.outages.ongoing()).map((o) => o.monitorId)).toEqual(
+      [mail.id]
+    );
+    expect(
+      h.events.map((event) => [
+        event.kind,
+        "failure" in event ? event.failure?.message : undefined,
+      ])
+    ).toEqual([["down", "Sign-in mail is failing"]]);
+    await mail.says("Closed");
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    expect(h.events.map((event) => event.kind)).toEqual(["down", "recovered"]);
+  });
+
+  test("a call that lands while the monitor's check is running gets one more check after it", async () => {
+    const h = await harness();
+    const s = scheduler(h);
+    const mail = await tool(h, s);
+    await s.tick();
+    await s.idle();
+    h.advance(20_000);
+    // The check of this tick has read the monitor's alerts by the time the call opens one.
+    await s.tick();
+    await mail.says("Open");
+    await s.idle();
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    expect((await h.storage.outages.ongoing()).map((o) => o.monitorId)).toEqual(
+      [mail.id]
+    );
+  });
+
+  test("silence is never late: with no call the monitor is checked up, interval after interval", async () => {
+    const h = await harness();
+    const s = scheduler(h);
+    const mail = await tool(h, s);
+    for (let run = 0; run < 3; run += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each tick follows the one before
+      await s.tick();
+      await s.idle();
+      h.advance(spreadWindowMs);
+    }
+    const checks = await h.storage.checks.range(
+      mail.id,
+      0,
+      Number.MAX_SAFE_INTEGER
+    );
+    expect(checks.length).toBeGreaterThan(1);
+    expect(new Set(checks.map((check) => check.result))).toEqual(
+      new Set(["up"])
+    );
+    expect(h.events).toEqual([]);
+  });
+
+  test("the outage stays open while any alert is open, and closes with the last", async () => {
+    const h = await harness();
+    const s = scheduler(h);
+    const mail = await tool(h, s);
+    await s.tick();
+    await s.idle();
+    await mail.says("Open", "a");
+    await mail.says("Open", "b");
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    await mail.says("Closed", "a");
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+    await mail.says("Closed", "b");
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    expect(h.events.map((event) => event.kind)).toEqual(["down", "recovered"]);
   });
 });
 

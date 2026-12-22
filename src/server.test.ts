@@ -583,6 +583,64 @@ describe("the raaqeb command", () => {
     );
   });
 
+  test("a webhook call is read up to 64 KiB by its token's allowance, and never reaches the route past it", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    const dir = await serverBuild({
+      "server/handler.js":
+        "export default { fetch: async (r) => new Response('read ' + (await r.arrayBuffer()).byteLength) };",
+    });
+    await withServer(
+      ["--port", "0", "--data-dir", dataDir],
+      {},
+      dir,
+      async (server, storage) => {
+        const { id } =
+          (await storage?.monitors.create({
+            channels: [],
+            config: {
+              downValues: ["Open"],
+              messagePaths: [],
+              statePath: "action",
+              type: "webhook",
+              upValues: ["Closed"],
+            },
+            events: [...monitorEventKinds],
+            intervalMs: 60_000,
+            name: "Mail",
+            retries: 2,
+            tags: [],
+            timeoutMs: 10_000,
+          })) ?? {};
+        const token = id && (await storage?.monitors.heartbeatTokenOf(id));
+        if (!token) {
+          throw new Error("expected a webhook monitor");
+        }
+        const post = (path: string, body: BodyInit) =>
+          fetch(`http://127.0.0.1:${server.port}${path}`, {
+            body,
+            method: "POST",
+          });
+        const limit = new Uint8Array(65_536);
+        expect(await (await post(`/api/webhook/${token}`, limit)).text()).toBe(
+          `read ${limit.length}`
+        );
+        expect(
+          (await post(`/api/webhook/${token}`, new Uint8Array(65_537))).status
+        ).toBe(413);
+        const chunked = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(new Uint8Array(10));
+            controller.close();
+          },
+        });
+        expect((await post(`/api/webhook/${token}`, chunked)).status).toBe(413);
+        expect(
+          (await post("/API/WEBHOOK/aaaaaaaaaaaaaaaaaaaaaa", "{}")).status
+        ).toBe(404);
+      }
+    );
+  });
+
   test("a refused body's connection is kept, Bun dropping the rest of the body, so the next request on it is answered, even sent in the same packet; one declared past 64 MiB, or past four refusals a second, closes its connection", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({

@@ -147,6 +147,7 @@ describe("the OpenAPI document", () => {
         "/api/probe/v1/assignments",
         "/api/probe/v1/results",
         "/api/v2/summary.json",
+        "/api/webhook/{token}",
         "/badge.svg",
         "/feed.atom",
         "/health",

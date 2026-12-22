@@ -38,6 +38,7 @@ import {
   type HeartbeatConfig,
   type HttpConfig,
   httpMethods,
+  isCalled,
   isDatabaseCheckType,
   isDatabaseConfig,
   listSeparator,
@@ -62,6 +63,7 @@ import {
   timeoutMinMs,
   tlsProxyMessage,
   type UdpConfig,
+  type WebhookConfig,
   type WebSocketConfig,
 } from "@/shared/schemas/monitor.ts";
 
@@ -77,6 +79,7 @@ export const typeChoices = [
   "database",
   "docker",
   "heartbeat",
+  "webhook",
 ] as const;
 export type TypeChoice = (typeof typeChoices)[number];
 
@@ -123,6 +126,40 @@ export type DurationUnit = (typeof durationUnits)[number];
 export const scheduleKinds = ["every", "cron"] as const;
 export type ScheduleKind = (typeof scheduleKinds)[number];
 
+/** The alerting tools whose webhook body the form knows, and "other" for any other. */
+export const webhookTools = [
+  "axiom",
+  "alertmanager",
+  "grafana",
+  "other",
+] as const;
+export type WebhookTool = (typeof webhookTools)[number];
+
+/** What each tool's default webhook body says and where, as the form's fields hold it: Axiom's custom webhook notifier, Alertmanager's webhook receiver and Grafana's webhook contact point. */
+const webhookPresets = {
+  alertmanager: {
+    downValues: "firing",
+    keyPath: "groupKey",
+    messagePaths: "commonLabels.alertname, commonAnnotations.summary",
+    statePath: "status",
+    upValues: "resolved",
+  },
+  axiom: {
+    downValues: "Open",
+    keyPath: "event.monitorID",
+    messagePaths: "event.title, event.description",
+    statePath: "action",
+    upValues: "Closed",
+  },
+  grafana: {
+    downValues: "firing",
+    keyPath: "groupKey",
+    messagePaths: "title",
+    statePath: "status",
+    upValues: "resolved",
+  },
+} as const;
+
 export const authKinds = ["none", "basic", "bearer", "oauth2"] as const;
 export type AuthKind = (typeof authKinds)[number];
 
@@ -163,6 +200,8 @@ export interface MonitorDraft {
   readonly dockerEndpoint: string;
   /** The domain expiry option of an HTTP, TCP or DNS monitor; on by default. */
   readonly domainExpiry: boolean;
+  /** A webhook monitor's values that say an alert is open, separated by commas. */
+  readonly downValues: string;
   /** The monitor events switched on, in the canonical order. */
   readonly events: readonly MonitorEventKind[];
   /** A heartbeat monitor's "every N", as typed in `everyUnit`. */
@@ -182,8 +221,12 @@ export interface MonitorDraft {
   readonly host: string;
   readonly ignoreTlsErrors: boolean;
   readonly intervalMs: number;
+  /** A webhook monitor's path of the key that tells alerts apart; empty reads every call as one alert. */
+  readonly keyPath: string;
   /** Where it is checked from, `main` and probe ids; kept while a check type no probe runs is chosen. */
   readonly locations: readonly string[];
+  /** A webhook monitor's paths of the outage's message, separated by commas. */
+  readonly messagePaths: string;
   readonly method: HttpMethod;
   readonly name: string;
   /** The OAuth 2.0 audience as typed; empty sends none. */
@@ -215,7 +258,7 @@ export interface MonitorDraft {
   readonly reminder: boolean;
   /** The reminder's interval, kept while the reminder is off. */
   readonly reminderMs: number;
-  /** Whether saving gives the heartbeat monitor a new URL, retiring the old one. */
+  /** Whether saving gives the heartbeat or webhook monitor a new URL, retiring the old one. */
   readonly renewHeartbeatUrl: boolean;
   readonly resolver: string;
   /** The days of the monitor's own retention, kept while the install default is chosen. */
@@ -226,6 +269,8 @@ export interface MonitorDraft {
   readonly shareCredentials: boolean;
   /** The protocol a TLS monitor asks to upgrade first; `none` is TLS from the first byte. */
   readonly startTls: StartTlsProtocol | "none";
+  /** A webhook monitor's path of the state in a call's body. */
+  readonly statePath: string;
   /** The stored auth kind, whose secret an empty field keeps. */
   readonly storedAuth: "basic" | "bearer" | "oauth2" | undefined;
   /** Whether a client key is stored, which an empty field keeps. */
@@ -249,8 +294,12 @@ export interface MonitorDraft {
   readonly udpExpected: string;
   /** The datagram a UDP monitor sends, as text or as hex bytes. */
   readonly udpPayload: string;
+  /** A webhook monitor's values that say an alert is closed, separated by commas. */
+  readonly upValues: string;
   readonly url: string;
   readonly user: string;
+  /** The tool whose body the webhook fields were filled for; "other" shows them. */
+  readonly webhookTool: WebhookTool;
   /** The text the first message a WebSocket server sends must contain; empty accepts any. */
   readonly wsExpected: string;
   /** The message a WebSocket monitor sends once connected; empty sends none. */
@@ -315,6 +364,7 @@ export function draftOf(
     ...dockerDraft(config?.type === "docker" ? config : undefined),
     ...credentialsDraft(credentials),
     ...heartbeatDraft(config?.type === "heartbeat" ? config : undefined),
+    ...webhookDraft(config?.type === "webhook" ? config : undefined),
     // Stored only when off (shared/schemas/monitor.ts), so a monitor saved before the option has it on.
     domainExpiry: !(
       config &&
@@ -355,6 +405,26 @@ function heartbeatDraft(config: HeartbeatConfig | undefined) {
     renewHeartbeatUrl: false,
     scheduleKind: schedule?.kind ?? "every",
   };
+}
+
+/** A webhook monitor's fields as text, under the tool whose preset they equal; a new one starts at Axiom's. */
+function webhookDraft(config: WebhookConfig | undefined) {
+  if (!config) {
+    return { ...webhookPresets.axiom, webhookTool: "axiom" as WebhookTool };
+  }
+  const fields = {
+    downValues: config.downValues.join(", "),
+    keyPath: config.keyPath ?? "",
+    messagePaths: config.messagePaths.join(", "),
+    statePath: config.statePath,
+    upValues: config.upValues.join(", "),
+  };
+  const tool = webhookTools.find(
+    (each) =>
+      each !== "other" &&
+      JSON.stringify(webhookPresets[each]) === JSON.stringify(fields)
+  );
+  return { ...fields, webhookTool: tool ?? "other" };
 }
 
 const unitMs: Readonly<Record<DurationUnit, number>> = {
@@ -743,9 +813,9 @@ export function withLocation(
   return { ...draft, locations: on ? [...rest, id] : rest };
 }
 
-/** The check schedule; a heartbeat monitor has none, so it posts the defaults and no threshold, whatever the hidden fields hold. */
+/** The check schedule; a heartbeat or webhook monitor has none, so it posts the defaults and no threshold, whatever the hidden fields hold. */
 function scheduleOf(draft: MonitorDraft, refusals: Refusals) {
-  if (draft.type === "heartbeat") {
+  if (isCalled(draft.type)) {
     return { ...monitorDefaults, degradedMs: undefined };
   }
   return {
@@ -785,6 +855,18 @@ function heartbeatConfigOf(draft: MonitorDraft, refusals: Refusals): unknown {
   };
 }
 
+/** A webhook monitor's paths and values, each list split at its commas. */
+function webhookConfigOf(draft: MonitorDraft, refusals: Refusals): unknown {
+  return {
+    downValues: tagsOf(draft.downValues),
+    keyPath: optionalText(draft.keyPath),
+    messagePaths: tagsOf(draft.messagePaths),
+    statePath: refusals.required("config.statePath", draft.statePath),
+    type: "webhook",
+    upValues: tagsOf(draft.upValues),
+  };
+}
+
 /** The host the typed HTTP, TCP or DNS target is in, whose domain registration the monitor reads; nothing for an IP address, a name no registry holds or another check type, whatever the option says. */
 export function registrationHostOf(draft: MonitorDraft): string | undefined {
   let host = "";
@@ -818,6 +900,18 @@ function postedCredentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
   if (draft.type === "http") {
     return credentialsOf(draft, refusals);
   }
+  if (draft.type === "webhook") {
+    // The headers a call must carry, and nothing else of an HTTP request's; one with no value would ask for nothing.
+    const headers = headersOf(draft, refusals);
+    for (const [index, header] of headers.entries()) {
+      if (header.value === "") {
+        refusals.add(`credentials.headers.${index}.value`, {
+          id: "monitor_error_required",
+        });
+      }
+    }
+    return { headers };
+  }
   if (!isDatabaseCheckType(draft.type)) {
     return;
   }
@@ -833,6 +927,8 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
   switch (draft.type) {
     case "heartbeat":
       return heartbeatConfigOf(draft, refusals);
+    case "webhook":
+      return webhookConfigOf(draft, refusals);
     case "postgres":
     case "mysql":
     case "redis":
@@ -969,11 +1065,9 @@ function assertionOf(
   }
 }
 
-/** The credentials the form posts: a stored secret left empty is left out, so the server keeps it. */
-function credentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
-  const keep = (kind: "basic" | "bearer", typed: string) =>
-    draft.storedAuth === kind && typed === "" ? undefined : typed;
-  const headers = draft.headers.map((header, index) => {
+/** The header rows as posted: a stored value left empty is left out, so the server keeps it. */
+function headersOf(draft: MonitorDraft, refusals: Refusals) {
+  return draft.headers.map((header, index) => {
     const name = header.name.trim();
     const stored = header.storedName;
     if (stored === undefined || header.value !== "") {
@@ -987,6 +1081,13 @@ function credentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
     }
     return { name, value: undefined };
   });
+}
+
+/** The credentials the form posts: a stored secret left empty is left out, so the server keeps it. */
+function credentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
+  const keep = (kind: "basic" | "bearer", typed: string) =>
+    draft.storedAuth === kind && typed === "" ? undefined : typed;
+  const headers = headersOf(draft, refusals);
   let auth: unknown;
   if (draft.auth === "basic") {
     refusals.required("credentials.auth.user", draft.user);
@@ -1078,6 +1179,8 @@ function proxyAuthOf(
   return { password: kept ? undefined : draft.proxyPassword, user };
 }
 
+const webhookLists = ["downValues", "messagePaths", "upValues"] as const;
+
 /** The field a schema issue belongs to and the message that words it. */
 function refusalOf(
   issue: z.core.$ZodIssue,
@@ -1094,6 +1197,11 @@ function refusalOf(
   }
   if (segments[0] === "tags" && segments.length > 1) {
     return ["tags", wordingOf(issue, "tags")];
+  }
+  // One entry of a webhook monitor's list is refused on the list's field.
+  if (webhookLists.some((list) => list === segments[1])) {
+    const list = segments.slice(0, 2).join(".");
+    return [list, wordingOf(issue, list)];
   }
   const path = segments.join(".");
   // The schema's own rule about the URL names the type's schemes; its length is a length.
@@ -1228,9 +1336,13 @@ function wordingOf(issue: z.core.$ZodIssue, path: string): FieldError {
   }
   if (issue.code === "custom") {
     const custom: Partial<Record<string, MessageId>> = {
+      keyPath: "monitor_error_json_path",
+      messagePaths: "monitor_error_json_path",
       path: "monitor_error_json_path",
       pattern: "monitor_error_pattern",
+      statePath: "monitor_error_json_path",
       token: "monitor_error_token",
+      upValues: "monitor_error_state_values",
       user: "monitor_error_user",
       value: "monitor_error_header_value",
     };
@@ -1327,12 +1439,15 @@ const textFields = [
   "description",
   "dnsName",
   "dockerEndpoint",
+  "downValues",
   "every",
   "expected",
   "grace",
   "group",
   "grpcService",
   "host",
+  "keyPath",
+  "messagePaths",
   "name",
   "oauthAudience",
   "oauthClientId",
@@ -1348,12 +1463,14 @@ const textFields = [
   "resolver",
   "retentionDays",
   "retries",
+  "statePath",
   "tags",
   "timeoutSeconds",
   "tlsExpiryDays",
   "token",
   "udpExpected",
   "udpPayload",
+  "upValues",
   "url",
   "user",
   "wsExpected",
@@ -1443,6 +1560,17 @@ function withChoice(
       return set("graceUnit", oneOf(durationUnits, value));
     case "scheduleKind":
       return set("scheduleKind", oneOf(scheduleKinds, value));
+    case "webhookTool": {
+      // A tool fills its paths and values; "other" keeps what is there, to change.
+      const tool = oneOf(webhookTools, value);
+      return tool === undefined
+        ? draft
+        : {
+            ...draft,
+            ...(tool === "other" ? {} : webhookPresets[tool]),
+            webhookTool: tool,
+          };
+    }
     case "intervalMs":
       return set("intervalMs", wholeNumber(value) || undefined);
     case "reminderMs":

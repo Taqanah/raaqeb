@@ -27,6 +27,7 @@ export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   docker: "monitor_type_docker",
   grpc: "monitor_type_grpc",
   heartbeat: "monitor_type_heartbeat",
+  webhook: "monitor_type_webhook",
   http: "monitor_type_http",
   mysql: "monitor_type_mysql",
   postgres: "monitor_type_postgres",
@@ -92,8 +93,9 @@ export function FailureDetail({
           <span className="text-muted-foreground text-xs">
             {t("monitor_test_error")}
           </span>
-          {/* A failing heartbeat's error is its job's message: its own words, text that follows its own direction. Any other is a driver's text, a machine token. Words break at spaces first; only a word longer than the line breaks inside. */}
-          {failure.params.reason === "heartbeat_failed" ? (
+          {/* A failing heartbeat's error is its job's message, and an open alert's is the tool's: their own words, text that follows its own direction. Any other is a driver's text, a machine token. Words break at spaces first; only a word longer than the line breaks inside. */}
+          {failure.params.reason === "heartbeat_failed" ||
+          failure.params.reason === "alert_open" ? (
             <p className="wrap-anywhere" dir="auto">
               {failure.error}
             </p>

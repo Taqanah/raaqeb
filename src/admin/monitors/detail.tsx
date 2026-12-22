@@ -209,7 +209,11 @@ export function MonitorDetailView({
           </CardContent>
         </Card>
       ) : (
-        <HeartbeatPanel clock={clock} heartbeat={detail.heartbeat} />
+        <HeartbeatPanel
+          clock={clock}
+          heartbeat={detail.heartbeat}
+          kind={monitor.config.type === "webhook" ? "webhook" : "heartbeat"}
+        />
       )}
       <RecentChecks
         clock={clock}
@@ -409,9 +413,12 @@ function Summary({
         </Token>
       ) : null}
       <Badge variant="outline">{t(checkTypeLabels[monitor.config.type])}</Badge>
-      <span className="text-muted-foreground">
-        <Schedule locale={locale} monitor={monitor} />
-      </span>
+      {/* A webhook monitor has no schedule: its tool calls when an alert changes. */}
+      {monitor.config.type === "webhook" ? null : (
+        <span className="text-muted-foreground">
+          <Schedule locale={locale} monitor={monitor} />
+        </span>
+      )}
       {monitor.group ? (
         <Badge variant="secondary">
           <FolderIcon />

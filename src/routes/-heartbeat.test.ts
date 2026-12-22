@@ -83,6 +83,25 @@ const at = (token: string, query = "") =>
   `http://raaqeb.test/api/heartbeat/${token}${query}`;
 
 describe("a call to a heartbeat URL, whichever route takes it", () => {
+  test("a webhook monitor's token is no heartbeat's: the call answers 404 and stores nothing", async () => {
+    const { location, storage } = await setup();
+    const { id } = await storage.monitors.create({
+      ...beat,
+      config: {
+        downValues: ["Open"],
+        messagePaths: [],
+        statePath: "action",
+        type: "webhook",
+        upValues: ["Closed"],
+      },
+    });
+    const token = (await storage.monitors.heartbeatTokenOf(id)) ?? "";
+    expect(token).toHaveLength(22);
+    const response = await ingest(storage, token, new Request(at(token)), true);
+    expect(response.status).toBe(404);
+    expect(await rows(location)).toEqual([]);
+  });
+
   test("a plain call is stored as the job having run, with the caller's address, and answers OK", async () => {
     const { location, storage, token } = await setup();
     const response = await ingest(

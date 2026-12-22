@@ -44,6 +44,7 @@ export const reasons = {
   oauth2_token_failed: 28,
   tls_proxy_unsupported: 29,
   proxy_failed: 30,
+  alert_open: 31,
 } as const;
 
 export type ReasonName = keyof typeof reasons;
@@ -175,5 +176,7 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
     reason: z.literal("proxy_failed"),
     status: z.int().min(100).max(599).optional(),
   }),
+  /** An outside alerting tool told a webhook monitor that an alert opened and has not closed it. The tool's own words are the failure detail's error. */
+  z.object({ reason: z.literal("alert_open") }),
 ]);
 export type ReasonParams = z.infer<typeof reasonParamsSchema>;

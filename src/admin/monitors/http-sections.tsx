@@ -644,23 +644,28 @@ export function TlsSection({
   );
 }
 
-function Headers({
+/** The header rows, each a name and a value never shown again: an HTTP monitor's request headers, or under another `label` and `hint` the headers a webhook monitor's call must carry. */
+export function Headers({
   draft,
   errors,
+  hint = "monitor_field_headers_hint",
   kept,
+  label = "monitor_field_headers",
   onAddHeader,
   onField,
   onRemoveHeader,
 }: Pick<SectionProps, "draft" | "errors" | "onField"> &
   Pick<RowActions, "onAddHeader" | "onRemoveHeader"> & {
+    readonly hint?: MessageId;
     readonly kept: string;
+    readonly label?: MessageId;
   }): ReactNode {
   const { t } = useMessages();
   return (
     <>
       <Field>
-        <FieldLabel>{t("monitor_field_headers")}</FieldLabel>
-        <FieldDescription>{t("monitor_field_headers_hint")}</FieldDescription>
+        <FieldLabel>{t(label)}</FieldLabel>
+        <FieldDescription>{t(hint)}</FieldDescription>
         {draft.headers.length > 0 ? (
           <ul className="flex flex-col gap-2">
             {draft.headers.map((row, index) => {

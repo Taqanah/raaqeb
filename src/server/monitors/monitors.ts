@@ -21,6 +21,7 @@ import { scheduleFires } from "@/server/checks/heartbeat.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
 import { runCheck } from "@/server/checks/run.ts";
 import { replyText } from "@/server/checks/udp.ts";
+import { strandsAlerts } from "@/server/checks/webhook.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import { readClock, readSetting } from "@/server/settings/clock.ts";
@@ -56,6 +57,7 @@ import {
   type CheckType,
   connectionUrlFits,
   type GettingStarted,
+  isCalled,
   isDatabaseCheckType,
   isDatabaseConfig,
   type Monitor,
@@ -73,6 +75,7 @@ import {
   type MonitorTestResult,
 } from "@/shared/schemas/monitor.ts";
 import { observedMaxLength, reasonName } from "@/shared/schemas/reason.ts";
+import { webhookUrl } from "@/shared/schemas/webhook.ts";
 import {
   credentialsView,
   isEmpty,
@@ -84,6 +87,7 @@ import { dayView, readMonitorDays } from "./days.ts";
 
 type MonitorStorage = Pick<
   Storage,
+  | "alerts"
   | "bump"
   | "certificates"
   | "channels"
@@ -124,6 +128,13 @@ function credentialsFor(
     return url !== undefined && connectionUrlFits(type, url)
       ? { headers: [], url }
       : undefined;
+  }
+  if (type === "webhook") {
+    // Only the headers a call must carry.
+    return mergeCredentials(
+      { headers: input.credentials?.headers ?? [] },
+      stored
+    );
   }
   return mergeCredentials(
     type === "http" ? (input.credentials ?? nonePosted) : nonePosted,
@@ -391,6 +402,13 @@ export async function editMonitor(
     if (before && certificateHost(before) !== certificateHost(input)) {
       await storage.certificates.remove(id);
     }
+    // A webhook monitor's open alerts were read by the paths and values it had: where no call could close them any more, the save does.
+    if (
+      before?.config.type === "webhook" &&
+      strandsAlerts(before.config, input.config)
+    ) {
+      await storage.alerts.close(id);
+    }
     // So does a new host for the registration, or its option switched off.
     if (
       before &&
@@ -428,14 +446,15 @@ async function fires(
   return scheduleFires(input.config.schedule, Date.now(), timeZone);
 }
 
-/** A stored heartbeat monitor's URL, at the public address or else the request's origin, and its last heartbeat; nothing for another check type. */
+/** A stored heartbeat or webhook monitor's URL, at the public address or else the request's origin, and its latest calls; nothing for another check type. */
 export async function heartbeatView(
   storage: Pick<Storage, "heartbeats" | "monitors" | "settings">,
   monitor: Monitor,
   requestOrigin: string | undefined
 ): Promise<HeartbeatView | undefined> {
   const token = await storage.monitors.heartbeatTokenOf(monitor.id);
-  if (monitor.config.type !== "heartbeat" || token === undefined) {
+  const { type } = monitor.config;
+  if (!isCalled(type) || token === undefined) {
     return;
   }
   const [address, recent] = await Promise.all([
@@ -445,7 +464,10 @@ export async function heartbeatView(
   return {
     last: recent[0],
     recent,
-    url: heartbeatUrl(address ?? requestOrigin ?? "", token),
+    url: (type === "webhook" ? webhookUrl : heartbeatUrl)(
+      address ?? requestOrigin ?? "",
+      token
+    ),
   };
 }
 
@@ -641,7 +663,7 @@ export async function testMonitor(
   );
   if (!run) {
     return invalidAt({
-      message: "a heartbeat monitor has no check to run",
+      message: "a heartbeat or webhook monitor has no check to run",
       path: ["config", "type"],
     });
   }

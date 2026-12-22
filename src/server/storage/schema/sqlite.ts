@@ -392,6 +392,20 @@ export const heartbeats = sqliteTable(
   (table) => [primaryKey({ columns: [table.monitorId, table.arrivedAt] })]
 );
 
+/** One open alert of a webhook monitor (CONTEXT.md "Alert"): the key that tells it from the monitor's other alerts, empty when the monitor reads none, when the call that opened it arrived and the tool's own words. The call that closes it deletes the row, so a monitor with a row is down. */
+export const alerts = sqliteTable(
+  "alerts",
+  {
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    alertKey: text("alert_key").notNull(),
+    openedAt: integer("opened_at").notNull(),
+    message: text("message"),
+  },
+  (table) => [primaryKey({ columns: [table.monitorId, table.alertKey] })]
+);
+
 // Sealed days and rollups (CONTEXT.md "Sealed day", "Rollup"). The nightly sealing job moves each closed UTC day of a monitor out
 // of the head table into one sealed day, the packed and compressed chunk,
 // and writes that day's hourly and daily rollups from the same checks.

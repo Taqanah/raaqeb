@@ -7746,3 +7746,107 @@ msgstr "How the figures are counted"
 #. js-lingui-explicit-id
 msgid "report_notes"
 msgstr "Uptime is one minus downtime over observed time, read from the same days the status page reads. Time with no data is not downtime. An outage or an incident counts when it ran inside the period."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_webhook"
+msgstr "Webhook"
+
+#. js-lingui-explicit-id
+msgid "reason_alert_open"
+msgstr "The alerting tool reported an open alert"
+
+#. js-lingui-explicit-id
+msgid "monitor_section_webhook"
+msgstr "Alerting tool"
+
+#. js-lingui-explicit-id
+msgid "monitor_section_webhook_hint"
+msgstr "The tool posts to this monitor's URL when an alert opens and when it closes. The monitor is down while an alert is open."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_webhook_tool"
+msgstr "Tool"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_axiom"
+msgstr "Axiom"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_alertmanager"
+msgstr "Alertmanager"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_grafana"
+msgstr "Grafana"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_other"
+msgstr "Other"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_state_path"
+msgstr "State path"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_down_values"
+msgstr "Values that mean open"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_up_values"
+msgstr "Values that mean closed"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_state_values_hint"
+msgstr "Separate values with commas. Letter case is ignored."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_message_paths"
+msgstr "Message paths"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_key_path"
+msgstr "Alert key path"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_key_path_hint"
+msgstr "Empty reads every call as one alert, which any closed call ends."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_required_headers"
+msgstr "Required headers"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_required_headers_hint"
+msgstr "A call without each header and its value is answered 401."
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_title"
+msgstr "Webhook URL"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_hint"
+msgstr "Your alerting tool posts each alert to this URL as JSON."
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_none"
+msgstr "No call has arrived yet."
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_recent"
+msgstr "Latest calls"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_status_open"
+msgstr "Open"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_status_closed"
+msgstr "Closed"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_withheld"
+msgstr "The URL is shown only to those who edit monitors: whoever holds it can open and close alerts."
+
+#. js-lingui-explicit-id
+msgid "monitor_error_state_values"
+msgstr "A value cannot mean both open and closed."

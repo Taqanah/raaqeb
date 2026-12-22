@@ -268,6 +268,17 @@ const moreMonitors: readonly {
     },
     name: "Web container",
   },
+  {
+    config: {
+      downValues: ["Open"],
+      keyPath: "event.monitorID",
+      messagePaths: ["event.title"],
+      statePath: "action",
+      type: "webhook",
+      upValues: ["Closed"],
+    },
+    name: "Log alert",
+  },
 ];
 
 async function addChannels(

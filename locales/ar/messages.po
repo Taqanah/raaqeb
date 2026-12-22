@@ -7746,3 +7746,107 @@ msgstr "كيف تُحسب الأرقام"
 #. js-lingui-explicit-id
 msgid "report_notes"
 msgstr "نسبة التوفّر هي واحد ناقص زمن التعطّل على الوقت المرصود، من الأيام نفسها التي تقرؤها صفحة الحالة. الوقت بلا بيانات ليس تعطّلًا. ويُحسب الانقطاع أو الحادثة إذا جرى داخل الفترة."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_webhook"
+msgstr "Webhook"
+
+#. js-lingui-explicit-id
+msgid "reason_alert_open"
+msgstr "أبلغت أداة التنبيه عن تنبيه مفتوح"
+
+#. js-lingui-explicit-id
+msgid "monitor_section_webhook"
+msgstr "أداة التنبيه"
+
+#. js-lingui-explicit-id
+msgid "monitor_section_webhook_hint"
+msgstr "ترسل الأداة طلبًا إلى رابط هذه المراقبة حين يُفتح تنبيه وحين يُغلق. تبقى المراقبة متعطّلة ما دام فيها تنبيه مفتوح."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_webhook_tool"
+msgstr "الأداة"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_axiom"
+msgstr "Axiom"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_alertmanager"
+msgstr "Alertmanager"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_grafana"
+msgstr "Grafana"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_tool_other"
+msgstr "أخرى"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_state_path"
+msgstr "مسار الحالة"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_down_values"
+msgstr "القيم التي تعني أن التنبيه مفتوح"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_up_values"
+msgstr "القيم التي تعني أن التنبيه مغلق"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_state_values_hint"
+msgstr "افصل بين القيم بفواصل. لا فرق بين الأحرف الكبيرة والصغيرة."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_message_paths"
+msgstr "مسارات الرسالة"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_key_path"
+msgstr "مسار مفتاح التنبيه"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_key_path_hint"
+msgstr "إن تُرك فارغًا عُدّ كل استدعاء تنبيهًا واحدًا يغلقه أي استدعاء إغلاق."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_required_headers"
+msgstr "الترويسات المطلوبة"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_required_headers_hint"
+msgstr "يُردّ بالرمز 401 على كل استدعاء لا يحمل كل ترويسة بقيمتها."
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_title"
+msgstr "رابط Webhook"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_hint"
+msgstr "ترسل أداة التنبيه كل تنبيه إلى هذا الرابط بصيغة JSON."
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_none"
+msgstr "لم يصل أي استدعاء بعد."
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_recent"
+msgstr "آخر الاستدعاءات"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_status_open"
+msgstr "مفتوح"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_status_closed"
+msgstr "مغلق"
+
+#. js-lingui-explicit-id
+msgid "monitor_webhook_withheld"
+msgstr "لا يرى الرابط إلا من يعدّل المراقبات، لأن من يملكه يفتح التنبيهات ويغلقها."
+
+#. js-lingui-explicit-id
+msgid "monitor_error_state_values"
+msgstr "لا تكون القيمة نفسها في القائمتين معًا."

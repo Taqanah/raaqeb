@@ -17,6 +17,7 @@ import {
   channelDeclarations,
 } from "@/shared/schemas/channel.ts";
 import {
+  isCalled,
   type MonitorEventKind,
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
@@ -141,7 +142,7 @@ function EventChoices({
       return withRegistration;
     }
     if (kind === "degraded_started" || kind === "degraded_ended") {
-      return draft.type !== "heartbeat";
+      return !isCalled(draft.type);
     }
     return true;
   });

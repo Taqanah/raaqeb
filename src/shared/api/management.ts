@@ -183,7 +183,7 @@ export const managementOperations = {
   readMonitor: {
     answer: monitorDetailSchema,
     description:
-      "One monitor, with the names of its stored credentials and, for a heartbeat monitor, its address.",
+      "One monitor, with the names of its stored credentials and, for a heartbeat or webhook monitor, its address.",
     method: "get",
     path: "/api/v1/monitors/{monitorId}",
     permission: "read",
