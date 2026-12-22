@@ -123,13 +123,15 @@ export function removable(
   };
 }
 
-/** The refusal a server answer words in the dialog. */
+/** The refusal a server answer, or a call that threw, words in the dialog. */
 const refusals: Readonly<
   Record<
-    Exclude<Extract<MonitorBulkResult, { ok: false }>["reason"], "managed">,
+    | Exclude<Extract<MonitorBulkResult, { ok: false }>["reason"], "managed">
+    | "failed",
     Refusal
   >
 > = {
+  failed: { id: "app_save_failed" },
   invalid: { id: "monitor_error_invalid" },
   not_found: { id: "monitor_bulk_channel_gone" },
   tags_full: { id: "monitor_bulk_tags_full", values: { max: tagsMax } },

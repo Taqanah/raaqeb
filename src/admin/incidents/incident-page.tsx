@@ -79,7 +79,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import { refusedBy, type Stopped } from "@/shared/ui/held-page.ts";
+import { type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 import { PencilIcon, TrashIcon } from "@/shared/ui/icons.tsx";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Token } from "@/shared/ui/token.tsx";
@@ -881,7 +881,7 @@ function DeleteIncident({
   const deletes = useCan("incidents_delete");
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<
-    IncidentRefusal | Stopped | undefined
+    IncidentRefusal | Refused["reason"] | undefined
   >();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
@@ -910,7 +910,9 @@ function DeleteIncident({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          <RefusalWords id={wordsOf(refusalWords, refused)} />
+          <RefusalWords
+            id={wordsOf(refusalWords, refused, "app_action_failed")}
+          />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

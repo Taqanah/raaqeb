@@ -107,6 +107,10 @@ msgid "app_stopped_updated"
 msgstr "حُدّث راقب وتعذّر هذا. حاول مرة أخرى، وإن تكرّر فانسخ ما كتبته وأعد تحميل الصفحة."
 
 #. js-lingui-explicit-id
+msgid "app_action_failed"
+msgstr "تعذّر تنفيذ الإجراء. حاول مرة أخرى بعد قليل."
+
+#. js-lingui-explicit-id
 msgid "app_save_failed"
 msgstr "تعذّر الحفظ. حاول مرة أخرى بعد قليل."
 
@@ -2888,7 +2892,7 @@ msgstr "جارٍ الاختبار…"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_unavailable"
-msgstr "تعذّر الاختبار لأن الخادم لم يُجب."
+msgstr "تعذّر الاختبار. حاول مرة أخرى بعد قليل."
 
 #. js-lingui-explicit-id
 msgid "monitor_test_response_time"

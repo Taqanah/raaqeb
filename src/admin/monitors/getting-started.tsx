@@ -9,6 +9,7 @@ import { Button } from "@/shared/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import { CheckIcon, ChevronEndIcon, XIcon } from "@/shared/ui/icons.tsx";
+import { actionWords } from "./action-words.ts";
 
 const steps: readonly {
   readonly line: keyof GettingStarted;
@@ -50,7 +51,7 @@ export function GettingStartedCard({
 }): ReactNode {
   const { t } = useMessages();
   const [pending, setPending] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<MessageId | undefined>();
   const card = useRef<HTMLDivElement>(null);
   const onDismiss = useCallback(async () => {
     // What follows the card stays when it goes; its first control takes the focus the dismiss button held.
@@ -58,7 +59,7 @@ export function GettingStartedCard({
     setPending(true);
     const result = await dismiss().catch(() => undefined);
     setPending(false);
-    setRefused(result?.ok !== true);
+    setRefused(result?.ok ? undefined : actionWords(result?.reason));
     if (result?.ok) {
       next
         ?.querySelector<HTMLElement>("a[href], button, input, select")
@@ -131,7 +132,7 @@ export function GettingStartedCard({
         </ol>
         {refused ? (
           <p className="text-destructive text-sm" role="alert">
-            {t("monitor_unavailable")}
+            {t(refused)}
           </p>
         ) : null}
       </CardContent>

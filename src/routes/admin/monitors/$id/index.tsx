@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { actionWords } from "@/admin/monitors/action-words.ts";
 import { DetailRefused, MonitorDetailView } from "@/admin/monitors/detail.tsx";
 import { PauseMenu } from "@/admin/monitors/pause-menu.tsx";
 import { MonitorDetailSkeleton } from "@/admin/monitors/skeleton.tsx";
@@ -30,6 +31,7 @@ import {
   resumeMonitorsFn,
 } from "@/routes/-monitors.ts";
 import { askedCheckLanded, longestCheckMs } from "@/shared/domain/checks.ts";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type ChartRange,
@@ -38,6 +40,7 @@ import {
 } from "@/shared/schemas/detail.ts";
 import {
   isCalled,
+  type MonitorBulkResult,
   probesOnly,
   type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
@@ -136,7 +139,7 @@ function MonitorDetailPage(): ReactNode {
       }
     | undefined
   >();
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<MessageId | undefined>();
   /** "Close open alerts" is being answered; its asked check is then waited for as "check now" waits. */
   const [closing, setClosing] = useState(false);
   const detail = result.ok ? result.detail : undefined;
@@ -229,7 +232,7 @@ function MonitorDetailPage(): ReactNode {
     if (!detail) {
       return;
     }
-    setRefused(false);
+    setRefused(undefined);
     const answer = await answered(checkNow({ data: { id } }));
     if (answer?.ok) {
       setWaiting({
@@ -237,12 +240,12 @@ function MonitorDetailPage(): ReactNode {
         until: Date.now() + longestCheckMs(detail.monitor) + waitMarginMs,
       });
     } else {
-      setRefused(true);
+      setRefused(actionWords(answer?.reason));
     }
   }, [checkNow, detail, id]);
   const settle = useCallback(
-    async (answer: { readonly ok: boolean } | undefined) => {
-      setRefused(!answer?.ok);
+    async (answer: MonitorBulkResult | undefined) => {
+      setRefused(answer?.ok ? undefined : actionWords(answer?.reason));
       if (answer?.ok) {
         await router.invalidate();
       }
@@ -272,7 +275,11 @@ function MonitorDetailPage(): ReactNode {
     // A request that never arrived is a refusal too: the button comes back with the error.
     const answer = await closeAlerts({ data: { id } }).catch(() => undefined);
     // None open means the page was stale, not that the close failed.
-    setRefused(!(answer?.ok || answer?.reason === "no_alert"));
+    setRefused(
+      answer?.ok || answer?.reason === "no_alert"
+        ? undefined
+        : actionWords(answer?.reason)
+    );
     if (answer?.ok && answer.from !== undefined) {
       setWaiting({
         closes: true,
@@ -295,7 +302,11 @@ function MonitorDetailPage(): ReactNode {
       acknowledgeFn({ data: { id, startedAt: latestOutage.startedAt } })
     );
     // Any other refusal means the page is stale (acknowledged in another tab, or recovered): what it reads again says so.
-    setRefused(!answer || (!answer.ok && answer.reason === "unavailable"));
+    setRefused(
+      !answer || (!answer.ok && answer.reason === "unavailable")
+        ? actionWords(answer?.reason)
+        : undefined
+    );
     if (answer) {
       await router.invalidate();
     }
@@ -331,7 +342,9 @@ function MonitorDetailPage(): ReactNode {
       parent={{ label: t("monitor_list_title"), to: "/admin/monitors" }}
       title={monitor.name}
     >
-      {refused ? <DetailRefused refusal={{ reason: "action" }} /> : null}
+      {refused ? (
+        <DetailRefused refusal={{ reason: "action", words: refused }} />
+      ) : null}
       <MonitorDetailView
         clock={clock}
         closing={closes}

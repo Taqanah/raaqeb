@@ -78,7 +78,7 @@ import {
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import { FieldError } from "@/shared/ui/field.tsx";
-import { refusedBy, type Stopped } from "@/shared/ui/held-page.ts";
+import { type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { RecurrenceFields, RepeatChoice } from "./recurrence-card.tsx";
 import {
@@ -956,7 +956,7 @@ export function Confirmed({
   const { t } = useMessages();
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<
-    MaintenanceRefusal | Stopped | undefined
+    MaintenanceRefusal | Refused["reason"] | undefined
   >();
   const ask = useCallback(() => setOpen(true), []);
   const confirmed = useCallback(async () => {
@@ -983,7 +983,8 @@ export function Confirmed({
           <RefusalWords
             id={wordsOf(
               { ...refusalWords, changed: "maintenance_moved" },
-              refused
+              refused,
+              "app_action_failed"
             )}
           />
         </p>

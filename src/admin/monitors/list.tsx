@@ -37,6 +37,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/shared/ui/empty.tsx";
+import { refusedBy } from "@/shared/ui/held-page.ts";
 import { ChevronDownIcon } from "@/shared/ui/icons.tsx";
 import {
   Table,
@@ -45,6 +46,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table.tsx";
+import { actionWords } from "./action-words.ts";
 import { BulkChange, managedRefusal } from "./bulk-change.tsx";
 import type { FieldError as Refusal } from "./draft.ts";
 import {
@@ -61,10 +63,11 @@ export interface MonitorListProps {
   /** The monitors with an open outage nobody acknowledged, each with when that outage started. */
   readonly acknowledgeable: Readonly<Record<string, number>>;
   readonly actions: {
+    /** Answers why it could not be done; nothing once it is, or when the list was stale. */
     readonly acknowledge: (
       id: string,
       startedAt: number
-    ) => Promise<{ readonly ok: boolean }>;
+    ) => Promise<"unavailable" | undefined>;
     readonly change: (
       ids: readonly string[],
       change: MonitorChange
@@ -102,7 +105,6 @@ interface PendingDelete {
   readonly name?: string;
 }
 
-const unavailable: Refusal = { id: "monitor_unavailable" };
 const noSelection: ReadonlySet<string> = new Set();
 
 export function MonitorList({
@@ -163,12 +165,10 @@ export function MonitorList({
     },
     [shown]
   );
-  // A rejected call (the server unreachable, or a refusal thrown before the handler) reads as unavailable; the page never throws into the router.
+  // A rejected call (the server unreachable, or a refusal thrown before the handler) is a refusal too; the page never throws into the router.
   const run = useCallback(
     async (call: BulkCall, ids: readonly string[]) => {
-      const result = await call(ids).catch(
-        () => ({ ok: false, reason: "unavailable" }) as const
-      );
+      const result = await call(ids).catch(refusedBy);
       if (result.ok) {
         setFailed(undefined);
         setSelected(noSelection);
@@ -181,7 +181,7 @@ export function MonitorList({
               monitors.filter((each) => ids.includes(each.id)),
               result.id
             )
-          : unavailable
+          : { id: actionWords(result.reason) }
       );
     },
     [locale, monitors]
@@ -197,10 +197,10 @@ export function MonitorList({
   );
   const acknowledge = useCallback(
     async (id: string, startedAt: number) => {
-      const result = await actions
+      const reason = await actions
         .acknowledge(id, startedAt)
-        .catch(() => ({ ok: false }));
-      setFailed(result.ok ? undefined : unavailable);
+        .catch((thrown: unknown) => refusedBy(thrown).reason);
+      setFailed(reason && { id: actionWords(reason) });
     },
     [actions]
   );

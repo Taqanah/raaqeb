@@ -61,7 +61,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import { stopOr } from "@/shared/ui/held-page.ts";
+import { refusedBy } from "@/shared/ui/held-page.ts";
 import { TriangleAlertIcon } from "@/shared/ui/icons.tsx";
 import { LockedFields } from "@/shared/ui/locked-fields.tsx";
 import {
@@ -70,6 +70,7 @@ import {
 } from "@/shared/ui/native-select.tsx";
 import { Textarea } from "@/shared/ui/textarea.tsx";
 import { checkTypeDocs } from "@/shared/ui/website.ts";
+import { actionWords } from "./action-words.ts";
 import {
   type AdvancedGroupName,
   advancedGroups,
@@ -340,7 +341,7 @@ export function MonitorForm({
           report({
             draft,
             kind: "failed",
-            reason: stopOr(thrown, "unavailable"),
+            reason: refusedBy(thrown).reason,
           })
       );
     },
@@ -376,7 +377,7 @@ export function MonitorForm({
         }
       },
       (thrown: unknown) =>
-        setTesting({ kind: "refused", reason: stopOr(thrown, "unavailable") })
+        setTesting({ kind: "refused", reason: refusedBy(thrown).reason })
     );
   }, [parsed, test, tookOut]);
 
@@ -529,13 +530,13 @@ function ManagedNote({
 }): ReactNode {
   const { t } = useMessages();
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState<"failed" | "idle" | "pending">("idle");
+  const [state, setState] = useState<MessageId | "idle" | "pending">("idle");
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
     setState("pending");
     const result = await release().catch(() => undefined);
     // Released, the page reads the monitor again and this note goes with it.
-    setState(result?.ok ? "idle" : "failed");
+    setState(result?.ok ? "idle" : actionWords(result?.reason));
   }, [release]);
   return (
     <Alert data-slot="monitor-managed">
@@ -559,9 +560,9 @@ function ManagedNote({
               {t("monitor_release_description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {state === "failed" ? (
-            <FieldError>{t("monitor_unavailable")}</FieldError>
-          ) : null}
+          {state === "idle" || state === "pending" ? null : (
+            <FieldError>{t(state)}</FieldError>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>{t("app_cancel")}</AlertDialogCancel>
             <Button

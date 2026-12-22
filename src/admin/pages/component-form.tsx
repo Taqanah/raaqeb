@@ -68,7 +68,7 @@ import {
 } from "@/shared/ui/card.tsx";
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
-import { refusedBy, type Stopped } from "@/shared/ui/held-page.ts";
+import { type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 import { TrashIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { LevelChoice } from "@/shared/ui/level-choice.tsx";
@@ -541,7 +541,7 @@ function DeleteComponent({
   ].filter((group) => group.records.length > 0);
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<
-    ComponentRefusal | Stopped | undefined
+    ComponentRefusal | Refused["reason"] | undefined
   >();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
@@ -566,7 +566,7 @@ function DeleteComponent({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          <RefusalWords id={wordsOf(refusals, refused)} />
+          <RefusalWords id={wordsOf(refusals, refused, "app_action_failed")} />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

@@ -1375,7 +1375,8 @@ export function DetailRefused({
   refusal,
 }: {
   readonly refusal:
-    | { readonly reason: "unavailable" | "action" }
+    | { readonly reason: "unavailable" }
+    | { readonly reason: "action"; readonly words: MessageId }
     | { readonly reason: "corrupt"; readonly id: string };
 }): ReactNode {
   const { t } = useMessages();
@@ -1389,7 +1390,7 @@ export function DetailRefused({
       );
       break;
     case "action":
-      text = t("monitor_unavailable");
+      text = t(refusal.words);
       break;
     default:
       text = t("monitor_detail_unavailable");

@@ -40,7 +40,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import { held, type Stopped } from "@/shared/ui/held-page.ts";
+import { held, type Refused } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { TypedForm } from "@/shared/ui/typed-form.tsx";
@@ -94,7 +94,9 @@ export function AuthenticatorForm({
   const [pending, setPending] = useState(false);
   // Before hydration a press would post the form natively and come back empty, losing what was typed.
   const hydrated = useHydrated();
-  const [refusal, setRefusal] = useState<Refusal | Stopped | undefined>();
+  const [refusal, setRefusal] = useState<
+    Refusal | Refused["reason"] | undefined
+  >();
   // Each call answers a result; a rejected one reads as limited past a rate rule, else as failed.
   const run = useCallback(
     <Result extends { ok: boolean }>(

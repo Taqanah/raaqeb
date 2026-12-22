@@ -29,11 +29,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import {
-  type Refused,
-  refusedBy,
-  type Stopped,
-} from "@/shared/ui/held-page.ts";
+import { type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 import { imageRefusalWords } from "./page-words.ts";
 
 const labels: Readonly<Record<PageImageKind, MessageId>> = {
@@ -62,7 +58,10 @@ export interface ImageActions {
 
 type ImageState =
   | { readonly kind: "idle" | "pending" }
-  | { readonly kind: "failed"; readonly reason: PageImageRefusal | Stopped };
+  | {
+      readonly kind: "failed";
+      readonly reason: PageImageRefusal | Refused["reason"];
+    };
 
 export function ImageField({
   actions,
@@ -187,7 +186,13 @@ export function ImageField({
       ) : null}
       {state.kind === "failed" ? (
         <FieldError data-reason={state.reason}>
-          <RefusalWords id={wordsOf(imageRefusalWords, state.reason)} />
+          <RefusalWords
+            id={wordsOf(
+              imageRefusalWords,
+              state.reason,
+              "page_image_unavailable"
+            )}
+          />
         </FieldError>
       ) : null}
     </Field>

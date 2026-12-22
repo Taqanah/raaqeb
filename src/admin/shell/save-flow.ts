@@ -7,14 +7,14 @@
  * save in progress, saved, or a refusal worded through the catalog.
  */
 import { useCallback, useMemo, useRef, useState } from "react";
-import { type Stopped, useHold } from "@/shared/ui/held-page.ts";
+import { type Refused, useHold } from "@/shared/ui/held-page.ts";
 
 interface Failed<Refusal extends string> {
   /** The names of the chosen records the save found deleted (deleted-choice.ts). */
   readonly deleted?: readonly string[];
   readonly kind: "failed";
-  /** The server's or the form's own refusal, or what stopped the call. */
-  readonly reason: Refusal | Stopped;
+  /** The server's or the form's own refusal, or why the call threw. */
+  readonly reason: Refusal | Refused["reason"];
 }
 
 export type SaveState<Refusal extends string> =

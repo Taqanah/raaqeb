@@ -19,7 +19,7 @@ import { joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Button } from "@/shared/ui/button.tsx";
-import { type Stop, Stopped } from "@/shared/ui/held-page.ts";
+import { type Refused, type Stop, Stopped } from "@/shared/ui/held-page.ts";
 import { CheckIcon, ExternalLinkIcon, LoaderIcon } from "@/shared/ui/icons.tsx";
 import { FormFooter } from "./page.tsx";
 import type { SaveLine as Line, SaveView } from "./save-flow.ts";
@@ -37,11 +37,17 @@ const pointing: ReadonlySet<MessageId> = new Set([
   "setting_invalid",
 ]);
 
-/** What a refusal says, by the form's own words; a stopped call keeps what stopped it. */
-export const wordsOf = <Refusal extends string>(
+/** What a refusal says, by the form's own words; a stopped call keeps what stopped it, and one that failed says `failed`, which names no cause. */
+export function wordsOf<Refusal extends string>(
   words: Readonly<Record<Refusal, MessageId>>,
-  reason: Refusal | Stopped
-): MessageId | Stopped => (reason instanceof Stopped ? reason : words[reason]);
+  reason: Refusal | Refused["reason"],
+  failed: MessageId = "app_save_failed"
+): MessageId | Stopped {
+  if (reason instanceof Stopped) {
+    return reason;
+  }
+  return reason === "failed" ? failed : words[reason];
+}
 
 export interface RefusalWordsProps<Said = MessageId | Stopped> {
   readonly id: Said;

@@ -2,7 +2,7 @@
 // sees it once, calls the management API with it, and revokes it.
 
 import type { Page } from "@playwright/test";
-import { expect, expectPath, test } from "./support/fixtures.ts";
+import { english, expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
 import { expectGreyedPicker, usableControls } from "./support/status-page.ts";
@@ -279,6 +279,15 @@ test("a monitor its file manages is read-only in its form until it is released",
     page.locator("[data-slot=advanced] [role=switch]").first()
   ).toBeDisabled();
   await page.click("[data-slot=release-monitor]");
+  // A failure names no cause; pressed again, it goes through.
+  await page.route("**/_serverFn/**", (route) =>
+    route.fulfill({ json: { status: 500 }, status: 500 })
+  );
+  await page.click("[data-slot=release-monitor-confirm]");
+  await expect(
+    page.locator("[role=alertdialog] [data-slot=field-error]")
+  ).toHaveText(english("app_action_failed"));
+  await page.unrouteAll();
   await page.click("[data-slot=release-monitor-confirm]");
   await expect(note).toHaveCount(0);
   await expect(page.locator("[data-slot=check-type-picker]")).toHaveCSS(

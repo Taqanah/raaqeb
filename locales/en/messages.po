@@ -107,6 +107,10 @@ msgid "app_stopped_updated"
 msgstr "Raaqeb was updated and this failed. Try again; if it fails again, copy your text and reload the page."
 
 #. js-lingui-explicit-id
+msgid "app_action_failed"
+msgstr "The action could not be done. Try again shortly."
+
+#. js-lingui-explicit-id
 msgid "app_save_failed"
 msgstr "Could not save. Try again shortly."
 
@@ -2888,7 +2892,7 @@ msgstr "Testing…"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_unavailable"
-msgstr "The test could not run: the server did not answer."
+msgstr "The test could not run. Try again shortly."
 
 #. js-lingui-explicit-id
 msgid "monitor_test_response_time"

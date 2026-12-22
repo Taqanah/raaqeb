@@ -99,7 +99,7 @@ function MonitorsPage() {
     () => ({
       acknowledge: async (id: string, startedAt: number) => {
         const result = await acknowledgeFn({ data: { id, startedAt } });
-        // A refusal means the list is stale (acknowledged in another tab, or recovered), so it reads itself again too.
+        // Refused, the list may be stale (acknowledged in another tab, or recovered), so it reads itself again too.
         if (result) {
           await router.invalidate();
         }
@@ -107,7 +107,10 @@ function MonitorsPage() {
         if (result?.ok) {
           toast(t("monitor_acknowledged_toast"));
         }
-        return { ok: result?.ok === true };
+        // Any other refusal means the list was stale: what it read again says so.
+        return result?.ok === false && result.reason === "unavailable"
+          ? result.reason
+          : undefined;
       },
       change: (ids: readonly string[], change: MonitorChange) =>
         act((call) => changeFn({ data: { ...call.data, change } }))(ids),

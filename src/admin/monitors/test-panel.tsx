@@ -36,7 +36,7 @@ import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Badge } from "@/shared/ui/badge.tsx";
 import { Button } from "@/shared/ui/button.tsx";
 import { Card, CardContent } from "@/shared/ui/card.tsx";
-import type { Stopped } from "@/shared/ui/held-page.ts";
+import type { Refused } from "@/shared/ui/held-page.ts";
 import { Token } from "@/shared/ui/token.tsx";
 import {
   CapturedResponse,
@@ -52,7 +52,7 @@ export type TestState =
   /** Refused before the check ran; "invalid" is the form itself, its fields marked. */
   | {
       readonly kind: "refused";
-      readonly reason: MonitorSaveRefusal | Stopped;
+      readonly reason: MonitorSaveRefusal | Refused["reason"];
     }
   | {
       readonly kind: "done";
@@ -124,7 +124,13 @@ function TestOutcome({ state }: { readonly state: TestState }): ReactNode {
       return (
         <Alert variant="destructive">
           <AlertDescription>
-            <RefusalWords id={wordsOf(testRefusals, state.reason)} />
+            <RefusalWords
+              id={wordsOf(
+                testRefusals,
+                state.reason,
+                "monitor_test_unavailable"
+              )}
+            />
           </AlertDescription>
         </Alert>
       );

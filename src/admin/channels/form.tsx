@@ -85,7 +85,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import { type Stopped, stopOr } from "@/shared/ui/held-page.ts";
+import { type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 import { TrashIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
@@ -110,19 +110,12 @@ import {
 import { SendFailureText, SendRow, SendStatus } from "./send-parts.tsx";
 import { matchesType, wakesSomeone } from "./types.ts";
 
-type Refusal = ChannelRefusal | "failed";
-
-const refusals: Readonly<Record<Refusal, MessageId>> = {
-  failed: "app_save_failed",
+const refusals: Readonly<Record<ChannelRefusal, MessageId>> = {
   invalid: "app_form_invalid",
   not_allowed: "channel_auth_owner_only",
   not_found: "channel_not_found",
   unavailable: "channel_unavailable",
 };
-
-/** The refusal of a call that threw: only the server's own answer says that its database is away. */
-const failedBy = (thrown: unknown) =>
-  ({ ok: false, reason: stopOr(thrown, "failed") }) as const;
 
 const listPath = "/admin/channels";
 const typeGroups = ["oncall", "chat", "phone", "other"] as const;
@@ -190,7 +183,7 @@ export function ChannelForm({
 }: ChannelFormProps): ReactNode {
   const { t } = useMessages();
   const [draft, setDraft] = useState(() => channelDraftOf(form));
-  const saving = useSaveFlow<ChannelDraft, Refusal>(draft);
+  const saving = useSaveFlow<ChannelDraft, ChannelRefusal>(draft);
   const { line, report } = saving;
   const { dropped, kept, setConfig } = useStoredSecrets(draft, form);
   // Refusals show once the operator has tried to save, then follow every keystroke.
@@ -242,7 +235,7 @@ export function ChannelForm({
       }
       const result = await save(parsed.input, {
         renewGenerated: draft.renewGenerated,
-      }).catch(failedBy);
+      }).catch(refusedBy);
       if (!result?.ok) {
         report({
           draft,
@@ -846,10 +839,7 @@ type TestState =
   | { readonly kind: "idle" | "pending" }
   | {
       readonly kind: "done";
-      readonly result:
-        | ChannelTestResult
-        | ReturnType<typeof failedBy>
-        | undefined;
+      readonly result: ChannelTestResult | Refused | undefined;
     };
 
 /** "Send test" with its outcome, and the channel's recent sends under it. */
@@ -866,7 +856,7 @@ function TestPanel({
   const [state, setState] = useState<TestState>({ kind: "idle" });
   const run = useCallback(async () => {
     setState({ kind: "pending" });
-    const result = await test().catch(failedBy);
+    const result = await test().catch(refusedBy);
     setState({ kind: "done", result });
   }, [test]);
   return (
@@ -925,7 +915,7 @@ function TestResult({
   result,
   type,
 }: {
-  readonly result: ChannelTestResult | ReturnType<typeof failedBy> | undefined;
+  readonly result: ChannelTestResult | Refused | undefined;
   readonly type: ChannelType;
 }): ReactNode {
   if (!result?.ok) {
@@ -963,10 +953,12 @@ function DeleteChannel({
 }): ReactNode {
   const { t } = useMessages();
   const [open, setOpen] = useState(false);
-  const [refused, setRefused] = useState<Refusal | Stopped | undefined>();
+  const [refused, setRefused] = useState<
+    ChannelRefusal | Refused["reason"] | undefined
+  >();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
-    const result = await remove().catch(failedBy);
+    const result = await remove().catch(refusedBy);
     if (result?.ok) {
       onRemoved?.();
       return;
@@ -987,7 +979,7 @@ function DeleteChannel({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          <RefusalWords id={wordsOf(refusals, refused)} />
+          <RefusalWords id={wordsOf(refusals, refused, "app_action_failed")} />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

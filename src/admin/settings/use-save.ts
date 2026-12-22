@@ -10,7 +10,7 @@ import {
   useSaveFlow,
 } from "@/admin/shell/save-flow.ts";
 import { rejectionOf } from "@/shared/schemas/subscription.ts";
-import { held, Stopped } from "@/shared/ui/held-page.ts";
+import { held, type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 
 export type SaveCall<Input, Refusal extends string> = (
   input: Input
@@ -19,21 +19,19 @@ export type SaveCall<Input, Refusal extends string> = (
 >;
 
 /** Why a call that threw failed: a value the server's schema refused, whose issues reach the caller as its error's message in JSON, a rate rule, or anything else, as the server unreachable. */
-export function thrownReason(thrown: unknown): Rejection | Stopped {
-  if (thrown instanceof Stopped) {
-    return thrown;
-  }
+export function thrownReason(thrown: unknown): Rejection | Refused["reason"] {
   if (thrown instanceof Error && thrown.message.startsWith("[")) {
     return "invalid";
   }
-  return rejectionOf(thrown) === "limited" ? "limited" : "failed";
+  return rejectionOf(thrown) === "limited"
+    ? "limited"
+    : refusedBy(thrown).reason;
 }
 
-export type Rejection = "failed" | "invalid" | "limited";
+export type Rejection = "invalid" | "limited";
 
-/** What every settings form says of a save. "failed" names no cause: only the server's own answer, "unavailable", says that its database is away. */
+/** What every settings form says of a refused save. */
 export const saveWords = {
-  failed: "app_save_failed",
   invalid: "setting_invalid",
   limited: "auth_rate_limited",
   unavailable: "setting_unavailable",

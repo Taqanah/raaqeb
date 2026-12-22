@@ -41,7 +41,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import type { Stopped } from "@/shared/ui/held-page.ts";
+import type { Refused } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
@@ -72,7 +72,7 @@ const messages: Readonly<Record<GeneralSaveRefusal | Rejection, MessageId>> = {
 
 /** The public address field's words for a refusal; nothing when the refusal is about another field. */
 function addressRefusalOf(
-  refusal: GeneralSaveRefusal | Rejection | Stopped | undefined,
+  refusal: GeneralSaveRefusal | Rejection | Refused["reason"] | undefined,
   address: string
 ): MessageId | undefined {
   if (refusal === "address_is_page_domain") {

@@ -4,6 +4,7 @@
 import type { Page, Route } from "@playwright/test";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import { answerTo, buildHeader } from "@/start.ts";
 import { chooseChannelType } from "./support/channel-type.ts";
 import { english, expect, expectPath, test } from "./support/fixtures.ts";
@@ -440,6 +441,18 @@ test("the search opened over a half-filled form when signed out: the page and it
   });
 });
 
+const blame = /did not answer|not answering/;
+
+/** That a failed call is said, in a part of the page, with no cause nobody checked. */
+async function causeless(
+  page: Page,
+  where = "body",
+  words: MessageId = "app_save_failed"
+): Promise<void> {
+  await expect(page.locator(where).getByText(english(words))).toBeVisible();
+  await expect(page.getByText(blame)).toHaveCount(0);
+}
+
 /** Where text is typed outside the forms' own save: how to fill each, what is typed in it, and what sends it. */
 const places = {
   "bulk change": {
@@ -449,7 +462,6 @@ const places = {
       await page.click("[data-change=add_tag]");
       await page.fill("[data-slot=monitor-change-dialog] [name=tag]", written);
     },
-    failed: "monitor_unavailable",
     path: "/admin/monitors",
     send: "[data-slot=monitor-change-apply]",
     typed: "[data-slot=monitor-change-dialog] [name=tag]",
@@ -459,7 +471,6 @@ const places = {
       await page.click("[data-slot=team-invite]");
       await page.fill("[data-slot=team-invite-dialog] [name=email]", member);
     },
-    failed: "team_unavailable",
     path: "/admin/team",
     send: "[data-slot=team-invite-send]",
     typed: "[data-slot=team-invite-dialog] [name=email]",
@@ -467,7 +478,6 @@ const places = {
   "new API key": {
     fill: (page: Page) =>
       page.fill("[data-slot=api-key-form] [name=name]", written),
-    failed: "app_save_failed",
     path: "/admin/settings/api-keys",
     send: "[data-slot=api-key-create]",
     typed: "[data-slot=api-key-form] [name=name]",
@@ -475,7 +485,6 @@ const places = {
   "new location": {
     fill: (page: Page) =>
       page.fill("[data-slot=add-probe] [name=name]", written),
-    failed: "app_save_failed",
     path: "/admin/settings/locations",
     send: "[data-slot=probe-add]",
     typed: "[data-slot=add-probe] [name=name]",
@@ -488,7 +497,6 @@ const places = {
         .selectOption("owner");
       await page.fill("[data-slot=team-role-change] [name=password]", written);
     },
-    failed: "team_unavailable",
     path: "/admin/team",
     send: "[data-slot=team-role-change] button[type=submit]",
     typed: "[data-slot=team-role-change] [name=password]",
@@ -530,7 +538,7 @@ for (const [name, place] of Object.entries(places)) {
       }
       await failing(page);
       await page.click(place.send);
-      await expect(page.getByText(english(place.failed))).toBeVisible();
+      await causeless(page);
       await expect(page.locator("[data-stop]")).toHaveCount(0);
       await expect(page.locator(place.typed)).toHaveValue(text);
     } finally {
@@ -646,11 +654,13 @@ const ends = {
       await save(page);
     },
     press: ["delete-channel", "confirm-delete"],
+    saves: "form button[type=submit]",
   },
   "a component deleted": {
     changed: "input[name=name-en]",
     make: makeComponent,
     press: ["delete-component", "confirm-delete"],
+    saves: "[data-slot=save-component]",
   },
   "a maintenance window cancelled": {
     changed: "input[name=title-en]",
@@ -662,6 +672,7 @@ const ends = {
       await page.click("[data-slot=create-window]");
     },
     press: ["cancel-window", "confirm-cancel"],
+    saves: "[data-slot=save-window]",
   },
   "a status page deleted": {
     changed: "input[name=slug]",
@@ -671,6 +682,7 @@ const ends = {
       await page.click("[data-slot=new-page-form] button[type=submit]");
     },
     press: ["delete-page", "confirm-delete"],
+    saves: "[data-slot=save-page]",
   },
   "an incident deleted": {
     changed: "[data-slot=incident-update-form] textarea[name=message-en]",
@@ -683,6 +695,7 @@ const ends = {
       await page.click("[data-slot=create-incident]");
     },
     press: ["delete-incident", "confirm-delete"],
+    saves: "[data-slot=post-update]",
   },
 } as const;
 
@@ -725,8 +738,46 @@ test("a provider's address tested when signed out: it says so, and never that th
   });
 });
 
-/** Commands and a form with nothing of a stop to say, when the server fails. */
+for (const [name, { changed, make, press, saves }] of Object.entries(ends)) {
+  test(`${name}, and its form saved, when the server fails: neither blames the database`, async ({
+    page,
+  }) => {
+    await halfFilled(page, "channel", async (install) => {
+      await make(page, install.origin);
+      const [button, confirm] = press;
+      await expect(page.locator(`[data-slot=${button}]`)).toBeVisible();
+      await page.fill(changed, "changed-text");
+      await failing(page);
+      // By the keyboard: the notice that the record was made may lie over Save.
+      await page.locator(saves).press("Enter");
+      await causeless(page, "[data-slot=save-outcome]");
+      await page.click(`[data-slot=${button}]`);
+      await page.click(`[data-slot=${confirm}]`);
+      await causeless(page, "[role=alert]", "app_action_failed");
+    });
+  });
+}
+
+/** Forms and commands with nothing of a stop to say, when the server fails. */
 const failures = {
+  "a new monitor": {
+    path: "/admin/monitors/new",
+    press: async (page: Page) => {
+      await page.fill("input[name=name]", written);
+      await page.fill("input[name=url]", "http://127.0.0.1:1/");
+      await save(page);
+    },
+    words: "app_save_failed",
+  },
+  "a new monitor's test": {
+    path: "/admin/monitors/new",
+    press: async (page: Page) => {
+      await page.fill("input[name=url]", "http://127.0.0.1:1/");
+      await page.fill("input[name=name]", written);
+      await page.click("[data-slot=test-now]");
+    },
+    words: "monitor_test_unavailable",
+  },
   "a new channel": {
     path: "/admin/channels/new",
     press: async (page: Page) => {
@@ -746,7 +797,7 @@ const failures = {
         .selectOption("editor");
       await page.click("[data-slot=team-role-change] [data-slot=team-confirm]");
     },
-    words: "team_unavailable",
+    words: "app_save_failed",
   },
   "the general settings": {
     path: "/admin/settings",
@@ -777,18 +828,129 @@ for (const [name, { path, press, words }] of Object.entries(failures)) {
         await page.goto(install.origin + path);
         await failing(page);
         await press(page);
-        await expect(page.getByText(english(words))).toBeVisible();
-        // The server answered, so nothing says its database did not.
-        for (const cause of [
-          "channel_unavailable",
-          "setting_unavailable",
-        ] as const) {
-          // biome-ignore lint/performance/noAwaitInLoops: one sentence after another
-          await expect(page.getByText(english(cause))).toHaveCount(0);
-        }
+        await causeless(page, "body", words);
         await expectPath(page, path);
       },
       seeded
+    );
+  });
+}
+
+/** One monitor nothing answers, down at its first check. */
+const shop = async (storage: Storage) => {
+  await storage.monitors.create({
+    channels: [],
+    config: { host: "127.0.0.1", port: 1, type: "tcp" },
+    events: [],
+    intervalMs: 60_000,
+    name: "Shop",
+    retries: 0,
+    tags: [],
+    timeoutMs: 10_000,
+  });
+};
+
+const bulk = (action: string) =>
+  `[data-slot=monitor-bulk] [data-action=${action}]`;
+
+/** The commands on monitors, each pressed on its page: the list, or the monitor's own. */
+const commands = {
+  "getting started dismissed": {
+    onList: true,
+    press: ["[data-slot=dismiss-getting-started]"],
+  },
+  "the list's acknowledge": {
+    onList: true,
+    press: ["[data-slot=monitor-menu]", "[data-action=acknowledge]"],
+  },
+  "the list's delete": {
+    onList: true,
+    press: [
+      "[data-slot=monitor-select-all]",
+      bulk("delete"),
+      "[data-slot=monitor-delete-confirm]",
+    ],
+  },
+  "the list's pause": {
+    onList: true,
+    press: [
+      "[data-slot=monitor-select-all]",
+      bulk("pause"),
+      "[data-pause='0']",
+    ],
+  },
+  "the list's resume": {
+    onList: true,
+    press: ["[data-slot=monitor-select-all]", bulk("resume")],
+  },
+  "the monitor's acknowledge": {
+    onList: false,
+    press: ["[data-slot=acknowledge-outage]"],
+  },
+  "the monitor's check": { onList: false, press: ["[data-slot=check-now]"] },
+  "the monitor's pause": {
+    onList: false,
+    press: ["[data-slot=pause-monitor]", "[data-pause='0']"],
+  },
+} as const;
+
+/** Opens the monitor's page and waits for it to be down. */
+async function goneDown(page: Page, install: Install): Promise<void> {
+  await page.goto(`${install.origin}/admin/monitors`);
+  await page.click("[data-monitor] a");
+  await page.click("[data-slot=check-now]");
+  await expect(page.locator("[data-slot=problem]")).toBeVisible();
+  await expect(page.locator("[data-slot=check-now]")).toBeEnabled();
+}
+
+test("an outage someone else acknowledged, acknowledged from a list left open: nothing is blamed", async ({
+  page,
+}) => {
+  await halfFilled(
+    page,
+    "channel",
+    async (install) => {
+      await goneDown(page, install);
+      await page.goto(`${install.origin}/admin/monitors`);
+      await page.click("[data-slot=monitor-menu]");
+      await inDatabase(install, "UPDATE outages SET acknowledged_at = 1");
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.request().method() === "POST"
+        ),
+        page.click("[data-action=acknowledge]"),
+      ]);
+      expect(await answer.text()).toContain("acknowledged");
+      // Read again, the list offers it no more.
+      await page.click("[data-slot=monitor-menu]");
+      await expect(page.locator("[role=menuitem]").first()).toBeVisible();
+      await expect(page.locator("[data-action=acknowledge]")).toHaveCount(0);
+      await expect(page.locator("main [role=alert]")).toHaveCount(0);
+    },
+    shop
+  );
+});
+
+for (const [name, { onList, press }] of Object.entries(commands)) {
+  test(`${name}, when the server fails: it could not be done, and nothing is blamed`, async ({
+    page,
+  }) => {
+    await halfFilled(
+      page,
+      "channel",
+      async (install) => {
+        await goneDown(page, install);
+        if (onList) {
+          await page.goto(`${install.origin}/admin/monitors`);
+        }
+        await failing(page);
+        for (const each of press) {
+          // biome-ignore lint/performance/noAwaitInLoops: one press after another
+          await page.click(each);
+        }
+        await causeless(page, "[role=alert]", "app_action_failed");
+      },
+      shop
     );
   });
 }

@@ -23,7 +23,11 @@ import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
-import { RefusalWords, SaveFooter } from "@/admin/shell/save-footer.tsx";
+import {
+  RefusalWords,
+  SaveFooter,
+  wordsOf,
+} from "@/admin/shell/save-footer.tsx";
 import { formatUnit } from "@/shared/i18n/format.ts";
 import { isLocale, locales } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -71,7 +75,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import { refusedBy, Stopped, stopOr } from "@/shared/ui/held-page.ts";
+import { refusedBy, Stopped } from "@/shared/ui/held-page.ts";
 import {
   ExternalLinkIcon,
   GlobeIcon,
@@ -300,7 +304,7 @@ export function PageEditor({
       }
       if (!result?.ok) {
         const reason = result?.ok === false ? result.reason : "unavailable";
-        if (!(reason instanceof Stopped)) {
+        if (!(reason instanceof Stopped || reason === "failed")) {
           const field = refusedFields[reason];
           if (field) {
             refuse({ [field]: pageRefusalWords[reason] });
@@ -1305,7 +1309,13 @@ function DeletePage({
       onRemoved();
       return;
     }
-    setRefused(stopOr(result?.reason, "page_unavailable"));
+    setRefused(
+      wordsOf(
+        pageRefusalWords,
+        result?.reason ?? "unavailable",
+        "app_action_failed"
+      )
+    );
   }, [onRemoved, remove]);
   return (
     <div className="flex flex-col gap-2">

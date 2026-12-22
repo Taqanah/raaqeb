@@ -24,9 +24,9 @@ export const stopOr = <const Other>(
   other: Other
 ): Stopped | Other => (thrown instanceof Stopped ? thrown : other);
 
-/** The refusal a form reads in place of an answer when its call threw. */
+/** The refusal a form reads in place of an answer when its call threw. Never "unavailable": only the server's own answer says that its database is away. */
 export const refusedBy = (thrown: unknown) =>
-  ({ ok: false, reason: stopOr(thrown, "unavailable") }) as const;
+  ({ ok: false, reason: stopOr(thrown, "failed") }) as const;
 
 export type Refused = ReturnType<typeof refusedBy>;
 
