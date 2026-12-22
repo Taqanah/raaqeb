@@ -2447,6 +2447,82 @@ describe("the raaqeb command", () => {
     }
   });
 
+  test("a Host header that names no host: refused with a 400, and logged at most once a minute", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    const dir = await serverBuild({
+      "server/handler.js":
+        "export default { fetch: () => new Response('handled') };",
+    });
+    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir);
+    if (typeof result === "number") {
+      throw new Error("expected a server");
+    }
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    const consoled = spyOn(console, "error").mockImplementation(
+      () => undefined
+    );
+    const read = performance.now.bind(performance);
+    let ahead = 0;
+    const clock = spyOn(performance, "now").mockImplementation(
+      () => read() + ahead
+    );
+    try {
+      const send = (head: string) =>
+        new Promise<string>((resolve) => {
+          let text = "";
+          Bun.connect({
+            hostname: "127.0.0.1",
+            port: result.server.port ?? 0,
+            socket: {
+              close: () => resolve(text.split("\r\n")[0] ?? ""),
+              data: (_, chunk) => {
+                text += chunk.toString();
+              },
+              open: (socket) => {
+                socket.write(
+                  `GET /sign-in ${head}\r\nconnection: close\r\n\r\n`
+                );
+              },
+            },
+          });
+        });
+      const answer = (host: string) => send(`HTTP/1.1\r\nhost: ${host}`);
+      for (const host of ["raaqeb.test", "raaqeb.test:8080", "[::1]:3000"]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one host after another
+        expect([host, await answer(host)]).toEqual([host, "HTTP/1.1 200 OK"]);
+      }
+      for (const host of ["[::1", "a%00b", "", "a b", "a:99999"]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one host after another
+        expect([host, await answer(host)]).toEqual([
+          host,
+          "HTTP/1.1 400 Bad Request",
+        ]);
+      }
+      const logged = () => stderr.mock.calls.splice(0).map(([line]) => line);
+      expect(logged()).toEqual([
+        'raaqeb: a request from 127.0.0.1 was refused: its Host header "[::1" names no host\n',
+      ]);
+      ahead += 60_000;
+      expect(await send("HTTP/1.0")).toBe("HTTP/1.1 400 Bad Request");
+      expect(logged()).toEqual([
+        "raaqeb: a request from 127.0.0.1 was refused: it has no Host header\n",
+      ]);
+      ahead += 60_000;
+      await answer(`["${"x".repeat(5000)}`);
+      expect(logged()).toEqual([
+        `raaqeb: a request from 127.0.0.1 was refused: its Host header "[\\"${"x".repeat(98)}" names no host\n`,
+      ]);
+      expect(consoled.mock.calls).toEqual([]);
+    } finally {
+      clock.mockRestore();
+      stderr.mockRestore();
+      consoled.mockRestore();
+      await result.stop();
+    }
+  });
+
   test("every spelling of an action counts against that action's rule, and a spelling the entry cannot name against the strictest: five sign-ups a client at the subscribe function however its address is written, three where it cannot be named, and the reset email's and sign-in's rows likewise", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({

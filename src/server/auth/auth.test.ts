@@ -206,6 +206,61 @@ describe("the operator account", () => {
 });
 
 describe("sign-in", () => {
+  test("an empty password gets a wrong one's answer, log line and audit entry, account or none", async () => {
+    const lines: string[] = [];
+    const events: unknown[] = [];
+    const auth = await authWithOperator({
+      audit: (event) => {
+        events.push(event);
+        return Promise.resolve();
+      },
+      log: (line) => lines.push(line),
+    });
+    const asked = async (typed: string, tried: string) => {
+      const answer = await call(auth, "/sign-in/email", {
+        address: "203.0.113.9",
+        body: { email: typed, password: tried },
+      });
+      return {
+        body: await answer.text(),
+        event: events.pop(),
+        line: lines.pop(),
+        status: answer.status,
+      };
+    };
+    for (const typed of [email, "nobody@example.com"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one sign-in after another, each with its own line
+      const wrong = await asked(typed, "a wrong password");
+      expect(wrong.status).toBe(401);
+      expect(wrong.event).toBeDefined();
+      expect(await asked(typed, "")).toEqual(wrong);
+    }
+    expect([lines, events]).toEqual([[], []]);
+  });
+
+  test.each([
+    "a\u0000b",
+    "\ud800",
+    "a".repeat(5000),
+    " ",
+    null,
+    7,
+    undefined,
+    {},
+  ])(
+    "no password a stranger can send (%j) is a server error",
+    async (tried) => {
+      const auth = await authWithOperator();
+      for (const typed of [email, "nobody@example.com", "a\u0000@b.example"]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one sign-in after another
+        const answer = await call(auth, "/sign-in/email", {
+          body: { email: typed, password: tried },
+        });
+        expect(answer.status).toBeWithin(400, 500);
+      }
+    }
+  );
+
   test("answers the same 401 for a wrong password and for an unknown email", async () => {
     const auth = await authWithOperator();
     const wrong = await signIn(auth, {
@@ -897,6 +952,27 @@ describe("the accounts' roles", () => {
       { email, role: "owner" },
       { email: "later@example.com", role: "viewer" },
     ]);
+  });
+});
+
+describe("an empty password", () => {
+  test("an account, a deactivated one or none: a wrong password's answer to the byte", async () => {
+    const auth = await authWithOperator();
+    const location = open?.location ?? { backend: "sqlite", file: "" };
+    const answer = async (to: string, typed: string) => {
+      const response = await signIn(auth, {
+        body: { email: to, password: typed },
+      });
+      return [response.status, [...response.headers], await response.text()];
+    };
+    const wrong = await answer("nobody@example.com", "not the password");
+    expect(wrong[0]).toBe(401);
+    expect(await answer("nobody@example.com", "")).toEqual(wrong);
+    expect(await answer(email, "")).toEqual(wrong);
+    await runSql(location, "UPDATE auth_user SET deactivated_at = 1");
+    expect(await answer(email, "")).toEqual(wrong);
+    await runSql(location, "UPDATE auth_user SET two_factor_enabled = 1");
+    expect(await answer(email, "")).toEqual(wrong);
   });
 });
 

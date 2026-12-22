@@ -1,11 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { CustomFetch } from "@tanstack/react-start";
 import {
+  answerTo,
   buildHeader,
   refusedPayload,
   reloadingFetch,
   reloadOnce,
   shortened,
+  unnamedFunction,
 } from "./start.ts";
 
 /** sessionStorage's two calls over a Map, which outlives a reload as the tab's own does. */
@@ -536,5 +538,45 @@ describe("a server function call's payload", () => {
     // Start reads a body of both types as the form.
     const both = `application/json, ${fields}`;
     expect(await refusedPayload(post(`"${"a&".repeat(100)}"`, both))).toBe(400);
+  });
+});
+
+describe("an address that names no server function", () => {
+  test("no name, or one every object has: 404, and a real id goes on to Start", () => {
+    for (const path of [
+      ...["/_serverFn/", "/_serverFn//x--y", "/%5FserverFn/"],
+      ...["/_serverFn/x", "/_serverFn/constructor", "/_serverFn/__proto__"],
+    ]) {
+      expect([path, unnamedFunction(path)?.status]).toEqual([path, 404]);
+    }
+    for (const path of [
+      ...["/_serverFn/routes.-subscriptions--subscribeFn/x", "/sign-in"],
+      ...["/_serverFn", "/_serverFn/%"],
+    ]) {
+      expect([path, unnamedFunction(path)?.status]).toEqual([path, undefined]);
+    }
+  });
+
+  test("an id this build has not, or keeps from the client: 404, kept by no cache", async () => {
+    for (const message of [
+      "Server function info not found for routes.gone--readFn",
+      "Server function not accessible from client: routes.x--readFn",
+    ]) {
+      const answer = answerTo(message);
+      expect(answer.status).toBe(404);
+      expect(answer.headers.get("cache-control")).toBe("no-store");
+      // biome-ignore lint/performance/noAwaitInLoops: one answer after another
+      expect(await answer.text()).toBe("Not Found");
+    }
+  });
+
+  test("any other error that escapes: a 500 that says nothing of it", async () => {
+    const answer = answerTo("/srv/raaqeb/secret.ts failed");
+    expect(answer.status).toBe(500);
+    expect(await answer.json()).toEqual({
+      message: "HTTPError",
+      status: 500,
+      unhandled: true,
+    });
   });
 });

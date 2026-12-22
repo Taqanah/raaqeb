@@ -18,11 +18,11 @@ async function stderrOf(
   return lines;
 }
 
-test("a server function call no handler knows writes one line to standard error, with no absolute path, and answers 500", async () => {
+test("a server function this build has not: a 404 and one line in the log, with no path of the install", async () => {
   const lines = await stderrOf(async (origin) => {
     // The query never reaches the line, so a token in it stays out of the log.
     const response = await fetch(
-      `${origin}/_serverFn/not-a-registered-id?token=secret`,
+      `${origin}/_serverFn/routes.gone--readFn?token=secret`,
       {
         body: "{}",
         headers: {
@@ -33,17 +33,27 @@ test("a server function call no handler knows writes one line to standard error,
         method: "POST",
       }
     );
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({
-      message: "HTTPError",
-      status: 500,
-      unhandled: true,
-    });
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Not Found");
   });
   expect(lines).toEqual([
-    "raaqeb: the request POST /_serverFn/not-a-registered-id failed: Server function info not found for not-a-registered-id",
+    "raaqeb: the request POST /_serverFn/routes.gone--readFn failed: Server function info not found for routes.gone--readFn",
   ]);
   expect(lines.join("\n")).not.toContain(process.cwd());
+});
+
+test("a server function address with no name: a 404, and nothing in the log", async () => {
+  const lines = await stderrOf(async (origin) => {
+    const answers = await Promise.all(
+      ["", "constructor"].map((name) =>
+        fetch(`${origin}/_serverFn/${name}`, {
+          headers: { "sec-fetch-site": "same-origin" },
+        })
+      )
+    );
+    expect(answers.map(({ status }) => status)).toEqual([404, 404]);
+  });
+  expect(lines).toEqual([]);
 });
 
 test("a server function call the browser abandons by navigating away writes nothing to standard error", async ({

@@ -427,6 +427,9 @@ function methodKept(
   return old && "method" in old && old.method === "oidc" ? "oidc" : "password";
 }
 
+/** Better Auth's code for a wrong password or an address with no account. */
+const wrongPasswordCode = "INVALID_EMAIL_OR_PASSWORD";
+
 /** The code a sign-in through the provider is refused with when its identity was removed meanwhile. */
 const identityRemovedCode = "IDENTITY_REMOVED";
 
@@ -479,6 +482,39 @@ function signInLog(
           }),
           matcher: (ctx) =>
             ctx.path === "/sign-in/social" && Boolean(ctx.body?.idToken),
+        },
+        {
+          // Better Auth hashes the password typed for an address with no account, and hashing an empty one throws: a 500 there and a 401 elsewhere told who has an account. No after hook runs once this refuses, so it writes what a wrong password leaves.
+          handler: createAuthMiddleware(async (ctx) => {
+            const address =
+              ctx.request?.headers.get(clientAddressHeader) ?? undefined;
+            // Better Auth's own order, so the body is a wrong password's to the byte.
+            const wrong = new APIError("UNAUTHORIZED", {
+              message: "Invalid email or password",
+              code: wrongPasswordCode,
+            });
+            log(
+              `${logEventOf(ctx.path, false, wrong, false)} from ${address ?? "an unknown address"}`
+            );
+            const typed: unknown = ctx.body?.email;
+            await audit?.({
+              action: "sign_in.refuse",
+              actor: undefined,
+              address,
+              input: {
+                ...(typeof typed === "string" && {
+                  email: typed.toLowerCase(),
+                }),
+                method: methodOf(ctx.path),
+                reason: wrongPasswordCode,
+              },
+            });
+            throw wrong;
+          }),
+          matcher: (ctx) =>
+            ctx.request !== undefined &&
+            ctx.path === "/sign-in/email" &&
+            ctx.body?.password === "",
         },
       ],
       after: [
@@ -1003,7 +1039,7 @@ export function createAuth(input: CreateAuthInput) {
           ) {
             await countWrongPassword(ctx);
           }
-          if (returned.body?.code === "INVALID_EMAIL_OR_PASSWORD") {
+          if (returned.body?.code === wrongPasswordCode) {
             await countKnownWrong(ctx);
           }
           return;

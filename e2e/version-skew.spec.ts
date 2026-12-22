@@ -75,17 +75,17 @@ test("a server function answer that failed on another build reloads the page onc
   await expect(page.locator("[data-verdict=unreachable]")).toHaveCount(1);
 });
 
-test("the 500 for a server function id the build lacks names the build, and a page's answer names none", async ({
+test("a server function id the build lacks: the 404 names the build, and a page's answer names none", async ({
   page,
   request,
 }) => {
   const document = await page.goto("/onboarding/database");
   expect(document?.headers()["x-raaqeb-build"]).toBeUndefined();
-  const missing = await request.post("/_serverFn/not-a-registered-id", {
+  const missing = await request.post("/_serverFn/routes.gone--readFn", {
     data: {},
     headers: { "sec-fetch-site": "same-origin", "x-tsr-serverfn": "true" },
   });
-  expect(missing.status()).toBe(500);
+  expect(missing.status()).toBe(404);
   expect(missing.headers()["x-raaqeb-build"]).toBeTruthy();
 });
 

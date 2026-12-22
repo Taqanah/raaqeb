@@ -873,6 +873,36 @@ function placeFor(
   return { place, read };
 }
 
+/** A request refused for its Host header is logged at most this often. */
+const refusedLogPeriodMs = 60_000;
+
+/** The entry's fetch behind the refusal of a Host header that names no host: it makes an address nothing can read. The line in the log cuts the header to 100 characters. */
+function namingAHost(
+  answer: (request: Request) => Promise<Response>
+): (request: Request, server: Bun.Server<undefined>) => Promise<Response> {
+  let refusedLoggedAt: number | undefined;
+  return async (request, server) => {
+    if (URL.canParse(request.url)) {
+      return await answer(request);
+    }
+    const now = performance.now();
+    if (
+      refusedLoggedAt === undefined ||
+      now - refusedLoggedAt >= refusedLogPeriodMs
+    ) {
+      refusedLoggedAt = now;
+      const peer = server.requestIP(request)?.address ?? "an unknown address";
+      const host = request.headers.get("host");
+      const why =
+        host === null
+          ? "it has no Host header"
+          : `its Host header ${JSON.stringify(host.slice(0, 100))} names no host`;
+      logError(`a request from ${peer} was refused: ${why}`);
+    }
+    return plainAnswer("Bad Request", 400, { connection: "close" });
+  };
+}
+
 /** A plain refusal no cache keeps. */
 function plainAnswer(
   text: string,
@@ -1036,7 +1066,7 @@ export function serve(
   const requestLog = heldRequestLog();
   const server: Bun.Server<undefined> = Bun.serve({
     development: false,
-    fetch: async (request) => {
+    fetch: namingAHost(async (request) => {
       const started = performance.now();
       const storage = holder.current;
       // A GET or HEAD reads the change counter once, for the memo, the trusted proxies and the request log switch; any other request keeps what the last one read.
@@ -1183,7 +1213,7 @@ export function serve(
         memoised !== undefined && !privateAnswer(memoised),
         memo.publicAddress()
       );
-    },
+    }),
     hostname: settings.host,
     idleTimeout: idleTimeoutSeconds,
     // HTTP/2 to a client that opens with its preface, as a proxy with an HTTP/2 backend does (Fly's h2_backend); HTTP/1.1 to any other.

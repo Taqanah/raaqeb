@@ -1,10 +1,6 @@
 /**
- * TanStack Start's server entry: the fetch handler that Vite bundles into
- * dist/server/handler.js. Named handler.ts because Start's default entry name is
- * src/server.ts, which is the Bun.serve entry in this layout (ADR-0007);
- * vite.config.ts points Start here. Request-level middleware lives in
- * src/start.ts, not in this file; the one thing this file adds is the 405
- * for a server route's undeclared method (src/server/pages/methods.ts).
+ * TanStack Start's server entry, bundled into dist/server/handler.js. Named handler.ts because
+ * Start's default entry name, src/server.ts, is the Bun.serve entry here (ADR-0007).
  */
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { getRouter } from "./router.tsx";
@@ -21,6 +17,7 @@ import type {
 } from "./server/scheduler/scheduler.ts";
 import type { DatabaseOpener, Storage } from "./server/storage/storage.ts";
 import type { PublicView } from "./shared/schemas/overview.ts";
+import { unnamedFunction } from "./start.ts";
 
 /**
  * The request context the Bun.serve entry hands to every request through
@@ -81,7 +78,9 @@ export default createServerEntry({
   fetch: (request, options) => {
     matching ??= getRouter();
     return (
-      methodNotAllowed(matching, request) ?? handler.fetch(request, options)
+      unnamedFunction(new URL(request.url).pathname) ??
+      methodNotAllowed(matching, request) ??
+      handler.fetch(request, options)
     );
   },
 });

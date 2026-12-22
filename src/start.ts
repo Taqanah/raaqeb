@@ -20,9 +20,43 @@ const csrf = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
 });
 
+const unknownFunction =
+  /^Server function (?:info not found for |not accessible from client: )/;
+
+/** A 404 no cache keeps: a build after this one may have the function. */
+const notFound = () =>
+  new Response("Not Found", {
+    headers: { "cache-control": "no-store" },
+    status: 404,
+  });
+
+/** The answer for an error that escaped Start's handler: 404 for a function this build has not, else the 500 Start answers. */
+export function answerTo(message: string): Response {
+  return unknownFunction.test(message)
+    ? notFound()
+    : Response.json(
+        { message: "HTTPError", status: 500, unhandled: true },
+        { status: 500 }
+      );
+}
+
+/** The 404 for a server function's address with no function's name in it: every id holds `--` (scripts/server-function-id.ts). Start fails on an empty name before any middleware, and finds an id by plain property, so `constructor` would pass for one. */
+export function unnamedFunction(pathname: string): Response | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // Start refuses an address it cannot decode.
+    return;
+  }
+  const [, base, name] = decoded.split("/");
+  return base === "_serverFn" && name !== undefined && !name.includes("--")
+    ? notFound()
+    : undefined;
+}
+
 // Start writes an error that escapes the handler as a multi-line stack with the
-// install's paths; caught here, it is one line and the same
-// 500 body Start answers. First, so it covers the CSRF check too.
+// install's paths; caught here, it is one line and a plain answer. First, so it covers the CSRF check too.
 const escaped = createMiddleware().server(async ({ next, request }) => {
   try {
     return await next();
@@ -35,10 +69,7 @@ const escaped = createMiddleware().server(async ({ next, request }) => {
     logError(
       `the request ${request.method} ${loggedPath(request.url)} failed: ${message}`
     );
-    return Response.json(
-      { message: "HTTPError", status: 500, unhandled: true },
-      { status: 500 }
-    );
+    return answerTo(message);
   }
 });
 
@@ -239,7 +270,7 @@ export function reloadingFetch(
   };
 }
 
-// First, so the 500 escaped answers for a function id this build lacks names the build too.
+// First, so the 404 for a function id this build lacks names the build too.
 const stamped = createMiddleware().server(async ({ handlerType, next }) => {
   const result = await next();
   if (handlerType === "serverFn" && build !== undefined) {

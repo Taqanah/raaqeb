@@ -88,14 +88,15 @@ test("a server function call forged from another site is refused before the hand
 // Bun.serve sends its empty fallback for a Response that is not its own, so a throw that escapes
 // Start's handler must come back as a real one. A same-origin call to an unknown server function is
 // such a throw.
-test("an error that escapes Start's handler answers 500, not Bun's empty fallback", async ({
+test("an error that escapes Start's handler: an answer of its own, not Bun's empty fallback", async ({
   request,
 }) => {
-  const response = await request.post("/_serverFn/not-a-registered-id", {
+  const response = await request.post("/_serverFn/routes.gone--readFn", {
     data: {},
     headers: { "sec-fetch-site": "same-origin", "x-tsr-serverfn": "true" },
   });
-  expect(response.status()).toBe(500);
+  expect(response.status()).toBe(404);
+  expect(await response.text()).toBe("Not Found");
 });
 
 test("a server function payload that is JSON but no payload Start can read is one log line, with no stack and no path of the install", async ({
