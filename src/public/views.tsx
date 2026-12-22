@@ -6,6 +6,7 @@
  * view's JSON document and nothing else. The operator's text keeps the
  * language it was written in, each paragraph in its own direction; times follow the overview's rule.
  */
+import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { formatDuration, formatMonth } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -267,10 +268,16 @@ export function History({
   readonly view: PublicView;
 }): ReactNode {
   const { locale, t } = useMessages();
+  // The month the address names, as its loader asks for it: none at the current month's plain one.
+  const asked = useParams({
+    select: (params) => params.month,
+    shouldThrow: false,
+    strict: false,
+  });
   const time = useViewTime(document);
   const stale = useViewRefresh({
     confirmedAt: document.confirmedAt,
-    url: historyUrl(document.page.id, document.month),
+    url: historyUrl(document.page.id, asked),
   });
   // Earlier points back toward the start side, later on toward the end.
   const month = (step: string, slot: string, words: MessageId) => (

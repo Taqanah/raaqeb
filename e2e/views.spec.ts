@@ -469,6 +469,7 @@ test("each view and its document are a 304 from the memo on a second visit with 
   for (const path of [
     "/history",
     `/incidents/${resolved}`,
+    `/api/pages/${pageId}/history`,
     `/api/pages/${pageId}/history/${thisMonth()}`,
     `/api/pages/${pageId}/incidents/${resolved}`,
     `/api/pages/${pageId}/maintenance/${completed}`,
@@ -484,6 +485,45 @@ test("each view and its document are a 304 from the memo on a second visit with 
       .toBe(304);
   }
 });
+
+for (const [address, month] of [
+  ["the current month's plain address", ""],
+  ["a month's own address", `/${thisMonth()}`],
+] as const) {
+  test(`${address}: a refresh of the history is one request, which holds the ETag`, async ({
+    page,
+    request,
+  }) => {
+    const { pageId } = await ids(request, page);
+    const documents = `/api/pages/${pageId}/history`;
+    const asked: { held: boolean; path: string }[] = [];
+    page.on("request", async (each) => {
+      const path = new URL(each.url()).pathname;
+      if (path.startsWith(documents)) {
+        const headers = await each.allHeaders();
+        asked.push({ held: "if-none-match" in headers, path });
+      }
+    });
+    await page.clock.install();
+    await page.goto(`${englishOrigin}/history${month}`);
+    await expect(page.locator("[data-slot=history]")).toBeVisible();
+    expect(asked).toEqual([]);
+
+    const path = `${documents}${month}`;
+    await page.clock.fastForward(60_000);
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(asked).toEqual([{ held: false, path }]);
+    await page.clock.fastForward(60_000);
+    await expect.poll(() => asked.length).toBeGreaterThan(1);
+    await page.waitForTimeout(500);
+    expect(asked).toEqual([
+      { held: false, path },
+      { held: true, path },
+    ]);
+    await expect(page.locator("[data-slot=last-confirmed]")).toHaveCount(0);
+  });
+}
 
 test("a view reads its document again every 60 seconds and on focus, never while hidden, holding the ETag", async ({
   page,
