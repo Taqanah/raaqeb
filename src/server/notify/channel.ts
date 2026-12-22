@@ -1,12 +1,6 @@
 /**
- * The channel base: a channel type implements `send(config,
- * payload, transport)` and declares its fields (shared/schemas/channel.ts);
- * the base owns the transport, the timeout and the error handling, and the
- * queue owns the retries (queue.ts). A send that throws or times out, an
- * answer outside 2xx and an SMTP refusal are failed attempts with a code
- * from the reason dictionary, and a refused
- * answer's body is kept as the error; a secret never appears in what
- * is recorded. Channels are compiled in; there is no plugin loading.
+ * Every failed send ends in a code from the reason dictionary with every secret taken out of its
+ * text, a refused answer's body included.
  */
 
 import {
@@ -133,7 +127,18 @@ export interface NotificationChannel {
 
 export type SendOutcome =
   | { readonly ok: true }
-  | { readonly ok: false; readonly failure: SendFailure };
+  | {
+      readonly ok: false;
+      readonly failure: SendFailure;
+      /** The receiver will not take this message, and may take the next. */
+      readonly final?: boolean;
+    };
+
+/**
+ * Not 401, 403, 404 or 410: they are about the channel, so the next message would meet the same one,
+ * and what waits goes once the channel is repaired. GitHub answers its rate limits with 403.
+ */
+const messageRefusals: ReadonlySet<number> = new Set([400, 413, 414, 415, 422]);
 
 /** The platform a delivery runs on. */
 export interface DeliverIo {
@@ -260,7 +265,12 @@ export async function attempt(
       ...secrets,
       ...environmentProxySecrets(process.env),
     ]);
-    return { failure: failureOf(error, target, patterns), ok: false };
+    return {
+      failure: failureOf(error, target, patterns),
+      ok: false,
+      ...(error instanceof StatusError &&
+        messageRefusals.has(error.status) && { final: true }),
+    };
   }
 }
 

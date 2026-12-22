@@ -139,7 +139,8 @@ async function webhook(
   return channel.id;
 }
 
-type Answer = "ok" | "refuse" | "hold";
+/** A number is a status the receiver refuses with. */
+type Answer = "late" | "ok" | "refuse" | "hold" | number;
 
 /**
  * A fetch that answers from a script, the clock it reads, and every request
@@ -181,12 +182,17 @@ function network(script: (url: string, call: number) => Answer = () => "ok") {
       await released;
       return new Response(null, { status: 204 });
     }
+    if (answer === "late") {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }
     if (answer === "refuse") {
       throw Object.assign(new Error("Unable to connect"), {
         code: "ConnectionRefused",
       });
     }
-    return new Response(null, { status: 200 });
+    return new Response(null, {
+      status: typeof answer === "number" ? answer : 200,
+    });
   }) as typeof fetch;
   const io: DeliverIo = { fetch: fetchFake, now: () => now };
   return {
@@ -440,9 +446,9 @@ describe("the queue's drain", () => {
       timestamp: "2025-09-25T09:00:01.000Z",
       type: "monitor.recovered",
     };
-    await queue.enqueue([channel], dated, back + 1000);
     await tickAt(queue, net, back + 599_999);
     expect(net.seen).toHaveLength(1);
+    await queue.enqueue([channel], dated, back + 599_999);
     await tickAt(queue, net, back + 600_000);
     expect(
       net.seen.map(
@@ -712,6 +718,156 @@ describe("the queue's drain", () => {
   });
 });
 
+describe("a notification behind one that waits for its retry", () => {
+  const minute = 60_000;
+  /** The types of what reached the receiver or was refused, in order. */
+  const types = (net: ReturnType<typeof network>) =>
+    net.seen.map(({ body }) => JSON.parse(body).type);
+
+  test("a refused message: it fails at once and the next goes, while a refused channel waits", async () => {
+    const refused = [400, 413, 414, 415, 422];
+    const waiting = [301, 401, 403, 404, 408, 410, 429, 500, 503];
+    const store = await storage();
+    const tried = new Set<string>();
+    const net = network((url) => {
+      const first = !tried.has(url);
+      tried.add(url);
+      return first ? Number(url.split("/").at(-1)) : "ok";
+    });
+    const channels: string[] = [];
+    for (const status of [...refused, ...waiting]) {
+      channels.push(
+        // biome-ignore lint/performance/noAwaitInLoops: created in order
+        await webhook(store, "ops", `https://hooks.example.test/${status}`)
+      );
+    }
+    const queue = queueOver(store, net.io);
+    await queue.enqueue(channels, recovered, t0);
+    await queue.enqueue(channels, down, t0 + 1);
+    await tickAt(queue, net, t0 + 1);
+    const left = await Promise.all(
+      channels.map(async (channel) => {
+        const [second, first] = await store.notifications.recent(channel, 2);
+        return `${first?.status} ${first?.attempts}, ${second?.status}`;
+      })
+    );
+    expect(left).toEqual([
+      ...refused.map(() => "failed 1, sent"),
+      ...waiting.map(() => "pending 1, pending"),
+    ]);
+  });
+
+  test("one queued behind: the channel is tried every 30 seconds, no attempt is spent, order is kept", async () => {
+    const store = await storage();
+    const answer: { value: Answer } = { value: "refuse" };
+    const net = network(() => answer.value);
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    await queue.enqueue([channel], down, t0);
+    await tickAt(queue, net, t0);
+    await queue.enqueue([channel], recovered, t0 + 10_000);
+    await tickAt(queue, net, t0 + 10_000);
+    await tickAt(queue, net, t0 + 29_999);
+    expect(net.seen).toHaveLength(1);
+    // Its own second attempt, at its time.
+    await tickAt(queue, net, t0 + 30_000);
+    expect(net.seen).toHaveLength(2);
+    await tickAt(queue, net, t0 + 59_999);
+    expect(net.seen).toHaveLength(2);
+    for (let at = minute; at < 150_000; at += 30_000) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await tickAt(queue, net, t0 + at);
+    }
+    expect(net.seen).toHaveLength(5);
+    const [, waiting] = await store.notifications.recent(channel, 2);
+    expect(waiting).toMatchObject({
+      attempts: 2,
+      nextAttemptAt: t0 + 150_000,
+      status: "pending",
+    });
+    answer.value = "ok";
+    await tickAt(queue, net, t0 + 150_000);
+    expect(types(net).slice(-2)).toEqual(["monitor.down", "monitor.recovered"]);
+    expect(await store.notifications.nextDueAt()).toBeUndefined();
+  });
+
+  test("five channels that answer again: every one gets what waits within 30 seconds", async () => {
+    const store = await storage();
+    const answer: { value: Answer } = { value: "refuse" };
+    const net = network(() => answer.value);
+    const channels: string[] = [];
+    for (let index = 0; index <= deliveriesInFlight; index += 1) {
+      const url = `https://hooks.example.test/${index}`;
+      // biome-ignore lint/performance/noAwaitInLoops: created in order
+      channels.push(await webhook(store, `ops ${index}`, url));
+    }
+    const queue = queueOver(store, net.io);
+    await queue.enqueue(channels, down, t0);
+    await queue.enqueue(channels, recovered, t0 + 1);
+    for (const at of [1, 30_001, 60_001]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await tickAt(queue, net, t0 + at);
+    }
+    answer.value = "ok";
+    await tickAt(queue, net, t0 + 90_001);
+    expect(await store.notifications.nextDueAt()).toBeUndefined();
+  });
+
+  test("one queued behind after a restart: the channel is tried at once, however far its retry is", async () => {
+    const store = await storage();
+    const net = network((_url, call) => (call <= 3 ? "refuse" : "ok"));
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const before = queueOver(store, net.io);
+    await before.enqueue([channel], down, t0);
+    for (const at of [0, 30_000, 150_000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await tickAt(before, net, t0 + at);
+    }
+    const after = queueOver(store, net.io);
+    await tickAt(after, net, t0 + 4 * minute);
+    expect(net.seen).toHaveLength(3);
+    await after.enqueue([channel], recovered, t0 + 4 * minute + 1);
+    await tickAt(after, net, t0 + 4 * minute + 1);
+    expect(types(net).slice(-2)).toEqual(["monitor.down", "monitor.recovered"]);
+  });
+
+  test("a read that fails as the channel is to be tried is made again a minute later", async () => {
+    const store = await storage();
+    const net = network((_url, call) => (call <= 2 ? "refuse" : "ok"));
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const reads: { fail: boolean } = { fail: false };
+    const queue = queueOver(
+      {
+        ...store,
+        notifications: {
+          ...store.notifications,
+          due: (...args) =>
+            reads.fail
+              ? Promise.reject(new Error("the database did not answer"))
+              : store.notifications.due(...args),
+        },
+      },
+      net.io
+    );
+    await queue.enqueue([channel], down, t0);
+    await tickAt(queue, net, t0);
+    await tickAt(queue, net, t0 + 30_000);
+    reads.fail = true;
+    const logged = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await queue.enqueue([channel], recovered, t0 + minute);
+      await tickAt(queue, net, t0 + minute);
+    } finally {
+      logged.mockRestore();
+    }
+    reads.fail = false;
+    await tickAt(queue, net, t0 + 2 * minute);
+    expect(types(net).slice(-2)).toEqual(["monitor.down", "monitor.recovered"]);
+  });
+});
+
 describe("a down notification whose attempts are spent", () => {
   const fourAttempts = [0, 30_000, 150_000, 750_000];
   const hour = 3_600_000;
@@ -754,14 +910,41 @@ describe("a down notification whose attempts are spent", () => {
     const between = t0 + 750_000 + hour + 750_000 + 1000;
     await queue.enqueue([channel], recovered, between);
     await tickAt(queue, net, between);
-    expect(JSON.parse(net.seen.at(-1)?.body ?? "")).toMatchObject({
-      type: "monitor.recovered",
-    });
-    await tickAt(queue, net, t0 + 2 * (750_000 + hour));
-    expect(JSON.parse(net.seen.at(-1)?.body ?? "")).toMatchObject({
-      type: "monitor.down",
-    });
+    // The channel answers again, so the one that waits goes too, after what was queued before its turn.
+    expect(net.seen.slice(-2).map(({ body }) => JSON.parse(body).type)).toEqual(
+      ["monitor.recovered", "monitor.down"]
+    );
     expect(await store.notifications.nextDueAt()).toBeUndefined();
+  });
+
+  test("a receiver that answers too late, two downs waiting: ever fewer tries, then one an hour of each", async () => {
+    const store = await storage();
+    const net = network(() => "late");
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    const other = {
+      ...down,
+      data: { ...down.data, monitor: { ...down.data.monitor, name: "second" } },
+    };
+    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], other, t0);
+    /** The seconds each down was tried at. */
+    const tried = new Map<string, number[]>();
+    for (let after = 0; after <= 5 * 3_600_000; after += 10_000) {
+      const before = net.seen.length;
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await tickAt(queue, net, t0 + after);
+      for (const { body } of net.seen.slice(before)) {
+        const { name } = JSON.parse(body).data.monitor;
+        tried.set(name, [...(tried.get(name) ?? []), after / 1000]);
+      }
+    }
+    expect(tried.get(down.data.monitor.name)).toEqual([
+      0, 30, 90, 150, 390, 750, 4350, 7950, 11_550, 15_150,
+    ]);
+    expect(tried.get("second")).toEqual([
+      750, 780, 900, 1500, 5100, 8700, 12_300, 15_900,
+    ]);
   });
 
   test("a lost down and a certificate warning taken since: the down still goes an hour later", async () => {

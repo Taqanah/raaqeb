@@ -97,7 +97,7 @@ export const editChannelFn = createServerFn({ method: "POST" })
       context.boot.installKey,
       data.id,
       data.input,
-      { renewGenerated: data.renewGenerated }
+      { renewGenerated: data.renewGenerated, scheduler: context.scheduler }
     );
   });
 
@@ -127,6 +127,7 @@ export const sendTestFn = createServerFn({ method: "POST" })
       context.storage,
       context.boot.installKey,
       { fetch, now: Date.now },
-      data.id
+      data.id,
+      context.scheduler
     );
   });

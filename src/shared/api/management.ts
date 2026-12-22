@@ -873,7 +873,7 @@ export const managementOperations = {
     answer: channelRecordSchema,
     body: channelInputSchema,
     description:
-      "Replaces every field of the channel with the body's, in `values`, or in `config` as the read answers them. A secret field the body leaves out keeps its stored value while the address it goes to keeps its protocol, host and port, and an empty text clears one the type does not require.",
+      "Replaces every field of the channel with the body's, in `values`, or in `config` as the read answers them. A secret field the body leaves out keeps its stored value while the address it goes to keeps its protocol, host and port, and an empty text clears one the type does not require. Notifications that wait for the channel are sent at once.",
     method: "put",
     path: "/api/v1/channels/{channelId}",
     permission: "channels",
@@ -896,7 +896,7 @@ export const managementOperations = {
     agent: "person",
     answer: notificationRecordSchema,
     description:
-      "Sends the channel a test message once, as the admin's send test does, and answers how it went. It waits for the send.",
+      "Sends the channel a test message once, as the admin's send test does, and answers how it went. It waits for the send. When it goes through, the notifications that wait for the channel are sent at once.",
     method: "post",
     path: "/api/v1/channels/{channelId}/test",
     permission: "channels",

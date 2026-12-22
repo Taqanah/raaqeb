@@ -11,6 +11,7 @@ import {
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import { error as logError } from "@/server/log.ts";
 import { mergeHeaders } from "@/server/monitors/credentials.ts";
+import type { ChannelRequests } from "@/server/scheduler/scheduler.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import { readInstallLanguage } from "@/server/settings/language.ts";
 import { ChannelShapeError } from "@/server/storage/channels.ts";
@@ -299,9 +300,11 @@ export async function createChannel(
 export interface ChannelEditOptions {
   /** Every generated field gets a new value. */
   readonly renewGenerated?: boolean;
+  /** Told of the edit; with none running, the next to start sends what waits when it is due. */
+  readonly scheduler?: ChannelRequests | undefined;
 }
 
-/** Replaces the channel's fields; a secret left out keeps the stored one. The type cannot change: that is a new channel. */
+/** Replaces the channel's fields; a secret left out keeps the stored one. The type cannot change: that is a new channel. What waits for the channel goes at once, in case the edit repaired it. */
 export async function editChannel(
   storage: ChannelStorage,
   key: InstallKey,
@@ -336,7 +339,11 @@ export async function editChannel(
       fieldsOf(input, config),
       await sealSecrets(key, secrets)
     );
-    return channel ? { channel, ok: true } : notFound;
+    if (!channel) {
+      return notFound;
+    }
+    options.scheduler?.retryChannel(id);
+    return { channel, ok: true };
   } catch {
     return unavailable;
   }
@@ -354,12 +361,13 @@ export async function deleteChannel(
   }
 }
 
-/** "Send test": one `channel.test` attempt through the channel's delivery path, recorded as a finished test notification. */
+/** "Send test": one `channel.test` attempt through the channel's delivery path, recorded as a finished test notification. One that went through sends what waits for the channel. */
 export async function sendTest(
   storage: ChannelStorage,
   key: InstallKey,
   io: DeliverIo,
-  id: string
+  id: string,
+  scheduler?: ChannelRequests
 ): Promise<ChannelTestResult> {
   try {
     const found = await storage.channels.findSealed(id);
@@ -405,6 +413,9 @@ export async function sendTest(
         : { at, attempts: 1, failure: outcome.failure, status: "failed" },
     });
     await storage.notifications.prune(channel.id, sendsKept);
+    if (outcome.ok) {
+      scheduler?.retryChannel(id);
+    }
     const tested = values && channelDeclarations[channel.type].summary(values);
     return { ok: true, send, tested };
   } catch {

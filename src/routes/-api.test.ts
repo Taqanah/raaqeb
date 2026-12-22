@@ -4524,3 +4524,91 @@ for (const [name, operation] of operations) {
     }
   });
 }
+
+describe("what a channel that does not answer holds", () => {
+  /** A monitor that is down, and its channel to a receiver that answers 404 until it is told to answer; resolves once one attempt was refused. */
+  async function heldNotification(path: string) {
+    const got: string[] = [];
+    const refused = Promise.withResolvers<void>();
+    const delivered = Promise.withResolvers<void>();
+    const answers = new Set(["/repaired"]);
+    const receiver = Bun.serve({
+      fetch: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/down") {
+          return new Response("", { status: 500 });
+        }
+        const { type } = z
+          .object({ type: z.string() })
+          .parse(await request.json());
+        if (!answers.has(pathname)) {
+          refused.resolve();
+          return new Response("", { status: 404 });
+        }
+        got.push(type);
+        if (type === "monitor.down") {
+          delivered.resolve();
+        }
+        return new Response("");
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    const at = `http://127.0.0.1:${receiver.port}`;
+    const hook = (url: string) => ({
+      appliesToNew: false,
+      name: "Held",
+      type: "webhook",
+      values: { url },
+    });
+    const channelId = await made("createChannel", hook(`${at}${path}`));
+    const monitorId = await made("createMonitor", {
+      ...monitor(),
+      channels: [channelId],
+      config: { type: "http", url: `${at}/down` },
+      retries: 0,
+    });
+    await refused.promise;
+    return {
+      answers,
+      repaired: hook(`${at}/repaired`),
+      channelId,
+      close: async () => {
+        await ask(
+          managementOperations.deleteMonitor,
+          { params: { monitorId } },
+          "owner"
+        );
+        await receiver.stop(true);
+      },
+      delivered: delivered.promise,
+      got,
+    };
+  }
+
+  // The next try is due 30 seconds after the first, past the test's own limit.
+  test("goes at once when a save repairs the channel", async () => {
+    const held = await heldNotification("/gone");
+    await ask(
+      managementOperations.editChannel,
+      { body: held.repaired, params: { channelId: held.channelId } },
+      "owner"
+    );
+    await held.delivered;
+    expect(held.got).toEqual(["monitor.down"]);
+    await held.close();
+  }, 15_000);
+
+  test("goes at once when a test of the channel goes through", async () => {
+    const held = await heldNotification("/later");
+    held.answers.add("/later");
+    await ask(
+      managementOperations.testChannel,
+      { params: { channelId: held.channelId } },
+      "owner"
+    );
+    await held.delivered;
+    expect(held.got).toEqual(["channel.test", "monitor.down"]);
+    await held.close();
+  }, 15_000);
+});

@@ -10,6 +10,7 @@ import { methodNotAllowed } from "./server/pages/methods.ts";
 import type { PublicTarget } from "./server/pages/public.ts";
 import type { Liveness } from "./server/scheduler/health.ts";
 import type {
+  ChannelRequests,
   CheckRequests,
   HoldRequests,
   LocationRequests,
@@ -55,6 +56,7 @@ export interface RequestContext {
   readonly publicTarget: PublicTarget | undefined;
   readonly scheduler:
     | (Liveness &
+        ChannelRequests &
         CheckRequests &
         HoldRequests &
         LocationRequests &

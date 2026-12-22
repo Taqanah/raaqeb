@@ -59,6 +59,12 @@ const rowsPerInsert = 500;
 /** A notification the queue holds: for a channel or for a subscription. */
 export type QueuedNotification = Notification | SubscriberNotification;
 
+/** One to send now. */
+export type DueNotification = QueuedNotification & {
+  /** Whether another waits behind it in its channel; a subscription's never says so. */
+  readonly behind: boolean;
+};
+
 /** What an outage's change owes the monitor's channels, queued in the transaction that writes the change. */
 export interface Owed {
   readonly at: number;
@@ -111,12 +117,13 @@ export interface NotificationsRepository {
   cutSince: (keep: number, since: number) => Promise<ReadonlySet<string>>;
   /** Deletes a notification that will never be sent: its subscription no longer takes it. */
   drop: (id: string) => Promise<void>;
-  /** Up to `limit` pending notifications due at `now`, each the oldest pending one of its lane, leaving out the lanes named (channel or subscription ids); the earliest due first. */
+  /** Up to `limit` pending notifications due at `now`, each the oldest pending one of its lane, leaving out the busy lanes (channel or subscription ids); the earliest due first. An eager lane's is due whenever its retry is. */
   due: (
     now: number,
     limit: number,
-    busyLanes: readonly string[]
-  ) => Promise<QueuedNotification[]>;
+    busyLanes: readonly string[],
+    eagerLanes?: readonly string[]
+  ) => Promise<DueNotification[]>;
   /** Queues one pending notification for each channel that takes the payload's event, due at `at`; answers them in the order of the channels. */
   enqueue: (
     channelIds: readonly string[],
@@ -130,6 +137,8 @@ export interface NotificationsRepository {
     payload: SubscriberPayload,
     at: number
   ) => Promise<SubscriberNotification[]>;
+  /** Makes everything that waits in the lane due at `now`, a down notification to go again within the hour included. */
+  hurry: (laneId: string, now: number) => Promise<void>;
   /** Each subscription's newest notification that finished or has failed an attempt and waits to retry, by subscription id. */
   lastSends: (
     subscriptionIds: readonly string[]
@@ -209,6 +218,7 @@ export function notificationsRepository(
   const other = (name: string) =>
     sql`${sql.identifier("other")}.${sql.identifier(name)}`;
   const columns = sql`${notifications.id} AS id, ${notifications.channelId} AS channel_id, ${notifications.subscriptionId} AS subscription_id, ${notifications.kind} AS kind, ${notifications.payload} AS payload, ${notifications.status} AS status, ${notifications.attempts} AS attempts, ${notifications.queuedAt} AS queued_at, ${notifications.nextAttemptAt} AS next_attempt_at, ${notifications.finishedAt} AS finished_at, ${notifications.reason} AS reason, ${notifications.failure} AS failure`;
+  const lane = sql`COALESCE(${notifications.channelId}, ${notifications.subscriptionId})`;
   /** The same lane as this row: its channel or its subscription. */
   const sameLane = sql`(${other("channel_id")} = ${notifications.channelId} OR ${other("subscription_id")} = ${notifications.subscriptionId})`;
   /** A pending notification of the same lane queued before this one. */
@@ -291,22 +301,32 @@ export function notificationsRepository(
         sql`DELETE FROM ${notifications} WHERE ${notifications.id} = ${id}`
       );
     },
-    due: (now, limit, busyLanes) => {
+    due: async (now, limit, busyLanes, eagerLanes = []) => {
       if (limit <= 0) {
-        return Promise.resolve([]);
+        return [];
       }
+      const inLanes = (ids: readonly string[]) =>
+        sql`${lane} IN (${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `
+        )})`;
       const free =
-        busyLanes.length === 0
+        busyLanes.length === 0 ? sql`` : sql` AND NOT ${inLanes(busyLanes)}`;
+      // Not the one to go again within the hour, which is queued ahead of now.
+      const eager =
+        eagerLanes.length === 0
           ? sql``
-          : sql` AND COALESCE(${notifications.channelId}, ${notifications.subscriptionId}) NOT IN (${sql.join(
-              busyLanes.map((id) => sql`${id}`),
-              sql`, `
-            )})`;
+          : sql` OR (${notifications.queuedAt} <= ${now} AND ${inLanes(eagerLanes)})`;
+      const behind = sql`EXISTS (SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${sameLane} AND ${other("status")} = ${"pending"} AND ${other("queued_at")} <= ${now} AND ${other("id")} <> ${notifications.id})`;
       // A channel's due notifications go before a subscriber's, so the operator's alerts never wait behind a page's subscribers.
       // Only a lane's oldest pending notification may go: its newer ones wait behind it.
-      return read(
-        sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.status} = ${"pending"} AND ${notifications.nextAttemptAt} <= ${now}${free} AND NOT EXISTS (${olderPending}) ORDER BY CASE WHEN ${notifications.channelId} IS NULL THEN 1 ELSE 0 END, ${notifications.nextAttemptAt}, ${notifications.queuedAt}, ${notifications.id} LIMIT ${limit}`
+      const rows = await executor.rows<NotificationRow & { behind: number }>(
+        sql`SELECT ${columns}, CASE WHEN ${notifications.channelId} IS NOT NULL AND ${behind} THEN 1 ELSE 0 END AS behind FROM ${notifications} WHERE ${notifications.status} = ${"pending"} AND (${notifications.nextAttemptAt} <= ${now}${eager})${free} AND NOT EXISTS (${olderPending}) ORDER BY CASE WHEN ${notifications.channelId} IS NULL THEN 1 ELSE 0 END, ${notifications.nextAttemptAt}, ${notifications.queuedAt}, ${notifications.id} LIMIT ${limit}`
       );
+      return rows.map((row) => ({
+        ...notificationOf(row),
+        behind: row.behind === 1,
+      }));
     },
     enqueue: async (channelIds, kind, payload, at) => {
       const taken = await takenBy(channelIds, payload.type);
@@ -344,6 +364,11 @@ export function notificationsRepository(
       );
       await insertAll(queued);
       return queued;
+    },
+    hurry: async (laneId, now) => {
+      await executor.run(
+        sql`UPDATE ${notifications} SET ${column("next_attempt_at")} = ${now} WHERE ${lane} = ${laneId} AND ${notifications.status} = ${"pending"} AND ${notifications.nextAttemptAt} > ${now}`
+      );
     },
     lastTold: async (channelId, monitorId) => {
       const rows = await readChannel(

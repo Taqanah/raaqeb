@@ -1404,8 +1404,6 @@ const shapesOf = (wrong: readonly string[]) =>
     ),
   ].toSorted();
 
-const late = "rule 1: the outage of m from T to T on c was told late";
-
 /** The day breaks these rules and no other: a defect not fixed yet, whose fix empties the list. */
 function expectBroken(wrong: readonly string[], known: readonly string[]) {
   expect(shapesOf(wrong), wrong.join("\n")).toEqual([...known].toSorted());
@@ -1476,9 +1474,8 @@ const rows: Readonly<
       channels: [[{ from: hour, kind: "unreachable", to: hour + 20 * minute }]],
     },
   },
-  // The notification waiting for its retry holds the ones behind it, although the channel answers.
   "a channel cut off for four minutes before another monitor fails": {
-    known: [late],
+    known: [],
     plan: {
       ...plain,
       channels: [[{ from: hour, kind: "unreachable", to: hour + 4 * minute }]],
@@ -1528,9 +1525,8 @@ const rows: Readonly<
       ],
     },
   },
-  // A message the channel will never take is tried four times before the next one goes.
   "a message its channel refuses, ahead of another monitor's": {
-    known: [late],
+    known: [],
     plan: {
       ...plain,
       channels: [[{ from: 0, kind: "bad request", monitor: 0, to: 5 * hour }]],

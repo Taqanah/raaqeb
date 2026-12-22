@@ -689,7 +689,7 @@ export function createOperatorNotifications(
     if (live?.outage === entry.outage) {
       down.set(monitorId, { ...live, announced: true, toldAt: at });
     }
-    queue.wake(now);
+    queue.wake(monitor.channels, now);
     return true;
   }
 
@@ -834,7 +834,7 @@ export function createOperatorNotifications(
       // Queued with the outage's end.
       lookedBack.add(id);
       recovering.delete(id);
-      queue.wake(now);
+      queue.wake(monitor.channels, now);
     } else if (trouble) {
       lookedBack.add(id);
       recovering.set(id, trouble);
@@ -902,7 +902,7 @@ export function createOperatorNotifications(
       const owed = await recoveryOwed(monitor, trouble, over.at, now);
       await storage.outages.recover(id, endedAt, owed);
       recovering.delete(id);
-      queue.wake(now);
+      queue.wake(monitor.channels, now);
     } catch (error) {
       logError(
         `the recovered notification of the monitor ${id} waits: ${reasonOf(error)}`
@@ -1048,7 +1048,7 @@ export function createOperatorNotifications(
         if (event.outage) {
           const went = await take(event.outage, monitor, event.detail);
           if (event.outage.announcedAt !== undefined) {
-            queue.wake(now);
+            queue.wake(monitor.channels, now);
             return went;
           }
         }

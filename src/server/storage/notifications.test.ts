@@ -188,6 +188,23 @@ describe("the notification queue's table", () => {
     ]);
   });
 
+  test("a due notification: it says whether another waits behind it, not one to go again later", async () => {
+    const repos = await repositories();
+    const { a, b } = await twoChannels(repos);
+    await repos.notifications.enqueue([a, b], "operator", down, t0);
+    await repos.notifications.enqueue([a], "operator", down, t0);
+    await repos.notifications.enqueue([b], "operator", down, t0 + 1);
+    expect(
+      (await repos.notifications.due(t0, 4, [])).map((each) => [
+        laneOf(each),
+        each.behind,
+      ])
+    ).toEqual([
+      [a, true],
+      [b, false],
+    ]);
+  });
+
   test("the next due time is that of each channel's oldest pending notification, not of one waiting behind it", async () => {
     const repos = await repositories();
     const { a } = await twoChannels(repos);
@@ -484,7 +501,7 @@ describe("subscriber notifications in the queue's table", () => {
     });
     expect(await repos.notifications.nextDueAt()).toBe(t0);
     const due = await repos.notifications.due(t0, 4, []);
-    expect(due).toEqual(queued);
+    expect(due).toEqual(queued.map((each) => ({ ...each, behind: false })));
     expect(
       await repos.notifications.enqueueSubscribers([], confirmation, t0)
     ).toEqual([]);

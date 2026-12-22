@@ -239,6 +239,11 @@ export interface OutageRequests {
   readonly acknowledge: (outage: Outage) => void;
 }
 
+/** A channel the operator changed, or whose test went through: what it holds goes now. */
+export interface ChannelRequests {
+  readonly retryChannel: (channelId: string) => void;
+}
+
 /** What a monitor's page asks of its notifications. */
 export interface HoldRequests {
   /** What withholds the monitor's notifications now, with the monitor it depends on that is down; nothing when they go. */
@@ -279,6 +284,7 @@ export interface LocationRequests {
 
 export interface Scheduler
   extends Liveness,
+    ChannelRequests,
     CheckRequests,
     HoldRequests,
     LocationRequests,
@@ -1465,7 +1471,7 @@ export function createScheduler(
         );
         // Its outage may be stored all the same with what it owes, the answer lost.
         operator.adopt();
-        queue.wake(io.now());
+        queue.wake(monitor.channels, io.now());
       })
       .finally(() => {
         inFlight.delete(monitor.id);
@@ -1968,6 +1974,7 @@ export function createScheduler(
       ]);
       await bumps;
     },
+    retryChannel: (channelId) => track(queue.retry(channelId, io.now())),
     subscribers,
     tick,
     watch,

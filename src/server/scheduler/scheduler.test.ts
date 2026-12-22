@@ -19,7 +19,12 @@ import {
   resumeMonitors,
 } from "@/server/monitors/monitors.ts";
 import { receiveAlertCall } from "@/server/monitors/webhook.ts";
-import { createChannel, deleteChannel } from "@/server/notify/channels.ts";
+import {
+  createChannel,
+  deleteChannel,
+  editChannel,
+  sendTest,
+} from "@/server/notify/channels.ts";
 import { type FakeSmtp, fakeSmtp, parse } from "@/server/notify/fixture.ts";
 import type { SubscriberEvent } from "@/server/notify/subscribers.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
@@ -233,6 +238,12 @@ afterEach(closeOpen);
 /** A fetch for a monitor of an address that is not served here: it answers at once, so a check never waits on the network and waiting for the scheduler waits only for what the test is about. */
 const answersAtOnce = (() =>
   Promise.resolve(new Response("hello"))) as unknown as typeof fetch;
+
+/** A fetch for a receiver that refuses whatever it is sent. */
+const refusing = Object.assign(
+  () => Promise.resolve(new Response("", { status: 404 })),
+  { preconnect: () => undefined }
+);
 
 const http = (port: number, path = "/"): HttpConfig => ({
   assertions: [{ codes: ["2xx"], kind: "status" }],
@@ -6037,6 +6048,63 @@ describe("a monitor that depends on another", () => {
           payload.type === "monitor.down" && status !== "failed"
       )
     ).toEqual([]);
+  });
+
+  test("a channel repaired by a save, or proven by a test: everything it holds is sent at once", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, s, settled } = await service(h);
+    await make("site");
+    await make("api");
+    await settled();
+    const saved = {
+      appliesToNew: false,
+      name: "ops",
+      type: "webhook" as const,
+      values: { url: `http://127.0.0.1:${h.port}/hook` },
+    };
+    const statuses = async () =>
+      (await queuedFor(h, channel)).map(
+        ({ payload, status }) => `${payload.type} ${status}`
+      );
+    dead.add("hook").add("site");
+    await after(60_000);
+    for (const wait of [30_000, 120_000, 600_000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await after(wait);
+    }
+    dead.add("api");
+    await after(60_000);
+    const held = [
+      "monitor.down failed",
+      "monitor.down pending",
+      "monitor.down pending",
+    ];
+    expect(await statuses()).toEqual(held);
+
+    // A test the receiver refuses says nothing is repaired.
+    await sendTest(h.storage, key, { ...h.io, fetch: refusing }, channel, s);
+    await s.idle();
+    expect((await statuses()).toSorted(byText)).toEqual([
+      "channel.test failed",
+      ...held,
+    ]);
+
+    dead.delete("hook");
+    expect(
+      await editChannel(h.storage, key, channel, saved, { scheduler: s })
+    ).toMatchObject({ ok: true });
+    await s.idle();
+    expect(
+      (await statuses()).filter((each) => each.includes("pending"))
+    ).toEqual([]);
+
+    dead.add("hook").delete("site");
+    await after(60_000);
+    expect(await statuses()).toContain("monitor.recovered pending");
+    dead.delete("hook");
+    await sendTest(h.storage, key, h.io, channel, s);
+    await s.idle();
+    expect(await statuses()).toContain("monitor.recovered sent");
   });
 
   test("a stop as an outage opens: its notification is kept, and a recovery before it left says both", async () => {
