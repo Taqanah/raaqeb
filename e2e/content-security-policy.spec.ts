@@ -10,6 +10,7 @@ import { createComponent } from "@/server/pages/components.ts";
 import { createPage, savePage } from "@/server/pages/pages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
+import { chooseChannelType } from "./support/channel-type.ts";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
@@ -214,7 +215,7 @@ test("a status page's theme script and custom CSS still apply under the policy",
   expect(seen).toEqual([]);
 });
 
-test("the operator's every screen runs under the policy with no violation, the email preview's frame included", async ({
+test("the operator's every screen runs under the policy with no violation", async ({
   page,
 }) => {
   const seen = await watched(page);
@@ -245,7 +246,7 @@ test("the operator's every screen runs under the policy with no violation, the e
     await visit(page, path);
   }
   await visit(page, "/admin/channels/new");
-  await page.click("[role=radio][data-value=email]");
+  await chooseChannelType(page, "email");
   const form = page.locator("[data-slot=channel-form]");
   await form.locator("input[name=name]").fill("Mail");
   await form.locator("input[name=from]").fill("raaqeb@example.com");
@@ -254,18 +255,10 @@ test("the operator's every screen runs under the policy with no violation, the e
   await form.locator("select[name=security]").selectOption("none");
   await form.locator("input[name=port]").fill("2525");
   await form.locator("button[type=submit]").click();
-  // A saved channel's page shows what it sends.
   await expect
     .poll(() => new URL(page.url()).pathname)
     .not.toBe("/admin/channels/new");
-  // A preview's frame loads once its disclosure opens.
-  await page.click("[data-slot=notification-preview] details summary >> nth=0");
-  const preview = page.frameLocator("[data-slot=preview-email] >> nth=0");
-  // The email's own style element, whose policy the frame inherits, still applies: tables collapse their borders by it alone.
-  await expect(preview.locator("table").first()).toHaveCSS(
-    "border-collapse",
-    "collapse"
-  );
+  await expect(page.locator("[data-slot=send-test]")).toBeVisible();
   expect(seen).toEqual([]);
 });
 

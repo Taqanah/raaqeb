@@ -430,27 +430,6 @@ export function MailIcon(props: IconProps): ReactNode {
   );
 }
 
-/** A Slack channel: Slack names its channels with a hash. */
-export function HashIcon(props: IconProps): ReactNode {
-  return (
-    <Icon {...props}>
-      <path d="M4 9h16" />
-      <path d="M4 15h16" />
-      <path d="M10 3 8 21" />
-      <path d="m16 3-2 18" />
-    </Icon>
-  );
-}
-
-/** A Discord channel. */
-export function MessageSquareIcon(props: IconProps): ReactNode {
-  return (
-    <Icon {...props}>
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-    </Icon>
-  );
-}
-
 /** A Telegram channel. */
 export function SendIcon(props: IconProps): ReactNode {
   return (
@@ -492,22 +471,6 @@ export function ChartLineIcon(props: IconProps): ReactNode {
   );
 }
 
-/** A PagerDuty channel, which pages whoever is on call: a siren. */
-export function SirenIcon(props: IconProps): ReactNode {
-  return (
-    <Icon {...props}>
-      <path d="M7 18v-6a5 5 0 1 1 10 0v6" />
-      <path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" />
-      <path d="M21 12h1" />
-      <path d="M18.5 4.5 18 5" />
-      <path d="M2 12h1" />
-      <path d="M12 2v1" />
-      <path d="m4.929 4.929.707.707" />
-      <path d="M12 12v6" />
-    </Icon>
-  );
-}
-
 /** A Microsoft Teams channel, where a team gathers: two people. */
 export function UsersIcon(props: IconProps): ReactNode {
   return (
@@ -516,15 +479,6 @@ export function UsersIcon(props: IconProps): ReactNode {
       <path d="M16 3.128a4 4 0 0 1 0 7.744" />
       <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
       <circle cx="9" cy="7" r="4" />
-    </Icon>
-  );
-}
-
-/** A Google Chat channel, a conversation in a space: a round speech bubble. */
-export function MessageCircleIcon(props: IconProps): ReactNode {
-  return (
-    <Icon {...props}>
-      <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
     </Icon>
   );
 }

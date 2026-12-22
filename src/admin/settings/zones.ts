@@ -5,6 +5,7 @@
  * «الرياض · التوقيت العربي الرسمي · غرينتش+3». The stored value stays the
  * IANA name. Pure: the time the offsets are read at is a parameter.
  */
+import { searchable } from "@/admin/shell/searchable.ts";
 import { intlLocale } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { isTimeZone, zoneOffsetMs } from "@/shared/i18n/timezone.ts";
@@ -120,18 +121,4 @@ export function matchesZone(option: ZoneOption, query: string): boolean {
   return searchable(
     [...names, option.value, option.region, option.offset].join(" ")
   ).includes(wanted);
-}
-
-// Arabic spelled either way: the alef with or without its hamza or madda, a taa marbuta as haa, an alef maqsura as yaa, no short vowels.
-const hamzaAlef = /[أإآ]/g;
-const shortVowels = /[\u064B-\u0652]/g;
-
-function searchable(text: string): string {
-  return text
-    .toLowerCase()
-    .replaceAll("_", " ")
-    .replace(hamzaAlef, "ا")
-    .replaceAll("ة", "ه")
-    .replaceAll("ى", "ي")
-    .replace(shortVowels, "");
 }

@@ -17,7 +17,7 @@ export function telegramUrl(botToken: string): string {
 }
 
 /** Whether a chat makes a link of the URL: Telegram drops one whose host has no dot unless it is IPv6 (tdlib's `check_link_impl`), and would show the words with no address. */
-export function telegramLinks(url: string): boolean {
+function telegramLinks(url: string): boolean {
   if (!URL.canParse(url)) {
     return false;
   }

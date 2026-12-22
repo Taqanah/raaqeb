@@ -49,7 +49,7 @@ export function sendMail(
   );
 }
 
-/** A notification's HTML part: from Raaqeb, a monitor's name as its heading in place of the line that names it, its description as prose, the other lines with the monitor's target left to right, and each link as a button with its words. The channel's preview shows the same. */
+/** A notification's HTML part: from Raaqeb, a monitor's name as its heading in place of the line that names it, its description as prose, the other lines with the monitor's target left to right, and each link as a button with its words. */
 export function notificationHtml(
   payload: ChannelPayload,
   text: NotificationText

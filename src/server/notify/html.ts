@@ -10,10 +10,7 @@
  * value is escaped. Light and dark, from the design language's colours.
  */
 import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
-import {
-  emailDarkQuery,
-  type NotificationLink,
-} from "@/shared/schemas/channel.ts";
+import type { NotificationLink } from "@/shared/schemas/channel.ts";
 
 /** One line as the plain-text part writes it, and the machine value in it, which the HTML part keeps left to right. */
 export interface MailLine {
@@ -92,7 +89,7 @@ function updateHtml(update: string): string {
     .join("");
 }
 
-const darkStyles = `${emailDarkQuery} {
+const darkStyles = `@media (prefers-color-scheme: dark) {
   .bg { background-color:${dark.tint} !important; }
   .card { background-color:${dark.card} !important; border-color:${dark.border} !important; }
   .fg { color:${dark.foreground} !important; }

@@ -3,6 +3,7 @@
 // lists it counts hold only its records.
 
 import type { Page } from "@playwright/test";
+import { chooseChannelType } from "./support/channel-type.ts";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
@@ -96,6 +97,7 @@ const forms: readonly {
   },
   {
     fill: async (page, name) => {
+      await chooseChannelType(page, "webhook");
       const form = page.locator("[data-slot=channel-form]");
       await form.locator("input[name=name]").fill(name);
       await form.locator("input[name=url]").fill("http://127.0.0.1:1/hook");

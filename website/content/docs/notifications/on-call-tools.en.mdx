@@ -14,13 +14,13 @@ Every channel has the [common fields](/en/docs/notifications#channels), then the
 
 | Channel type | Where to get it | Fields |
 | --- | --- | --- |
-| **incident.io** | Add an **HTTP** alert source under **Alerts**. | **URL** and **Access token** of the alert source. An incident.io API key is not accepted. |
+| **incident.io** | Add an **HTTP** alert source under **Alerts**. | **Alert source URL** and **Alert source token**. An incident.io API key is not accepted. |
 | **ilert** | Add an alert source of the type **API**. | **Integration key** of the alert source. |
-| **SIGNL4** | The team's webhook address, `https://connect.signl4.com/webhook/` and the team's or integration's secret. | **URL** |
-| **Squadcast** | On the service, open **Alert Sources** and choose **Incident Webhook**. | **URL** |
+| **SIGNL4** | The team's webhook address, `https://connect.signl4.com/webhook/` and the team's or integration's secret. | **Webhook URL** |
+| **Squadcast** | On the service, open **Alert Sources** and choose **Incident Webhook**. | **Incident Webhook URL** |
 | **Jira Service Management** | In **Operations**, add an **API** integration to a team. | **API key** of the integration. An Atlassian API token is not accepted. |
-| **GitLab alerts** | In the project, open **Settings**, **Monitor**, **Alerts** and add an **HTTP Endpoint** integration. Its **View credentials** tab shows both values. | **URL** and **Authorization key** |
-| **Splunk** | Add an **HTTP Event Collector** token. | **URL** in full, such as `https://splunk.example.com:8088/services/collector/event`, and the token as **Access token**. |
+| **GitLab alerts** | In the project, open **Settings**, **Monitor**, **Alerts** and add an **HTTP Endpoint** integration. Its **View credentials** tab shows both values. | **Webhook URL** and **Authorization key** |
+| **Splunk** | Add an **HTTP Event Collector** token. | **Event Collector URL** in full, such as `https://splunk.example.com:8088/services/collector/event`, and the token as **Event Collector token**. |
 | **Datadog** | Add an API key under **Organization Settings**. | **Datadog site**, such as `datadoghq.com` or `us5.datadoghq.com`, and **API key**. |
 | **New Relic** | Copy the account's license key. | **Region** that keeps the account's data, and **License key**. |
 

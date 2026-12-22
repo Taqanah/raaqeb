@@ -2,10 +2,8 @@ import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { authEmailChannelOf } from "@/server/auth/mail.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
-import { publicAddress } from "@/server/settings/address.ts";
-import { calendar, timeZone } from "@/server/settings/clock.ts";
+import { timeZone } from "@/server/settings/clock.ts";
 import { notificationHold } from "@/server/settings/hold.ts";
-import { installLanguage } from "@/server/settings/language.ts";
 import {
   landingAfterRead,
   runSql,
@@ -173,7 +171,7 @@ describe("the channels module", () => {
       name: "فريق التشغيل",
       type: "webhook",
     });
-    const read = await readChannelForm(store, key, channel.id, Date.now());
+    const read = await readChannelForm(store, key, channel.id);
     expect(read.ok).toBe(true);
     if (read.ok) {
       expect(read.form.generated.secret).toMatch(signingSecretShape);
@@ -185,7 +183,7 @@ describe("the channels module", () => {
       expect(read.form.summary).toBe("hooks.example.test");
       expect(JSON.stringify(read.form)).not.toContain(token);
     }
-    expect(await readChannelForm(store, key, "nope", Date.now())).toEqual({
+    expect(await readChannelForm(store, key, "nope")).toEqual({
       ok: false,
       reason: "not_found",
     });
@@ -194,7 +192,7 @@ describe("the channels module", () => {
   test("a role that does not edit channels sees that a signing secret is stored, never the secret", async () => {
     const store = await storage();
     const channel = await created(store);
-    const read = await readChannelForm(store, key, channel.id, Date.now());
+    const read = await readChannelForm(store, key, channel.id);
     const hidden = channelFormFor(read, { locked: false, reveal: false });
     expect(hidden.ok && hidden.form.generated).toEqual({});
     expect(hidden.ok && hidden.form.withheld).toEqual(["secret"]);
@@ -506,9 +504,7 @@ describe("the channels module", () => {
     };
     const unavailable = { ok: false, reason: "unavailable" } as const;
     expect(await listChannels(broken, key)).toEqual(unavailable);
-    expect(await readChannelForm(broken, key, "x", Date.now())).toEqual(
-      unavailable
-    );
+    expect(await readChannelForm(broken, key, "x")).toEqual(unavailable);
     expect(await createChannel(broken, key, ops)).toEqual(unavailable);
     expect(await editChannel(broken, key, "x", ops)).toEqual(unavailable);
     expect(await deleteChannel(broken, "x")).toEqual(unavailable);
@@ -551,7 +547,7 @@ describe("send test", () => {
       )
     );
     expect(got?.headers.get("webhook-id")).toBe(result.send.id);
-    const read = await readChannelForm(store, key, channel.id, Date.now());
+    const read = await readChannelForm(store, key, channel.id);
     expect(read.ok && read.form.recent.map((send) => send.id)).toEqual([
       result.send.id,
     ]);
@@ -606,79 +602,12 @@ describe("send test", () => {
       await sendTest(store, key, live, channel.id);
     }
     expect(recentShown).toBe(20);
-    const read = await readChannelForm(store, key, channel.id, Date.now());
+    const read = await readChannelForm(store, key, channel.id);
     expect(read.ok && read.form.recent).toHaveLength(20);
     if (read.ok) {
       const times = read.form.recent.map((send) => send.queuedAt);
       expect(times).toEqual([...times].sort((a, b) => b - a));
     }
-  });
-
-  test("the channel page previews each notification in the channel language on the install's clock, and the read sends and records nothing", async () => {
-    const store = await storage();
-    await store.settings.set(timeZone, "Asia/Riyadh");
-    await store.settings.set(publicAddress, "https://status.example.com");
-    const channel = await created(store, {
-      ...ops,
-      locale: "en",
-      type: "slack",
-      values: { url: `${origin}/ok/${token}` },
-    });
-    const counter = await store.changeCounter();
-    received.length = 0;
-    const read = await readChannelForm(store, key, channel.id, Date.now());
-    expect(read.ok && read.form.preview.map((each) => each.type)).toEqual([
-      "monitor.down",
-      "monitor.reminder",
-      "monitor.recovered",
-      "monitor.degraded_started",
-      "monitor.degraded_ended",
-      "monitor.certificate_expiring",
-      "monitor.domain_expiring",
-      "probe.silent",
-      "probe.reporting",
-    ]);
-    const down = read.ok ? (read.form.preview[0]?.body ?? "") : "";
-    expect(down).toContain("The monitor is down.");
-    expect(down).toContain("(GMT+3)");
-    const links = read.ok ? (read.form.preview[0]?.links ?? []) : [];
-    expect(links[0]?.url).toStartWith(
-      "https://status.example.com/admin/monitors/"
-    );
-    expect(JSON.stringify(read)).not.toContain(token);
-    expect(received).toEqual([]);
-    expect(await store.notifications.recent(channel.id, 10)).toEqual([]);
-    expect(await store.changeCounter()).toBe(counter);
-  });
-
-  test("the channel page previews each notification's time in the install's calendar", async () => {
-    const store = await storage();
-    await store.settings.set(calendar, "hijri");
-    const channel = await created(store, {
-      ...ops,
-      locale: "en",
-      type: "slack",
-      values: { url: `${origin}/ok/${token}` },
-    });
-    const read = await readChannelForm(store, key, channel.id, Date.now());
-    const down = read.ok ? (read.form.preview[0]?.body ?? "") : "";
-    expect(down).toContain(" AH");
-  });
-
-  test("a channel with no language of its own previews in the install language", async () => {
-    const store = await storage();
-    const channel = await created(store, {
-      ...ops,
-      type: "slack",
-      values: { url: `${origin}/ok` },
-    });
-    const read = await readChannelForm(store, key, channel.id, Date.now());
-    expect(read.ok && read.form.preview[0]?.body).toContain("المراقبة متعطّلة.");
-    await store.settings.set(installLanguage, "en");
-    const english = await readChannelForm(store, key, channel.id, Date.now());
-    expect(english.ok && english.form.preview[0]?.body).toContain(
-      "The monitor is down."
-    );
   });
 });
 
@@ -705,7 +634,7 @@ describe("send test on a channel the install key cannot open", () => {
     expect(received).toEqual([]);
   });
 
-  test("its page still previews every notification, which needs no secret", async () => {
+  test("the channel's page still opens, with no summary of what it reaches", async () => {
     const store = await storage();
     const channel = await store.channels.create(
       {
@@ -720,9 +649,8 @@ describe("send test on a channel the install key cannot open", () => {
         JSON.stringify({ url: `${origin}/ok` })
       )
     );
-    const read = await readChannelForm(store, key, channel.id, Date.now());
+    const read = await readChannelForm(store, key, channel.id);
     expect(read.ok && read.form.summary).toBe("");
-    expect(read.ok && read.form.preview).toHaveLength(9);
   });
 });
 
@@ -761,7 +689,7 @@ describe("an email channel", () => {
     const first = await created(store, mail({}));
     const later = await created(store, mail({}));
     const signIn = async (id: string) => {
-      const read = await readChannelForm(store, key, id, Date.now());
+      const read = await readChannelForm(store, key, id);
       return read.ok ? read.form.signIn : undefined;
     };
     expect(await signIn(first.id)).toBe(true);
@@ -815,7 +743,7 @@ describe("an email channel", () => {
     expect(await secretsOf(store, channel.id)).toEqual({
       password: "Sm7pPassw0rd",
     });
-    const read = await readChannelForm(store, key, channel.id, Date.now());
+    const read = await readChannelForm(store, key, channel.id);
     expect(read.ok && read.form.kept).toEqual(["password"]);
     expect(read.ok && read.form.summary).toBe("ops@example.test");
   });

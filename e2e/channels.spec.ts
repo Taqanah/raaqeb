@@ -10,6 +10,7 @@ import {
   type MonitorInput,
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
+import { chooseChannelType } from "./support/channel-type.ts";
 import { declineOffer, expect, expectPath, test } from "./support/fixtures.ts";
 import {
   englishOrigin,
@@ -109,6 +110,7 @@ test.describe("one webhook channel, from its creation to its deletion", () => {
     await page.goto(`${englishOrigin}/admin/channels`);
     await page.click("[data-slot=add-channel]");
     await expectPath(page, "/admin/channels/new");
+    await chooseChannelType(page, "webhook");
     await page.fill("[data-slot=channel-form] input[name=name]", channelName);
     await declineOffer(page);
     await page.fill(
@@ -127,32 +129,6 @@ test.describe("one webhook channel, from its creation to its deletion", () => {
       page.locator("[data-slot=channel-form] input[name=url]")
     ).toHaveValue("");
     expect(await page.content()).not.toContain(token);
-  });
-
-  test("the channel page previews each notification's body as a sample and sends nothing", async ({
-    page,
-  }) => {
-    await openChannel(page);
-    const preview = page.locator("[data-slot=notification-preview]");
-    await expect(preview.locator("[data-slot=preview-sample]")).toBeVisible();
-    // Which notifications a type receives is pinned by the preview's unit tests; here each one drawn has its body.
-    await expect(preview.locator("[data-preview]").first()).toBeVisible();
-    await expect(
-      preview.locator("[data-preview] [data-slot=preview-body]:empty")
-    ).toHaveCount(0);
-    await expect(
-      preview.locator("[data-preview='probe.silent'] [data-slot=preview-body]")
-    ).toContainText('"type": "probe.silent"');
-    await expect(
-      preview.locator("[data-preview='monitor.down'] [data-slot=preview-body]")
-    ).toContainText('"type": "monitor.down"');
-    await expect(
-      preview.locator(
-        "[data-preview='monitor.domain_expiring'] [data-slot=preview-body]"
-      )
-    ).toContainText('"type": "monitor.domain_expiring"');
-    await expect(page.locator("[data-slot=recent-sends]")).toHaveCount(0);
-    expect(await receivedAt(`/ok/${token}`)).toEqual([]);
   });
 
   test("send test posts one signed channel.test to the receiver and lists it as sent", async ({
@@ -325,7 +301,7 @@ for (const chat of chats) {
   }) => {
     await signIn(page);
     await page.goto(`${englishOrigin}/admin/channels/new`);
-    await page.click(`[role=radio][data-value=${chat.type}]`);
+    await chooseChannelType(page, chat.type);
     const form = page.locator("[data-slot=channel-form]");
     await expect(
       form.locator("[role=radiogroup][data-name=locale]")
@@ -336,7 +312,12 @@ for (const chat of chats) {
     const appliesToNew = form.locator(
       "[role=switch][aria-labelledby=appliesToNew-label]"
     );
-    await appliesToNew.click();
+    // A channel that wakes someone starts so.
+    const wakes = ["gitlab", "ntfy", "pagerduty"].includes(chat.type);
+    await expect(appliesToNew).toHaveAttribute("aria-checked", String(!wakes));
+    if (!wakes) {
+      await appliesToNew.click();
+    }
     await expect(appliesToNew).toHaveAttribute("aria-checked", "false");
     // Filled one after another; the form redraws its fields on each input.
     await Object.entries(chat.fields).reduce(async (before, [name, value]) => {
@@ -351,12 +332,6 @@ for (const chat of chats) {
       chat.summary
     );
     expect(await page.content()).not.toContain(token);
-    // The English server's channel writes in English; its down sample names the event.
-    await expect(
-      page.locator(
-        "[data-slot=notification-preview] [data-preview='monitor.down']"
-      )
-    ).toContainText(" is down");
     if (chat.path === undefined) {
       return;
     }
@@ -440,7 +415,7 @@ test.describe("a channel saved twice", () => {
       const origin = install?.origin ?? "";
       await signIn(page, origin);
       await page.goto(`${origin}/admin/channels/new`);
-      await page.click(`[role=radio][data-value=${saved.type}]`);
+      await chooseChannelType(page, saved.type);
       const form = page.locator("[data-slot=channel-form]");
       const name = form.locator("input[name=name]");
       await name.fill(`Twice ${saved.type} ${run}`);
@@ -479,6 +454,48 @@ test.describe("a channel saved twice", () => {
   }
 });
 
+test("a channel moved to another server: its form says the secrets are not kept, and a save drops them", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/channels/new`);
+  await chooseChannelType(page, "ntfy");
+  await declineOffer(page);
+  const form = page.locator("[data-slot=channel-form]");
+  const field = (name: string) => form.locator(`input[name=${name}]`);
+  const row = (name: string) =>
+    form.locator("[data-slot=field]", { has: page.locator(`#${name}`) });
+  const kept = "Stored. Leave it empty to keep it.";
+  const dropped =
+    "Left empty, the stored one is removed: it is for the old address.";
+  await field("name").fill(`Moved ${run}`);
+  await field("server").fill("https://old.example.test");
+  await field("topic").fill(`topic-${run}`);
+  await field("token").fill("tk_old");
+  await form.locator("button[type=submit]").click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(channelPath);
+  await expect(page.locator("[data-slot=send-test]")).toBeVisible();
+  await expect(row("token")).toContainText(kept);
+
+  // Another path on the same server keeps them.
+  await field("server").fill("https://old.example.test/push");
+  await expect(row("token")).toContainText(kept);
+  await field("server").fill("https://new.example.test");
+  await expect(row("token")).toContainText(dropped);
+  await expect(row("topic")).not.toContainText(kept);
+  await form.locator("button[type=submit]").click();
+  await expect(row("topic")).toContainText("This field is required.");
+
+  await field("topic").fill(`moved-${run}`);
+  await form.locator("button[type=submit]").click();
+  await expect(
+    page.locator("[data-slot=save-outcome][data-state=saved]")
+  ).toBeVisible();
+  await page.reload();
+  await expect(row("topic")).toContainText(kept);
+  await expect(row("token")).not.toContainText(kept);
+});
+
 test("a channel that does not apply to new monitors starts unticked on the new-monitor form, and a renewed signing secret signs the next send", async ({
   page,
 }) => {
@@ -489,6 +506,7 @@ test("a channel that does not apply to new monitors starts unticked on the new-m
   const appliesToNew = form.locator(
     "[role=switch][aria-labelledby=appliesToNew-label]"
   );
+  await chooseChannelType(page, "webhook");
   await form.locator("input[name=name]").fill(`Renew ${run}`);
   await declineOffer(page);
   await expect(appliesToNew).toHaveAttribute("aria-checked", "true");
@@ -534,7 +552,29 @@ test("a channel that does not apply to new monitors starts unticked on the new-m
   expect(await signedBy(before, got)).toBe(false);
 });
 
-test("the channel form refuses a bad webhook URL, an email sender that is not an address and a missing SMTP host beside each field, and saves nothing", async ({
+test("the type picker by keyboard: a search by a common name, Enter and the type's fields", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/channels/new`);
+  const field = page.locator("[data-slot=channel-type-picker]");
+  await field.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-slot=channel-type-search]")).toBeFocused();
+  await page.keyboard.type("sms");
+  await expect(page.locator("[role=option]")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[role=option]")).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(page.locator("input[name=accountSid]")).toBeVisible();
+  // Escape closes the list and keeps the choice.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[role=option]")).toHaveCount(0);
+  await expect(page.locator("input[name=accountSid]")).toBeVisible();
+});
+
+test("a save with a type missing or a value refused: each field is marked and nothing is stored", async ({
   page,
 }) => {
   const name = `Refused ${run}`;
@@ -546,6 +586,17 @@ test("the channel form refuses a bad webhook URL, an email sender that is not an
   const refused = page.locator(
     "[data-slot=save-outcome][data-state=failed][data-reason=invalid]"
   );
+  // Nothing is chosen for the operator: a save asks for the type.
+  await form.locator("input[name=name]").fill("x");
+  await form.locator("button[type=submit]").click();
+  const type = form.locator(
+    "[data-slot=channel-type-picker][aria-invalid=true]"
+  );
+  await expect(type).toBeFocused();
+  await expect(form.locator("input[name=url]")).toHaveCount(0);
+  await chooseChannelType(page, "webhook");
+  await expect(type).toHaveCount(0);
+  await form.locator("input[name=name]").fill("");
   await form.locator("input[name=url]").fill("not a url");
   await form.locator("button[type=submit]").click();
   await expect(invalid("url")).toBeVisible();
@@ -559,7 +610,7 @@ test("the channel form refuses a bad webhook URL, an email sender that is not an
   await form.locator("input[name=url]").fill("https://example.test/hook");
   await expect(invalid("url")).toHaveCount(0);
 
-  await page.click("[role=radio][data-value=email]");
+  await chooseChannelType(page, "email");
   await form.locator("input[name=from]").fill("not-an-address");
   await form.locator("input[name=to]").fill("ops@example.com");
   await form.locator("button[type=submit]").click();
@@ -603,8 +654,18 @@ test("the first channel is saved onto the monitor that has none, which says no o
     ).toBeVisible();
 
     await page.goto(`${install.origin}/admin/channels/new`);
-    const offer = page.locator("#appliesToMonitors");
+    const offer = page.locator(
+      "[role=switch][aria-labelledby=appliesToMonitors-label]"
+    );
+    await chooseChannelType(page, "pagerduty");
+    await expect(page.locator("#appliesToNew")).not.toBeChecked();
     await expect(offer).toBeChecked();
+    // The answer is about the monitors, so another type keeps it.
+    await offer.uncheck();
+    await chooseChannelType(page, "webhook");
+    await expect(page.locator("#appliesToNew")).toBeChecked();
+    await expect(offer).not.toBeChecked();
+    await offer.check();
     await page.fill("[data-slot=channel-form] input[name=name]", "First");
     await page.fill(
       "[data-slot=channel-form] input[name=url]",
@@ -622,6 +683,7 @@ test("the first channel is saved onto the monitor that has none, which says no o
 
     // Every monitor has a channel now, so a second one offers nothing.
     await page.goto(`${install.origin}/admin/channels/new`);
+    await chooseChannelType(page, "webhook");
     await expect(page.locator("#appliesToNew")).toBeVisible();
     await expect(offer).toHaveCount(0);
   } finally {
@@ -656,6 +718,7 @@ test("the first channel, saved with its switch on: a target killed after it send
       page.locator("[data-monitor] [data-slot=monitor-state][data-state=up]")
     ).toHaveCount(1, { timeout: 30_000 });
     await page.goto(`${install.origin}/admin/channels/new`);
+    await chooseChannelType(page, "webhook");
     await expect(page.locator("#appliesToMonitors")).toBeChecked();
     await page.fill("[data-slot=channel-form] input[name=name]", "First");
     await page.fill(

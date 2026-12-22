@@ -5,6 +5,7 @@
 // on an install of their own.
 
 import type { Page } from "@playwright/test";
+import { chooseChannelType } from "./support/channel-type.ts";
 import {
   declineOffer,
   english,
@@ -560,6 +561,7 @@ test("a page whose read failed shows the error inside the shell, never its text,
 /** Creates a webhook channel and stays on its page, which shows the generated signing secret. */
 async function openChannelWithSecret(page: Page): Promise<void> {
   await page.goto(`${englishOrigin}/admin/channels/new`);
+  await chooseChannelType(page, "webhook");
   await declineOffer(page);
   await page.fill(
     "[data-slot=channel-form] input[name=name]",

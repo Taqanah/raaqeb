@@ -12,6 +12,7 @@ import {
   fakeSmtp,
   parse,
 } from "@/server/notify/fixture.ts";
+import { chooseChannelType } from "./support/channel-type.ts";
 import {
   test as base,
   clientAddress,
@@ -77,7 +78,7 @@ async function addEmailChannel(
   name = "Mail"
 ): Promise<void> {
   await page.goto(`${origin}/admin/channels/new`);
-  await page.click("[role=radio][data-value=email]");
+  await chooseChannelType(page, "email");
   const form = page.locator("[data-slot=channel-form]");
   await form.locator("input[name=name]").fill(name);
   await form.locator("input[name=from]").fill("raaqeb@example.com");

@@ -11,11 +11,11 @@ Every channel has the [common fields](/en/docs/notifications#channels), then the
 
 | Channel type | Where to get it | Fields |
 | --- | --- | --- |
-| **Mattermost** | Add an **Incoming Webhook** under **Integrations** and pick its channel. | **URL** |
-| **Rocket.Chat** | Add an **Incoming** integration, pick its channel and enable it. | **URL** |
-| **Zulip** | Add a bot of the type **Incoming webhook**, open its link icon, pick **Slack-compatible webhook**, the channel and a single topic, then choose **Copy URL**. | **URL** |
-| **Matrix** | An account for Raaqeb that has joined the room, and its access token. The room's settings show its internal ID. | **Server**, the homeserver's address such as `https://matrix.org`; **Access token**; **Room ID**, which starts with `!` |
-| **Webex** | A bot, its access token, and the ID of the space it was added to, from the Webex API's list of rooms. | **Access token** and **Room ID** |
+| **Mattermost** | Add an **Incoming Webhook** under **Integrations** and pick its channel. | **Incoming webhook URL** |
+| **Rocket.Chat** | Add an **Incoming** integration, pick its channel and enable it. | **Incoming webhook URL** |
+| **Zulip** | Add a bot of the type **Incoming webhook**, open its link icon, pick **Slack-compatible webhook**, the channel and a single topic, then choose **Copy URL**. | **Integration URL** |
+| **Matrix** | An account for Raaqeb that has joined the room, and its access token. The room's settings show its internal ID. | **Homeserver address**, such as `https://matrix.org`; **Account access token**; **Room ID**, which starts with `!` |
+| **Webex** | A bot, its access token, and the ID of the space it was added to, from the Webex API's list of rooms. | **Bot access token** and **Room ID** |
 
 - **Matrix**: a room with encryption on still takes the message, but it arrives unencrypted and the room's apps mark it so. Use a room without encryption.
 - **Webex**: a personal access token from the developer site stops after 12 hours. Use a bot's.

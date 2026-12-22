@@ -6,6 +6,7 @@
 import type { Page } from "@playwright/test";
 import { appCode } from "@/server/auth/fixture.ts";
 import { bodyText, fakeSmtp, parse } from "@/server/notify/fixture.ts";
+import { chooseChannelType } from "./support/channel-type.ts";
 import {
   clientAddress,
   expect,
@@ -411,7 +412,7 @@ test.describe("the fresh install, walked to the end and then used", () => {
       ).toHaveCount(0);
 
       await page.goto(`${freshOrigin}/admin/channels/new`);
-      await page.click("[role=radio][data-value=email]");
+      await chooseChannelType(page, "email");
       const form = page.locator("[data-slot=channel-form]");
       await form.locator("input[name=name]").fill("Mail");
       await form.locator("input[name=from]").fill("raaqeb@example.com");

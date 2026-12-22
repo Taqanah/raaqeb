@@ -1,12 +1,6 @@
 /**
- * The channel page and the new-channel page: the name, the
- * type, the channel language (for a type whose messages are text), "apply
- * to new monitors by default", and the fields the type declares, rendered
- * from the declaration. A typed secret is write-only: the field stays
- * empty, and empty keeps the stored value. A generated one, the webhook's
- * signing secret, is shown as a token with a switch that renews it on save
- *. A stored channel's page adds its notification
- * preview, "send test", its recent sends and delete.
+ * A channel's page and the new-channel page, whose fields come from the type's declaration.
+ * A typed secret is write-only: its field stays empty, and empty keeps the stored value.
  */
 import { Link } from "@tanstack/react-router";
 import {
@@ -22,12 +16,14 @@ import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { formWidth, formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { SearchPicker } from "@/admin/shell/search-picker.tsx";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import { locales } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type Channel,
+  type ChannelDeclaration,
   type ChannelDeleteResult,
   type ChannelField,
   type ChannelInput,
@@ -36,7 +32,7 @@ import {
   type ChannelTestResult,
   type ChannelType,
   channelDeclarations,
-  channelTypes,
+  channelGroups,
   fieldsFor,
   hintFor,
   type ChannelForm as StoredChannel,
@@ -67,30 +63,13 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
-import {
-  BellIcon,
-  ChartLineIcon,
-  HashIcon,
-  MailIcon,
-  MessageCircleIcon,
-  MessageSquareIcon,
-  SendIcon,
-  SirenIcon,
-  TrashIcon,
-  UsersIcon,
-  WebhookIcon,
-} from "@/shared/ui/icons.tsx";
+import { TrashIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
-import {
-  OptionCard,
-  OptionCardBody,
-  OptionCards,
-} from "@/shared/ui/option-card.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import { Token } from "@/shared/ui/token.tsx";
@@ -104,8 +83,8 @@ import {
   savedChannelDraft,
   withChannelField,
 } from "./draft.ts";
-import { NotificationPreviewCard } from "./preview.tsx";
 import { SendFailureText, SendRow, SendStatus } from "./send-parts.tsx";
+import { matchesType, wakesSomeone } from "./types.ts";
 
 const refusals: Readonly<Record<ChannelRefusal, MessageId>> = {
   invalid: "app_form_invalid",
@@ -115,53 +94,27 @@ const refusals: Readonly<Record<ChannelRefusal, MessageId>> = {
 };
 
 const listPath = "/admin/channels";
+const typeGroups = ["oncall", "chat", "phone", "other"] as const;
 const noErrors: ChannelFieldErrors = {};
 const noConfig = {};
 const noneStored: readonly string[] = [];
 
-/** Each channel type's icon on its card. */
-const typeIcons: Readonly<Record<ChannelType, typeof BellIcon>> = {
-  datadog: ChartLineIcon,
-  discord: MessageSquareIcon,
-  email: MailIcon,
-  gitlab: SirenIcon,
-  googlechat: MessageCircleIcon,
-  gotify: BellIcon,
-  ilert: SirenIcon,
-  incidentio: SirenIcon,
-  jsm: SirenIcon,
-  matrix: MessageCircleIcon,
-  mattermost: HashIcon,
-  newrelic: ChartLineIcon,
-  ntfy: BellIcon,
-  pagerduty: SirenIcon,
-  pushover: BellIcon,
-  rocketchat: HashIcon,
-  signl4: SirenIcon,
-  slack: HashIcon,
-  splunk: ChartLineIcon,
-  squadcast: SirenIcon,
-  teams: UsersIcon,
-  telegram: SendIcon,
-  twilio: MessageSquareIcon,
-  webex: MessageCircleIcon,
-  webhook: WebhookIcon,
-  zulip: HashIcon,
-};
 /** The email channel's address fields: a person's address keeps the page's face; every other declared value is a machine token. */
 const emailAddresses = new Set(["from", "to"]);
+
+/** A new channel's offer to be selected for the monitors that have none. */
+interface MonitorsOffer {
+  readonly applied: boolean;
+  readonly monitors: number;
+  readonly onApplied: (on: boolean) => void;
+}
 
 export interface ChannelFormProps {
   /** The operator's time zone and clock, for the recent sends. */
   readonly clock: TimeOptions;
   /** The stored channel's read, or nothing for a new one. */
   readonly form: StoredChannel | undefined;
-  /** A new channel's offer to be selected for the monitors that have none. */
-  readonly offer?: {
-    readonly applied: boolean;
-    readonly monitors: number;
-    readonly onApplied: (on: boolean) => void;
-  };
+  readonly offer?: MonitorsOffer;
   /** Called once the channel is deleted. */
   readonly onRemoved?: () => void;
   /** Called with the saved channel. */
@@ -173,8 +126,6 @@ export interface ChannelFormProps {
     options: { readonly renewGenerated: boolean }
   ) => Promise<ChannelSaveResult | undefined>;
   readonly test?: () => Promise<ChannelTestResult | undefined>;
-  /** A new channel's type. */
-  readonly type: ChannelType;
 }
 
 /** The stored secrets an empty field keeps at the address typed now, and the ones it drops there. */
@@ -205,10 +156,9 @@ export function ChannelForm({
   remove,
   save,
   test,
-  type,
 }: ChannelFormProps): ReactNode {
   const { t } = useMessages();
-  const [draft, setDraft] = useState(() => channelDraftOf(form, type));
+  const [draft, setDraft] = useState(() => channelDraftOf(form));
   const saving = useSaveFlow<ChannelDraft, ChannelRefusal>(draft);
   const { line, report } = saving;
   const { dropped, kept, setConfig } = useStoredSecrets(draft, form);
@@ -219,7 +169,7 @@ export function ChannelForm({
     [draft, dropped, kept]
   );
   const errors = marked && !parsed.ok ? parsed.errors : noErrors;
-  const declaration = channelDeclarations[draft.type];
+  const declaration = draft.type && channelDeclarations[draft.type];
 
   const onField = useCallback(
     (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -231,14 +181,11 @@ export function ChannelForm({
   const onLocale = useCallback((value: unknown) => {
     setDraft((current) => withChannelField(current, "locale", String(value)));
   }, []);
-  const onType = useCallback((value: unknown) => {
-    const chosen = channelTypes.find((each) => each === value);
-    if (chosen) {
-      setDraft((current) => ({
-        ...channelDraftOf(undefined, chosen),
-        name: current.name,
-      }));
-    }
+  const onType = useCallback((type: ChannelType) => {
+    setDraft((current) => ({
+      ...channelDraftOf(undefined, type),
+      name: current.name,
+    }));
   }, []);
   const onAppliesToNew = useCallback((on: boolean) => {
     setDraft((current) => ({ ...current, appliesToNew: on }));
@@ -321,6 +268,15 @@ export function ChannelForm({
                   <CardTitle>{t("channel_section_details")}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-5">
+                  {form ? (
+                    <StoredType form={form} />
+                  ) : (
+                    <TypeField
+                      error={errors.type}
+                      onType={onType}
+                      type={draft.type}
+                    />
+                  )}
                   <Field>
                     <FieldLabel htmlFor="name">
                       {t("channel_field_name")}
@@ -337,92 +293,52 @@ export function ChannelForm({
                       <FieldError>{t(errors.name)}</FieldError>
                     ) : null}
                   </Field>
-                  <TypeField form={form} onType={onType} type={draft.type} />
-                  <DocsLink
-                    name={t(`channel_type_${draft.type}`)}
-                    page={channelTypeDocs[draft.type]}
-                  />
-                  {declaration.localized ? (
-                    <Field>
-                      <FieldLabel id="locale-label">
-                        {t("channel_field_locale")}
-                      </FieldLabel>
-                      <Segmented
-                        aria-labelledby="locale-label"
-                        data-name="locale"
-                        name="locale"
-                        onValueChange={onLocale}
-                        value={draft.locale}
-                      >
-                        <SegmentedItem value="">
-                          {t("channel_locale_install")}
-                        </SegmentedItem>
-                        {locales.map((each) => (
-                          <SegmentedItem key={each} lang={each} value={each}>
-                            {localeNames[each]}
-                          </SegmentedItem>
-                        ))}
-                      </Segmented>
-                    </Field>
-                  ) : null}
-                  <Field orientation="horizontal">
-                    <Switch
-                      checked={draft.appliesToNew}
-                      id="appliesToNew"
-                      name="appliesToNew"
-                      onCheckedChange={onAppliesToNew}
-                    />
-                    <div className="flex flex-col gap-0.5">
-                      <FieldLabel htmlFor="appliesToNew">
-                        {t("channel_field_applies_to_new")}
-                      </FieldLabel>
-                      <FieldDescription>
-                        {t("channel_field_applies_to_new_hint")}
-                      </FieldDescription>
-                    </div>
-                  </Field>
-                  {offer && offer.monitors > 0 ? (
-                    <Field orientation="horizontal">
-                      <Switch
-                        checked={offer.applied}
-                        id="appliesToMonitors"
-                        name="appliesToMonitors"
-                        onCheckedChange={offer.onApplied}
-                      />
-                      <FieldLabel htmlFor="appliesToMonitors">
-                        {t("channel_field_applies_to_monitors", {
-                          count: offer.monitors,
-                        })}
-                      </FieldLabel>
-                    </Field>
-                  ) : null}
-                  {fieldsFor(declaration, draft.values).map((field) =>
-                    field.kind === "generated" ? (
-                      <GeneratedField
+                  {declaration ? (
+                    <>
+                      <TypeFields
+                        declaration={declaration}
                         draft={draft}
-                        field={field}
+                        dropped={dropped}
+                        errors={errors}
                         form={form}
-                        key={field.name}
+                        kept={kept}
+                        onField={onField}
                         onRenew={onRenew}
                       />
-                    ) : (
-                      <TypedField
-                        draft={draft}
-                        dropped={dropped.includes(field.name)}
-                        errors={errors}
-                        field={field}
-                        kept={kept.includes(field.name)}
-                        key={field.name}
-                        onField={onField}
+                      {declaration.localized ? (
+                        <Field>
+                          <FieldLabel id="locale-label">
+                            {t("channel_field_locale")}
+                          </FieldLabel>
+                          <Segmented
+                            aria-labelledby="locale-label"
+                            data-name="locale"
+                            name="locale"
+                            onValueChange={onLocale}
+                            value={draft.locale}
+                          >
+                            <SegmentedItem value="">
+                              {t("channel_locale_install")}
+                            </SegmentedItem>
+                            {locales.map((each) => (
+                              <SegmentedItem
+                                key={each}
+                                lang={each}
+                                value={each}
+                              >
+                                {localeNames[each]}
+                              </SegmentedItem>
+                            ))}
+                          </Segmented>
+                        </Field>
+                      ) : null}
+                      <AppliesTo
+                        appliesToNew={draft.appliesToNew}
+                        offer={offer}
+                        onAppliesToNew={onAppliesToNew}
+                        type={declaration.type}
                       />
-                    )
-                  )}
-                  {form && form.summary === "" ? (
-                    <Alert variant="destructive">
-                      <AlertDescription>
-                        {t("channel_secrets_unreadable")}
-                      </AlertDescription>
-                    </Alert>
+                    </>
                   ) : null}
                 </CardContent>
                 <SaveFooter
@@ -443,12 +359,6 @@ export function ChannelForm({
               </Card>
             </fieldset>
           </form>
-          {form ? (
-            <NotificationPreviewCard
-              machine={!channelDeclarations[form.channel.type].localized}
-              preview={form.preview}
-            />
-          ) : null}
           {remove && !form?.locked ? (
             <DeleteChannel
               onRemoved={onRemoved}
@@ -465,64 +375,237 @@ export function ChannelForm({
   );
 }
 
-/** The type: a choice on a new channel, fixed on a stored one. */
-function TypeField({
-  form,
-  onType,
+/** The monitors that start with the channel: those made later, then the ones that tell no one now. A type that can wake someone says why the first starts off and what the second mends. */
+function AppliesTo({
+  appliesToNew,
+  offer,
+  onAppliesToNew,
   type,
 }: {
-  readonly form: StoredChannel | undefined;
-  readonly onType: (value: unknown) => void;
+  readonly appliesToNew: boolean;
+  readonly offer: MonitorsOffer | undefined;
+  readonly onAppliesToNew: (on: boolean) => void;
   readonly type: ChannelType;
 }): ReactNode {
   const { t } = useMessages();
-  if (form) {
-    return (
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel>{t("channel_field_type")}</FieldLabel>
-          <span className="text-sm">
-            {t(`channel_type_${form.channel.type}`)}
-          </span>
+  const wakes = wakesSomeone(type);
+  return (
+    <>
+      <Field orientation="horizontal">
+        <Switch
+          checked={appliesToNew}
+          id="appliesToNew"
+          name="appliesToNew"
+          onCheckedChange={onAppliesToNew}
+        />
+        <div className="flex flex-col gap-0.5">
+          <FieldLabel htmlFor="appliesToNew">
+            {t("channel_field_applies_to_new")}
+          </FieldLabel>
+          <FieldDescription>
+            {t(
+              wakes
+                ? "channel_field_applies_to_new_wakes"
+                : "channel_field_applies_to_new_hint"
+            )}
+          </FieldDescription>
+        </div>
+      </Field>
+      {offer && offer.monitors > 0 ? (
+        <Field orientation="horizontal">
+          <Switch
+            checked={offer.applied}
+            id="appliesToMonitors"
+            name="appliesToMonitors"
+            onCheckedChange={offer.onApplied}
+          />
+          <div className="flex flex-col gap-0.5">
+            <FieldLabel htmlFor="appliesToMonitors">
+              {t("channel_field_applies_to_monitors", {
+                count: offer.monitors,
+              })}
+            </FieldLabel>
+            {wakes ? (
+              <FieldDescription>
+                {t("channel_field_applies_to_monitors_wakes")}
+              </FieldDescription>
+            ) : null}
+          </div>
         </Field>
-        {form.summary === "" ? null : (
-          <Field>
-            <FieldLabel>{t("channel_column_destination")}</FieldLabel>
-            {/* A vertical Field stretches its children; the wrapper takes that, so the token keeps its own width. */}
-            <div>
-              <Token data-slot="channel-summary">{form.summary}</Token>
-            </div>
-          </Field>
-        )}
-      </div>
-    );
-  }
+      ) : null}
+    </>
+  );
+}
+
+/** The type's docs page, which says where each of its values comes from. */
+function TypeDocs({ type }: { readonly type: ChannelType }): ReactNode {
+  const { t } = useMessages();
+  return (
+    <DocsLink name={t(`channel_type_${type}`)} page={channelTypeDocs[type]} />
+  );
+}
+
+/** A stored channel's type, which is fixed, and what it reaches. */
+function StoredType({ form }: { readonly form: StoredChannel }): ReactNode {
+  const { t } = useMessages();
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field>
+        <FieldLabel>{t("channel_field_type")}</FieldLabel>
+        <span className="text-sm">
+          {t(`channel_type_${form.channel.type}`)}
+        </span>
+        <TypeDocs type={form.channel.type} />
+      </Field>
+      {form.summary === "" ? null : (
+        <Field>
+          <FieldLabel>{t("channel_column_destination")}</FieldLabel>
+          {/* A vertical Field stretches its children; the wrapper takes that, so the token keeps its own width. */}
+          <div>
+            <Token data-slot="channel-summary">{form.summary}</Token>
+          </div>
+        </Field>
+      )}
+    </div>
+  );
+}
+
+interface TypeOption {
+  readonly group: string;
+  readonly label: string;
+  readonly value: ChannelType;
+}
+
+const matchesOption = ({ group, label, value }: TypeOption, query: string) =>
+  matchesType(value, [label, group], query);
+
+const typeRow = ({ label }: TypeOption): ReactNode => (
+  <span className="col-start-2">{label}</span>
+);
+
+/** A new channel's type: chosen first, since it decides every other field. */
+function TypeField({
+  error,
+  onType,
+  type,
+}: {
+  readonly error: MessageId | undefined;
+  readonly onType: (type: ChannelType) => void;
+  readonly type: ChannelType | undefined;
+}): ReactNode {
+  const { t } = useMessages();
+  const groups = useMemo(
+    () =>
+      typeGroups.map((group) => {
+        const label = t(`channel_group_${group}`);
+        return {
+          items: channelGroups[group].map(
+            (value): TypeOption => ({
+              group: label,
+              label: t(`channel_type_${value}`),
+              value,
+            })
+          ),
+          label,
+        };
+      }),
+    [t]
+  );
+  const chosen = groups
+    .flatMap((group) => group.items)
+    .find((option) => option.value === type);
+  const choose = useCallback(
+    (option: TypeOption) => onType(option.value),
+    [onType]
+  );
   return (
     <Field>
       <FieldLabel id="type-label">{t("channel_field_type")}</FieldLabel>
-      {/* A card per type with what it sends through, so the choice is made knowing it. */}
-      <OptionCards
-        aria-labelledby="type-label"
-        className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-        data-name="type"
+      <SearchPicker
+        chosen={chosen}
+        empty={t("channel_type_empty")}
+        groups={groups}
+        invalid={error !== undefined}
+        labelledBy="type-label"
+        matches={matchesOption}
         name="type"
-        onValueChange={onType}
-        value={type}
+        onChoose={choose}
+        row={typeRow}
+        rowClassName="grid-cols-[1rem_1fr]"
+        search={t("channel_type_search")}
+        slot="channel-type"
       >
-        {channelTypes.map((each) => {
-          const Icon = typeIcons[each];
-          return (
-            <OptionCard className="gap-3 pe-8" key={each} value={each}>
-              <OptionCardBody
-                description={t(`channel_type_${each}_lead`)}
-                icon={<Icon />}
-                title={t(`channel_type_${each}`)}
-              />
-            </OptionCard>
-          );
-        })}
-      </OptionCards>
+        {chosen ? (
+          <span className="truncate font-medium">{chosen.label}</span>
+        ) : (
+          <span className="text-muted-foreground">
+            {t("channel_type_choose")}
+          </span>
+        )}
+      </SearchPicker>
+      {type ? <TypeDocs type={type} /> : null}
+      {error ? <FieldError>{t(error)}</FieldError> : null}
     </Field>
+  );
+}
+
+/** What the type asks for: its fields, then once for all of them how its secrets are kept and where its values come from. */
+function TypeFields({
+  declaration,
+  draft,
+  dropped,
+  errors,
+  form,
+  kept,
+  onField,
+  onRenew,
+}: {
+  readonly declaration: ChannelDeclaration;
+  readonly draft: ChannelDraft;
+  /** The stored secrets typed for another address than the draft's. */
+  readonly dropped: readonly string[];
+  readonly errors: ChannelFieldErrors;
+  readonly form: StoredChannel | undefined;
+  /** The stored secrets an empty field keeps. */
+  readonly kept: readonly string[];
+  readonly onField: (
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => void;
+  readonly onRenew: (on: boolean) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <>
+      {fieldsFor(declaration, draft.values).map((field) =>
+        field.kind === "generated" ? (
+          <GeneratedField
+            draft={draft}
+            field={field}
+            form={form}
+            key={field.name}
+            onRenew={onRenew}
+          />
+        ) : (
+          <TypedField
+            draft={draft}
+            dropped={dropped.includes(field.name)}
+            errors={errors}
+            field={field}
+            kept={kept.includes(field.name)}
+            key={field.name}
+            onField={onField}
+          />
+        )
+      )}
+      {form && form.summary === "" ? (
+        <Alert variant="destructive">
+          <AlertDescription>{t("channel_secrets_unreadable")}</AlertDescription>
+        </Alert>
+      ) : null}
+      <p className="-mt-2 text-muted-foreground text-xs leading-normal">
+        {t("channel_secrets_note")}
+      </p>
+    </>
   );
 }
 
@@ -552,7 +635,14 @@ function TypedField({
   const hint = hintFor(field, value);
   return (
     <Field>
-      <FieldLabel htmlFor={field.name}>{t(field.label)}</FieldLabel>
+      <FieldLabel htmlFor={field.name}>
+        {t(field.label)}
+        {field.optional ? (
+          <span className="font-normal text-muted-foreground text-xs">
+            · {t("app_optional")}
+          </span>
+        ) : null}
+      </FieldLabel>
       {field.kind === "select" ? (
         <NativeSelect
           id={field.name}

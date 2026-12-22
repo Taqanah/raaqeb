@@ -49,12 +49,7 @@ export const readChannelFormFn = createServerFn({ method: "GET" })
   .handler(async ({ context, data }): Promise<ChannelFormResult> => {
     const { role } = context.operator;
     const [result, changeable] = await Promise.all([
-      readChannelForm(
-        context.storage,
-        context.boot.installKey,
-        data.id,
-        Date.now()
-      ),
+      readChannelForm(context.storage, context.boot.installKey, data.id),
       mayChangeChannel(context.storage, context.operator, { id: data.id }),
     ]);
     return channelFormFor(result, {

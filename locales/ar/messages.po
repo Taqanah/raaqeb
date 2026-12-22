@@ -523,12 +523,92 @@ msgid "channel_type_webhook"
 msgstr "Webhook"
 
 #. js-lingui-explicit-id
-msgid "channel_field_url"
-msgstr "عنوان الرابط"
+msgid "channel_field_url_hint"
+msgstr "يستقبل طلب POST بمحتوى JSON موقّع."
 
 #. js-lingui-explicit-id
-msgid "channel_field_url_hint"
-msgstr "يستقبل طلب POST بمحتوى JSON موقّع. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgid "channel_field_receiver_url"
+msgstr "رابط المستقبل"
+
+#. js-lingui-explicit-id
+msgid "channel_field_incoming_webhook_url"
+msgstr "رابط Incoming Webhook"
+
+#. js-lingui-explicit-id
+msgid "channel_field_webhook_url"
+msgstr "رابط Webhook"
+
+#. js-lingui-explicit-id
+msgid "channel_field_workflow_url"
+msgstr "رابط Webhook لسير العمل"
+
+#. js-lingui-explicit-id
+msgid "channel_field_incident_webhook_url"
+msgstr "رابط Incident Webhook"
+
+#. js-lingui-explicit-id
+msgid "channel_field_integration_url"
+msgstr "رابط التكامل"
+
+#. js-lingui-explicit-id
+msgid "channel_field_alert_source_url"
+msgstr "رابط مصدر التنبيهات"
+
+#. js-lingui-explicit-id
+msgid "channel_field_alert_source_token"
+msgstr "رمز مصدر التنبيهات"
+
+#. js-lingui-explicit-id
+msgid "channel_field_collector_url"
+msgstr "رابط Event Collector"
+
+#. js-lingui-explicit-id
+msgid "channel_field_collector_token"
+msgstr "رمز Event Collector"
+
+#. js-lingui-explicit-id
+msgid "channel_field_homeserver"
+msgstr "عنوان الخادم الذي فيه الحساب"
+
+#. js-lingui-explicit-id
+msgid "channel_field_account_token"
+msgstr "رمز وصول الحساب"
+
+#. js-lingui-explicit-id
+msgid "channel_field_bot_access_token"
+msgstr "رمز وصول البوت"
+
+#. js-lingui-explicit-id
+msgid "channel_secrets_note"
+msgstr "البيانات السرية التي تكتبها تُحفظ مشفّرة ولا تُعرض بعد الحفظ."
+
+#. js-lingui-explicit-id
+msgid "channel_group_oncall"
+msgstr "المناوبة"
+
+#. js-lingui-explicit-id
+msgid "channel_group_chat"
+msgstr "المحادثات"
+
+#. js-lingui-explicit-id
+msgid "channel_group_phone"
+msgstr "الهاتف"
+
+#. js-lingui-explicit-id
+msgid "channel_group_other"
+msgstr "أخرى"
+
+#. js-lingui-explicit-id
+msgid "channel_type_choose"
+msgstr "اختر النوع"
+
+#. js-lingui-explicit-id
+msgid "channel_type_search"
+msgstr "ابحث بالاسم، مثل Slack"
+
+#. js-lingui-explicit-id
+msgid "channel_type_empty"
+msgstr "لا نوع بهذا الاسم. يصل Webhook إلى أي أداة أخرى."
 
 #. js-lingui-explicit-id
 msgid "channel_field_signing_secret"
@@ -541,6 +621,10 @@ msgstr "يولّده راقب، ويتحقق به المستقبل من توقي
 #. js-lingui-explicit-id
 msgid "channel_refused_name"
 msgstr "اكتب اسمًا للقناة، 80 حرفًا على الأكثر."
+
+#. js-lingui-explicit-id
+msgid "channel_refused_type"
+msgstr "اختر نوع القناة."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_required"
@@ -631,8 +715,16 @@ msgid "channel_field_applies_to_new_hint"
 msgstr "تبدأ كل مراقبة جديدة وهذه القناة محددة فيها."
 
 #. js-lingui-explicit-id
+msgid "channel_field_applies_to_new_wakes"
+msgstr "يبدأ غير مفعّل لأن هذه القناة قد توقظ أحدًا."
+
+#. js-lingui-explicit-id
 msgid "channel_field_applies_to_monitors"
 msgstr "{count, plural, zero {لا مراقبات بلا قناة} one {تطبيق على مراقبة واحدة بلا قناة} two {تطبيق على مراقبتين بلا قناة} few {تطبيق على # مراقبات بلا قناة} many {تطبيق على # مراقبة بلا قناة} other {تطبيق على # مراقبة بلا قناة}}"
+
+#. js-lingui-explicit-id
+msgid "channel_field_applies_to_monitors_wakes"
+msgstr "بلا قناة، لا يصل تنبيه إلى أحد عند التعطّل."
 
 #. js-lingui-explicit-id
 msgid "channel_field_kept"
@@ -725,26 +817,6 @@ msgstr "آخر الإشعارات"
 #. js-lingui-explicit-id
 msgid "channel_recent_empty"
 msgstr "لم يُرسل شيء بعد."
-
-#. js-lingui-explicit-id
-msgid "channel_preview_title"
-msgstr "معاينة الإشعارات"
-
-#. js-lingui-explicit-id
-msgid "channel_preview_hint"
-msgstr "ما تستلمه هذه القناة من كل إشعار، بقيم هي أمثلة: المراقبة وأوقاتها ومددها مختلَقة. لا يُرسَل شيء من هنا."
-
-#. js-lingui-explicit-id
-msgid "channel_preview_sample"
-msgstr "مثال"
-
-#. js-lingui-explicit-id
-msgid "channel_preview_monitor"
-msgstr "الموقع الرئيسي"
-
-#. js-lingui-explicit-id
-msgid "channel_preview_reminder"
-msgstr "تذكير"
 
 #. js-lingui-explicit-id
 msgid "channel_send_sent"
@@ -3099,10 +3171,6 @@ msgid "channel_field_username"
 msgstr "اسم المستخدم"
 
 #. js-lingui-explicit-id
-msgid "channel_field_username_hint"
-msgstr "اتركه فارغًا إن كان الخادم لا يطلب تسجيل الدخول."
-
-#. js-lingui-explicit-id
 msgid "channel_field_password"
 msgstr "كلمة المرور"
 
@@ -3271,52 +3339,16 @@ msgid "channel_type_googlechat"
 msgstr "Google Chat"
 
 #. js-lingui-explicit-id
-msgid "channel_type_webhook_lead"
-msgstr "يرسل JSON موقّعًا إلى عنوان تحدده."
-
-#. js-lingui-explicit-id
-msgid "channel_type_email_lead"
-msgstr "يرسل بريدًا عبر خادم SMTP تحدده."
-
-#. js-lingui-explicit-id
-msgid "channel_type_slack_lead"
-msgstr "إلى قناة عبر Incoming Webhook."
-
-#. js-lingui-explicit-id
-msgid "channel_type_discord_lead"
-msgstr "إلى قناة عبر Webhook خادم Discord."
-
-#. js-lingui-explicit-id
-msgid "channel_type_telegram_lead"
-msgstr "إلى محادثة أو مجموعة عبر بوت."
-
-#. js-lingui-explicit-id
-msgid "channel_type_ntfy_lead"
-msgstr "إشعار على الهاتف عبر موضوع ntfy."
-
-#. js-lingui-explicit-id
 msgid "channel_type_pushover"
 msgstr "Pushover"
-
-#. js-lingui-explicit-id
-msgid "channel_type_pushover_lead"
-msgstr "إشعار على الهاتف لمستخدم أو مجموعة."
 
 #. js-lingui-explicit-id
 msgid "channel_type_gotify"
 msgstr "Gotify"
 
 #. js-lingui-explicit-id
-msgid "channel_type_gotify_lead"
-msgstr "إشعار على الهاتف عبر خادم لديك."
-
-#. js-lingui-explicit-id
 msgid "channel_type_twilio"
 msgstr "Twilio SMS"
-
-#. js-lingui-explicit-id
-msgid "channel_type_twilio_lead"
-msgstr "رسالة نصية إلى هاتف واحد."
 
 #. js-lingui-explicit-id
 msgid "channel_field_app_token"
@@ -3355,64 +3387,32 @@ msgid "channel_refused_phone"
 msgstr "اكتبه مع رمز الدولة وعلامة +، مثل ⁦+966500000000⁩."
 
 #. js-lingui-explicit-id
-msgid "channel_type_pagerduty_lead"
-msgstr "تنبيه إلى فريق المناوبة عبر مفتاح التكامل."
-
-#. js-lingui-explicit-id
-msgid "channel_type_teams_lead"
-msgstr "إلى قناة أو محادثة عبر Webhook من Workflows."
-
-#. js-lingui-explicit-id
-msgid "channel_type_googlechat_lead"
-msgstr "إلى مساحة عبر Incoming Webhook."
-
-#. js-lingui-explicit-id
 msgid "channel_type_mattermost"
 msgstr "Mattermost"
-
-#. js-lingui-explicit-id
-msgid "channel_type_mattermost_lead"
-msgstr "إلى قناة عبر Incoming Webhook."
 
 #. js-lingui-explicit-id
 msgid "channel_type_rocketchat"
 msgstr "Rocket.Chat"
 
 #. js-lingui-explicit-id
-msgid "channel_type_rocketchat_lead"
-msgstr "إلى قناة عبر Incoming Webhook."
-
-#. js-lingui-explicit-id
 msgid "channel_type_zulip"
 msgstr "Zulip"
-
-#. js-lingui-explicit-id
-msgid "channel_type_zulip_lead"
-msgstr "إلى موضوع عبر بوت Incoming Webhook."
 
 #. js-lingui-explicit-id
 msgid "channel_type_matrix"
 msgstr "Matrix"
 
 #. js-lingui-explicit-id
-msgid "channel_type_matrix_lead"
-msgstr "إلى غرفة عبر رمز وصول لحساب."
-
-#. js-lingui-explicit-id
 msgid "channel_type_webex"
 msgstr "Webex"
 
 #. js-lingui-explicit-id
-msgid "channel_type_webex_lead"
-msgstr "إلى مساحة عبر بوت."
-
-#. js-lingui-explicit-id
 msgid "channel_field_zulip_url_hint"
-msgstr "رابط التكامل من النوع Slack-compatible webhook."
+msgstr "اختر Slack-compatible webhook عند إنشائه."
 
 #. js-lingui-explicit-id
 msgid "channel_field_homeserver_hint"
-msgstr "عنوان الخادم الذي فيه الحساب، مثل ⁦https://matrix.org⁩، لا عنوان التطبيق."
+msgstr "مثل ⁦https://matrix.org⁩، لا عنوان التطبيق."
 
 #. js-lingui-explicit-id
 msgid "channel_field_room_id"
@@ -3424,11 +3424,11 @@ msgstr "اكتب معرّف الغرفة الذي يبدأ بـ ⁦!⁩، لا �
 
 #. js-lingui-explicit-id
 msgid "channel_field_slack_url_hint"
-msgstr "رابط Incoming Webhook من Slack، ويبدأ عادة بـ ⁦https://hooks.slack.com⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "يبدأ عادة بـ ⁦https://hooks.slack.com⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_discord_url_hint"
-msgstr "رابط Webhook من إعدادات القناة في Discord، ويبدأ عادة بـ ⁦https://discord.com/api/webhooks⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "يبدأ عادة بـ ⁦https://discord.com/api/webhooks⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_bot_token"
@@ -3436,7 +3436,7 @@ msgstr "رمز البوت"
 
 #. js-lingui-explicit-id
 msgid "channel_field_bot_token_hint"
-msgstr "يعطيك إياه ⁦@BotFather⁩ عند إنشاء البوت. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "يعطيك إياه ⁦@BotFather⁩ عند إنشاء البوت."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_bot_token"
@@ -3452,7 +3452,7 @@ msgstr "معرّف المحادثة"
 
 #. js-lingui-explicit-id
 msgid "channel_field_chat_id_hint"
-msgstr "رقم المحادثة، ويكون سالبًا للمجموعات، أو اسم قناة عامة مثل ⁦@raaqeb_alerts⁩. أضف البوت إلى المحادثة أولًا."
+msgstr "رقم محادثة فيها البوت، أو اسم قناة عامة يبدأ بـ @."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_chat_id"
@@ -3460,11 +3460,11 @@ msgstr "اكتب رقمًا، أو اسم قناة يبدأ بـ ⁦@⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_server"
-msgstr "الخادم"
+msgstr "عنوان الخادم"
 
 #. js-lingui-explicit-id
 msgid "channel_field_server_hint"
-msgstr "عنوان خادم ntfy. الخادم العام هو ⁦https://ntfy.sh⁩."
+msgstr "الخادم العام هو ⁦https://ntfy.sh⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_topic"
@@ -3472,7 +3472,7 @@ msgstr "الموضوع"
 
 #. js-lingui-explicit-id
 msgid "channel_field_topic_hint"
-msgstr "اسم الموضوع الذي تشترك فيه تطبيقاتك. على الخادم العام يقرؤه كل من يعرفه، فاختر اسمًا يصعب تخمينه. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "على الخادم العام يقرؤه كل من يعرفه، فاختر اسمًا يصعب تخمينه."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_topic"
@@ -3484,7 +3484,7 @@ msgstr "رمز الوصول"
 
 #. js-lingui-explicit-id
 msgid "channel_field_access_token_hint"
-msgstr "اختياري، لخادم يطلب تسجيل الدخول. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "لخادم يطلب تسجيل الدخول."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_server"
@@ -3500,7 +3500,7 @@ msgstr "مفتاح التكامل"
 
 #. js-lingui-explicit-id
 msgid "channel_field_routing_key_hint"
-msgstr "مفتاح تكامل Events API v2 من خدمتك في PagerDuty، ومن 32 حرفًا. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "مفتاح تكامل Events API v2 من الخدمة في PagerDuty."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_routing_key"
@@ -3508,83 +3508,47 @@ msgstr "اكتب المفتاح كما يعرضه PagerDuty: 32 حرفًا من 
 
 #. js-lingui-explicit-id
 msgid "channel_field_teams_url_hint"
-msgstr "رابط Webhook من سير عمل في تطبيق Workflows في Teams، يُنشأ من القالب ⁦Send webhook alerts to a channel⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "من سير عمل يُنشأ من القالب ⁦Send webhook alerts to a channel⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_googlechat_url_hint"
-msgstr "رابط Webhook من إعدادات المساحة في Google Chat، ويبدأ عادة بـ ⁦https://chat.googleapis.com⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
+msgstr "يبدأ عادة بـ ⁦https://chat.googleapis.com⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_type_incidentio"
 msgstr "incident.io"
 
 #. js-lingui-explicit-id
-msgid "channel_type_incidentio_lead"
-msgstr "تنبيه عبر مصدر تنبيهات HTTP."
-
-#. js-lingui-explicit-id
 msgid "channel_type_ilert"
 msgstr "ilert"
-
-#. js-lingui-explicit-id
-msgid "channel_type_ilert_lead"
-msgstr "تنبيه إلى فريق المناوبة عبر مصدر تنبيهات API."
 
 #. js-lingui-explicit-id
 msgid "channel_type_signl4"
 msgstr "SIGNL4"
 
 #. js-lingui-explicit-id
-msgid "channel_type_signl4_lead"
-msgstr "تنبيه إلى فريق المناوبة عبر Webhook الفريق."
-
-#. js-lingui-explicit-id
 msgid "channel_type_squadcast"
 msgstr "Squadcast"
-
-#. js-lingui-explicit-id
-msgid "channel_type_squadcast_lead"
-msgstr "حادثة عبر Incident Webhook لخدمة."
 
 #. js-lingui-explicit-id
 msgid "channel_type_jsm"
 msgstr "Jira Service Management"
 
 #. js-lingui-explicit-id
-msgid "channel_type_jsm_lead"
-msgstr "تنبيه في Operations عبر تكامل API."
-
-#. js-lingui-explicit-id
 msgid "channel_type_gitlab"
 msgstr "تنبيهات GitLab"
-
-#. js-lingui-explicit-id
-msgid "channel_type_gitlab_lead"
-msgstr "تنبيه في مشروع عبر HTTP Endpoint."
 
 #. js-lingui-explicit-id
 msgid "channel_type_splunk"
 msgstr "Splunk"
 
 #. js-lingui-explicit-id
-msgid "channel_type_splunk_lead"
-msgstr "حدث عبر HTTP Event Collector."
-
-#. js-lingui-explicit-id
 msgid "channel_type_datadog"
 msgstr "Datadog"
 
 #. js-lingui-explicit-id
-msgid "channel_type_datadog_lead"
-msgstr "حدث في Event Management عبر مفتاح الواجهة البرمجية."
-
-#. js-lingui-explicit-id
 msgid "channel_type_newrelic"
 msgstr "New Relic"
-
-#. js-lingui-explicit-id
-msgid "channel_type_newrelic_lead"
-msgstr "حدث مخصص عبر مفتاح الترخيص."
 
 #. js-lingui-explicit-id
 msgid "channel_field_incidentio_token_hint"
@@ -7565,10 +7529,6 @@ msgstr "صمت المسبار"
 #. js-lingui-explicit-id
 msgid "channel_event_probe_reporting"
 msgstr "عودة المسبار"
-
-#. js-lingui-explicit-id
-msgid "channel_preview_probe"
-msgstr "فرانكفورت"
 
 #. js-lingui-explicit-id
 msgid "monitor_state_unknown"

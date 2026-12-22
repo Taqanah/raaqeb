@@ -10,19 +10,7 @@ const frozen: readonly string[] = [
   "auth_code_backup_intro",
   "auth_no_email_intro",
   "auth_reset_note",
-  "channel_field_access_token_hint",
-  "channel_field_bot_token_hint",
-  "channel_field_chat_id_hint",
-  "channel_field_discord_url_hint",
-  "channel_field_googlechat_url_hint",
   "channel_field_kept",
-  "channel_field_routing_key_hint",
-  "channel_field_server_hint",
-  "channel_field_slack_url_hint",
-  "channel_field_teams_url_hint",
-  "channel_field_topic_hint",
-  "channel_field_url_hint",
-  "channel_preview_hint",
   "channel_security_none_hint",
   "channel_security_starttls_hint",
   "component_section_monitors_hint",
@@ -112,7 +100,7 @@ const frozen: readonly string[] = [
 ];
 
 /** How many are left. It goes down with each hint rewritten, and never up. */
-const frozenCount = 103;
+const frozenCount = 91;
 
 const cap = 80;
 /** The endings the catalog gives a line that explains a field, a card or a choice. */

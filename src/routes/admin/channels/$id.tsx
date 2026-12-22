@@ -16,11 +16,7 @@ import type { ChannelInput } from "@/shared/schemas/channel.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 
-// A channel's page: its form, its signing secret, its
-// notification preview, "send test", its recent sends and delete. A save or
-// a test reads the page again, so the recent sends, a renewed secret and the
-// preview in a changed language show at once. An unknown id is the
-// not-found page.
+// A save or a test reads the page again, so the recent sends and a renewed secret show at once.
 export const Route = createFileRoute("/admin/channels/$id")({
   component: ChannelPage,
   pendingComponent: () => <FormSkeleton panel="card" />,
@@ -88,7 +84,6 @@ function ChannelPage() {
       remove={remove}
       save={save}
       test={test}
-      type={form.form.channel.type}
     />
   );
 }

@@ -56,7 +56,6 @@ function NewChannelPage() {
       }}
       onSaved={saved}
       save={save}
-      type="webhook"
     />
   );
 }

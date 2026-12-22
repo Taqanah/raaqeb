@@ -7,6 +7,7 @@
 // channel ticked, so its down events notify nobody.
 
 import type { Page } from "@playwright/test";
+import { chooseChannelType } from "./support/channel-type.ts";
 import { declineOffer, expect, expectPath, test } from "./support/fixtures.ts";
 import {
   englishOrigin,
@@ -512,6 +513,7 @@ test("in bulk, monitors gain and lose a channel, lose a tag and move group; on a
   await signIn(page);
   // A channel of this test's own that applies to no new monitor, so no other spec's monitor ticks it.
   await page.goto(`${englishOrigin}/admin/channels/new`);
+  await chooseChannelType(page, "webhook");
   const channelForm = page.locator("[data-slot=channel-form]");
   await channelForm.locator("input[name=name]").fill(group);
   await declineOffer(page);

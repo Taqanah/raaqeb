@@ -28,7 +28,7 @@ const mixed: ChannelDeclaration = {
     ...webhookDeclaration.fields,
     {
       kind: "text",
-      label: "channel_field_url",
+      label: "channel_field_receiver_url",
       name: "room",
       secret: false,
       value: z.string().trim().min(1),

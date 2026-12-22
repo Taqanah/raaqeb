@@ -12,37 +12,43 @@ import { addressOf } from "@/shared/domain/monitors.ts";
 import { sameOrigin } from "@/shared/domain/secrets.ts";
 import { type Locale, localeSchema } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
-import type { Notification, NotificationType } from "./notification.ts";
+import type { Notification } from "./notification.ts";
 import { rule } from "./rule.ts";
 import { strict } from "./strict.ts";
 
+/** The channel types by what they reach, as the new-channel form groups them. */
+export const channelGroups = {
+  oncall: [
+    "pagerduty",
+    "incidentio",
+    "ilert",
+    "signl4",
+    "squadcast",
+    "jsm",
+    "gitlab",
+  ],
+  chat: [
+    "slack",
+    "teams",
+    "googlechat",
+    "discord",
+    "telegram",
+    "mattermost",
+    "rocketchat",
+    "zulip",
+    "matrix",
+    "webex",
+  ],
+  phone: ["ntfy", "pushover", "gotify", "twilio"],
+  other: ["webhook", "email", "splunk", "datadog", "newrelic"],
+} as const;
+export type ChannelGroup = keyof typeof channelGroups;
+
 export const channelTypes = [
-  "webhook",
-  "email",
-  "slack",
-  "discord",
-  "telegram",
-  "ntfy",
-  "pushover",
-  "gotify",
-  "twilio",
-  "pagerduty",
-  "incidentio",
-  "ilert",
-  "signl4",
-  "squadcast",
-  "jsm",
-  "gitlab",
-  "splunk",
-  "datadog",
-  "newrelic",
-  "teams",
-  "googlechat",
-  "mattermost",
-  "rocketchat",
-  "zulip",
-  "matrix",
-  "webex",
+  ...channelGroups.oncall,
+  ...channelGroups.chat,
+  ...channelGroups.phone,
+  ...channelGroups.other,
 ] as const;
 export const channelTypeSchema = z.enum(channelTypes);
 export type ChannelType = z.infer<typeof channelTypeSchema>;
@@ -108,11 +114,11 @@ const webhookUrl = z
   // Port 0 reaches nothing.
   .refine((url) => !URL.canParse(url) || new URL(url).port !== "0");
 
-/** A receiver's URL, any http or https one. It counts as a secret, since it often carries a token. */
-const urlField = (hint?: MessageId): ChannelField => ({
+/** A receiver's URL, any http or https one, labelled as its service names it. It counts as a secret, since it often carries a token. */
+const urlField = (label: MessageId, hint?: MessageId): ChannelField => ({
   ...(hint && { hint }),
   kind: "url",
-  label: "channel_field_url",
+  label,
   name: "url",
   secret: true,
   value: webhookUrl,
@@ -124,9 +130,13 @@ const textChannel = (
 ): ChannelDeclaration => ({ ...declaration, localized: true });
 
 /** A text channel that is only a URL. */
-const urlChannel = (type: ChannelType, hint?: MessageId): ChannelDeclaration =>
+const urlChannel = (
+  type: ChannelType,
+  label: MessageId,
+  hint?: MessageId
+): ChannelDeclaration =>
   textChannel({
-    fields: [urlField(hint)],
+    fields: [urlField(label, hint)],
     summary: (values) => hostOf(values.url),
     type,
   });
@@ -134,7 +144,7 @@ const urlChannel = (type: ChannelType, hint?: MessageId): ChannelDeclaration =>
 /** The generic webhook: a signed JSON POST to one URL. */
 export const webhookDeclaration: ChannelDeclaration = {
   fields: [
-    urlField("channel_field_url_hint"),
+    urlField("channel_field_receiver_url", "channel_field_url_hint"),
     {
       hint: "channel_field_signing_secret_hint",
       kind: "generated",
@@ -335,7 +345,6 @@ export const emailDeclaration = textChannel({
       value: port,
     },
     {
-      hint: "channel_field_username_hint",
       kind: "text",
       label: "channel_field_username",
       name: "username",
@@ -360,12 +369,14 @@ export const emailDeclaration = textChannel({
 /** Slack: an incoming webhook, whose URL carries its token and so counts as a secret. Any http or https URL, so a Slack-compatible receiver works too. */
 export const slackDeclaration = urlChannel(
   "slack",
+  "channel_field_incoming_webhook_url",
   "channel_field_slack_url_hint"
 );
 
 /** Discord: a channel's webhook, whose URL carries its token and so counts as a secret. */
 export const discordDeclaration = urlChannel(
   "discord",
+  "channel_field_webhook_url",
   "channel_field_discord_url_hint"
 );
 
@@ -489,10 +500,10 @@ const keyField = (
 /** incident.io: an HTTP alert source, its address and its token. */
 export const incidentioDeclaration = textChannel({
   fields: [
-    urlField(),
+    urlField("channel_field_alert_source_url"),
     keyField(
       "token",
-      "channel_field_access_token",
+      "channel_field_alert_source_token",
       "channel_field_incidentio_token_hint"
     ),
   ],
@@ -508,10 +519,16 @@ export const ilertDeclaration = textChannel({
 });
 
 /** SIGNL4: a team's webhook, whose URL ends in the team's secret. */
-export const signl4Declaration = urlChannel("signl4");
+export const signl4Declaration = urlChannel(
+  "signl4",
+  "channel_field_webhook_url"
+);
 
 /** Squadcast: a service's Incident Webhook, whose URL carries its key. */
-export const squadcastDeclaration = urlChannel("squadcast");
+export const squadcastDeclaration = urlChannel(
+  "squadcast",
+  "channel_field_incident_webhook_url"
+);
 
 /** Jira Service Management: an API integration in its Operations, which took over Opsgenie's alert API. */
 export const jsmDeclaration = textChannel({
@@ -525,7 +542,7 @@ export const jsmDeclaration = textChannel({
 /** GitLab: a project's HTTP alert endpoint, on gitlab.com or a server of the operator's own. */
 export const gitlabDeclaration = textChannel({
   fields: [
-    urlField(),
+    urlField("channel_field_webhook_url"),
     keyField("authorizationKey", "channel_field_authorization_key"),
   ],
   summary: (values) => hostOf(values.url),
@@ -535,8 +552,8 @@ export const gitlabDeclaration = textChannel({
 /** Splunk: an HTTP Event Collector's event endpoint and its token. */
 export const splunkDeclaration = textChannel({
   fields: [
-    urlField("channel_field_splunk_url_hint"),
-    keyField("token", "channel_field_access_token"),
+    urlField("channel_field_collector_url", "channel_field_splunk_url_hint"),
+    keyField("token", "channel_field_collector_token"),
   ],
   summary: (values) => hostOf(values.url),
   type: "splunk",
@@ -589,24 +606,33 @@ export const newrelicDeclaration = textChannel({
 /** Microsoft Teams: a workflow's webhook in the Workflows app, which posts an Adaptive Card to a channel or chat. Its URL carries a signature and so counts as a secret. Any http or https URL, so a Power Automate trigger URL of any region works. */
 export const teamsDeclaration = urlChannel(
   "teams",
+  "channel_field_workflow_url",
   "channel_field_teams_url_hint"
 );
 
 /** Google Chat: a space's incoming webhook, whose URL carries a key and a token and so counts as a secret. Any http or https URL, so a receiver that takes Google Chat's body works too. */
 export const googlechatDeclaration = urlChannel(
   "googlechat",
+  "channel_field_incoming_webhook_url",
   "channel_field_googlechat_url_hint"
 );
 
 /** Mattermost: a channel's incoming webhook, whose URL carries its key. */
-export const mattermostDeclaration = urlChannel("mattermost");
+export const mattermostDeclaration = urlChannel(
+  "mattermost",
+  "channel_field_incoming_webhook_url"
+);
 
 /** Rocket.Chat: an incoming webhook integration, whose URL carries its token. */
-export const rocketchatDeclaration = urlChannel("rocketchat");
+export const rocketchatDeclaration = urlChannel(
+  "rocketchat",
+  "channel_field_incoming_webhook_url"
+);
 
 /** Zulip: the URL of its Slack-compatible incoming webhook, which carries the bot's key and names the channel and topic. */
 export const zulipDeclaration = urlChannel(
   "zulip",
+  "channel_field_integration_url",
   "channel_field_zulip_url_hint"
 );
 
@@ -619,12 +645,12 @@ export const matrixDeclaration = textChannel({
     {
       hint: "channel_field_homeserver_hint",
       kind: "url",
-      label: "channel_field_server",
+      label: "channel_field_homeserver",
       name: "server",
       secret: false,
       value: webhookUrl,
     },
-    keyField("token", "channel_field_access_token"),
+    keyField("token", "channel_field_account_token"),
     {
       kind: "text",
       label: "channel_field_room_id",
@@ -642,7 +668,7 @@ export const matrixDeclaration = textChannel({
 /** Webex: a bot writes to one space. */
 export const webexDeclaration = textChannel({
   fields: [
-    keyField("token", "channel_field_access_token"),
+    keyField("token", "channel_field_bot_access_token"),
     {
       kind: "text",
       label: "channel_field_room_id",
@@ -849,7 +875,7 @@ export type ChannelListResult =
   /** A stored channel this version cannot read; `id` names it. */
   | { readonly ok: false; readonly reason: "corrupt"; readonly id: string };
 
-/** The channel page's read: the channel, what its form may show of the secrets, its notification preview and its recent sends. */
+/** The channel page's read: the channel, what its form may show of the secrets and its recent sends. */
 export interface ChannelForm {
   readonly channel: Channel;
   /** The generated values, shown so the receiver can be given them. */
@@ -858,8 +884,6 @@ export interface ChannelForm {
   readonly kept: readonly string[];
   /** Auth mail goes through the channel and the signed-in operator's role may not change it. */
   readonly locked: boolean;
-  /** The notification preview: one sample of each operator notification the channel can receive. */
-  readonly preview: readonly NotificationPreview[];
   /** Newest first. */
   readonly recent: readonly Notification[];
   /** Sign-in mail goes through the channel: deleting it stops sign-in mail until an owner chooses another. */
@@ -873,24 +897,6 @@ export interface ChannelForm {
 export interface NotificationLink {
   readonly url: string;
   readonly words: string;
-}
-
-/** The media query an email's HTML part draws its dark colours under; the preview swaps it for the admin's theme. */
-export const emailDarkQuery = "@media (prefers-color-scheme: dark)";
-
-/** One operator notification as the channel's type carries it, with sample values (CONTEXT.md "Notification preview"). */
-export interface NotificationPreview {
-  /** The chat message as the app shows it, its links apart, the email's or ntfy's text, or the webhook's JSON body. */
-  readonly body: string;
-  /** The buttons under the message, as ntfy shows its view actions. */
-  readonly buttons: readonly NotificationLink[];
-  /** The email's HTML part, which the preview shows in a sandboxed frame; no other type has one. */
-  readonly html: string | undefined;
-  /** The words that open a URL on lines of their own after the body, as a chat message shows them. */
-  readonly links: readonly NotificationLink[];
-  /** The email's subject or ntfy's title; a chat message carries it as its first line and the webhook has none. */
-  readonly subject: string | undefined;
-  readonly type: Exclude<NotificationType, "channel.test">;
 }
 
 export type ChannelFormResult =

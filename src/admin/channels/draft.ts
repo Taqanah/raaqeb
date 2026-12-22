@@ -20,6 +20,7 @@ import {
   fieldsFor,
   keepsSecrets,
 } from "@/shared/schemas/channel.ts";
+import { wakesSomeone } from "./types.ts";
 
 export interface ChannelDraft {
   readonly appliesToNew: boolean;
@@ -28,12 +29,13 @@ export interface ChannelDraft {
   readonly name: string;
   /** Whether saving gives every generated field a new value. */
   readonly renewGenerated: boolean;
-  readonly type: ChannelType;
+  /** None until the operator chooses one. */
+  readonly type: ChannelType | undefined;
   /** Each typed field's text, by field name. */
   readonly values: Readonly<Record<string, string>>;
 }
 
-/** The first refusal of each field: `name`, or a declared field's name. */
+/** The first refusal of each field: `name`, `type`, or a declared field's name. */
 export type ChannelFieldErrors = Readonly<Partial<Record<string, MessageId>>>;
 
 export type ChannelDraftParse =
@@ -44,32 +46,35 @@ export type ChannelDraftParse =
   | { readonly ok: false; readonly errors: ChannelFieldErrors };
 
 /** The fields the operator types, which is every declared field but the generated ones. */
-function typedFields(type: ChannelType): readonly ChannelField[] {
-  return channelDeclarations[type].fields.filter(
-    (field) => field.kind !== "generated"
-  );
+function typedFields(type: ChannelType | undefined): readonly ChannelField[] {
+  return type === undefined
+    ? []
+    : channelDeclarations[type].fields.filter(
+        (field) => field.kind !== "generated"
+      );
 }
 
 /** A new channel's draft of the type, each field at its initial value, or the draft of the stored one: its typed values empty when secret, as stored otherwise. */
 export function channelDraftOf(
   form: ChannelForm | undefined,
-  type: ChannelType
+  newType?: ChannelType
 ): ChannelDraft {
   const channel = form?.channel;
+  const type = channel?.type ?? newType;
   const values: Record<string, string> = {};
-  for (const field of typedFields(channel?.type ?? type)) {
+  for (const field of typedFields(type)) {
     // A field the stored channel has no value for starts where a new one would, so a channel stored before a field existed opens at its default.
     values[field.name] = field.secret
       ? ""
       : (channel?.config[field.name] ?? field.initial ?? "");
   }
   return {
-    // The first channel an install adds usually serves every monitor.
-    appliesToNew: channel?.appliesToNew ?? true,
+    appliesToNew:
+      channel?.appliesToNew ?? !(type !== undefined && wakesSomeone(type)),
     locale: channel?.locale ?? "",
     name: channel?.name ?? "",
     renewGenerated: false,
-    type: channel?.type ?? type,
+    type,
     values,
   };
 }
@@ -85,14 +90,16 @@ export function savedChannelDraft(draft: ChannelDraft): ChannelDraft {
   return { ...draft, renewGenerated: false, values };
 }
 
-/** The stored secrets an empty field keeps at the address typed now. */
+/** The stored secrets an empty field keeps at the address typed now; none while no type is chosen. */
 export function keptIn(
   draft: ChannelDraft,
   config: Channel["config"],
   stored: readonly string[]
 ): readonly string[] {
-  const declaration = channelDeclarations[draft.type];
-  return keepsSecrets(declaration, config, draft.values) ? stored : [];
+  return draft.type !== undefined &&
+    keepsSecrets(channelDeclarations[draft.type], config, draft.values)
+    ? stored
+    : [];
 }
 
 /** What the form posts, or the refusal of every field that does not fit. Only the fields that apply to the typed values are posted; `kept` names the secrets an empty field keeps, `moved` the stored ones it no longer does. */
@@ -105,6 +112,10 @@ export function channelInputOf(
   const name = draft.name.trim();
   if (name === "" || name.length > channelNameMaxLength) {
     errors.name = "channel_refused_name";
+  }
+  if (draft.type === undefined) {
+    errors.type = "channel_refused_type";
+    return { errors, ok: false };
   }
   const values: Record<string, string> = {};
   const applying = fieldsFor(channelDeclarations[draft.type], draft.values);

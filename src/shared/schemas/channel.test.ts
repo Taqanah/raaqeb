@@ -38,16 +38,16 @@ describe("a channel type's declaration", () => {
       channelTypes.filter((type) => urls(type).length === 0),
       "a type that sends its secrets to an address the operator types declares it as its `url` field"
     ).toEqual([
-      "email",
-      "telegram",
-      "pushover",
-      "twilio",
       "pagerduty",
       "ilert",
       "jsm",
+      "telegram",
+      "webex",
+      "pushover",
+      "twilio",
+      "email",
       "datadog",
       "newrelic",
-      "webex",
     ]);
   });
 

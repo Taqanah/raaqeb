@@ -10,7 +10,6 @@ import {
 } from "@/server/auth/mail.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import { error as logError } from "@/server/log.ts";
-import { readPublicAddress } from "@/server/settings/address.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import { readInstallLanguage } from "@/server/settings/language.ts";
 import { ChannelShapeError } from "@/server/storage/channels.ts";
@@ -30,7 +29,6 @@ import {
 import { invalidAt } from "@/shared/schemas/issue.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import { type DeliverIo, deliver } from "./channel.ts";
-import { previewNotifications } from "./preview.ts";
 import { sendsKept } from "./queue.ts";
 import { notificationChannels } from "./registry.ts";
 import {
@@ -92,12 +90,11 @@ export async function readChannelOffer(
   }
 }
 
-/** The channel page's read: the channel, its generated values, the names of its kept secrets, its notification preview at `now`, its recent sends and whether sign-in mail goes through it. */
+/** The channel page's read: the channel, its generated values, the names of its kept secrets, its recent sends and whether sign-in mail goes through it. */
 export async function readChannelForm(
   storage: ChannelStorage,
   key: InstallKey,
-  id: string,
-  now: number
+  id: string
 ): Promise<ChannelFormResult> {
   try {
     const channel = await storage.channels.find(id);
@@ -105,20 +102,11 @@ export async function readChannelForm(
       return notFound;
     }
     const { fields } = channelDeclarations[channel.type];
-    const [values, recent, locale, time, publicAddress, signIn] =
-      await Promise.all([
-        storedValues(storage, key, channel),
-        storage.notifications.recent(id, recentShown),
-        readInstallLanguage(storage),
-        readClock(storage),
-        readPublicAddress(storage),
-        authEmailChannelOf(storage),
-      ]);
-    const preview = await previewNotifications(
-      channel.type,
-      { locale: channel.locale ?? locale, publicAddress, time },
-      now
-    );
+    const [values, recent, signIn] = await Promise.all([
+      storedValues(storage, key, channel),
+      storage.notifications.recent(id, recentShown),
+      authEmailChannelOf(storage),
+    ]);
     const generated: Record<string, string> = {};
     const kept: string[] = [];
     for (const field of fields) {
@@ -138,7 +126,6 @@ export async function readChannelForm(
         generated,
         kept,
         locked: false,
-        preview,
         recent,
         signIn: signIn?.id === id,
         summary: values

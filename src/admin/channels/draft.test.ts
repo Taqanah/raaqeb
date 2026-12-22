@@ -23,7 +23,6 @@ const stored: ChannelForm = {
   generated: { secret: "whsec_x" },
   kept: ["url"],
   locked: false,
-  preview: [],
   recent: [],
   signIn: false,
   summary: "hooks.example.test",
@@ -48,8 +47,28 @@ describe("a channel's draft", () => {
     });
   });
 
+  test("a new form has no type and no field but its name, and a save asks for the type", () => {
+    const draft = channelDraftOf(undefined);
+    expect(draft.type).toBeUndefined();
+    expect(draft.values).toEqual({});
+    expect(channelInputOf({ ...draft, name: "Ops" }, [])).toEqual({
+      errors: { type: "channel_refused_type" },
+      ok: false,
+    });
+  });
+
+  test("a new channel that wakes someone starts applied to no new monitor, and a stored one stays as saved", () => {
+    expect(channelDraftOf(undefined, "pagerduty").appliesToNew).toBe(false);
+    expect(channelDraftOf(undefined, "slack").appliesToNew).toBe(true);
+    const applied: ChannelForm = {
+      ...stored,
+      channel: { ...stored.channel, appliesToNew: true, type: "pagerduty" },
+    };
+    expect(channelDraftOf(applied).appliesToNew).toBe(true);
+  });
+
   test("a stored channel starts from its fields, with its typed secrets empty", () => {
-    expect(channelDraftOf(stored, "webhook")).toEqual({
+    expect(channelDraftOf(stored)).toEqual({
       appliesToNew: false,
       locale: "en",
       name: "Ops",
@@ -90,7 +109,7 @@ describe("what the channel form posts", () => {
   });
 
   test("an empty secret with a stored value keeps it, and posts nothing for it", () => {
-    const parsed = channelInputOf(channelDraftOf(stored, "webhook"), ["url"]);
+    const parsed = channelInputOf(channelDraftOf(stored), ["url"]);
     expect(parsed.ok && parsed.input.values).toEqual({});
   });
 
@@ -393,7 +412,7 @@ describe("a channel's draft after a save", () => {
     );
     expect(channelInputOf(second, ["topic", "token"])).toEqual({
       input: {
-        appliesToNew: true,
+        appliesToNew: false,
         name: "Phones 2",
         type: "ntfy",
         values: { server: "https://ntfy.example.test" },
@@ -417,6 +436,8 @@ describe("a channel's draft after a save", () => {
       errors: { token: "channel_refused_required" },
       ok: false,
     });
+    const untyped = channelDraftOf(undefined);
+    expect(keptIn(untyped, config, ["token"])).toEqual([]);
     const ntfy = moved("ntfy", elsewhere);
     const typedTopic = { ...ntfy, values: { ...ntfy.values, topic: "ops" } };
     const parsed = channelInputOf(typedTopic, [], ["token", "topic"]);
