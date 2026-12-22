@@ -63,6 +63,8 @@ An address that already has an account signs in as it once the provider says the
 
 API keys are not part of single sign-on, so they keep working when you require it. Someone you remove at the provider can no longer sign in, but their API keys still reach the management API until you revoke them on the API keys page, or deactivate or remove their account.
 
+**Single sign-on identities**, on the team page, lists for an owner every identity at the provider that signs in as an account: the name and address the provider gave at its latest sign-in, its ID there, and when it was linked. One is marked, and listed first, when its address is not the account's, is not verified, or is not known. A provider that leaves the address out of its ID token has every one marked "Address unknown": the ID and the name are then what tells them apart. **Remove** stops it from signing in as the account and ends the account's sessions. It links again if it signs in with the account's own verified address, so to keep a person out, deactivate their account or remove them at the provider. An owner with no password cannot remove their last one.
+
 If the provider's discovery document does not answer within five seconds, the button stays and the provider is tried again a minute later; passwords keep working meanwhile.
 
 ## The audit log

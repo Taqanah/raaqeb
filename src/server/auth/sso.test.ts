@@ -12,9 +12,10 @@ import { readAuditLog, record } from "@/server/audit/audit.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { decrypt } from "@/server/boot/installkey.ts";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
+import type { AuthDatabase } from "@/server/storage/auth.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { transferOwnership } from "@/server/team/team.ts";
+import { removeIdentity, transferOwnership } from "@/server/team/team.ts";
 import type { SsoInput } from "@/shared/schemas/sso.ts";
 import { changeOperatorEmail, changeOperatorPassword } from "./account.ts";
 import {
@@ -640,6 +641,48 @@ describe("signing in through the provider", () => {
         },
       },
     ]);
+  });
+
+  test("of an identity an owner removes at that moment opens no session, though the account has another", async () => {
+    const s = await scratch();
+    const made = await ssoAuth(s);
+    const who = person({ email: testEmail, sub: "the-stranger" });
+    await ssoSignIn(made, who);
+    await ssoSignIn(made, person({ email: testEmail, sub: "the-operator" }));
+    const owner = await accountIdOf(s.storage);
+    const before = await runSql(s.location, "SELECT id FROM auth_session");
+    expect(before).toHaveLength(3);
+    // The removal lands whole between the sign-in's look at the link and its session.
+    const authDatabase: AuthDatabase = (options) => {
+      const adapter = s.storage.authDatabase(options);
+      return {
+        ...adapter,
+        create: async (row) => {
+          if (row.model === "session") {
+            await removeIdentity(
+              s.storage,
+              { id: owner, role: "owner" },
+              { id: owner, subject: "the-stranger" },
+              () => Promise.resolve("right")
+            );
+          }
+          return adapter.create(row);
+        },
+      };
+    };
+    const auth = ssoInstance(
+      { ...s, storage: { ...s.storage, authDatabase } },
+      ssoOf()
+    );
+    const { location, response } = await ssoSignIn(auth, who);
+    expect(new URL(location).searchParams.get("error")).toBe(
+      "IDENTITY_REMOVED"
+    );
+    expect(setsSession(response)).toBe(false);
+    expect(await runSql(s.location, "SELECT id FROM auth_session")).toEqual([]);
+    expect(
+      (await s.storage.operatorAccounts.identities()).map((one) => one.subject)
+    ).toEqual(["the-operator"]);
   });
 
   test("never makes an owner, whatever the claims", async () => {

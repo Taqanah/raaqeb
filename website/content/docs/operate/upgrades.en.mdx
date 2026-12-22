@@ -11,3 +11,11 @@ Raaqeb migrates its database when it starts, and never starts half-migrated: a f
 - Fly.io: the Fly guide.
 
 The admin area shows a banner when a newer release exists. It never updates by itself.
+
+## After the first 0.3 release, with single sign-on [#linked-identities]
+
+On the first 0.3 release, someone could link their own identity at your provider to an account that was not theirs. Later releases refuse this, but a link already made stays after the upgrade.
+
+1. As an owner, open the team page and read **Single sign-on identities**. Look at each one marked **Address not verified**, **Address unknown** or **Another address**, and at any name you do not expect. The provider can say whose ID it is.
+2. **Remove** one that does not belong. It stops signing in as the account, and the account's sessions end.
+3. Undo what it may have done as that account: set a new password, revoke API keys you do not recognise, and read the audit log.

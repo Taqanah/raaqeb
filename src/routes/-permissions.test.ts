@@ -134,6 +134,7 @@ const expected: Readonly<Record<string, string>> = {
   "-team.ts removeFn": "OA...",
   "admin/audit.tsx readAuditFn": "OA...",
   // An owner's: ownership, export and import, how operators sign in.
+  "-team.ts removeIdentityFn": "O....",
   "-team.ts transferOwnershipFn": "O....",
   "admin/settings/export.tsx readSizes": "O....",
   "admin/settings/export.tsx readExportPage": "O....",

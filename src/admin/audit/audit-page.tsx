@@ -71,6 +71,7 @@ const targetWords: Readonly<Record<AuditTarget, MessageId>> = {
   auth_mail: "audit_target_auth_mail",
   channel: "audit_target_channel",
   component: "audit_target_component",
+  identity: "audit_target_identity",
   incident: "audit_target_incident",
   invitation: "audit_target_invitation",
   maintenance: "audit_target_maintenance",

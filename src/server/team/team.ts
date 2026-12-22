@@ -19,7 +19,7 @@ import {
   newInvitationToken,
 } from "@/server/auth/invitation.ts";
 import { authEmailChannelOf, sendAuthMail } from "@/server/auth/mail.ts";
-import { ssoRequired } from "@/server/auth/sso.ts";
+import { readSsoOffer, ssoRequired } from "@/server/auth/sso.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import type { DeliverIo } from "@/server/notify/channel.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
@@ -33,6 +33,7 @@ import {
 } from "@/shared/domain/roles.ts";
 import {
   type AccountActionInput,
+  type IdentityRemovalInput,
   type Invitation,
   type InviteInput,
   type InviteResult,
@@ -42,10 +43,12 @@ import {
   ownershipTransferSchema,
   type RoleChangeInput,
   roleChangeSchema,
+  type TeamIdentity,
   type TeamRefusal,
   type TeamResult,
   type TeamView,
 } from "@/shared/schemas/team.ts";
+import { presentedBy } from "./presented.ts";
 
 export type TeamStorage = Pick<
   Storage,
@@ -120,6 +123,45 @@ function lowers(from: Role, to: Role): boolean {
 
 const refused = (reason: TeamRefusal): TeamResult => ({ ok: false, reason });
 
+/** The linked identities as an owner sees them; none for anyone else. */
+async function identitiesFor(
+  storage: TeamStorage,
+  by: Actor,
+  accounts: readonly OperatorAccount[]
+): Promise<TeamIdentity[]> {
+  if (!can(by.role, "owners")) {
+    return [];
+  }
+  const [linked, password, offer] = await Promise.all([
+    storage.operatorAccounts.identities(),
+    storage.operatorAccounts.hasPassword(by.id),
+    readSsoOffer(storage),
+  ]);
+  const own = linked.filter((one) => one.accountId === by.id).length;
+  // An identity signs in only while single sign-on is on.
+  const spare = password || (offer !== undefined && own > 1);
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const shown = linked.flatMap(({ idToken, ...identity }) => {
+    const account = byId.get(identity.accountId);
+    if (!account) {
+      return [];
+    }
+    const self = account.id === by.id;
+    return [
+      {
+        ...identity,
+        ...presentedBy({ ...identity, idToken }, account.email),
+        accountEmail: account.email,
+        guarded: !self && account.role === "owner",
+        lastWayIn: self && !spare,
+        self,
+      },
+    ];
+  });
+  // The marked ones first: an owner looks for the one that does not belong.
+  return shown.toSorted((a, b) => Number(!a.concern) - Number(!b.concern));
+}
+
 export async function readTeam(
   storage: TeamStorage,
   actor: Actor
@@ -135,6 +177,7 @@ export async function readTeam(
   ]);
   const byId = new Map(accounts.map((account) => [account.id, account]));
   return {
+    identities: await identitiesFor(storage, now, accounts),
     invitable: assignableRoles(now.role),
     invitations: invitations.map((invitation) => {
       const sender = invitation.invitedBy
@@ -338,6 +381,49 @@ async function managed(
   return manages(by.role, account.role)
     ? { account, by, ok: true }
     : { ok: false, reason: "not_allowed" };
+}
+
+/** Stops an identity at the provider from signing in as an account, and ends the account's sessions but the one asking: a session does not say which identity opened it. */
+export function removeIdentity(
+  storage: TeamStorage,
+  actor: Actor & { readonly sessionId?: string | undefined },
+  input: IdentityRemovalInput,
+  checkPassword: PasswordCheck
+): Promise<TeamResult> {
+  return oneAtATime(storage, async () => {
+    try {
+      const by = await current(storage, actor);
+      if (!(by && can(by.role, "owners"))) {
+        return refused("not_allowed");
+      }
+      const found = (
+        await identitiesFor(storage, by, await storage.operatorAccounts.list())
+      ).find(
+        (one) => one.accountId === input.id && one.subject === input.subject
+      );
+      if (!found) {
+        return refused("not_found");
+      }
+      if (found.lastWayIn) {
+        return refused("last_way_in");
+      }
+      const unproven = found.guarded
+        ? await disproven(input.password, checkPassword)
+        : undefined;
+      if (unproven) {
+        return refused(unproven);
+      }
+      const end = () =>
+        storage.operatorAccounts.endSessions(input.id, actor.sessionId);
+      // Before too, so a database that stops halfway leaves the link in the list and never a session behind it.
+      await end();
+      await storage.operatorAccounts.unlink(input.id, input.subject);
+      await end();
+      return { ok: true };
+    } catch {
+      return refused("unavailable");
+    }
+  });
 }
 
 /** Runs a change of one managed account, one at a time, never throwing. */

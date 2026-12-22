@@ -4,6 +4,7 @@
 // no invitation comes back to the sign-in page told why.
 
 import type { Page } from "@playwright/test";
+import { authFor } from "@/server/auth/auth.ts";
 import { appCode } from "@/server/auth/fixture.ts";
 import {
   invitationTokenHash,
@@ -13,6 +14,7 @@ import {
   type OidcProviderFixture,
   startOidcProvider,
 } from "@/server/auth/oidc-fixture.ts";
+import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import {
@@ -273,5 +275,83 @@ test.describe("single sign-on required while a sign-in waits for its second step
     await expect(page.locator("[data-slot=use-backup]")).toHaveCount(0);
     await page.click("[data-slot=sign-in-again]");
     await expect(page.locator("[data-slot=sso-sign-in]")).toBeVisible();
+  });
+});
+
+test.describe("identities linked to accounts", () => {
+  const editor = {
+    email: "editor@example.com",
+    name: "Editor",
+    password: "an editor's password",
+    role: "editor",
+  } as const;
+  const claims = {
+    email: operatorEmail,
+    email_verified: "false",
+    name: "Mallory",
+    sub: "mallory-at-the-provider",
+  };
+  let provider: OidcProviderFixture | undefined;
+  let install: Install | undefined;
+  test.beforeAll(async () => {
+    provider = await startOidcProvider();
+    install = await spawnInstall({
+      account: true,
+      language: "en",
+      records: async (storage) => {
+        await seedAccount(storage, editor);
+        const { adapter } = await (
+          await authFor(storage, {
+            betterAuthSecrets: undefined,
+            installKey: await scratchInstallKey(),
+          })
+        ).$context;
+        const owner = await storage.operatorAccounts.findByEmail(operatorEmail);
+        // Written straight to the database: only an old release linked an address that is not verified.
+        await adapter.create({
+          data: {
+            accountId: claims.sub,
+            createdAt: new Date(),
+            idToken: `e30.${btoa(JSON.stringify(claims))}.signature`,
+            providerId: "oidc",
+            updatedAt: new Date(),
+            userId: owner?.id ?? "",
+          },
+          model: "account",
+        });
+      },
+    });
+  });
+  test.afterAll(async () => {
+    await install?.stop();
+    provider?.stop();
+  });
+
+  test("an owner finds a stranger's identity on their own account, removes it, and the audit log says so", async ({
+    page,
+  }) => {
+    const origin = install?.origin ?? "";
+    await page.goto(`${origin}/sign-in`);
+    await page.fill("input[name=email]", operatorEmail);
+    await page.fill("input[name=password]", operatorPassword);
+    await page.click("form button[type=submit]");
+    await expectPath(page, "/admin/monitors");
+    await page.goto(`${origin}/admin/team`);
+    const row = page.locator("[data-slot=team-identity]");
+    await expect(row).toHaveAttribute("data-concern", "address_unverified");
+    await expect(row).toContainText(claims.name);
+    await expect(row).toContainText(claims.sub);
+    await row.locator("[data-slot=identity-remove]").click();
+    const dialog = page.locator("[data-slot=team-identity-remove]");
+    await expect(dialog).toContainText(claims.sub);
+    await expect(dialog).toContainText(`signs in as ${operatorEmail}`);
+    await expect(dialog).toContainText("except the one you are using");
+    await dialog.locator("[data-slot=team-confirm]").click();
+    await expect(page.locator("[data-slot=team-identities]")).toHaveCount(0);
+    // Still signed in, though the account's other sessions ended.
+    await page.goto(`${origin}/admin/audit`);
+    await expect(
+      page.locator("[data-slot=audit-entry][data-action='identity.delete']")
+    ).toContainText(claims.sub);
   });
 });

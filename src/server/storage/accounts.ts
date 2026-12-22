@@ -18,7 +18,11 @@ import {
   timeZoneSchema,
 } from "@/shared/schemas/clock.ts";
 import type { AccountSettingsInput } from "@/shared/schemas/settings.ts";
-import type { AccountSession, OperatorAccount } from "@/shared/schemas/team.ts";
+import type {
+  AccountSession,
+  LinkedIdentity,
+  OperatorAccount,
+} from "@/shared/schemas/team.ts";
 import type { Executor } from "./connection.ts";
 
 export interface OperatorAccountsRepository {
@@ -30,13 +34,17 @@ export interface OperatorAccountsRepository {
   endPasswordSessions: () => Promise<void>;
   /** Ends one session of the account; false when it has no such session. */
   endSession: (id: string, sessionId: string) => Promise<boolean>;
-  /** Ends every session of the account. */
-  endSessions: (id: string) => Promise<void>;
+  /** Ends every session of the account, but the one to keep when it is given. */
+  endSessions: (id: string, keptSessionId?: string) => Promise<void>;
   /** True once onboarding created the first account. Throws when the database cannot answer. */
   exists: () => Promise<boolean>;
   find: (id: string) => Promise<OperatorAccount | undefined>;
   /** The account with the address, matched without regard to case. */
   findByEmail: (email: string) => Promise<OperatorAccount | undefined>;
+  /** Whether the account can sign in with a password. */
+  hasPassword: (id: string) => Promise<boolean>;
+  /** Every identity at the provider that signs in as an account, the oldest link first. */
+  identities: () => Promise<LinkedIdentity[]>;
   /** Every account, oldest first. */
   list: () => Promise<OperatorAccount[]>;
   /** Clears the deactivation; false when there is no such account. */
@@ -58,6 +66,8 @@ export interface OperatorAccountsRepository {
     preferences: AccountSettingsInput
   ) => Promise<boolean>;
   setRole: (id: string, role: Role) => Promise<boolean>;
+  /** Stops the identity from signing in as the account; false when it is not linked. */
+  unlink: (id: string, subject: string) => Promise<boolean>;
 }
 
 interface AccountRow {
@@ -115,8 +125,14 @@ function accountOf(row: AccountRow): OperatorAccount {
 export function operatorAccountsRepository(
   executor: Executor
 ): OperatorAccountsRepository {
-  const { apiKeys, authSession, authTwoFactor, authUser, settings } =
-    executor.tables;
+  const {
+    apiKeys,
+    authAccount,
+    authSession,
+    authTwoFactor,
+    authUser,
+    settings,
+  } = executor.tables;
   const column = (name: string) => sql.identifier(name);
   const select = (where: SQL) =>
     executor.rows<AccountRow>(
@@ -157,9 +173,9 @@ export function operatorAccountsRepository(
         sql`DELETE FROM ${authSession} WHERE (${authSession.method} IS NULL OR ${authSession.method} <> 'oidc') AND ${authSession.userId} IN (SELECT ${authUser.id} FROM ${authUser} WHERE ${authUser.role} <> 'owner')`
       );
     },
-    endSessions: async (id) => {
+    endSessions: async (id, keptSessionId = "") => {
       await executor.run(
-        sql`DELETE FROM ${authSession} WHERE ${authSession.userId} = ${id}`
+        sql`DELETE FROM ${authSession} WHERE ${authSession.userId} = ${id} AND ${authSession.id} <> ${keptSessionId}`
       );
     },
     exists: async () => {
@@ -177,6 +193,28 @@ export function operatorAccountsRepository(
         sql`lower(${authUser.email}) = ${email.toLowerCase()}`
       );
       return row && accountOf(row);
+    },
+    hasPassword: async (id) => {
+      const rows = await executor.rows<{ one: number }>(
+        sql`SELECT 1 AS one FROM ${authAccount} WHERE ${authAccount.userId} = ${id} AND ${authAccount.providerId} = 'credential' AND ${authAccount.password} IS NOT NULL`
+      );
+      return rows.length > 0;
+    },
+    identities: async () => {
+      const rows = await executor.rows<{
+        account_id: string;
+        created_at: number;
+        id_token: string | null;
+        subject: string;
+      }>(
+        sql`SELECT ${authAccount.userId} AS account_id, ${authAccount.accountId} AS subject, ${authAccount.idToken} AS id_token, ${authAccount.createdAt} AS created_at FROM ${authAccount} WHERE ${authAccount.providerId} <> 'credential' ORDER BY ${authAccount.createdAt}, ${authAccount.id}`
+      );
+      return rows.map((row) => ({
+        accountId: row.account_id,
+        idToken: row.id_token,
+        linkedAt: Number(row.created_at),
+        subject: row.subject,
+      }));
     },
     list: async () => (await select(sql`1 = 1`)).map(accountOf),
     reactivate: (id) =>
@@ -248,5 +286,9 @@ export function operatorAccountsRepository(
         }
         return changed;
       }),
+    unlink: async (id, subject) =>
+      (await executor.run(
+        sql`DELETE FROM ${authAccount} WHERE ${authAccount.userId} = ${id} AND ${authAccount.accountId} = ${subject} AND ${authAccount.providerId} <> 'credential'`
+      )) > 0,
   };
 }

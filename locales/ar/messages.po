@@ -6411,6 +6411,54 @@ msgid "team_invite_again"
 msgstr "إرسال من جديد"
 
 #. js-lingui-explicit-id
+msgid "team_identities"
+msgstr "هويات الدخول الموحد"
+
+#. js-lingui-explicit-id
+msgid "team_identity_at_provider"
+msgstr "لدى المزوّد"
+
+#. js-lingui-explicit-id
+msgid "team_identity_account"
+msgstr "تدخل بحساب"
+
+#. js-lingui-explicit-id
+msgid "team_identity_linked"
+msgstr "تاريخ الربط"
+
+#. js-lingui-explicit-id
+msgid "team_identity_address_unknown"
+msgstr "العنوان غير معروف"
+
+#. js-lingui-explicit-id
+msgid "team_identity_address_unverified"
+msgstr "العنوان غير موثّق"
+
+#. js-lingui-explicit-id
+msgid "team_identity_other_address"
+msgstr "عنوان آخر"
+
+#. js-lingui-explicit-id
+msgid "team_identity_last"
+msgstr "هذه وسيلتك الوحيدة لتسجيل الدخول."
+
+#. js-lingui-explicit-id
+msgid "team_identity_remove_title"
+msgstr "إزالة هذه الهوية؟"
+
+#. js-lingui-explicit-id
+msgid "team_identity_remove_description"
+msgstr "لن تدخل بعدها بالحساب ⁦{email}⁩، وتنتهي جلساته الآن."
+
+#. js-lingui-explicit-id
+msgid "team_identity_remove_own"
+msgstr "لن تدخل بعدها بالحساب ⁦{email}⁩، وتنتهي جلساته الآن عدا الجلسة التي تستخدمها."
+
+#. js-lingui-explicit-id
+msgid "team_identity_relink"
+msgstr "ترتبط من جديد إن سجّلت الدخول بالعنوان ⁦{email}⁩ وأكد المزوّد أنه موثّق."
+
+#. js-lingui-explicit-id
 msgid "team_revoke"
 msgstr "إلغاء الدعوة"
 
@@ -7041,6 +7089,10 @@ msgstr "قناة إشعار"
 #. js-lingui-explicit-id
 msgid "audit_target_component"
 msgstr "مكوّن"
+
+#. js-lingui-explicit-id
+msgid "audit_target_identity"
+msgstr "هوية دخول موحد"
 
 #. js-lingui-explicit-id
 msgid "audit_target_incident"

@@ -12,6 +12,7 @@ import {
   reactivateFn,
   readTeamFn,
   removeFn,
+  removeIdentityFn,
   revokeInvitationFn,
   transferOwnershipFn,
 } from "@/routes/-team.ts";
@@ -40,6 +41,7 @@ function TeamRoute() {
   const deactivate = useServerFn(deactivateFn);
   const reactivate = useServerFn(reactivateFn);
   const remove = useServerFn(removeFn);
+  const removeIdentity = useServerFn(removeIdentityFn);
   const transfer = useServerFn(transferOwnershipFn);
   const calls = useMemo<TeamCalls>(
     () => ({
@@ -49,6 +51,7 @@ function TeamRoute() {
       inviteAgain: (id) => inviteAgain({ data: { id } }),
       reactivate: (id) => reactivate({ data: { id } }),
       remove: (data) => remove({ data }),
+      removeIdentity: (data) => removeIdentity({ data }),
       revoke: (id) => revoke({ data: { id } }),
       transfer: (data) => transfer({ data }),
     }),
@@ -59,6 +62,7 @@ function TeamRoute() {
       inviteAgain,
       reactivate,
       remove,
+      removeIdentity,
       revoke,
       transfer,
     ]

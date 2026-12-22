@@ -388,6 +388,9 @@ function methodKept(
   return old && "method" in old && old.method === "oidc" ? "oidc" : "password";
 }
 
+/** The code a sign-in through the provider is refused with when its identity was removed meanwhile. */
+const identityRemovedCode = "IDENTITY_REMOVED";
+
 /** The code an id token posted by the browser is refused with. */
 const idTokenRefusedCode = "ID_TOKEN_REFUSED";
 
@@ -681,6 +684,8 @@ export function createAuth(input: CreateAuthInput) {
   const admitted = new Map<string, Role>();
   // The address the provider gave in a callback, for the audit entry of a sign-in it refuses.
   const providerEmails = new WeakMap<Request, string>();
+  // The identity a callback signs in, so its session is refused when the identity was removed meanwhile.
+  const providerSubjects = new WeakMap<Request, string>();
   return betterAuth({
     // An address that has an account is linked to the provider only when the provider says the address is verified: no provider is trusted without it.
     account: {
@@ -762,6 +767,23 @@ export function createAuth(input: CreateAuthInput) {
       },
       session: {
         create: {
+          // An owner may remove the identity while it signs in. Read once the session is stored: the removal unlinks first and ends the sessions after, so one of the two always meets the other.
+          after: async (session, ctx) => {
+            const subject = ctx?.request && providerSubjects.get(ctx.request);
+            if (!(ctx && subject)) {
+              return;
+            }
+            const adapter = ctx.context.internalAdapter;
+            const linked = await adapter.findAccounts(session.userId);
+            if (linked.some((one) => one.accountId === subject)) {
+              return;
+            }
+            await adapter.deleteSession(session.token);
+            throw new APIError("FORBIDDEN", {
+              code: identityRemovedCode,
+              message: "the identity was removed from the account meanwhile",
+            });
+          },
           // A deactivated account makes no session, whichever way it signs in; the password was checked before this.
           before: async (session, ctx) => {
             const user = await ctx?.context.internalAdapter.findUserById(
@@ -977,6 +999,10 @@ export function createAuth(input: CreateAuthInput) {
         }
         if (ctx?.request) {
           providerEmails.set(ctx.request, user.email);
+          providerSubjects.set(
+            ctx.request,
+            String(source.oauth?.profile?.sub ?? "")
+          );
         }
         if (source.action !== "create-user") {
           return;

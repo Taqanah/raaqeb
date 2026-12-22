@@ -1,12 +1,4 @@
-/**
- * The team page (CONTEXT.md "Operator account", "Role", "Invitation",
- * "Deactivated"): every account with its role, whether it is active, its
- * second step and its last sign-in, and the invitations not accepted yet.
- * An owner or admin invites, changes roles, deactivates, reactivates and
- * removes the accounts their role manages; an owner also hands ownership on.
- * What the signed-in operator may not do to a row is disabled with the
- * reason; their own row is changed on the account page.
- */
+/** The team page. What the signed-in operator may not do to a row is disabled with the reason, never hidden. */
 import {
   type ChangeEvent,
   type ReactNode,
@@ -24,12 +16,15 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
   AccountActionInput,
+  IdentityConcern,
+  IdentityRemovalInput,
   Invitation,
   InviteInput,
   InviteRefusal,
   InviteResult,
   OwnershipTransferInput,
   RoleChangeInput,
+  TeamIdentity,
   TeamMember,
   TeamRefusal,
   TeamResult,
@@ -95,6 +90,7 @@ export interface TeamCalls {
   readonly inviteAgain: (id: string) => Promise<InviteResult>;
   readonly reactivate: (id: string) => Promise<TeamResult>;
   readonly remove: (input: AccountActionInput) => Promise<TeamResult>;
+  readonly removeIdentity: (input: IdentityRemovalInput) => Promise<TeamResult>;
   readonly revoke: (id: string) => Promise<TeamResult>;
   readonly transfer: (input: OwnershipTransferInput) => Promise<TeamResult>;
 }
@@ -104,6 +100,7 @@ const refusals: Readonly<
 > = {
   already_member: "team_refused_already_member",
   invalid: "team_refused_invalid",
+  last_way_in: "team_identity_last",
   no_address: "team_refused_no_address",
   not_allowed: "team_refused_not_allowed",
   not_found: "team_refused_not_found",
@@ -242,6 +239,39 @@ export function TeamPage({
                   now={now}
                   onChanged={onChanged}
                   onShown={shown}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      ) : null}
+      {view.identities.length > 0 ? (
+        <section
+          aria-labelledby="team-identities"
+          className="flex flex-col gap-3"
+        >
+          <h2 className="font-medium" id="team-identities">
+            {t("team_identities")}
+          </h2>
+          <Table data-slot="team-identities" framed stacked>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("team_identity_at_provider")}</TableHead>
+                <TableHead>{t("team_identity_account")}</TableHead>
+                <TableHead>{t("team_identity_linked")}</TableHead>
+                <TableHead>
+                  <span className="sr-only">{t("team_actions")}</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {view.identities.map((identity) => (
+                <IdentityRow
+                  clock={clock}
+                  identity={identity}
+                  key={`${identity.accountId} ${identity.subject}`}
+                  onChanged={onChanged}
+                  remove={calls.removeIdentity}
                 />
               ))}
             </TableBody>
@@ -961,6 +991,138 @@ function InvitationRow({
             slot="team-revoke"
             submit={t("team_revoke")}
             title={t("team_revoke_title")}
+          />
+        ) : null}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+const concernWords = {
+  address_unknown: "team_identity_address_unknown",
+  address_unverified: "team_identity_address_unverified",
+  other_address: "team_identity_other_address",
+} as const satisfies Record<IdentityConcern, MessageId>;
+
+function IdentityRow({
+  clock,
+  identity,
+  onChanged,
+  remove,
+}: {
+  readonly clock: TimeOptions;
+  readonly identity: TeamIdentity;
+  readonly onChanged: () => void;
+  readonly remove: TeamCalls["removeIdentity"];
+}): ReactNode {
+  const { locale, t } = useMessages();
+  const [removing, setRemoving] = useState(false);
+  const {
+    accountEmail,
+    accountId,
+    address,
+    concern,
+    lastWayIn,
+    name,
+    subject,
+  } = identity;
+  const ask = useCallback(() => setRemoving(true), []);
+  const close = useCallback(() => setRemoving(false), []);
+  const run = useCallback(
+    (password?: string) => remove({ id: accountId, password, subject }),
+    [accountId, remove, subject]
+  );
+  const done = useCallback(
+    (result: Outcome<string>) => {
+      if (result.ok) {
+        setRemoving(false);
+        onChanged();
+      }
+      return result.ok;
+    },
+    [onChanged]
+  );
+  const description = t(
+    identity.self
+      ? "team_identity_remove_own"
+      : "team_identity_remove_description",
+    { email: accountEmail }
+  );
+  const relink = t("team_identity_relink", { email: accountEmail });
+  const shared = {
+    // The ID and not the address: a stranger's identity presents the account's own.
+    email: subject,
+    onClose: close,
+    onDone: done,
+    slot: "team-identity-remove",
+    submit: t("team_remove"),
+    title: t("team_identity_remove_title"),
+  };
+  return (
+    <TableRow
+      data-account={accountId}
+      data-concern={concern}
+      data-slot="team-identity"
+    >
+      <TableCell className="min-w-56">
+        <div className="flex flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-2 font-medium">
+            {name === undefined ? null : <bdi>{name}</bdi>}
+            {concern ? (
+              <Badge variant="degraded">{t(concernWords[concern])}</Badge>
+            ) : null}
+          </span>
+          {address === undefined ? null : (
+            <Token className="wrap-anywhere self-start">{address}</Token>
+          )}
+          <Token className="wrap-anywhere self-start text-muted-foreground">
+            {subject}
+          </Token>
+        </div>
+      </TableCell>
+      <TableCell label={t("team_identity_account")}>
+        <span className="flex flex-wrap items-center gap-2">
+          <Token className="wrap-anywhere">{accountEmail}</Token>
+          {identity.self ? (
+            <Badge variant="secondary">{t("team_you")}</Badge>
+          ) : null}
+        </span>
+      </TableCell>
+      <TableCell
+        className="text-muted-foreground"
+        label={t("team_identity_linked")}
+      >
+        {formatDateTime(locale, identity.linkedAt, clock)}
+      </TableCell>
+      <TableCell>
+        <div className="flex justify-end">
+          <Button
+            data-slot="identity-remove"
+            disabled={lastWayIn}
+            onClick={ask}
+            size="sm"
+            title={lastWayIn ? t("team_identity_last") : undefined}
+            type="button"
+            variant="ghost"
+          >
+            {t("team_remove")}
+          </Button>
+        </div>
+        {removing && identity.guarded ? (
+          <PasswordDialog
+            {...shared}
+            description={relink}
+            extra={<DialogDescription>{description}</DialogDescription>}
+            run={run}
+            tone="destructive"
+          />
+        ) : null}
+        {removing && !identity.guarded ? (
+          <ConfirmDialog
+            {...shared}
+            description={description}
+            extra={<AlertDialogDescription>{relink}</AlertDialogDescription>}
+            run={run}
           />
         ) : null}
       </TableCell>

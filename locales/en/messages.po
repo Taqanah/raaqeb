@@ -6411,6 +6411,54 @@ msgid "team_invite_again"
 msgstr "Send again"
 
 #. js-lingui-explicit-id
+msgid "team_identities"
+msgstr "Single sign-on identities"
+
+#. js-lingui-explicit-id
+msgid "team_identity_at_provider"
+msgstr "At the provider"
+
+#. js-lingui-explicit-id
+msgid "team_identity_account"
+msgstr "Signs in as"
+
+#. js-lingui-explicit-id
+msgid "team_identity_linked"
+msgstr "Linked"
+
+#. js-lingui-explicit-id
+msgid "team_identity_address_unknown"
+msgstr "Address unknown"
+
+#. js-lingui-explicit-id
+msgid "team_identity_address_unverified"
+msgstr "Address not verified"
+
+#. js-lingui-explicit-id
+msgid "team_identity_other_address"
+msgstr "Another address"
+
+#. js-lingui-explicit-id
+msgid "team_identity_last"
+msgstr "This is your only way to sign in."
+
+#. js-lingui-explicit-id
+msgid "team_identity_remove_title"
+msgstr "Remove this identity?"
+
+#. js-lingui-explicit-id
+msgid "team_identity_remove_description"
+msgstr "It no longer signs in as {email}, whose sessions end now."
+
+#. js-lingui-explicit-id
+msgid "team_identity_remove_own"
+msgstr "It no longer signs in as {email}, whose sessions end now, except the one you are using."
+
+#. js-lingui-explicit-id
+msgid "team_identity_relink"
+msgstr "It links again if it signs in with {email} and the provider says that address is verified."
+
+#. js-lingui-explicit-id
 msgid "team_revoke"
 msgstr "Revoke"
 
@@ -7041,6 +7089,10 @@ msgstr "Notification channel"
 #. js-lingui-explicit-id
 msgid "audit_target_component"
 msgstr "Component"
+
+#. js-lingui-explicit-id
+msgid "audit_target_identity"
+msgstr "Single sign-on identity"
 
 #. js-lingui-explicit-id
 msgid "audit_target_incident"

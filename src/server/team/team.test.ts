@@ -3,6 +3,7 @@ import {
   invitationLinkOf,
   invitationTokenHash,
 } from "@/server/auth/invitation.ts";
+import { saveSso } from "@/server/auth/sso.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { createChannel } from "@/server/notify/channels.ts";
 import { fakeSmtp } from "@/server/notify/fixture.ts";
@@ -14,6 +15,7 @@ import {
   type Storage,
 } from "@/server/storage/storage.ts";
 import type { Role } from "@/shared/domain/roles.ts";
+import type { SsoInput } from "@/shared/schemas/sso.ts";
 import {
   type Actor,
   changeRole,
@@ -25,6 +27,7 @@ import {
   reactivate,
   readTeam,
   remove,
+  removeIdentity,
   revokeInvitation,
   transferOwnership,
 } from "./team.ts";
@@ -1027,5 +1030,285 @@ describe("a database that cannot answer", () => {
       await inviteAgain(storage, key, io, as("owner"), "an-invitation", now)
     ).toEqual({ ok: false, reason: "unavailable" });
     open = undefined;
+  });
+});
+
+describe("the identities linked to accounts", () => {
+  const singleSignOn: SsoInput = {
+    clientId: "raaqeb",
+    clientSecret: "a client secret",
+    defaultRole: "viewer",
+    discoveryUrl: "https://idp.example.com/.well-known/openid-configuration",
+    domains: [],
+    enabled: true,
+    name: "Company login",
+    requireSso: false,
+    roleClaim: "groups",
+    roleRules: [],
+    signUp: "invitation",
+  };
+  const tokenOf = (claims: object) =>
+    `head.${new TextEncoder()
+      .encode(JSON.stringify(claims))
+      .toBase64({ alphabet: "base64url", omitPadding: true })}.signature`;
+
+  /** Links an identity to the account: `claims` are its latest token's, and none keeps no token. */
+  async function link(
+    location: DatabaseLocation,
+    account: Role,
+    subject: string,
+    claims?: object
+  ) {
+    await runSql(
+      location,
+      `INSERT INTO auth_account (id, user_id, account_id, provider_id, id_token, created_at, updated_at) VALUES (?, ?, ?, 'oidc', ${claims ? "?" : "NULL"}, ?, 0)`,
+      [
+        `link-${subject}`,
+        account,
+        subject,
+        ...(claims ? [tokenOf(claims)] : []),
+        subject.length,
+      ]
+    );
+  }
+  const givePassword = (location: DatabaseLocation, account: Role) =>
+    runSql(
+      location,
+      "INSERT INTO auth_account (id, user_id, account_id, provider_id, password, created_at, updated_at) VALUES (?, ?, ?, 'credential', 'a hash', 0, 0)",
+      [`password-${account}`, account, account]
+    );
+  const subjects = async (storage: Storage) =>
+    (await storage.operatorAccounts.identities()).map((one) => one.subject);
+
+  test("an owner sees who the provider says each one is, the oldest link first, and never the token", async () => {
+    const { location, storage } = await team();
+    await link(location, "owner", "longer-subject", {
+      email: "Owner@example.com",
+      email_verified: true,
+      name: "Huda",
+      sub: "longer-subject",
+    });
+    await link(location, "editor", "short", {
+      email: "editor@example.com",
+      email_verified: "true",
+      preferred_username: "editor.e",
+      sub: "short",
+    });
+    const view = await readTeam(storage, as("owner"));
+    expect(view?.identities).toEqual([
+      {
+        accountEmail: "editor@example.com",
+        accountId: "editor",
+        address: "editor@example.com",
+        concern: undefined,
+        guarded: false,
+        lastWayIn: false,
+        linkedAt: 5,
+        name: "editor.e",
+        self: false,
+        subject: "short",
+      },
+      {
+        accountEmail: "owner@example.com",
+        accountId: "owner",
+        address: "Owner@example.com",
+        concern: undefined,
+        guarded: false,
+        lastWayIn: true,
+        linkedAt: 14,
+        name: "Huda",
+        self: true,
+        subject: "longer-subject",
+      },
+    ]);
+  });
+
+  test("the marked ones come before the others, each part the oldest link first", async () => {
+    const { location, storage } = await team();
+    const own = (sub: string) => ({
+      email: "editor@example.com",
+      email_verified: true,
+      sub,
+    });
+    await link(location, "editor", "a", own("a"));
+    await link(location, "editor", "bb", {
+      ...own("bb"),
+      email_verified: false,
+    });
+    await link(location, "editor", "ccc", own("ccc"));
+    await link(location, "editor", "dddd");
+    const view = await readTeam(storage, as("owner"));
+    expect(view?.identities.map((one) => one.subject)).toEqual([
+      "bb",
+      "dddd",
+      "a",
+      "ccc",
+    ]);
+  });
+
+  const concerns: readonly [string, object | undefined, object][] = [
+    [
+      "an address the provider sends as not verified in text",
+      { email: "owner@example.com", email_verified: "false", name: "Mallory" },
+      { concern: "address_unverified", name: "Mallory" },
+    ],
+    [
+      "an address with no word on whether it is verified",
+      { email: "owner@example.com" },
+      { address: "owner@example.com", concern: "address_unverified" },
+    ],
+    [
+      "another person's address",
+      { email: "mallory@example.com", email_verified: true },
+      { address: "mallory@example.com", concern: "other_address" },
+    ],
+    [
+      "a token that is another person's",
+      { email: "owner@example.com", email_verified: true, sub: "the-owner" },
+      { address: undefined, concern: "address_unknown", name: undefined },
+    ],
+    [
+      "no token kept",
+      undefined,
+      { address: undefined, concern: "address_unknown", name: undefined },
+    ],
+  ];
+  for (const [what, claims, shown] of concerns) {
+    test(`an identity with ${what} is marked`, async () => {
+      const { location, storage } = await team();
+      await link(
+        location,
+        "owner",
+        "mallory",
+        claims && { sub: "mallory", ...claims }
+      );
+      expect((await readTeam(storage, as("owner")))?.identities).toMatchObject([
+        { subject: "mallory", ...shown },
+      ]);
+    });
+  }
+
+  test("an admin sees none and removes none", async () => {
+    const { location, storage } = await team();
+    await link(location, "editor", "someone");
+    expect((await readTeam(storage, as("owner")))?.identities).toHaveLength(1);
+    expect((await readTeam(storage, as("admin")))?.identities).toEqual([]);
+    expect(
+      await removeIdentity(
+        storage,
+        as("admin"),
+        { id: "editor", password: "the password", subject: "someone" },
+        rightPassword
+      )
+    ).toEqual({ ok: false, reason: "not_allowed" });
+    expect(await subjects(storage)).toEqual(["someone"]);
+  });
+
+  test("removing one unlinks it alone and ends every session of its account", async () => {
+    const { location, storage } = await team();
+    await link(location, "editor", "theirs");
+    await link(location, "editor", "strangers");
+    await givePassword(location, "editor");
+    expect(
+      await removeIdentity(
+        storage,
+        as("owner"),
+        { id: "editor", subject: "strangers" },
+        rightPassword
+      )
+    ).toEqual({ ok: true });
+    expect(await subjects(storage)).toEqual(["theirs"]);
+    expect(await storage.operatorAccounts.hasPassword("editor")).toBe(true);
+    expect(await sessionsOf(storage, "editor")).toEqual([]);
+    expect(await sessionsOf(storage, "viewer")).toEqual(["s-viewer"]);
+    expect(
+      await removeIdentity(
+        storage,
+        as("owner"),
+        { id: "editor", subject: "strangers" },
+        rightPassword
+      )
+    ).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test("another owner's needs the signed-in owner's password", async () => {
+    const { location, storage } = await team();
+    await storage.operatorAccounts.setRole("admin", "owner");
+    await link(location, "admin", "theirs");
+    const input = { id: "admin", subject: "theirs" };
+    expect(
+      await removeIdentity(storage, as("owner"), input, rightPassword)
+    ).toEqual({ ok: false, reason: "wrong_password" });
+    expect(await sessionsOf(storage, "admin")).toEqual(["s-admin"]);
+    expect(
+      await removeIdentity(
+        storage,
+        as("owner"),
+        { ...input, password: "the password" },
+        rightPassword
+      )
+    ).toEqual({ ok: true });
+    expect(await subjects(storage)).toEqual([]);
+  });
+
+  test("an owner removes a stranger's from their own account and stays signed in where they are", async () => {
+    const { location, storage } = await team();
+    await givePassword(location, "owner");
+    await link(location, "owner", "strangers");
+    await runSql(
+      location,
+      "INSERT INTO auth_session (id, user_id, token, expires_at, created_at, updated_at) VALUES ('s-stranger', 'owner', 't-stranger', ?, 0, 0)",
+      [now + day]
+    );
+    expect(
+      await removeIdentity(
+        storage,
+        { ...as("owner"), sessionId: "s-owner" },
+        { id: "owner", subject: "strangers" },
+        rightPassword
+      )
+    ).toEqual({ ok: true });
+    expect(await sessionsOf(storage, "owner")).toEqual(["s-owner"]);
+  });
+
+  const waysIn: readonly [string, boolean, boolean][] = [
+    ["with another identity while single sign-on is on", true, true],
+    ["with another identity while single sign-on is off", false, false],
+  ];
+  for (const [what, enabled, ok] of waysIn) {
+    test(`an owner with no password, ${what}, ${ok ? "removes" : "keeps"} their own`, async () => {
+      const { location, storage } = await team();
+      await saveSso(storage, key, { ...singleSignOn, enabled });
+      await link(location, "owner", "one");
+      await link(location, "owner", "another");
+      const result = await removeIdentity(
+        storage,
+        as("owner"),
+        { id: "owner", subject: "one" },
+        rightPassword
+      );
+      expect(result).toEqual(
+        ok ? { ok: true } : { ok: false, reason: "last_way_in" }
+      );
+      expect(await subjects(storage)).toEqual(
+        ok ? ["another"] : ["one", "another"]
+      );
+    });
+  }
+
+  test("an owner with no password keeps the one identity they sign in with", async () => {
+    const { location, storage } = await team();
+    await saveSso(storage, key, singleSignOn);
+    await link(location, "owner", "only");
+    expect(
+      await removeIdentity(
+        storage,
+        as("owner"),
+        { id: "owner", subject: "only" },
+        rightPassword
+      )
+    ).toEqual({ ok: false, reason: "last_way_in" });
+    expect(await sessionsOf(storage, "owner")).toEqual(["s-owner"]);
+    expect(await subjects(storage)).toEqual(["only"]);
   });
 });

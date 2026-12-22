@@ -1,11 +1,4 @@
-/**
- * The team page's server functions: the accounts and invitations, inviting
- * and sending again, revoking, changing a role, deactivating, reactivating,
- * removing, and handing ownership on, each behind its permission. A change
- * that gives or takes the owner role checks the signed-in operator's
- * password through Better Auth with the request's headers. Not a route file
- * (the leading dash).
- */
+/** The team page's server functions. A change to an owner's account or role checks the signed-in operator's password through Better Auth, with the request's headers. */
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { isAPIError } from "better-auth/api";
@@ -20,6 +13,7 @@ import {
   reactivate,
   readTeam,
   remove,
+  removeIdentity,
   revokeInvitation,
   transferOwnership,
 } from "@/server/team/team.ts";
@@ -27,6 +21,7 @@ import {
   accountActionSchema,
   accountIdSchema,
   type InviteResult,
+  identityRemovalSchema,
   invitationIdSchema,
   inviteSchema,
   ownershipTransferSchema,
@@ -140,6 +135,19 @@ export const removeFn = createServerFn({ method: "POST" })
   .handler(
     ({ context, data }): Promise<TeamResult> =>
       remove(context.storage, context.operator, data, passwordOf(context.auth))
+  );
+
+export const removeIdentityFn = createServerFn({ method: "POST" })
+  .middleware([permitted("owners")])
+  .validator(identityRemovalSchema)
+  .handler(
+    ({ context, data }): Promise<TeamResult> =>
+      removeIdentity(
+        context.storage,
+        context.operator,
+        data,
+        passwordOf(context.auth)
+      )
   );
 
 export const transferOwnershipFn = createServerFn({ method: "POST" })

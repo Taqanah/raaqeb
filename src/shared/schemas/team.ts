@@ -54,6 +54,42 @@ export interface AccountSession {
   readonly userAgent: string | null;
 }
 
+/** An identity at the provider that signs in as an account, as storage holds it. */
+export interface LinkedIdentity {
+  readonly accountId: string;
+  /** The provider's token of its latest sign-in: it stays on the server. */
+  readonly idToken: string | null;
+  readonly linkedAt: number;
+  /** Its id at the provider. */
+  readonly subject: string;
+}
+
+/** Why an identity may not be the account holder's: its address is another one, not verified, or not known. */
+export type IdentityConcern =
+  | "address_unknown"
+  | "address_unverified"
+  | "other_address";
+
+/** Who the provider says an identity is, by its latest sign-in. */
+export interface PresentedIdentity {
+  readonly address: string | undefined;
+  readonly concern: IdentityConcern | undefined;
+  readonly name: string | undefined;
+}
+
+/** One row of the team page's identities: the account it signs in as, and who it is at the provider. */
+export interface TeamIdentity
+  extends PresentedIdentity,
+    Omit<LinkedIdentity, "idToken"> {
+  readonly accountEmail: string;
+  /** It is another owner's, so removing it asks for the signed-in operator's password. */
+  readonly guarded: boolean;
+  /** The signed-in operator would have no way left to sign in without it. */
+  readonly lastWayIn: boolean;
+  /** It signs in as the signed-in operator. */
+  readonly self: boolean;
+}
+
 /** One row of the team page: an account, with what the signed-in operator may do to it. */
 export interface TeamMember {
   readonly account: Omit<OperatorAccount, "preferences">;
@@ -67,6 +103,8 @@ export interface TeamMember {
 
 /** What the team page shows. */
 export interface TeamView {
+  /** The identities linked to every account; an owner's alone to see. */
+  readonly identities: readonly TeamIdentity[];
   /** The roles the signed-in operator may invite as. */
   readonly invitable: readonly Role[];
   readonly invitations: readonly (Invitation & {
@@ -95,6 +133,12 @@ export const accountActionSchema = z.object({
   password: z.string().max(passwordMaxLength).optional(),
 });
 export type AccountActionInput = z.infer<typeof accountActionSchema>;
+
+/** Removing an identity from an account; another owner's asks for the signed-in operator's password. */
+export const identityRemovalSchema = accountActionSchema.extend({
+  subject: z.string().min(1),
+});
+export type IdentityRemovalInput = z.infer<typeof identityRemovalSchema>;
 
 /** A change of an account's role; giving or taking the owner role asks for the signed-in operator's password. */
 export const roleChangeSchema = z.object({
@@ -138,14 +182,11 @@ export type InviteRefusal =
   | "not_found"
   | "unavailable";
 
-/**
- * Why a change to an account was refused: the signed-in operator may not
- * make it; it is their own account, which keeps an owner from leaving the
- * install without one (an owner hands ownership on first); the password was
- * wrong; the account is gone; or the server did not answer.
- */
 export type TeamRefusal =
+  /** It would leave the signed-in operator no way to sign in. */
+  | "last_way_in"
   | "not_allowed"
+  /** It is their own account: an owner hands ownership on first, so the install always has one. */
   | "self"
   | "wrong_password"
   | "too_many_attempts"
