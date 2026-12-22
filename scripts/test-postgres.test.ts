@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import {
   databaseServerMissingMessage,
   databaseServers,
+  leaveDatabase,
   listening,
   mailpitAddresses,
   mailpitMissingMessage,
@@ -102,17 +103,22 @@ describe("the Postgres test run", () => {
     }
   );
 
-  test.if(process.env.RAAQEB_TEST_DATABASE_URL !== undefined)(
-    "a run that ends drops its tests' copies and leaves the databases others keep beside it",
-    async () => {
+  test.if(process.env.RAAQEB_TEST_DATABASE_URL !== undefined).each([
+    ["it took", "taken", true],
+    ["someone named", "named", false],
+  ])(
+    "a run on a database %s ends: its tests' copies go, and what others keep beside it stays",
+    async (_, kind, took) => {
       const server = new URL(process.env.RAAQEB_TEST_DATABASE_URL ?? "");
-      const name = `raaqeb_test_beside_${process.pid}`;
+      const name = `raaqeb_test_beside_${kind}_${process.pid}`;
       server.pathname = `/${name}`;
-      const drop = await takeDatabase(server.toString());
+      const url = server.toString();
+      const drop = took ? await takeDatabase(url) : () => leaveDatabase(url);
       server.pathname = "/postgres";
       const admin = new SQL({ max: 1, url: server.toString() });
       // A seed the memory benchmark keeps, a run someone named, and the two kinds of copy.
-      const kept = [`${name}_2`, `${name}_floor_1a2b3c`];
+      const beside = [`${name}_2`, `${name}_floor_1a2b3c`];
+      const kept = took ? beside : [name, ...beside];
       const copies = [`${name}_copy_1`, `${name}_copy_migrated`];
       try {
         for (const database of [...kept, ...copies]) {

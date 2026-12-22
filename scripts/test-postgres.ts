@@ -56,17 +56,35 @@ export async function takeDatabase(
   });
   return async () => {
     try {
-      // Its own, and the copies a test that ran out of time left beside it.
-      const left: { datname: string }[] =
-        await admin`SELECT datname FROM pg_database WHERE datname = ${name} OR starts_with(datname, ${copiesOf(name)})`;
-      for (const { datname } of left) {
-        // biome-ignore lint/performance/noAwaitInLoops: one connection
-        await admin.unsafe(`DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`);
-      }
+      await dropCopies(admin, name);
+      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     } finally {
       await admin.close();
     }
   };
+}
+
+/** Ends a run on a database someone named: the copies its tests made go, and the database stays theirs. */
+export async function leaveDatabase(url: string): Promise<void> {
+  const server = new URL(url);
+  const name = server.pathname.slice(1);
+  server.pathname = "/postgres";
+  const admin = new SQL({ max: 1, url: server.toString() });
+  try {
+    await dropCopies(admin, name);
+  } finally {
+    await admin.close();
+  }
+}
+
+/** Drops what the fixture copied beside the database: the migrated one, and those a test that ran out of time left. */
+async function dropCopies(admin: SQL, name: string): Promise<void> {
+  const copies: { datname: string }[] =
+    await admin`SELECT datname FROM pg_database WHERE starts_with(datname, ${copiesOf(name)})`;
+  for (const { datname } of copies) {
+    // biome-ignore lint/performance/noAwaitInLoops: one connection
+    await admin.unsafe(`DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`);
+  }
 }
 
 /** The test command: the files named, or every test folder. */
@@ -232,8 +250,8 @@ if (import.meta.main) {
   }
   const name = new URL(url).pathname.slice(1);
   const own = process.env.RAAQEB_TEST_DATABASE_URL === undefined;
-  const drop = own ? await takeDatabase(url) : undefined;
-  if (own && !drop) {
+  const drop = own ? await takeDatabase(url) : () => leaveDatabase(url);
+  if (!drop) {
     process.stderr.write(
       `raaqeb: another test:postgres run in this checkout holds ${name}; wait for it to end, or give this run its own database with RAAQEB_TEST_DATABASE_URL\n`
     );
@@ -258,7 +276,11 @@ if (import.meta.main) {
     },
     stdio: ["inherit", "inherit", "inherit"],
   });
+  // A run told to stop still takes its copies with it.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => run.kill(signal));
+  }
   const code = await run.exited;
-  await drop?.();
+  await drop();
   process.exit(code);
 }
