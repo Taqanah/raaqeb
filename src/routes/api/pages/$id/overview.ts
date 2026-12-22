@@ -11,11 +11,21 @@ export const Route = createFileRoute("/api/pages/$id/overview")({
     handlers: {
       GET: ({ context, params }) =>
         documentAnswer(context, () =>
-          overviewResponse(context.storage, params.id, Date.now())
+          overviewResponse(
+            context.storage,
+            params.id,
+            Date.now(),
+            context.scheduler?.recording().networkGoneSince
+          )
         ),
       HEAD: ({ context, params }) =>
         documentAnswer(context, () =>
-          overviewResponse(context.storage, params.id, Date.now())
+          overviewResponse(
+            context.storage,
+            params.id,
+            Date.now(),
+            context.scheduler?.recording().networkGoneSince
+          )
         ),
     },
   },

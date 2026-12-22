@@ -50,6 +50,7 @@ const subjects: Readonly<
   "monitor.down": "channel_subject_down",
   "monitor.recovered": "channel_subject_recovered",
   "monitor.reminder": "channel_subject_reminder",
+  "network.recovered": "channel_subject_network_recovered",
   "probe.reporting": "channel_subject_probe_reporting",
   "probe.silent": "channel_subject_probe_silent",
 };
@@ -140,9 +141,10 @@ function seenBy(
   };
 }
 
-const recordingSentences = {
+const installSentences = {
   "checks.failing": "channel_text_checks_failing",
   "checks.recovered": "channel_text_checks_recovered",
+  "network.recovered": "channel_text_network_recovered",
 } as const;
 
 const probeSentences = {
@@ -153,17 +155,6 @@ const outdatedWording = {
   sentence: "channel_text_probe_outdated",
   subject: "channel_subject_probe_outdated",
 } as const;
-
-/** When the last check was recorded, a line unless none ever was. */
-function lastRecordedLines(
-  lastRecordedAt: string | null,
-  line: (label: MessageId, value: string) => string,
-  when: (iso: string) => string
-): string[] {
-  return lastRecordedAt === null
-    ? []
-    : [line("channel_line_last_recorded", when(lastRecordedAt))];
-}
 
 /** What a probe's notice says: one too old for some monitors asks for an upgrade, and did not go silent. */
 const probeWording = ({
@@ -190,6 +181,40 @@ function failureLines(
     lines.push(line("channel_line_message", failure.message));
   }
   return lines;
+}
+
+/** What the install says of itself, about no monitor and no probe. */
+type InstallNotification = Extract<
+  ChannelPayload["notification"],
+  { type: `checks.${string}` | "network.recovered" }
+>;
+
+function isOfInstall(
+  notification: ChannelPayload["notification"]
+): notification is InstallNotification {
+  return (
+    notification.type.startsWith("checks.") ||
+    notification.type === "network.recovered"
+  );
+}
+
+function installLines(
+  notification: InstallNotification,
+  line: (label: MessageId, value: string) => string,
+  when: (iso: string) => string
+): string[] {
+  const { data, timestamp } = notification;
+  if ("lastRecordedAt" in data) {
+    const time = line("channel_line_time", when(timestamp));
+    return data.lastRecordedAt === null
+      ? [time]
+      : [line("channel_line_last_recorded", when(data.lastRecordedAt)), time];
+  }
+  return [
+    line("channel_line_from", when(data.from)),
+    line("channel_line_to", when(data.to)),
+    line("channel_line_not_judged", String(data.monitorsNotJudged)),
+  ];
 }
 
 /** How long the monitor has been down, or was. */
@@ -229,18 +254,11 @@ export async function notificationText(
       subject: messages._("channel_subject_test"),
     };
   }
-  if (
-    notification.type === "checks.failing" ||
-    notification.type === "checks.recovered"
-  ) {
-    const { lastRecordedAt } = notification.data;
+  if (isOfInstall(notification)) {
     return {
-      lines: [
-        ...lastRecordedLines(lastRecordedAt, line, when),
-        line("channel_line_time", when(notification.timestamp)),
-      ],
+      lines: installLines(notification, line, when),
       links: [],
-      sentence: messages._(recordingSentences[notification.type]),
+      sentence: messages._(installSentences[notification.type]),
       subject: messages._(subjects[notification.type]),
     };
   }

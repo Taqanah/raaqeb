@@ -46,6 +46,7 @@ const alerts: Readonly<
       | "channel.test"
       | "checks.failing"
       | "checks.recovered"
+      | "network.recovered"
       | "probe.reporting"
       | "probe.silent"
     >,
@@ -102,6 +103,15 @@ function alertOf(
       action: failing ? "trigger" : "resolve",
       key: "raaqeb:checks",
       severity: failing ? "critical" : "info",
+      source: "Raaqeb",
+    };
+  }
+  if (notification.type === "network.recovered") {
+    // Nothing was opened when the network went, so there is nothing to resolve.
+    return {
+      action: "trigger",
+      key: "raaqeb:network",
+      severity: "info",
       source: "Raaqeb",
     };
   }

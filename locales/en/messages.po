@@ -1003,6 +1003,10 @@ msgid "app_checks_failing_banner"
 msgstr "Checks are not being recorded, so an outage may be missed. Look at the database and its disk."
 
 #. js-lingui-explicit-id
+msgid "app_no_network_banner"
+msgstr "Raaqeb has no network: no reference address answers. Status pages are shown as unconfirmed, and for ten minutes at most a check that gets no answer is not judged."
+
+#. js-lingui-explicit-id
 msgid "app_hold_end_failed"
 msgstr "Notifications could not be resumed. Try again."
 
@@ -1181,6 +1185,26 @@ msgstr "Called every minute while checks are recorded, so silence says Raaqeb st
 #. js-lingui-explicit-id
 msgid "setting_outgoing_heartbeat_stop"
 msgstr "Stop sending"
+
+#. js-lingui-explicit-id
+msgid "setting_references"
+msgstr "Reference addresses"
+
+#. js-lingui-explicit-id
+msgid "setting_references_hint"
+msgstr "Public DNS servers, say: while none answers, no failed check is judged."
+
+#. js-lingui-explicit-id
+msgid "setting_references_invalid"
+msgstr "Enter two or three IP addresses of different servers on the internet, separated by commas, each with an optional port."
+
+#. js-lingui-explicit-id
+msgid "setting_references_answered"
+msgstr "Answered so far: {addresses}, and two must before they are used."
+
+#. js-lingui-explicit-id
+msgid "setting_references_unanswered"
+msgstr "None had answered when this page loaded, and two must before they are used."
 
 #. js-lingui-explicit-id
 msgid "setting_database"
@@ -7773,6 +7797,30 @@ msgstr "Checks not recorded"
 #. js-lingui-explicit-id
 msgid "channel_event_checks_recovered"
 msgstr "Checks recorded again"
+
+#. js-lingui-explicit-id
+msgid "channel_text_network_recovered"
+msgstr "Raaqeb had no network. The checks it did not judge meanwhile count as no data."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_network_recovered"
+msgstr "Raaqeb has its network back"
+
+#. js-lingui-explicit-id
+msgid "channel_line_from"
+msgstr "From: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_to"
+msgstr "To: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_not_judged"
+msgstr "Monitors not judged: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_network_recovered"
+msgstr "Raaqeb's network back"
 
 #. js-lingui-explicit-id
 msgid "monitor_state_unknown"

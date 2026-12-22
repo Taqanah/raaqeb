@@ -16,6 +16,7 @@ import { runCheck } from "@/server/checks/run.ts";
 import { evaluateAlerts } from "@/server/checks/webhook.ts";
 import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
 import { openCredentials } from "@/server/monitors/credentials.ts";
+import type { HostLookup } from "@/server/notify/destination.ts";
 import { createOperatorNotifications } from "@/server/notify/operator.ts";
 import { createNotificationQueue } from "@/server/notify/queue.ts";
 import {
@@ -25,11 +26,16 @@ import {
 import { readPublicAddress } from "@/server/settings/address.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import { readOutgoingHeartbeat } from "@/server/settings/outgoing-heartbeat.ts";
+import {
+  referenceAddresses,
+  referencesCounted,
+} from "@/server/settings/references.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { longestCheckMs } from "@/shared/domain/checks.ts";
 import { holdingParents } from "@/shared/domain/dependencies.ts";
+import { targetHost } from "@/shared/domain/monitors.ts";
 import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import type {
   Check,
@@ -51,7 +57,10 @@ import {
   mainLocation,
   probesOnly,
 } from "@/shared/schemas/monitor.ts";
-import type { NotificationType } from "@/shared/schemas/notification.ts";
+import type {
+  NotificationPayload,
+  NotificationType,
+} from "@/shared/schemas/notification.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import {
   type LocationState,
@@ -76,6 +85,7 @@ import {
 import { createMaintenancePass } from "./maintenance.ts";
 import { createNightlyJob } from "./nightly.ts";
 import { createOutgoingHeartbeat } from "./outgoing-heartbeat.ts";
+import { createOwnNetwork, wentUnanswered } from "./own-network.ts";
 import { createRecording } from "./recording.ts";
 import { createRegistrationPass } from "./registrations.ts";
 import {
@@ -194,6 +204,8 @@ export interface SchedulerOptions {
   readonly certificatePeriodMs?: number;
   /** Opens each HTTP monitor's sealed credentials when the monitors are read. */
   readonly installKey: InstallKey;
+  /** How a check's host is resolved to tell an internet address from a private one; the system's resolver by default. */
+  readonly lookup?: HostLookup;
   /** How often the size guard measures before a check's row is written. */
   readonly measurePeriodMs?: number;
   /** Milliseconds that only ever go forward, `performance.now`: how the scheduler knows the time of day was set. */
@@ -397,7 +409,7 @@ export function createScheduler(
       const behind = [...parents.keys()].filter(parentDown);
       // A paused monitor holds nothing, and is held by nothing.
       parents = holdingParents(monitors.filter((monitor) => !monitor.paused));
-      outgoing = await readOutgoing(now);
+      await readNetwork(now);
       probeNames = new Map(
         (await storage.probes.list()).map((probe) => [probe.id, probe.name])
       );
@@ -470,6 +482,15 @@ export function createScheduler(
     return url === undefined || gaps.length === 0
       ? undefined
       : { url, withinMs: Math.min(...gaps) };
+  }
+
+  /** Reads what the settings say of the install's network: the outgoing heartbeat and the reference addresses. */
+  async function readNetwork(now: number): Promise<void> {
+    outgoing = await readOutgoing(now);
+    ownNetwork.use(
+      (await storage.settings.get(referenceAddresses)) ?? [],
+      (await storage.settings.get(referencesCounted)) ?? []
+    );
   }
 
   /** Drops the results of locations a monitor is no longer checked from, and of monitors gone or checked from the main location alone. */
@@ -780,6 +801,31 @@ export function createScheduler(
     isStopped,
   });
 
+  /** Whether the install's own network is gone, asked when a check gets no answer. */
+  const ownNetwork = createOwnNetwork(io, {
+    channelsOf: (ids) =>
+      channelsOf(monitors.filter(({ id, paused }) => !paused && ids.has(id))),
+    isStopped,
+    lookup: options.lookup,
+    monotonic,
+    now: () => io.now(),
+    onBack: () => {
+      // No probe could reach the install either: each has its two minutes again.
+      for (const id of heard.keys()) {
+        heard.set(id, clock());
+      }
+    },
+    onChange: () => track(bump()),
+    onCounted: (addresses) =>
+      storage.settings.set(referencesCounted, [...addresses]),
+    onFree: (ids) => {
+      for (const id of ids) {
+        requested.add(id);
+      }
+    },
+    onRecovered: (channels, payload) => tell(channels, payload, io.now()),
+  });
+
   /** Whether the checks are recorded, and its two notifications. */
   const recording = createRecording(queue, {
     channels: () => channelsOf(monitors.filter((each) => !each.paused)),
@@ -1053,18 +1099,51 @@ export function createScheduler(
       return Promise.resolve(confirmed(monitor, now, undefined));
     }
     // The time of day is read once, so a clock set while the check runs is no response time.
-    const offset = io.now() - monotonic();
+    const beganOn = monotonic();
+    const offset = io.now() - beganOn;
     const run = runCheck(
       { ...monitor, credentials: credentials.get(monitor.id) },
       { ...io, now: () => Math.round(offset + monotonic()) }
     );
     if (monitor.locations === undefined) {
-      return run?.then((outcome) => ({ outcome }));
+      return run?.then(async (outcome) =>
+        (await unjudged(monitor, outcome, beganOn)) ? undefined : { outcome }
+      );
     }
-    return run?.then((own) => {
+    return run?.then(async (own) => {
+      const { startedAt } = own.check;
+      if (await unjudged(monitor, own, beganOn)) {
+        // The main location's state is unknown, as a silent probe's is.
+        heldOf(monitor.id).delete(mainLocation);
+        return confirmed(monitor, startedAt, undefined);
+      }
       heldOf(monitor.id).set(mainLocation, locationResultOf(own));
-      return confirmed(monitor, own.check.startedAt, own);
+      return confirmed(monitor, startedAt, own);
     });
+  }
+
+  /** Whether the install's own check says nothing, since its network is gone: one that got no answer and would take the monitor down. */
+  async function unjudged(
+    monitor: Monitor,
+    { check }: CheckOutcome,
+    beganOn: number
+  ): Promise<boolean> {
+    const host = targetHost(monitor.config);
+    const answered = !wentUnanswered(check.reason);
+    if (answered && host !== undefined) {
+      ownNetwork.answered(host);
+    }
+    if (check.result !== "down") {
+      ownNetwork.passed(beganOn);
+    }
+    const unknown =
+      !answered &&
+      states.get(monitor.id) !== "down" &&
+      (await ownNetwork.holds(monitor.id, host, check.startedAt, beganOn));
+    if (!unknown) {
+      ownNetwork.judged(monitor.id);
+    }
+    return unknown;
   }
 
   /** The unpaused monitors a probe checks: whose channels are told of its silence. */
@@ -1086,29 +1165,39 @@ export function createScheduler(
     now: number,
     outdated?: true
   ): void {
-    const channels = channelsOf(about);
+    tell(
+      channelsOf(about),
+      {
+        data: {
+          lastHeardAt: new Date(lastHeardAt).toISOString(),
+          outdated,
+          probe: { id: probeId, name: probeNames.get(probeId) ?? probeId },
+        },
+        timestamp: new Date(now).toISOString(),
+        type,
+      },
+      now
+    );
+  }
+
+  /** Queues a notification that is about no single monitor, one after another; a refusal is logged. */
+  function tell(
+    channels: readonly string[],
+    payload: NotificationPayload,
+    now: number
+  ): void {
     if (channels.length === 0) {
       return;
     }
-    const payload = {
-      data: {
-        lastHeardAt: new Date(lastHeardAt).toISOString(),
-        outdated,
-        probe: { id: probeId, name: probeNames.get(probeId) ?? probeId },
-      },
-      timestamp: new Date(now).toISOString(),
-      type,
-    };
-    const tell = async () => {
+    telling = telling.then(async () => {
       try {
         await queue.enqueue(channels, payload, now);
       } catch (error) {
         logError(
-          `the ${type} notification of the probe ${probeId} was not queued: ${reasonOf(error)}`
+          `the ${payload.type} notification was not queued: ${reasonOf(error)}`
         );
       }
-    };
-    telling = telling.then(tell);
+    });
   }
 
   /** A request from the probe: it is heard, and a silence told is ended. */
@@ -1128,6 +1217,9 @@ export function createScheduler(
 
   /** On the tick: each probe not heard from for two minutes is told of once. */
   function watchProbes(now: number): void {
+    if (ownNetwork.holding()) {
+      return;
+    }
     for (const [id, at] of heard) {
       if (!probeNames.has(id)) {
         heard.delete(id);
@@ -1137,7 +1229,15 @@ export function createScheduler(
       }
       if (!silent.has(id) && now - at >= probeSilentAfterMs) {
         silent.add(id);
-        tellProbe("probe.silent", id, checkedBy(id), at, now);
+        track(
+          ownNetwork.gone().then((gone) => {
+            if (gone) {
+              silent.delete(id);
+            } else {
+              tellProbe("probe.silent", id, checkedBy(id), at, now);
+            }
+          })
+        );
       }
     }
   }
@@ -1623,6 +1723,7 @@ export function createScheduler(
     }
     recording.watch(now, monotonic());
     sendHeartbeat(starts);
+    ownNetwork.run();
     if (!(starts && schedule)) {
       return;
     }
@@ -1736,6 +1837,7 @@ export function createScheduler(
         subscribers.idle(),
         recording.idle(),
         outgoingHeartbeat.idle(),
+        ownNetwork.idle(),
         queue.idle(),
         telling,
       ]);
@@ -1752,7 +1854,10 @@ export function createScheduler(
         .map(({ nextDueAt }) => nextDueAt);
       return now - Math.min(now, ...due);
     },
-    recording: recording.now,
+    recording: () => ({
+      ...recording.now(),
+      networkGoneSince: ownNetwork.goneSince(),
+    }),
     start: () => {
       stopped = false;
       halt = Promise.withResolvers<void>();

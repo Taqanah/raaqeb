@@ -23,6 +23,8 @@ import { type FakeSmtp, fakeSmtp, parse } from "@/server/notify/fixture.ts";
 import type { SubscriberEvent } from "@/server/notify/subscribers.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
 import { readComponentStatuses } from "@/server/pages/components.ts";
+import { overviewResponse } from "@/server/pages/overview.ts";
+import { createPage, savePage } from "@/server/pages/pages.ts";
 import { publicAddress } from "@/server/settings/address.ts";
 import { timeZone } from "@/server/settings/clock.ts";
 import {
@@ -30,6 +32,10 @@ import {
   notificationHold,
 } from "@/server/settings/hold.ts";
 import { saveOutgoingHeartbeat } from "@/server/settings/outgoing-heartbeat.ts";
+import {
+  referenceAddresses,
+  referencesCounted,
+} from "@/server/settings/references.ts";
 import { retentionDays, sizeBudgetBytes } from "@/server/settings/retention.ts";
 import {
   landingAfterRead,
@@ -55,6 +61,7 @@ import type {
   MonitorInput,
 } from "@/shared/schemas/monitor.ts";
 import { mainLocation, monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import {
   type ProbeResult,
@@ -62,7 +69,13 @@ import {
 } from "@/shared/schemas/probe.ts";
 import { reasonName, reasons } from "@/shared/schemas/reason.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
-import { exitAfterMs, healthReport, healthResponse } from "./health.ts";
+import type { StatusLevel } from "@/shared/schemas/status.ts";
+import {
+  checksVerdict,
+  exitAfterMs,
+  healthReport,
+  healthResponse,
+} from "./health.ts";
 import {
   type MonitorEvent,
   refreshPeriodMs,
@@ -8672,5 +8685,794 @@ describe("the heartbeat Raaqeb sends out", () => {
     await tick(minute);
     expect(service.calls).toHaveLength(1);
     await service.stop();
+  });
+});
+
+describe("the install's own network gone", () => {
+  const minute = 60_000;
+  const references = ["192.0.2.1", "198.51.100.1:443"];
+  /** An address out on the internet, which no test connects to. */
+  const internet = "93.184.216.34";
+
+  /** An install on a pretend internet: its references, its sites and its channels answer until they are cut. */
+  async function online(
+    options: { addresses?: readonly string[]; channels?: boolean } = {}
+  ) {
+    const h = await harness();
+    const down = new Set<string>();
+    const asked: string[] = [];
+    const posts: { data: Record<string, unknown>; type: string }[] = [];
+    let cut: false | "dropped" | "refused" = false;
+    const refused = () =>
+      Object.assign(new Error("Unable to connect"), {
+        code: "ConnectionRefused",
+      });
+    const timedOut = () =>
+      Object.assign(new Error("The operation timed out"), {
+        name: "TimeoutError",
+      });
+    /** The requests a cut that drops packets left without an answer. */
+    let hanging: ((error: Error) => void)[] = [];
+    /** The hosts that never answer, cut or not. */
+    const mute = new Set<string>();
+    const io: LiveIo = {
+      ...h.io,
+      connect: ({ host }) => {
+        asked.push(host);
+        return cut || down.has(host)
+          ? Promise.reject(refused())
+          : Promise.resolve("");
+      },
+      fetch: (async (target: string | URL | Request, init?: RequestInit) => {
+        const { hostname } = new URL(String(target));
+        if (cut === "dropped" || mute.has(hostname)) {
+          return await new Promise((_, reject) => {
+            hanging.push(reject);
+          });
+        }
+        if (cut || down.has(hostname)) {
+          throw refused();
+        }
+        if (init?.method === "POST") {
+          posts.push(JSON.parse(String(init.body)));
+        }
+        return await Promise.resolve(new Response("hello"));
+      }) as typeof fetch,
+    };
+    await h.storage.settings.set(referenceAddresses, [
+      ...(options.addresses ?? references),
+    ]);
+    const channel = await h.storage.channels.create(
+      {
+        appliesToNew: false,
+        config: {},
+        locale: undefined,
+        name: "ops",
+        type: "webhook",
+      },
+      await encrypt(
+        key,
+        JSON.stringify({
+          secret: newSigningSecret(),
+          url: "https://hooks.example.test/x",
+        })
+      )
+    );
+    const site = async (host: string, overrides: Partial<MonitorInput> = {}) =>
+      (
+        await h.storage.monitors.create(
+          input(
+            host,
+            { ...http(80), url: `http://${host}/` },
+            { channels: [channel.id], intervalMs: minute, ...overrides }
+          )
+        )
+      ).id;
+    const make = () =>
+      createScheduler(h.storage, io, {
+        installKey: key,
+        lookup: (host) =>
+          cut && !host.endsWith(".lan")
+            ? Promise.reject(new Error("no answer"))
+            : Promise.resolve([host.endsWith(".lan") ? "10.0.0.8" : internet]),
+        monotonic: h.monotonic,
+        refreshPeriodMs: Number.POSITIVE_INFINITY,
+      });
+    let s = make();
+    /** Ticks each `step` for `ms`. */
+    const pass = async (ms: number, step = 10_000) => {
+      const quiet = [
+        spyOn(process.stderr, "write").mockImplementation(() => true),
+        spyOn(process.stdout, "write").mockImplementation(() => true),
+      ];
+      try {
+        for (let gone = 0; gone < ms; gone += step) {
+          h.advance(step);
+          // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+          await s.tick();
+          await s.idle();
+        }
+      } finally {
+        for (const each of quiet) {
+          each.mockRestore();
+        }
+      }
+    };
+    return {
+      asked,
+      channel: channel.id,
+      cut: (gone: boolean | "dropped") => {
+        cut = gone === true ? "refused" : gone;
+      },
+      /** The requests still without an answer reach their timeout. */
+      timeOut: () => {
+        for (const reject of hanging) {
+          reject(timedOut());
+        }
+        hanging = [];
+      },
+      down,
+      h,
+      hang: (host: string) => mute.add(host),
+      pass,
+      posts,
+      restart: async () => {
+        await s.stop();
+        s = make();
+      },
+      scheduler: () => s,
+      site,
+      types: () => posts.map((each) => each.type),
+    };
+  }
+
+  const downs = async (h: Harness) =>
+    (await h.storage.outages.ongoing()).length;
+
+  test("a cut over fifty monitors: no outage, nothing recorded, and one message when it is over", async () => {
+    const net = await online();
+    const ids: string[] = [];
+    for (let index = 0; index < 50; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: created in order
+      ids.push(await net.site(`site${index}.example.test`));
+    }
+    await net.pass(2 * minute);
+    net.asked.length = 0;
+    const from = net.h.io.now();
+    net.cut(true);
+    await net.pass(3 * minute);
+    const to = net.h.io.now();
+    // One question to the two references a tick, whatever the number of failing monitors.
+    expect(net.asked.length).toBeLessThanOrEqual(18 * references.length);
+    net.cut(false);
+    await net.pass(3 * minute);
+    expect(net.types()).toEqual(["network.recovered"]);
+    expect(net.posts[0]?.data).toMatchObject({ monitorsNotJudged: 50 });
+    expect(
+      await net.h.storage.outages.matching({}, { limit: 1, offset: 0 })
+    ).toMatchObject({ total: 0 });
+    const during = await Promise.all(
+      ids.map(
+        async (id) =>
+          (await net.h.storage.checks.range(id, from + 1, to)).length
+      )
+    );
+    expect(during.every((count) => count === 0)).toBe(true);
+    // What the status page reads its statuses from.
+    expect(
+      (await net.h.storage.checks.latest()).every(
+        (check) => check.result === "up"
+      )
+    ).toBe(true);
+  });
+
+  test("a real outage is judged at once while a reference answers", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.pass(2 * minute);
+    net.down.add("a.example.test");
+    net.down.add("192.0.2.1");
+    await net.pass(minute);
+    expect(await downs(net.h)).toBe(1);
+  });
+
+  test("with no reference named, a cut is judged as it was", async () => {
+    const net = await online({ addresses: [] });
+    await net.site("a.example.test");
+    await net.pass(minute);
+    net.cut(true);
+    await net.pass(minute);
+    expect(net.asked).toEqual([]);
+    expect(await downs(net.h)).toBe(1);
+  });
+
+  test("references that never answered prove nothing, and one alone proves nothing", async () => {
+    const net = await online();
+    net.down.add("198.51.100.1");
+    await net.site("a.example.test");
+    await net.pass(2 * minute);
+    net.cut(true);
+    await net.pass(minute);
+    expect(await downs(net.h)).toBe(1);
+  });
+
+  test("a target with a private address is judged during a cut, by its address or by the one its name has", async () => {
+    const net = await online();
+    const literal = await net.site("10.0.0.7");
+    const named = await net.site("db.lan");
+    await net.site("a.example.test");
+    await net.pass(2 * minute);
+    net.cut(true);
+    await net.pass(minute);
+    expect(
+      (await net.h.storage.outages.ongoing()).map((each) => each.monitorId)
+    ).toEqual([literal, named].toSorted(byText));
+  });
+
+  test("references down on their own: hold a real outage only until another site answers", async () => {
+    const net = await online();
+    const real = await net.site("a.example.test");
+    await net.site("b.example.test");
+    await net.pass(2 * minute);
+    for (const host of ["a.example.test", "192.0.2.1", "198.51.100.1"]) {
+      net.down.add(host);
+    }
+    await net.pass(3 * minute);
+    expect(
+      (await net.h.storage.outages.ongoing()).map((each) => each.monitorId)
+    ).toEqual([real]);
+    expect(net.types()).toEqual(["monitor.down"]);
+    // Silent while the network worked, they count again only once they answer.
+    net.down.add("b.example.test");
+    await net.pass(2 * minute);
+    expect(await downs(net.h)).toBe(2);
+  });
+
+  test("started without a network, the install still knows whose silence says so", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.pass(2 * minute);
+    net.cut(true);
+    await net.restart();
+    await net.pass(3 * minute);
+    expect(await downs(net.h)).toBe(0);
+  });
+
+  test("a monitor already down: stays down through a cut, and recovers after it", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.pass(minute);
+    net.down.add("a.example.test");
+    await net.pass(minute);
+    expect(await downs(net.h)).toBe(1);
+    net.cut(true);
+    net.down.clear();
+    await net.pass(2 * minute);
+    expect(await downs(net.h)).toBe(1);
+    net.cut(false);
+    await net.pass(2 * minute);
+    expect(await downs(net.h)).toBe(0);
+  });
+
+  test("references taken away during a cut: every check is judged again", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.pass(2 * minute);
+    net.cut(true);
+    await net.pass(2 * minute);
+    expect(await downs(net.h)).toBe(0);
+    await net.h.storage.settings.set(referenceAddresses, []);
+    await net.h.storage.bump();
+    await net.pass(2 * minute);
+    expect(await downs(net.h)).toBe(1);
+  });
+
+  test("a silent probe is told when fewer than two references have answered", async () => {
+    const net = await online();
+    net.down.add("198.51.100.1");
+    const probe = await net.h.storage.probes.create(
+      "Frankfurt",
+      "f".repeat(64)
+    );
+    await net.site("a.example.test", { locations: [mainLocation, probe.id] });
+    await net.pass(3 * minute);
+    expect(net.types()).toEqual(["probe.silent"]);
+  });
+
+  test("references that have answered are written once, not at every question", async () => {
+    const net = await online();
+    const set = spyOn(net.h.storage.settings, "set");
+    await net.site("a.example.test");
+    await net.pass(minute);
+    net.down.add("a.example.test");
+    net.down.add("192.0.2.1");
+    await net.pass(5 * minute);
+    expect(net.asked.length).toBeGreaterThan(references.length);
+    expect(set.mock.calls.length).toBeLessThanOrEqual(references.length);
+  });
+
+  test("a probe the cut kept from reporting is not told silent, and has its two minutes again after it", async () => {
+    const net = await online();
+    const probe = await net.h.storage.probes.create(
+      "Frankfurt",
+      "f".repeat(64)
+    );
+    await net.site("a.example.test", { locations: [mainLocation, probe.id] });
+    for (let index = 0; index < 2; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one minute after the other
+      await net.pass(minute);
+      net.scheduler().report(probe.id, []);
+    }
+    net.cut(true);
+    await net.pass(6 * minute);
+    net.cut(false);
+    await net.pass(minute);
+    expect(net.types()).toEqual([]);
+    await net.pass(2 * minute);
+    expect(net.types().toSorted(byText)).toEqual([
+      "network.recovered",
+      "probe.silent",
+    ]);
+  });
+
+  test("the clock set back as the network returns: a probe still has its two minutes", async () => {
+    const net = await online();
+    const probe = await net.h.storage.probes.create(
+      "Frankfurt",
+      "f".repeat(64)
+    );
+    await net.site("a.example.test", { locations: [mainLocation, probe.id] });
+    await net.pass(minute);
+    net.scheduler().report(probe.id, []);
+    net.cut(true);
+    await net.pass(6 * minute);
+    net.cut(false);
+    net.h.advance(10_000);
+    const ticking = net.scheduler().tick();
+    net.h.step(-60 * minute);
+    await ticking;
+    await net.scheduler().idle();
+    await net.pass(minute);
+    expect(await queuedFor(net.h, net.channel)).toEqual([]);
+  });
+
+  /** Takes these hosts and both references down for good. */
+  const lose = (
+    net: Awaited<ReturnType<typeof online>>,
+    ...hosts: readonly string[]
+  ) => {
+    for (const host of [...hosts, "192.0.2.1", "198.51.100.1"]) {
+      net.down.add(host);
+    }
+  };
+
+  test("nothing at all answers: a real outage opens after ten minutes, whatever the interval", async () => {
+    const net = await online();
+    const site = await net.site("a.example.test", {
+      intervalMs: 60 * minute,
+    });
+    // Its first check is at the start, and the next one hour later finds it down.
+    await net.pass(59 * minute);
+    lose(net, "a.example.test");
+    await net.pass(10 * minute);
+    expect(await downs(net.h)).toBe(0);
+    await net.pass(2 * minute);
+    expect(
+      (await net.h.storage.outages.ongoing()).map((each) => each.monitorId)
+    ).toEqual([site]);
+    expect(net.types()).toEqual(["monitor.down"]);
+  });
+
+  test("a held monitor is checked at once when the network is back, not at its interval", async () => {
+    const net = await online();
+    const hourly = await net.site("a.example.test", {
+      intervalMs: 60 * minute,
+    });
+    await net.pass(59 * minute);
+    net.cut(true);
+    await net.pass(3 * minute);
+    net.down.add("a.example.test");
+    net.cut(false);
+    const back = net.h.io.now();
+    await net.pass(minute);
+    const [outage] = await net.h.storage.outages.ongoing();
+    expect(outage?.monitorId).toBe(hourly);
+    expect((outage?.startedAt ?? 0) - back).toBeLessThanOrEqual(20_000);
+  });
+
+  for (const retries of [0, 2]) {
+    test(`packets dropped, not refused, with ${retries} retries: no check begun in the cut opens an outage`, async () => {
+      const net = await online();
+      await net.site("first.example.test");
+      for (let index = 0; index < 20; index += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: created in order
+        await net.site(`site${index}.example.test`, {
+          intervalMs: 5 * minute,
+          retries,
+        });
+      }
+      await net.pass(4 * minute);
+      // One monitor's check finds the network gone; the others begin in the cut and time out after it.
+      net.cut(true);
+      await net.pass(minute / 2);
+      net.cut("dropped");
+      const s = net.scheduler();
+      net.h.advance(minute);
+      await s.tick();
+      await Bun.sleep(5);
+      for (let attempt = 0; attempt < retries; attempt += 1) {
+        net.timeOut();
+        // biome-ignore lint/performance/noAwaitInLoops: the next attempt hangs before the network is back
+        await Bun.sleep(20);
+      }
+      net.cut(false);
+      net.h.advance(10_000);
+      await s.tick();
+      await Bun.sleep(5);
+      net.timeOut();
+      await s.idle();
+      // Checked again on the next tick, not an interval later.
+      net.h.advance(1000);
+      await s.tick();
+      await s.idle();
+      expect(
+        await net.h.storage.outages.matching({}, { limit: 1, offset: 0 })
+      ).toMatchObject({ total: 0 });
+      expect(
+        (await net.h.storage.checks.latest()).every(
+          ({ startedAt }) => net.h.io.now() - startedAt <= 1000
+        )
+      ).toBe(true);
+    });
+  }
+
+  test("references silent on their own: asked again every five minutes, and the next cut is held again", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.site("b.example.test");
+    await net.pass(2 * minute);
+    lose(net, "a.example.test");
+    await net.pass(3 * minute);
+    expect(await downs(net.h)).toBe(1);
+    net.down.clear();
+    net.asked.length = 0;
+    await net.pass(6 * minute);
+    expect(net.asked.length).toBeGreaterThanOrEqual(references.length);
+    expect(net.asked.length).toBeLessThanOrEqual(2 * references.length);
+    net.cut(true);
+    await net.pass(3 * minute);
+    expect(await downs(net.h)).toBe(0);
+  });
+
+  test("references that all count are asked nothing while every check passes", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.pass(minute);
+    net.asked.length = 0;
+    await net.pass(60 * minute, 30_000);
+    expect(net.asked).toEqual([]);
+  });
+
+  test("two references answer at once and the first write is slow: both are kept", async () => {
+    const net = await online();
+    const { settings } = net.h.storage;
+    const set = settings.set.bind(settings);
+    let slow = true;
+    spyOn(settings, "set").mockImplementation(async (setting, value) => {
+      if (slow) {
+        slow = false;
+        await Bun.sleep(20);
+      }
+      await set(setting, value);
+    });
+    await net.site("a.example.test");
+    await net.pass(minute);
+    expect((await settings.get(referencesCounted))?.toSorted(byText)).toEqual(
+      references.toSorted(byText)
+    );
+  });
+
+  test("a network that comes and goes every thirty seconds: one message, and a real outage is told", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.site("b.example.test");
+    await net.pass(2 * minute);
+    net.down.add("a.example.test");
+    const from = net.h.io.now();
+    let opened: number | undefined;
+    for (let turn = 0; turn < 40; turn += 1) {
+      net.cut(turn % 2 === 0);
+      // biome-ignore lint/performance/noAwaitInLoops: one turn after the other
+      await net.pass(minute / 2);
+      if (opened === undefined && (await downs(net.h)) > 0) {
+        opened = net.h.io.now() - from;
+      }
+    }
+    expect(opened).toBeLessThanOrEqual(11 * minute);
+    net.cut(false);
+    await net.pass(3 * minute);
+    expect(
+      net.types().filter((type) => type === "network.recovered")
+    ).toHaveLength(1);
+    expect(net.types()).toContain("monitor.down");
+  });
+
+  test("a three-minute check on a link that blinks: a real outage opens once it was held ten minutes", async () => {
+    const net = await online();
+    // Down for good, and slow to say so; the other monitor's checks find each blink.
+    const real = await net.site("a.example.test", { intervalMs: 5 * minute });
+    await net.site("b.example.test", { intervalMs: 20_000 });
+    await net.pass(2 * minute);
+    const s = net.scheduler();
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    const stdout = spyOn(process.stdout, "write").mockImplementation(
+      () => true
+    );
+    let opened: number | undefined;
+    try {
+      net.hang("a.example.test");
+      for (let step = 0; opened === undefined && step < 60; step += 1) {
+        net.h.advance(20_000);
+        // The link is gone for one step in nine, and the check that hangs times out just after.
+        net.cut(step % 9 === 7);
+        if (step % 9 === 8) {
+          net.timeOut();
+        }
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+        await s.tick();
+        await Bun.sleep(5);
+        if ((await downs(net.h)) > 0) {
+          opened = step * 20_000;
+        }
+      }
+    } finally {
+      stderr.mockRestore();
+      stdout.mockRestore();
+    }
+    expect(opened).toBeLessThanOrEqual(16 * minute);
+    expect((await net.h.storage.outages.ongoing())[0]?.monitorId).toBe(real);
+    net.timeOut();
+    await s.idle();
+  });
+
+  test("a monitor already down is still judged in a cut: its checks are recorded", async () => {
+    const net = await online();
+    const id = await net.site("a.example.test");
+    await net.pass(minute);
+    net.down.add("a.example.test");
+    await net.pass(minute);
+    net.cut(true);
+    const from = net.h.io.now();
+    await net.pass(3 * minute);
+    expect(
+      (await net.h.storage.checks.range(id, from, net.h.io.now())).map(
+        ({ result }) => result
+      )
+    ).toEqual(["down", "down", "down"]);
+  });
+
+  test("in a cut the main location is unknown, so the probe that saw the outage decides alone", async () => {
+    const net = await online();
+    const probe = await net.h.storage.probes.create(
+      "Frankfurt",
+      "f".repeat(64)
+    );
+    const site = await net.site("a.example.test", {
+      confirmations: 2,
+      locations: [mainLocation, probe.id],
+    });
+    await net.pass(10 * minute);
+    net.cut(true);
+    net.scheduler().report(probe.id, [probeSaw(site, "down")]);
+    await net.pass(minute);
+    expect(await downs(net.h)).toBe(1);
+  });
+
+  test("the scheduler says since when the network is gone, and no longer once it is back", async () => {
+    const net = await online();
+    await net.site("a.example.test");
+    await net.pass(2 * minute);
+    const since = () => net.scheduler().recording().networkGoneSince;
+    const from = net.h.io.now();
+    const counter = await net.h.storage.changeCounter();
+    net.cut(true);
+    await net.pass(2 * minute);
+    expect((since() ?? 0) - from).toBeLessThanOrEqual(minute);
+    // The kept pages are made again when it begins, though no check is recorded.
+    expect(await net.h.storage.changeCounter()).toBeGreaterThan(counter);
+    await net.pass(10 * minute);
+    expect((since() ?? 0) - from).toBeLessThanOrEqual(minute);
+    net.cut(false);
+    await net.pass(3 * minute);
+    expect(since()).toBeUndefined();
+    net.cut(true);
+    await net.pass(2 * minute);
+    expect(since()).toBeDefined();
+    net.cut(false);
+    await net.pass(minute);
+    expect(since()).toBeUndefined();
+  });
+
+  /** A status page with one component a monitor; answers what a visitor reads now. */
+  async function statusPage(
+    net: Awaited<ReturnType<typeof online>>,
+    monitorIds: readonly string[]
+  ) {
+    const { storage } = net.h;
+    const components = await Promise.all(
+      monitorIds.map((id) =>
+        storage.components.create({
+          description: undefined,
+          monitorIds: [id],
+          name: { en: id },
+          status: "operational",
+        })
+      )
+    );
+    const page = await createPage(storage, {
+      locale: "en",
+      slug: "main",
+      title: "Status",
+    });
+    const pageId = page.ok ? page.page.id : "";
+    await savePage(storage, pageId, {
+      customDomain: undefined,
+      customization: defaultCustomization,
+      isDefault: true,
+      layout: components.map(({ id }) => ({
+        componentId: id,
+        kind: "component",
+      })),
+      locale: "en",
+      published: true,
+      slug: "main",
+      title: { en: "Status" },
+    });
+    return async () => {
+      const response = await overviewResponse(
+        storage,
+        pageId,
+        net.h.io.now(),
+        net.scheduler().recording().networkGoneSince
+      );
+      const { confirmedAt, detected, items, unconfirmed } =
+        overviewDocumentSchema.parse(await response.json());
+      return {
+        age: net.h.io.now() - Date.parse(confirmedAt),
+        detected: detected !== undefined,
+        levels: items.map((item) =>
+          item.kind === "component" ? item.component.status : item.status
+        ),
+        unconfirmed,
+      };
+    };
+  }
+  const allWell = (levels: number) => ({
+    age: 0,
+    detected: false,
+    levels: Array.from({ length: levels }, (): StatusLevel => "operational"),
+    unconfirmed: undefined,
+  });
+  /** What `/health` and the banner say, in step with the page. */
+  const verdict = (net: Awaited<ReturnType<typeof online>>) =>
+    checksVerdict(net.scheduler().recording());
+
+  test("a cut of 75 minutes: the page confirms nothing all along, and shows what stood when it began", async () => {
+    const net = await online();
+    const shown = await statusPage(net, [
+      await net.site("often.example.test", { intervalMs: minute / 2 }),
+      await net.site("hourly.example.test", { intervalMs: 60 * minute }),
+    ]);
+    await net.pass(5 * minute);
+    expect(await shown()).toEqual(allWell(2));
+    net.cut(true);
+    await net.pass(minute);
+    for (let passed = 1; passed <= 75; passed += 2) {
+      // biome-ignore lint/performance/noAwaitInLoops: one look after the other
+      const { age, ...seen } = await shown();
+      const { age: _, ...well } = allWell(2);
+      expect(seen).toEqual({ ...well, unconfirmed: true });
+      expect(age).toBeGreaterThanOrEqual((passed - 1) * minute);
+      expect(verdict(net)).toBe("no_network");
+      await net.pass(2 * minute);
+    }
+    // Both were judged since the tenth minute, all the same.
+    expect(await downs(net.h)).toBe(2);
+    net.cut(false);
+    await net.pass(minute / 2);
+    expect(await shown()).toEqual(allWell(2));
+    expect(verdict(net)).toBe("ok");
+  });
+
+  test("a private target that fails before a cut is noticed is checked at once after it too", async () => {
+    const net = await online();
+    await net.site("often.example.test", { intervalMs: 5 * minute });
+    await net.site("db.lan", { intervalMs: 61 * minute });
+    await net.pass(61 * minute);
+    net.cut(true);
+    await net.pass(minute);
+    expect(await downs(net.h)).toBe(1);
+    expect(verdict(net)).toBe("ok");
+    await net.pass(5 * minute);
+    expect(verdict(net)).toBe("no_network");
+    net.cut(false);
+    await net.pass(minute / 2);
+    expect(await downs(net.h)).toBe(0);
+  });
+
+  test("a cut of 45 minutes: a monitor it was judged down in is checked at once after, not at its interval", async () => {
+    const net = await online();
+    const shown = await statusPage(net, [
+      await net.site("often.example.test", { intervalMs: minute / 2 }),
+      await net.site("half.example.test", { intervalMs: 30 * minute }),
+      await net.site("hourly.example.test", { intervalMs: 60 * minute }),
+      await net.site("db.lan", { intervalMs: 60 * minute }),
+    ]);
+    // The hourly checks fall due in the cut's thirtieth minute.
+    await net.pass(30 * minute);
+    net.cut(true);
+    await net.pass(45 * minute);
+    expect(await downs(net.h)).toBe(4);
+    net.cut(false);
+    await net.pass(minute / 2);
+    expect(await downs(net.h)).toBe(0);
+    expect(await shown()).toEqual(allWell(4));
+  });
+
+  test("references a firewall silenced, on an install that watches private addresses alone: no cut begins", async () => {
+    const net = await online();
+    const site = await net.site("db.lan");
+    const shown = await statusPage(net, [site]);
+    await net.pass(2 * minute);
+    lose(net, "db.lan");
+    await net.pass(2 * minute);
+    expect((await shown()).unconfirmed).toBeUndefined();
+    net.down.delete("db.lan");
+    await net.pass(2 * minute);
+    expect(await shown()).toEqual(allWell(1));
+    expect(verdict(net)).toBe("ok");
+  });
+
+  test("the internet gone and the LAN there: a check that passes after the ten minutes ends the grey", async () => {
+    const net = await online();
+    const shown = await statusPage(net, [
+      await net.site("web.example.test"),
+      await net.site("db.lan"),
+    ]);
+    await net.pass(2 * minute);
+    lose(net, "web.example.test");
+    await net.pass(9 * minute);
+    expect((await shown()).unconfirmed).toBe(true);
+    await net.pass(4 * minute);
+    expect(await shown()).toEqual({
+      ...allWell(2),
+      detected: true,
+      levels: ["major_outage", "operational"],
+    });
+    expect(verdict(net)).toBe("ok");
+    net.down.clear();
+    await net.pass(2 * minute);
+    expect(await shown()).toEqual(allWell(2));
+  });
+
+  test("a job that did not call in a cut is late, as it is without one", async () => {
+    const net = await online();
+    await net.h.storage.monitors.create(
+      input(
+        "Job",
+        {
+          graceMs: minute,
+          schedule: { everyMs: 5 * minute, kind: "every" },
+          type: "heartbeat",
+        },
+        { channels: [net.channel] }
+      )
+    );
+    await net.pass(minute);
+    net.cut(true);
+    await net.pass(6 * minute);
+    expect(await downs(net.h)).toBe(1);
   });
 });

@@ -253,7 +253,7 @@ export const overviewDocumentSchema = z.object({
     "The install's clock, 12-hour or 24-hour, which visitors read times in."
   ),
   confirmedAt: timestampSchema.describe(
-    "When the install last confirmed what the document says, in UTC: the time it was made."
+    "When the install last confirmed what the document says, in UTC: the time it was made, or while `unconfirmed`, when the install's own network went."
   ),
   detected: z
     .object({
@@ -296,6 +296,12 @@ export const overviewDocumentSchema = z.object({
     .string()
     .describe(
       "The install's time zone, an IANA name: the server's first paint writes times in it with its label; the browser then shows its own zone."
+    ),
+  unconfirmed: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Present while the install's own network is gone and its checks are not judged: the statuses are the last ones known."
     ),
 });
 export type OverviewDocument = z.infer<typeof overviewDocumentSchema>;

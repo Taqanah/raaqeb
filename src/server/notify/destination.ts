@@ -90,6 +90,33 @@ async function withinTime<T>(answer: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/** The addresses of a host: itself when it is one, else what its name resolves to. Throws when it does not resolve in time. */
+async function addressesOf(
+  host: string,
+  lookup: HostLookup,
+  timeoutMs: number
+): Promise<readonly string[]> {
+  return anyAddress(host) ? [host] : await withinTime(lookup(host), timeoutMs);
+}
+
+/** Whether every address of a host, a URL's bracketed IPv6 one included, is on the public internet; nothing when it does not resolve. Never throws. */
+export async function isOnInternet(
+  host: string,
+  lookup: HostLookup,
+  timeoutMs: number = lookupTimeoutMs
+): Promise<boolean | undefined> {
+  try {
+    const addresses = await addressesOf(
+      host.replace(bracketed, "$1"),
+      lookup,
+      timeoutMs
+    );
+    return addresses.every(isInternetAddress);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The address a subscriber's webhook is posted to: its host when that is an internet address, else the first address its name resolves to when every one is; nothing when it may not be posted to. Never throws. */
 export async function webhookAddress(
   url: string,
@@ -104,11 +131,8 @@ export async function webhookAddress(
     return;
   }
   const host = hostname.replace(bracketed, "$1");
-  if (anyAddress(host)) {
-    return isInternetAddress(host) ? host : undefined;
-  }
   try {
-    const addresses = await withinTime(lookup(host), timeoutMs);
+    const addresses = await addressesOf(host, lookup, timeoutMs);
     return addresses.every(isInternetAddress) ? addresses[0] : undefined;
   } catch {
     // A name that does not resolve reaches nothing Raaqeb may post to.

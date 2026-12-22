@@ -95,7 +95,7 @@ function answerOf<Document>(
 
 const readView = createIsomorphicFn()
   .server(async (pageId: string, request: ViewRequest): Promise<ViewAnswer> => {
-    const storage = getGlobalStartContext()?.storage;
+    const { scheduler, storage } = getGlobalStartContext() ?? {};
     if (!storage) {
       return { found: false, frame: undefined };
     }
@@ -103,7 +103,12 @@ const readView = createIsomorphicFn()
     switch (request.kind) {
       case "overview":
         return answerOf(
-          await readOverview(storage, pageId, now),
+          await readOverview(
+            storage,
+            pageId,
+            now,
+            scheduler?.recording().networkGoneSince
+          ),
           (document: OverviewDocument) => ({ document, kind: "overview" })
         );
       case "history":

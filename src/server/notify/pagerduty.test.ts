@@ -188,6 +188,17 @@ describe("the PagerDuty channel", () => {
     expect(closed.dedup_key).toBe(opened.dedup_key);
   });
 
+  test("the network's return is an info alert, since nothing was opened for it to resolve", async () => {
+    const { body } = await posted({
+      data: { from: timestamp, monitorsNotJudged: 3, to: timestamp },
+      timestamp,
+      type: "network.recovered",
+    });
+    expect(body.event_action).toBe("trigger");
+    expect(body.payload.severity).toBe("info");
+    expect(body.dedup_key).toBe("raaqeb:network");
+  });
+
   test("an outdated probe: an alert apart from its silence, resolved by its upgrade", async () => {
     const outdated: NotificationPayload = {
       data: {

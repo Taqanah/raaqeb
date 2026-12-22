@@ -101,7 +101,7 @@ An open page reloads its view's data every 60 seconds and when the browser tab r
 
 ### When the page stops knowing [#last-confirmed]
 
-When a reload gets no answer, or what it gets is over ten minutes old, the page says so instead of showing an old state as the present: the banner and every status under it lose their colour and a line under it says **Last confirmed at** with the time. The next reload that answers takes the line away.
+When a reload gets no answer, or what it gets is over ten minutes old, or [Raaqeb's own network fails](/en/docs/monitors/locations#own-network) with reference addresses named, the page says so instead of showing an old state as the present: the banner and every status under it lose their colour and a line under it says **Last confirmed at** with the time. The next reload that brings a state confirmed now takes the line away. While Raaqeb's own network is gone the statuses are those from when it went, and the line stays until it is back, or until a check passes after ten minutes.
 
 A page cannot be read while the install that serves it is down, so run Raaqeb away from what it watches: on another server, and best with another provider or in another region. A CDN in front of it can [answer with its last copy](/en/docs/status-pages/badge-and-feed#caching-and-errors) meanwhile.
 

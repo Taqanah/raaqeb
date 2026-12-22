@@ -27,12 +27,14 @@ import { AdminShell } from "@/admin/shell/shell.tsx";
 import { ssoIssuerOf } from "@/server/auth/auth.ts";
 import { type Operator, refusalOf } from "@/server/auth/session.ts";
 import { readNewerRelease, refreshRelease } from "@/server/release/release.ts";
+import { checksVerdict } from "@/server/scheduler/health.ts";
 import { readNotificationHold } from "@/server/settings/hold.ts";
 import { readInstallLanguage } from "@/server/settings/language.ts";
 import { readOperatorClock } from "@/server/settings/operator.ts";
 import { countMarkedIdentities } from "@/server/team/team.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { Calendar } from "@/shared/schemas/clock.ts";
+import type { ChecksVerdict } from "@/shared/schemas/health.ts";
 import type { Release } from "@/shared/schemas/release.ts";
 import { sidebarOpenFromCookie } from "@/shared/ui/sidebar.tsx";
 import { permitted, readSession } from "./-admin.ts";
@@ -68,8 +70,8 @@ const guard = createIsomorphicFn()
 interface ShellData {
   /** The calendar the operator reads dates in, for the pages that load no clock. */
   readonly calendar: Calendar;
-  /** Whether no check could be recorded for two minutes. */
-  readonly checksFailing: boolean;
+  /** Whether the checks are recorded and judged. */
+  readonly checks: ChecksVerdict;
   /** Whether an import's notification hold lasts. */
   readonly held: boolean;
   /** Whose text install-wide content requires. */
@@ -101,7 +103,9 @@ const readShell = createServerFn({ method: "GET" })
       (await refusalOf(context.storage, context.operator, "read")) ===
       "second_step";
     return {
-      checksFailing: context.scheduler?.recording().failing ?? false,
+      checks: context.scheduler
+        ? checksVerdict(context.scheduler.recording())
+        : "ok",
       calendar: (
         await readOperatorClock(context.storage, context.operator.preferences)
       ).calendar,
@@ -160,7 +164,7 @@ function Hold(): ReactNode {
 function AdminLayout() {
   const {
     calendar,
-    checksFailing,
+    checks,
     held,
     installLanguage,
     markedIdentities,
@@ -184,7 +188,7 @@ function AdminLayout() {
       <AdminShell
         banners={
           <>
-            <RecordingBanner failing={checksFailing} />
+            <RecordingBanner checks={checks} />
             {held ? <Hold /> : null}
             {markedIdentities > 0 ? (
               <IdentitiesBanner count={markedIdentities} />

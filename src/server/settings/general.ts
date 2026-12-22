@@ -2,11 +2,13 @@
 
 import { isProxyEntry } from "@/server/boot/proxies.ts";
 import type { BootSettings } from "@/server/boot/settings.ts";
+import { isInternetAddress } from "@/server/notify/destination.ts";
 import { releaseCheckEnabled } from "@/server/release/release.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { can, type Role } from "@/shared/domain/roles.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { hostTimeZone, timeZones } from "@/shared/i18n/timezone.ts";
+import { addressEndpoint } from "@/shared/schemas/monitor.ts";
 import { customDomainOf } from "@/shared/schemas/page.ts";
 import type {
   GeneralSaveResult,
@@ -21,6 +23,7 @@ import {
   saveOutgoingHeartbeat,
 } from "./outgoing-heartbeat.ts";
 import { trustedProxies } from "./proxies.ts";
+import { referenceAddresses, referencesCounted } from "./references.ts";
 import { requestLogEnabled } from "./request-log.ts";
 
 export async function readGeneralSettings(
@@ -37,6 +40,8 @@ export async function readGeneralSettings(
     releaseCheck,
     requestLog,
     heartbeat,
+    references,
+    answered,
     proxies,
   ] = await Promise.all([
     readInstallLanguage(storage),
@@ -45,6 +50,8 @@ export async function readGeneralSettings(
     readSetting(storage, releaseCheckEnabled, true),
     readSetting(storage, requestLogEnabled, false),
     readSetting(storage, outgoingHeartbeatUrl, ""),
+    readSetting(storage, referenceAddresses, []),
+    readSetting(storage, referencesCounted, []),
     managed ? boot.trustedProxies : readSetting(storage, trustedProxies, []),
   ]);
   return {
@@ -60,6 +67,8 @@ export async function readGeneralSettings(
     operatorLanguage: ownLanguage,
     outgoingHeartbeatStored: heartbeat !== "",
     publicAddress: address,
+    referenceAddresses: references,
+    referencesAnswered: references.filter((each) => answered.includes(each)),
     releaseCheck,
     requestLog,
     timeZone: clockSettings.timeZone,
@@ -133,6 +142,13 @@ export async function saveGeneralSettings(
   if (proxies?.some((entry) => !isProxyEntry(entry))) {
     return { ok: false, reason: "trusted_proxy_invalid" };
   }
+  if (
+    input.referenceAddresses?.some(
+      (each) => !isInternetAddress(addressEndpoint(each)?.host ?? "")
+    )
+  ) {
+    return { ok: false, reason: "reference_private" };
+  }
   try {
     if (
       !can(role, "security") &&
@@ -156,6 +172,9 @@ export async function saveGeneralSettings(
         boot.installKey,
         input.outgoingHeartbeatSecret
       );
+    }
+    if (input.referenceAddresses !== undefined) {
+      await storage.settings.set(referenceAddresses, input.referenceAddresses);
     }
     if (proxies !== undefined) {
       await storage.settings.set(trustedProxies, proxies);

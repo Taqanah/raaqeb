@@ -161,11 +161,12 @@ async function detectedOutages(
     : undefined;
 }
 
-/** The overview document of the page with that id, as of `now`. */
+/** The overview document of the page with that id, as of `now`; `goneSince` is when the install's own network went, while nothing is confirmed. */
 export async function readOverview(
   storage: OverviewStorage,
   pageId: string,
-  now: number
+  now: number,
+  goneSince?: number
 ): Promise<OverviewResult> {
   try {
     const page = await storage.pages.find(pageId);
@@ -184,7 +185,7 @@ export async function readOverview(
     ] = await Promise.all([
       storage.pages.layout(pageId),
       storage.pages.images(pageId),
-      readComponentStatuses(storage),
+      readComponentStatuses(storage, undefined, goneSince),
       storage.incidents.open(),
       storage.maintenance.unfinished(),
       storage.maintenance.listSeries(),
@@ -199,7 +200,7 @@ export async function readOverview(
         ? readComponentDays(
             storage,
             shown.flatMap((id) => byId.get(id) ?? []),
-            { days: customization.barDays, now }
+            { days: customization.barDays, now: goneSince ?? now }
           )
         : new Map<string, BarDay[]>(),
       readClock(storage),
@@ -246,7 +247,8 @@ export async function readOverview(
       document: {
         calendar: time.calendar,
         clock: time.clock,
-        confirmedAt: iso(now),
+        confirmedAt: iso(goneSince ?? now),
+        ...(goneSince !== undefined && { unconfirmed: true as const }),
         detected: await detectedOutages(
           storage,
           shown.filter((id) => downLevels.has(statusOf(id))),
@@ -290,9 +292,10 @@ function totalOf(days: readonly BarDay[]): {
 export async function overviewResponse(
   storage: OverviewStorage | undefined,
   pageId: string,
-  now: number
+  now: number,
+  goneSince?: number
 ): Promise<Response> {
   return viewResponse(
-    storage ? await readOverview(storage, pageId, now) : undefined
+    storage ? await readOverview(storage, pageId, now, goneSince) : undefined
   );
 }

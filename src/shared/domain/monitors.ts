@@ -5,6 +5,7 @@
  */
 import { parseConnectionString } from "@/shared/domain/mongodb.ts";
 import {
+  addressEndpoint,
   type DatabaseCheckType,
   databasePorts,
   type Monitor,
@@ -38,6 +39,34 @@ export function targetOf(config: MonitorConfig): string | undefined {
       return config.address;
     case "docker":
       return config.container;
+    default:
+      return;
+  }
+}
+
+/** The host a check of the monitor connects to: this one for a Docker monitor's daemon; a DNS monitor's resolver, or nothing when it asks the system's, and nothing for one that connects to nothing. */
+export function targetHost(config: MonitorConfig): string | undefined {
+  switch (config.type) {
+    case "http":
+    case "websocket":
+      return new URL(config.url).hostname;
+    case "tcp":
+    case "tls":
+    case "udp":
+    case "grpc":
+      return config.host;
+    case "postgres":
+    case "mysql":
+    case "redis":
+    case "mongodb":
+      // A MongoDB seed list names several; the first stands for them.
+      return config.address === undefined
+        ? undefined
+        : new URL(`tcp://${config.address.split(",")[0]}`).hostname;
+    case "docker":
+      return "localhost";
+    case "dns":
+      return config.resolver && addressEndpoint(config.resolver)?.host;
     default:
       return;
   }

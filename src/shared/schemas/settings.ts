@@ -16,8 +16,14 @@ import {
   timeZoneSchema,
 } from "./clock.ts";
 import { calledUrlSchema } from "./credentials.ts";
-import { retentionDaysMax, retentionDaysMin } from "./monitor.ts";
+import {
+  addressEndpoint,
+  isResolverAddress,
+  retentionDaysMax,
+  retentionDaysMin,
+} from "./monitor.ts";
 import type { SendFailure } from "./notification.ts";
+import { rule } from "./rule.ts";
 import type { AccountSession } from "./team.ts";
 
 /** What the general page shows: the fields, the host zone named beside the zone field, and the database row. */
@@ -37,6 +43,9 @@ export interface GeneralSettings {
   /** An outgoing heartbeat's URL is stored; the URL itself never leaves the server. */
   readonly outgoingHeartbeatStored: boolean;
   readonly publicAddress: string;
+  readonly referenceAddresses: readonly string[];
+  /** Those of them that have answered, so far as the scheduler has asked. */
+  readonly referencesAnswered: readonly string[];
   readonly releaseCheck: boolean;
   readonly requestLog: boolean;
   readonly timeZone: string;
@@ -50,6 +59,25 @@ export interface GeneralSettings {
   };
 }
 
+/** An IPv4 address inside an IPv6 one, as the URL parser writes it. */
+const mapped = /^\[::ffff:([\da-f]+):([\da-f]+)\]$/;
+
+/** The server an address names, whatever its port and however an IPv6 one is written. */
+function serverOf(address: string): string {
+  const host = addressEndpoint(address)?.host ?? address;
+  if (!URL.canParse(`http://[${host}]`)) {
+    return host;
+  }
+  const { hostname } = new URL(`http://[${host}]`);
+  const [, high, low] = mapped.exec(hostname) ?? [];
+  return high && low
+    ? [high, low]
+        .map((part) => Number.parseInt(part, 16))
+        .flatMap((part) => [Math.floor(part / 256), part % 256])
+        .join(".")
+    : hostname;
+}
+
 export const generalSettingsSchema = z.object({
   calendar: calendarSchema,
   clock: clockSchema,
@@ -57,6 +85,15 @@ export const generalSettingsSchema = z.object({
   /** The outgoing heartbeat's URL; absent keeps the stored one, null forgets it. The name says it is a secret, so the audit log leaves it out. */
   outgoingHeartbeatSecret: calledUrlSchema.nullable().optional(),
   publicAddress: publicAddressSchema,
+  /** Two or three, since one dead server's silence would say nothing; none leaves the install's own network unjudged. Absent keeps the stored ones. */
+  referenceAddresses: z
+    .array(z.string().refine(isResolverAddress, rule("resolver_address")))
+    .max(3)
+    .refine(
+      (each) =>
+        each.length !== 1 && new Set(each.map(serverOf)).size === each.length
+    )
+    .optional(),
   releaseCheck: z.boolean(),
   requestLog: z.boolean(),
   timeZone: timeZoneSchema,
@@ -172,13 +209,17 @@ export type GeneralSaveRefusal =
   | SaveRefusal
   | "address_is_page_domain"
   | "trusted_proxy_invalid"
+  /** A reference address that is not on the internet, whose answer says nothing of it. */
+  | "reference_private"
   /** The save changes the public address or the trusted proxies, which an owner alone changes. */
   | "not_allowed";
 
-/** The entries of a trusted proxies list as the variable and the field write it: separated by commas, trimmed, blanks dropped. */
+const comma = /[,،]/;
+
+/** The addresses of a list as the variable and the fields write it: separated by commas, the Arabic one too, trimmed, blanks dropped. */
 export function proxyEntries(text: string): string[] {
   return text
-    .split(",")
+    .split(comma)
     .map((entry) => entry.trim())
     .filter((entry) => entry !== "");
 }

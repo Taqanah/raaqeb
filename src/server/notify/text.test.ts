@@ -203,6 +203,29 @@ describe("a notification as text", () => {
     expect(never.lines).toEqual(["Time: Sep 25, 2026, 18:49 (UTC)"]);
   });
 
+  test("the network's return says from when to when, and how many monitors were not judged", async () => {
+    const text = await notificationText(
+      sent(
+        {
+          data: {
+            from: "2026-09-25T18:13:00.000Z",
+            monitorsNotJudged: 50,
+            to: "2026-09-25T18:29:00.000Z",
+          },
+          timestamp,
+          type: "network.recovered",
+        },
+        "en",
+        utc
+      )
+    );
+    expect(text.lines).toEqual([
+      "From: Sep 25, 2026, 18:13 (UTC)",
+      "To: Sep 25, 2026, 18:29 (UTC)",
+      "Monitors not judged: 50",
+    ]);
+  });
+
   test("a failure's exit code and message are lines, in each language, and its message ends the subject", async () => {
     const failed: NotificationPayload = {
       data: {

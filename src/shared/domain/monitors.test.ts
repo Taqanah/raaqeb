@@ -5,6 +5,7 @@ import {
   arrangeMonitors,
   connectionAddress,
   filterOptions,
+  targetHost,
   targetOf,
 } from "./monitors.ts";
 
@@ -258,5 +259,15 @@ describe("the filters' options", () => {
 
   test("are empty for an empty list", () => {
     expect(filterOptions([], "ar")).toEqual({ groups: [], tags: [] });
+  });
+});
+
+describe("the host a check connects to", () => {
+  test("a DNS monitor's resolver, or nothing when it asks the system's", () => {
+    const dns = { name: "example.test", recordType: "A", type: "dns" } as const;
+    expect(targetHost({ ...dns, resolver: "10.0.0.53:5353" })).toBe(
+      "10.0.0.53"
+    );
+    expect(targetHost(dns)).toBeUndefined();
   });
 });

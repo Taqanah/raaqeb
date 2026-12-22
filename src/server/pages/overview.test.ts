@@ -6,6 +6,7 @@ import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { createSeries } from "@/server/maintenance/series.ts";
 import { createMonitor, pauseMonitors } from "@/server/monitors/monitors.ts";
 import { calendar, clock, timeZone } from "@/server/settings/clock.ts";
+import type { CheckResult } from "@/shared/schemas/check.ts";
 import type { RecurrenceDays } from "@/shared/schemas/maintenance.ts";
 import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
 import {
@@ -102,6 +103,63 @@ async function overview(s: PagesScratch, pageId: string, at = now) {
 }
 
 describe("the overview document", () => {
+  test("while the install has no network: the page is unconfirmed, since the network went", async () => {
+    const s = await opened();
+    const pageId = await page(s, []);
+    const gone = now - 4 * 60_000;
+    const read = await readOverview(s.storage, pageId, now, gone);
+    expect(read.ok && read.document).toMatchObject({
+      confirmedAt: new Date(gone).toISOString(),
+      unconfirmed: true,
+    });
+    expect((await overview(s, pageId)).unconfirmed).toBeUndefined();
+  });
+
+  test("while the install has no network: what stood when it went, and no outage opened since", async () => {
+    const s = await opened();
+    const gone = now - 30 * minute;
+    const monitored = async (before: CheckResult) => {
+      const made = await createMonitor(s.storage, await scratchInstallKey(), {
+        ...site,
+        name: before,
+      });
+      if (!made.ok) {
+        throw new Error("no monitor");
+      }
+      const { monitor } = made;
+      await checksEveryMinute(s.storage, monitor, gone - hour, gone, before);
+      await checksEveryMinute(s.storage, monitor, gone, now, "down");
+      await s.storage.outages.open(
+        monitor.id,
+        before === "down" ? gone - hour : gone,
+        reasons.timeout
+      );
+      return await component(s, before, { monitorIds: [monitor.id] });
+    };
+    const slow = await monitored("degraded");
+    const down = await monitored("down");
+    const pageId = await page(s, [
+      { componentId: slow, kind: "component" },
+      { componentId: down, kind: "component" },
+    ]);
+    const read = await readOverview(s.storage, pageId, now, gone);
+    if (!read.ok) {
+      throw new Error(read.reason);
+    }
+    const { detected, items } = read.document;
+    expect(
+      items.map((item) => item.kind === "component" && item.component.status)
+    ).toEqual(["degraded_performance", "major_outage"]);
+    expect(detected).toEqual({
+      at: new Date(gone - hour).toISOString(),
+      components: [down],
+    });
+    const [first] = items;
+    expect(
+      first?.kind === "component" && first.component.days?.at(-1)?.downtimeMs
+    ).toBe(0);
+  });
+
   test("names the page's level and its components in its order, each group with its aggregate status", async () => {
     const s = await opened();
     const web = await component(s, "الموقع");

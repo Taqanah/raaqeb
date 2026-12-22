@@ -14,9 +14,9 @@ export const healthReportSchema = z.union([
   }),
   z.object({
     checks: z
-      .enum(["ok", "failing"])
+      .enum(["ok", "failing", "no_network"])
       .describe(
-        "Whether the checks are recorded: failing once no due check could be recorded for two minutes. The answer stays 200."
+        "Whether the checks are recorded: failing once every due check was refused for two minutes; no_network while the install's own network is gone: status pages are unconfirmed, and for ten minutes at most a check that gets no answer is not judged. The answer stays 200."
       ),
     database: z
       .enum(["ok", "unreachable"])
@@ -30,3 +30,9 @@ export const healthReportSchema = z.union([
   }),
 ]);
 export type HealthReport = z.infer<typeof healthReportSchema>;
+
+/** How the checks stand, as the answer names it. */
+export type ChecksVerdict = Extract<
+  HealthReport,
+  { checks: unknown }
+>["checks"];

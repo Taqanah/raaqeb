@@ -140,6 +140,39 @@ describe("a status page's day bars", () => {
   });
 });
 
+/** The line that says when, as a page without JavaScript has it. */
+const hiddenLine = /<noscript><p[^>]*data-slot="last-confirmed"/;
+
+describe("a status page's last confirmed line", () => {
+  test.each([
+    ["confirmed now: the line is for a page without JavaScript", {}, true],
+    ["unconfirmed: the line shows", { unconfirmed: true } as const, false],
+  ])("%s", (_, state, hidden) => {
+    const html = render(
+      "en",
+      <Overview
+        document={{
+          calendar: "gregorian",
+          clock: "24h",
+          confirmedAt: new Date().toISOString(),
+          incidents: [],
+          items: [],
+          level: "operational",
+          maintenance: [],
+          page: plainPage,
+          subscribe: [],
+          timeZone: "UTC",
+          ...state,
+        }}
+        subscribe={noSubscribe}
+        view={viewIn("en")}
+      />
+    );
+    expect(html).toContain('data-slot="last-confirmed"');
+    expect(hiddenLine.test(html)).toBe(hidden);
+  });
+});
+
 /** The credit line's link tag in a page's HTML. */
 const credit = /<a[^>]*data-slot="powered-by"[^>]*>/;
 

@@ -187,6 +187,36 @@ test.describe("on an install of its own", () => {
     await expect(forget).toHaveCount(0);
   });
 
+  test("the reference addresses: one server or a private one is refused, and the page says none answered", async ({
+    page,
+  }) => {
+    await open(page, "/admin/settings");
+    const field = page.locator("input#referenceAddresses");
+    const answered = page.locator("[data-slot=references-answered]");
+    await expect(answered).toHaveCount(0);
+    // Unallocated addresses: on the internet by every rule, and nobody's.
+    for (const refused of [
+      "4000::1",
+      "4000::1, [4000::1]:443",
+      "4000::1, 10.0.0.1",
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one save after the other
+      await field.fill(refused);
+      await page.click(saveGeneral);
+      await expectRefused(page, general, ["referenceAddresses"]);
+    }
+    await field.fill("4000::1، 5000::1");
+    await page.click(saveGeneral);
+    await expect(page.locator(savedGeneral)).toHaveCount(1);
+    await page.reload();
+    await expect(field).toHaveValue("4000::1, 5000::1");
+    await expect(answered).toHaveCount(1);
+    await field.fill("");
+    await page.click(saveGeneral);
+    await expect(page.locator(savedGeneral)).toHaveCount(1);
+    await expect(answered).toHaveCount(0);
+  });
+
   test("the install language the general page saves is the admin's language, and back", async ({
     page,
   }) => {

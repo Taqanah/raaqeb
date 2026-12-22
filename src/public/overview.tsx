@@ -714,6 +714,7 @@ export function Overview({
   const time = useViewTime(document);
   const stale = useViewRefresh({
     confirmedAt: document.confirmedAt,
+    unconfirmed: document.unconfirmed,
     url: overviewUrl(document.page.id),
   });
   // For the cards' chips.

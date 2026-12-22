@@ -20,6 +20,7 @@ import {
   readOutgoingHeartbeat,
 } from "./outgoing-heartbeat.ts";
 import { trustedProxies } from "./proxies.ts";
+import { referenceAddresses, referencesCounted } from "./references.ts";
 import { requestLogEnabled } from "./request-log.ts";
 
 let open: { storage: Storage; cleanup: () => Promise<void> } | undefined;
@@ -117,6 +118,8 @@ describe("the general settings page", () => {
       operatorLanguage: undefined,
       outgoingHeartbeatStored: false,
       publicAddress: "",
+      referenceAddresses: [],
+      referencesAnswered: [],
       releaseCheck: true,
       requestLog: false,
       timeZone: hostTimeZone(),
@@ -475,5 +478,74 @@ describe("the outgoing heartbeat's URL", () => {
     );
     expect(detail.publicAddress).toBe(input.publicAddress);
     expect(JSON.stringify(detail)).not.toContain("a-secret-token");
+  });
+});
+
+describe("the reference addresses", () => {
+  test("reference addresses: kept by a save that says nothing of them, emptied by one that says none", async () => {
+    const store = await storage();
+    const save = (addresses?: string[]) =>
+      saveGeneralSettings(
+        store,
+        { ...input, referenceAddresses: addresses },
+        boot,
+        "owner"
+      );
+    const stored = async () =>
+      (await readGeneralSettings(store, boot, undefined)).referenceAddresses;
+    await save(["1.1.1.1", "[4000::1]:443"]);
+    await save();
+    expect(await stored()).toEqual(["1.1.1.1", "[4000::1]:443"]);
+    await save([]);
+    expect(await stored()).toEqual([]);
+  });
+
+  test("reference addresses on a private network or this machine are refused, and nothing is stored", async () => {
+    const store = await storage();
+    for (const address of ["127.0.0.1", "192.168.1.1:53", "[fd00::1]:53"]) {
+      expect(
+        // biome-ignore lint/performance/noAwaitInLoops: one save after the other
+        await saveGeneralSettings(
+          store,
+          { ...input, referenceAddresses: ["1.1.1.1", address] },
+          boot,
+          "owner"
+        )
+      ).toEqual({ ok: false, reason: "reference_private" });
+    }
+    expect(
+      (await readGeneralSettings(store, boot, undefined)).referenceAddresses
+    ).toEqual([]);
+  });
+
+  test("reference addresses: the page is told which of the stored ones have answered", async () => {
+    const store = await storage();
+    await store.settings.set(referenceAddresses, ["1.1.1.1", "9.9.9.9"]);
+    await store.settings.set(referencesCounted, ["9.9.9.9", "8.8.8.8"]);
+    expect(
+      (await readGeneralSettings(store, boot, undefined)).referencesAnswered
+    ).toEqual(["9.9.9.9"]);
+  });
+
+  test("reference addresses: none, or two or three IP addresses of different servers", () => {
+    const fits = (addresses: string[]) =>
+      generalSettingsSchema.safeParse({
+        ...input,
+        referenceAddresses: addresses,
+      }).success;
+    expect([
+      fits([]),
+      fits(["192.0.2.1", "192.0.2.2"]),
+      fits(["192.0.2.1", "192.0.2.2", "192.0.2.3:443"]),
+    ]).toEqual([true, true, true]);
+    expect([
+      fits(["192.0.2.1"]),
+      fits(["192.0.2.1", "192.0.2.1"]),
+      fits(["192.0.2.1", "192.0.2.1:443"]),
+      fits(["2001:db8::1", "[2001:DB8:0::1]:443"]),
+      fits(["192.0.2.1", "::ffff:192.0.2.1"]),
+      fits(["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"]),
+      fits(["192.0.2.1", "dns.example.test"]),
+    ]).toEqual([false, false, false, false, false, false, false]);
   });
 });

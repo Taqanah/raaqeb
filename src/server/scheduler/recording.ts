@@ -18,6 +18,8 @@ export interface CheckRecording {
   readonly failing: boolean;
   /** When the last check was recorded, in UTC milliseconds; nothing when none ever was. */
   readonly lastRecordedAt: number | undefined;
+  /** When the install's own network went, while nothing is confirmed for want of it. */
+  readonly networkGoneSince?: number | undefined;
 }
 
 export interface Recording {

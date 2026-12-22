@@ -15,6 +15,7 @@ import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { liveIo } from "@/server/checks/io.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
+import { referenceAddresses } from "@/server/settings/references.ts";
 import {
   runSql,
   scratchDatabase,
@@ -29,6 +30,7 @@ import type { Check } from "@/shared/schemas/check.ts";
 import { mainLocation, monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { notificationPayloadSchema } from "@/shared/schemas/notification.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
+import { holdAtMostMs } from "./own-network.ts";
 import { createScheduler } from "./scheduler.ts";
 
 const minute = 60_000;
@@ -70,7 +72,14 @@ interface Plan {
     readonly parents: readonly number[];
     readonly probed: boolean;
     readonly reminderMs?: number;
+    /** How long a check that gets no answer waits for one. */
+    readonly waitsMs?: number;
   }[];
+  /** With reference addresses named: when the install has no network, and when the references alone are silent. A target that fails then gives no answer. */
+  readonly network?: {
+    readonly cuts: readonly Span[];
+    readonly silent: readonly Span[];
+  };
   /** Tables whose writes the database refuses. */
   readonly refusals: readonly (Span & { readonly table: Refused })[];
   /** A storage call that fails, the `calls`th from `at`: before the database did it, or after with its answer lost. The process dies with it when `backAfter` says how long until it starts again. */
@@ -197,6 +206,48 @@ function planOf(seed: number): Plan {
   };
 }
 
+/** A link gone for one step every three minutes: as often as a check that waits so long ends. */
+const blinking: readonly Span[] = Array.from(
+  { length: faultsEnd / (3 * minute) },
+  (_, index) => {
+    const from = (index + 1) * 3 * minute;
+    return { from, to: from + step };
+  }
+);
+
+/** The seed's plan with reference addresses named, cuts of the install's own network and references that fall silent. */
+function networked(seed: number): Plan {
+  const next = seededRandom(seed + 1_000_000);
+  const spans = (gaps: readonly number[], lengths: readonly number[]) => {
+    const one = (from: readonly number[]) =>
+      Math.round((from[Math.floor(next() * from.length)] ?? 1) * 3) * step;
+    const made: Span[] = [];
+    for (let at = one(gaps); at < faultsEnd; at += one(gaps)) {
+      const to = Math.min(at + one(lengths), faultsEnd);
+      made.push({ from: at, to });
+      at = to;
+    }
+    return made;
+  };
+  const plan = planOf(seed);
+  const cuts = spans([1, 5, 40, 90], [1 / 3, 1, 3, 9, 30]);
+  const silent = spans([10, 60, 120], [2, 15, 90]);
+  const blinks = next() < 0.3;
+  const waits = next() < 0.5;
+  return {
+    ...plan,
+    monitors: plan.monitors.map((monitor, index) =>
+      waits && index === 0 && !monitor.probed
+        ? { ...monitor, intervalMs: 5 * minute, waitsMs: 3 * minute }
+        : monitor
+    ),
+    network: {
+      cuts: blinks ? blinking : cuts,
+      silent,
+    },
+  };
+}
+
 /** What a channel received: once for each notification, however often it was sent. */
 interface Received {
   readonly at: number;
@@ -304,6 +355,9 @@ function fails(plan: Plan, monitor: number, at: number): boolean {
 const unreachable = () =>
   Object.assign(new Error("connection refused"), { code: "ConnectionRefused" });
 
+const cutAt = ({ network }: Plan, at: number) =>
+  network?.cuts.some((span) => within(span, at)) ?? false;
+
 const answers = {
   "bad request": 400,
   "rate limit": 429,
@@ -330,6 +384,9 @@ async function live(plan: Plan): Promise<Day> {
   }
   const { storage } = opened;
   const ids = await install(plan, storage, now());
+  if (plan.network) {
+    await storage.settings.set(referenceAddresses, ["192.0.2.1", "192.0.2.2"]);
+  }
   const checks: Seen[] = [];
   const lives: { from: number; to: number }[] = [];
   const received = new Map<string, Received>();
@@ -340,6 +397,8 @@ async function live(plan: Plan): Promise<Day> {
   const landing = new Set<Promise<unknown>>();
   let backAt = 0;
   let spun: number | undefined;
+  /** The checks that wait for an answer none will give, and when each gives up. */
+  let waiting: { readonly end: () => void; readonly until: number }[] = [];
 
   /** The process, until something kills it. */
   function boot() {
@@ -420,7 +479,22 @@ async function live(plan: Plan): Promise<Day> {
       const index = Number(hostname.slice(1, hostname.indexOf(".")));
       if (hostname.startsWith("m")) {
         const failing = fails(plan, index, at);
-        checks.push({ at, failing, monitor: index });
+        const cut = cutAt(plan, at);
+        // A probe still sees the target when only the install is cut off.
+        const seen = failing || (cut && !plan.monitors[index]?.probed);
+        checks.push({ at, failing: seen, monitor: index });
+        if (cut || (failing && plan.network)) {
+          const { waitsMs = 0 } = plan.monitors[index] ?? {};
+          if (waitsMs > 0) {
+            const { promise, resolve } = Promise.withResolvers<void>();
+            waiting.push({ end: resolve, until: at + waitsMs });
+            await promise;
+          }
+          if (dead) {
+            return await never;
+          }
+          throw unreachable();
+        }
         return new Response("", { status: failing ? 500 : 200 });
       }
       const payload = notificationPayloadSchema.parse(
@@ -431,7 +505,7 @@ async function live(plan: Plan): Promise<Day> {
       const fault = plan.channels[index]?.find(
         (each) => within(each, at) && (each.monitor ?? monitor) === monitor
       );
-      if (fault?.kind === "unreachable") {
+      if (fault?.kind === "unreachable" || cutAt(plan, at)) {
         throw unreachable();
       }
       if (fault) {
@@ -449,11 +523,23 @@ async function live(plan: Plan): Promise<Day> {
       through(storage, gate),
       {
         ...liveIo(),
+        connect: () =>
+          cutAt(plan, at) ||
+          plan.network?.silent.some((span) => within(span, at))
+            ? Promise.reject(unreachable())
+            : Promise.resolve(""),
         fetch: Object.assign(fetchHere, { preconnect: () => undefined }),
         now,
         sleep: () => Promise.resolve(),
       },
-      { installKey: key, monotonic: () => startsAt + at }
+      {
+        installKey: key,
+        lookup: () =>
+          cutAt(plan, at)
+            ? Promise.reject(unreachable())
+            : Promise.resolve(["93.184.216.34"]),
+        monotonic: () => startsAt + at,
+      }
     );
     return {
       stop: scheduler.stop,
@@ -467,21 +553,36 @@ async function live(plan: Plan): Promise<Day> {
               ? [{ down: fails(plan, index, at), id: ids[index] ?? "" }]
               : []
           );
-          scheduler.report(
-            probeId,
-            saw.map(({ down, id }) => ({
-              ageMs: 0,
-              attempts: 1,
-              bytes: 0,
-              monitorId: id,
-              reason: down ? "connection_refused" : "ok",
-              responseMs: 1,
-              result: down ? "down" : "up",
-              statusCode: undefined,
-            }))
-          );
+          if (!cutAt(plan, at)) {
+            scheduler.report(
+              probeId,
+              saw.map(({ down, id }) => ({
+                ageMs: 0,
+                attempts: 1,
+                bytes: 0,
+                monitorId: id,
+                reason: down ? "connection_refused" : "ok",
+                responseMs: 1,
+                result: down ? "down" : "up",
+                statusCode: undefined,
+              }))
+            );
+          }
           await scheduler.tick();
-          await scheduler.idle();
+          let settled = false;
+          const idle = scheduler.idle().finally(() => {
+            settled = true;
+          });
+          if (!plan.monitors.some(({ waitsMs }) => waitsMs)) {
+            await idle;
+            return;
+          }
+          // Until only the checks that wait are left.
+          for (let calm = 0; !settled && calm < 5; ) {
+            // biome-ignore lint/performance/noAwaitInLoops: looks again until storage is quiet
+            await Bun.sleep(1);
+            calm = waiting.length > 0 && landing.size === 0 ? calm + 1 : 0;
+          }
         };
         await Promise.race([run(), death.promise]);
         return !dead;
@@ -497,6 +598,10 @@ async function live(plan: Plan): Promise<Day> {
       skew += each.by + stepped;
     }
     moments.set(now(), at);
+    for (const { end } of waiting.filter(({ until }) => until <= at)) {
+      end();
+    }
+    waiting = waiting.filter(({ until }) => until > at);
     for (const refusal of plan.refusals) {
       if (refusal.from === at || refusal.to === at) {
         // biome-ignore lint/performance/noAwaitInLoops: the day goes on tick after tick
@@ -706,7 +811,11 @@ function broken(lived: Day): string[] {
     ...sealing.map((each) => `rule 4: ${each}`),
     // The probe reports before each tick.
     ...received
-      .filter(({ type }) => type === "probe.silent")
+      .filter(
+        ({ at, type }) =>
+          type === "probe.silent" &&
+          !plan.network?.cuts.some((cut) => overlaps(cut, 0, at))
+      )
       .map(
         ({ at }) => `rule 5: a probe that reports was silent at ${clockOf(at)}`
       ),
@@ -784,9 +893,12 @@ function broken(lived: Day): string[] {
     from: number,
     to: number
   ) =>
-    !plan.channels[channel]?.some(
-      (fault) =>
-        (fault.monitor ?? monitor) === monitor && overlaps(fault, from, to)
+    !(
+      plan.network?.cuts.some((cut) => overlaps(cut, from, to)) ||
+      plan.channels[channel]?.some(
+        (fault) =>
+          (fault.monitor ?? monitor) === monitor && overlaps(fault, from, to)
+      )
     );
   /** What told the channel of the outage. */
   const tellings = (outage: Span & { monitor: number }, channel: number) =>
@@ -802,9 +914,18 @@ function broken(lived: Day): string[] {
 
   for (const outage of outages) {
     const { from, monitor, to } = outage;
-    const { channels, intervalMs, parents, probed } = plan.monitors[
-      monitor
-    ] ?? { channels: [], intervalMs: 0, parents: [], probed: false };
+    const {
+      channels,
+      intervalMs,
+      parents,
+      probed,
+      waitsMs = 0,
+    } = plan.monitors[monitor] ?? {
+      channels: [],
+      intervalMs: 0,
+      parents: [],
+      probed: false,
+    };
     const freeAtOnce = parents.length === 0 && !covered(monitor, from);
     const announced =
       freeAtOnce ||
@@ -830,6 +951,7 @@ function broken(lived: Day): string[] {
       const prompt =
         freeAtOnce &&
         !probed &&
+        waitsMs === 0 &&
         calm(from - minute, from + 2 * minute) &&
         accepts(channel, monitor, from, from + 2 * minute);
       const first = Math.min(...told.map((each) => each.at));
@@ -856,10 +978,18 @@ function broken(lived: Day): string[] {
     }
   }
 
-  for (const [monitor, { intervalMs }] of plan.monitors.entries()) {
+  for (const [
+    monitor,
+    { intervalMs, waitsMs = 0 },
+  ] of plan.monitors.entries()) {
     const own = checksOf[monitor] ?? [];
     for (const check of own.filter(({ failing }) => failing)) {
-      const from = check.at - 4 * intervalMs;
+      // With references named a check is held for ten minutes at most, then judged at once.
+      const from =
+        check.at -
+        (plan.network
+          ? holdAtMostMs + intervalMs + 2 * (step + waitsMs)
+          : 4 * intervalMs);
       if (
         from > 0 &&
         calm(from, check.at) &&
@@ -921,7 +1051,7 @@ function broken(lived: Day): string[] {
 }
 
 /** Lives the seed's day and answers what it broke. */
-const judged = async (seed: number) => broken(await live(planOf(seed)));
+const judged = async (plan: Plan) => broken(await live(plan));
 
 const quieted: { mockRestore: () => void }[] = [];
 beforeAll(() => {
@@ -1002,6 +1132,12 @@ const seeds: Readonly<Record<number, readonly string[]>> = {
   396: [alone],
 };
 
+/** The same with reference addresses named and the install's own network cut now and then. */
+const referenceSeeds: Readonly<Record<number, readonly string[]>> = {
+  1: [untold, alone],
+  2: [alone],
+};
+
 /** Outages of three minutes, the process dying at the next storage call of each as it opens and as it ends, before and after the call: a delivery's outcome is written at the 22nd. */
 const deaths: Plan = (() => {
   const down = Array.from({ length: 48 }, (_, index) => {
@@ -1078,6 +1214,23 @@ const rows: Readonly<
       ],
     },
   },
+  // Every one of its checks has a blink in it, which the other monitor's checks find.
+  "a target down for good whose checks wait three minutes, on a link that blinks":
+    {
+      known: [],
+      plan: {
+        ...plain,
+        monitors: [
+          {
+            ...site([{ from: hour, to: 4 * hour }]),
+            intervalMs: 5 * minute,
+            waitsMs: 3 * minute,
+          },
+          { ...site([]), intervalMs: step },
+        ],
+        network: { cuts: blinking, silent: [] },
+      },
+    },
   "a clock set back one hour": {
     known: [],
     plan: { ...plain, clock: [{ at: 30 * minute, by: -hour }] },
@@ -1121,7 +1274,15 @@ if (asked === undefined) {
 
   for (const [seed, known] of Object.entries(seeds)) {
     test(`seed ${seed}: ${known.length === 0 ? "no rule breaks" : "known defects only"}`, async () => {
-      expectBroken(await judged(Number(seed)), known);
+      expectBroken(await judged(planOf(Number(seed))), known);
+    });
+  }
+
+  for (const [seed, known] of Object.entries(referenceSeeds)) {
+    const outcome =
+      known.length === 0 ? "no rule breaks" : "known defects only";
+    test(`seed ${seed} with reference addresses and cuts: ${outcome}`, async () => {
+      expectBroken(await judged(networked(Number(seed))), known);
     });
   }
 } else {
@@ -1130,7 +1291,12 @@ if (asked === undefined) {
     let failed = 0;
     for (let seed = first; seed <= last; seed += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: one install after another
-      const wrong = await judged(seed);
+      const alike = await judged(planOf(seed));
+      const named = await judged(networked(seed));
+      const wrong = [
+        ...alike,
+        ...named.map((line) => `with references: ${line}`),
+      ];
       if (wrong.length > 0) {
         failed += 1;
         console.log(

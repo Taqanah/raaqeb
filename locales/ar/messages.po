@@ -1003,6 +1003,10 @@ msgid "app_checks_failing_banner"
 msgstr "الفحوص لا تُسجَّل، فقد يفوتك انقطاع. راجع قاعدة البيانات وقرصها."
 
 #. js-lingui-explicit-id
+msgid "app_no_network_banner"
+msgstr "لا شبكة لدى راقب، فلا يجيب أي من العناوين المرجعية. تظهر صفحات الحالة غير مؤكَّدة، ولا يُحكم على الفحص الذي لا يصله جواب، لعشر دقائق على الأكثر."
+
+#. js-lingui-explicit-id
 msgid "app_hold_end_failed"
 msgstr "تعذّر استئناف الإشعارات. حاول مرة أخرى."
 
@@ -1181,6 +1185,26 @@ msgstr "يستدعيه راقب كل دقيقة ما دام يسجّل فحوص�
 #. js-lingui-explicit-id
 msgid "setting_outgoing_heartbeat_stop"
 msgstr "إيقاف الإرسال"
+
+#. js-lingui-explicit-id
+msgid "setting_references"
+msgstr "العناوين المرجعية"
+
+#. js-lingui-explicit-id
+msgid "setting_references_hint"
+msgstr "خوادم DNS عامة مثلًا: ما دام لا يجيب أي منها، لا يُحكم على فحص فاشل."
+
+#. js-lingui-explicit-id
+msgid "setting_references_invalid"
+msgstr "أدخل عنواني IP أو ثلاثة لخوادم مختلفة على الإنترنت، تفصل بينها فواصل، ومع كل منها منفذ إن أردت."
+
+#. js-lingui-explicit-id
+msgid "setting_references_answered"
+msgstr "أجاب حتى الآن: {addresses}، ولا يستعملها راقب قبل أن يجيب اثنان."
+
+#. js-lingui-explicit-id
+msgid "setting_references_unanswered"
+msgstr "لم يجب أي منها حتى فتح هذه الصفحة، ولا يستعملها راقب قبل أن يجيب اثنان."
 
 #. js-lingui-explicit-id
 msgid "setting_database"
@@ -7773,6 +7797,30 @@ msgstr "توقّف تسجيل الفحوص"
 #. js-lingui-explicit-id
 msgid "channel_event_checks_recovered"
 msgstr "عودة تسجيل الفحوص"
+
+#. js-lingui-explicit-id
+msgid "channel_text_network_recovered"
+msgstr "لم تكن لدى راقب شبكة. والفحوص التي لم يحكم عليها حينها تُعد بلا بيانات."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_network_recovered"
+msgstr "عادت الشبكة إلى راقب"
+
+#. js-lingui-explicit-id
+msgid "channel_line_from"
+msgstr "من: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_to"
+msgstr "إلى: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_not_judged"
+msgstr "مراقبات لم يُحكم عليها: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_network_recovered"
+msgstr "عودة شبكة راقب"
 
 #. js-lingui-explicit-id
 msgid "monitor_state_unknown"

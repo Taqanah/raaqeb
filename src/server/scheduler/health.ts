@@ -6,6 +6,7 @@
 import { error as logError } from "@/server/log.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
+  type ChecksVerdict,
   type HealthReport,
   healthReportSchema,
 } from "@/shared/schemas/health.ts";
@@ -42,6 +43,17 @@ export function tickVerdict(
   return since >= staleAfterMs ? "stale" : "ok";
 }
 
+/** What `/health` and the admin area say of the checks. */
+export function checksVerdict({
+  failing,
+  networkGoneSince,
+}: CheckRecording): ChecksVerdict {
+  if (failing) {
+    return "failing";
+  }
+  return networkGoneSince === undefined ? "ok" : "no_network";
+}
+
 /** The report at `now` on the monotonic clock: onboarding without a storage; otherwise the database is asked one question, the last tick is judged, and checks that are not recorded are named, which leaves the answer 200. */
 export async function healthReport(
   storage: Pick<Storage, "changeCounter"> | undefined,
@@ -58,7 +70,7 @@ export async function healthReport(
   const scheduler =
     tickVerdict(liveness?.lastTickAt(), now) === "ok" ? "ok" : "stale";
   return {
-    checks: liveness?.recording().failing ? "failing" : "ok",
+    checks: liveness ? checksVerdict(liveness.recording()) : "ok",
     database,
     ok: database === "ok" && scheduler === "ok",
     scheduler,
@@ -105,12 +117,14 @@ export async function healthCommand(
     const report = healthReportSchema.safeParse(
       await response.json().catch(() => undefined)
     );
-    if (
-      report.success &&
-      "checks" in report.data &&
-      report.data.checks === "failing"
-    ) {
+    const checks =
+      report.success && "checks" in report.data ? report.data.checks : "ok";
+    if (checks === "failing") {
       logError("no check could be recorded for two minutes; see the log");
+    } else if (checks === "no_network") {
+      logError(
+        "raaqeb has no network; status pages are shown as unconfirmed, and for ten minutes at most a check that gets no answer is not judged"
+      );
     }
     return 0;
   } catch {

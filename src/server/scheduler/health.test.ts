@@ -8,6 +8,7 @@ import {
   postgresExecutor,
 } from "@/server/storage/connection.ts";
 import { readChangeCounter } from "@/server/storage/counter.ts";
+import type { ChecksVerdict } from "@/shared/schemas/health.ts";
 import {
   exitAfterMs,
   healthCommand,
@@ -119,6 +120,27 @@ describe("the health report", () => {
     });
   });
 
+  test("checks not judged for want of a network are named, unless none is recorded either", async () => {
+    const report = async (refused: boolean) =>
+      await healthReport(
+        answering,
+        {
+          ...fresh,
+          recording: () => ({
+            ...recorded,
+            failing: refused,
+            networkGoneSince: t0,
+          }),
+        },
+        t0 + 1000
+      );
+    expect(await report(false)).toMatchObject({
+      checks: "no_network",
+      ok: true,
+    });
+    expect(await report(true)).toMatchObject({ checks: "failing", ok: true });
+  });
+
   test("a database with no scheduler beside it reads as stale", async () => {
     expect(await healthReport(answering, undefined, t0)).toEqual({
       checks: "ok",
@@ -198,13 +220,13 @@ describe("the health command", () => {
     expect(await healthCommand(url, answersWith(200))).toBe(0);
   });
 
-  test("exits 0 when checks are not recorded, which a restart would not mend, and says so on standard error", async () => {
+  test("exits 0 when checks are not recorded or not judged, and says so on standard error", async () => {
     const said: string[] = [];
     const stderr = spyOn(process.stderr, "write").mockImplementation((text) => {
       said.push(String(text));
       return true;
     });
-    const answers = (checks: "failing" | "ok") =>
+    const answers = (checks: ChecksVerdict) =>
       (() =>
         Promise.resolve(
           healthResponse({ checks, database: "ok", ok: true, scheduler: "ok" })
@@ -214,6 +236,8 @@ describe("the health command", () => {
       expect(said).toEqual([]);
       expect(await healthCommand(url, answers("failing"))).toBe(0);
       expect(said).toHaveLength(1);
+      expect(await healthCommand(url, answers("no_network"))).toBe(0);
+      expect(said[1]).toContain("no network");
     } finally {
       stderr.mockRestore();
     }

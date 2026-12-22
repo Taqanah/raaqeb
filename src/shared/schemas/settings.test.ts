@@ -149,10 +149,14 @@ describe("the storage page's input", () => {
 });
 
 describe("the trusted proxies as a field or the variable writes them", () => {
-  test("are the comma-separated entries, trimmed, with blank ones dropped", () => {
+  test("split at either comma, the Arabic one too: trimmed, with blank ones dropped", () => {
     expect(proxyEntries(" 10.0.0.1 ,, 192.0.2.0/24 ,")).toEqual([
       "10.0.0.1",
       "192.0.2.0/24",
+    ]);
+    expect(proxyEntries("10.0.0.1، 10.0.0.2")).toEqual([
+      "10.0.0.1",
+      "10.0.0.2",
     ]);
     expect(proxyEntries("")).toEqual([]);
     expect(proxyEntries(" , ")).toEqual([]);

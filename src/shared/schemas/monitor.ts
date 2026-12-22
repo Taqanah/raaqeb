@@ -454,22 +454,30 @@ export type GrpcConfig = z.infer<typeof grpcConfigSchema>;
 
 const withPort = /^(?:\[(?<v6>[^\]]+)\]|(?<v4>[\d.]+)):(?<port>\d{1,5})$/;
 
-/** An IP address, `192.0.2.53:5353` or `[2001:db8::1]:53`: what `setServers` accepts, never a host name. */
-function isResolverAddress(text: string): boolean {
+/** Where an IP address, `192.0.2.53:5353` or `[2001:db8::1]:53` is reached, on DNS's own port when it names none; nothing for any other text, a host name among them. */
+export function addressEndpoint(
+  text: string
+): { readonly host: string; readonly port: number } | undefined {
   if (ipv4.safeParse(text).success || ipv6.safeParse(text).success) {
-    return true;
+    return { host: text, port: 53 };
   }
   const match = withPort.exec(text)?.groups;
   if (!match) {
-    return false;
+    return;
   }
   const port = Number(match.port);
   const host =
     match.v6 === undefined
       ? ipv4.safeParse(match.v4)
       : ipv6.safeParse(match.v6);
-  return host.success && port >= 1 && port <= 65_535;
+  return host.success && port >= 1 && port <= 65_535
+    ? { host: host.data, port }
+    : undefined;
 }
+
+/** What `setServers` accepts. */
+export const isResolverAddress = (text: string): boolean =>
+  addressEndpoint(text) !== undefined;
 
 export const dnsRecordTypes = [
   "A",

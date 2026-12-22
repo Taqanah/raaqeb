@@ -38,6 +38,8 @@ export function isOld(confirmedAt: string, answer: Headers): boolean {
 
 interface Shown {
   readonly confirmedAt: string;
+  /** The install itself says it confirms nothing now, however new the document. */
+  readonly unconfirmed?: boolean | undefined;
   readonly url: string;
 }
 
@@ -47,7 +49,7 @@ interface Refreshed {
   readonly url: string;
 }
 
-/** Answers whether what the view shows is no longer confirmed: the last refresh failed, or its document was old. */
+/** Answers whether what the view shows is no longer confirmed: the last refresh failed, or its document was old or says so itself. */
 export function useViewRefresh(shown?: Shown): boolean {
   // A document the loader could not read shows the view again from its last data.
   const unread = useMatch({
@@ -86,6 +88,9 @@ export function useViewRefresh(shown?: Shown): boolean {
   useLiveRefresh({ filter: viewMatch, source });
   if (!shown || unread) {
     return unread === true;
+  }
+  if (shown.unconfirmed) {
+    return true;
   }
   // A refresh of another view, before a link led here, says nothing of this one.
   if (last?.url !== shown.url) {

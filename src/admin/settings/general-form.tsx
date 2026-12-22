@@ -61,6 +61,7 @@ const messages: Readonly<Record<GeneralSaveRefusal | Rejection, MessageId>> = {
   address_is_page_domain: "setting_invalid",
   invalid: "setting_invalid",
   not_allowed: "setting_owner_only",
+  reference_private: "setting_invalid",
   trusted_proxy_invalid: "setting_invalid",
   unavailable: "setting_unavailable",
 };
@@ -86,6 +87,22 @@ export interface GeneralFormProps {
   readonly settings: GeneralSettings;
 }
 
+/** Which of the stored addresses have answered: until two have, none is used. */
+function ReferencesAnswered({
+  settings: { referenceAddresses, referencesAnswered },
+}: Pick<GeneralFormProps, "settings">): ReactNode {
+  const { t } = useMessages();
+  return referenceAddresses.length === 0 ? null : (
+    <FieldDescription data-slot="references-answered">
+      {referencesAnswered.length === 0
+        ? t("setting_references_unanswered")
+        : t("setting_references_answered", {
+            addresses: referencesAnswered.join(", "),
+          })}
+    </FieldDescription>
+  );
+}
+
 export function GeneralForm({
   onPreviewLanguage,
   onSaved,
@@ -108,6 +125,7 @@ export function GeneralForm({
   const owner = useCan("security");
   const [typed, setTyped] = useState({
     publicAddress: settings.publicAddress,
+    referenceAddresses: settings.referenceAddresses.join(", "),
     trustedProxies: proxies,
   });
   const draft = useMemo(
@@ -149,6 +167,12 @@ export function GeneralForm({
   const refusal = line.kind === "failed" ? line.reason : undefined;
   const addressRefusal = addressRefusalOf(refusal, typed.publicAddress);
   const proxiesRefused = refusal === "trusted_proxy_invalid";
+  const referencesRefused =
+    refusal === "reference_private" ||
+    (refusal === "invalid" &&
+      !generalSettingsSchema.shape.referenceAddresses.safeParse(
+        proxyEntries(typed.referenceAddresses)
+      ).success);
   const heartbeatRefused =
     refusal === "invalid" &&
     outgoingHeartbeat !== "" &&
@@ -213,6 +237,9 @@ export function GeneralForm({
         outgoingHeartbeatSecret:
           outgoingHeartbeat.trim() || (forgetsHeartbeat ? null : undefined),
         publicAddress: String(form.get("publicAddress") ?? "").trim(),
+        referenceAddresses: proxyEntries(
+          String(form.get("referenceAddresses") ?? "")
+        ),
         releaseCheck,
         requestLog,
         timeZone: form.get("timeZone"),
@@ -424,6 +451,28 @@ export function GeneralForm({
               stored={settings.outgoingHeartbeatStored && !forgetsHeartbeat}
               value={outgoingHeartbeat}
             />
+            <Field>
+              <FieldLabel htmlFor="referenceAddresses">
+                {t("setting_references")}
+              </FieldLabel>
+              <Input
+                aria-invalid={referencesRefused ? true : undefined}
+                defaultValue={settings.referenceAddresses.join(", ")}
+                id="referenceAddresses"
+                name="referenceAddresses"
+                onChange={onTyped}
+                variant="token"
+              />
+              <FieldDescription>
+                {t("setting_references_hint")}
+              </FieldDescription>
+              <ReferencesAnswered settings={settings} />
+              {referencesRefused ? (
+                <FieldError data-error-for="referenceAddresses">
+                  {t("setting_references_invalid")}
+                </FieldError>
+              ) : null}
+            </Field>
             <LockedField
               hint={t("setting_database_hint")}
               id="database"

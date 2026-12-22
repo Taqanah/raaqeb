@@ -110,11 +110,12 @@ async function statesOf(
   return (await locatedStatesOf(storage, monitors, Date.now())).states;
 }
 
-/** The states, and the monitors checked from probes alone that no location has a recent result for at `now`. */
+/** The states, and the monitors checked from probes alone that no location has a recent result for at `now`; with `stoodAt`, one down now has the state it had then. */
 async function locatedStatesOf(
   storage: Pick<Storage, "checks" | "outages">,
   monitors: readonly Monitor[],
-  now: number
+  now: number,
+  stoodAt?: number
 ): Promise<{ states: Map<string, CheckResult>; unknown: Set<string> }> {
   const latest = await storage.checks.latest();
   const states = new Map(
@@ -141,10 +142,20 @@ async function locatedStatesOf(
         }
       })
   );
+  if (stoodAt !== undefined) {
+    const down = latest.filter(({ result }) => result === "down");
+    await Promise.all(
+      down.map(async ({ monitorId }) => {
+        const span = { from: 0, to: stoodAt };
+        const [before] = await storage.checks.recent(monitorId, 1, span);
+        states.set(monitorId, before?.result ?? "up");
+      })
+    );
+  }
   return { states, unknown };
 }
 
-/** Every component and its status now, or as it would be without the maintenance window with the id `withoutWindow`; throws what the storage throws. */
+/** Every component and its status now, or as it would be without the maintenance window with the id `withoutWindow`, or with each monitor down now as it stood at `stoodAt`; throws what the storage throws. */
 export async function readComponentStatuses(
   storage: Pick<
     Storage,
@@ -155,7 +166,8 @@ export async function readComponentStatuses(
     | "monitors"
     | "outages"
   >,
-  withoutWindow?: string
+  withoutWindow?: string,
+  stoodAt?: number
 ): Promise<{
   readonly components: Component[];
   readonly statuses: Map<string, StatusLevel>;
@@ -169,7 +181,8 @@ export async function readComponentStatuses(
   const { states, unknown } = await locatedStatesOf(
     storage,
     monitors,
-    Date.now()
+    Date.now(),
+    stoodAt
   );
   return {
     components,

@@ -253,6 +253,23 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
     "checks.recovered",
     "When a check was recorded again, in UTC."
   ),
+  // The install's own network is back (ADR-0012).
+  z.object({
+    data: z
+      .object({
+        from: instant.describe(
+          "When the first check not judged began, in UTC."
+        ),
+        monitorsNotJudged: z
+          .int()
+          .min(0)
+          .describe("How many monitors had a check that was not judged."),
+        to: instant.describe("When the network was found to be back, in UTC."),
+      })
+      .describe("What the event is about."),
+    timestamp: instant.describe("When the notification was sent, in UTC."),
+    type: z.literal("network.recovered").describe("The notification's type."),
+  }),
   z.object({
     data: z
       .object({

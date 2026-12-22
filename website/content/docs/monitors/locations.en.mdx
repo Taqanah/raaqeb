@@ -61,6 +61,24 @@ Each location checks the monitor on its interval and keeps its latest result. A 
 
 The down notification names the locations that saw the monitor down, and the webhook's `monitor.down` body carries them in `locations`.
 
+## When Raaqeb's own network fails [#own-network]
+
+When the install loses its link, every target on the internet looks down at once. Name two or three **Reference addresses** on the general settings page and Raaqeb asks them before it believes that. They are IP addresses of different servers on the internet, each with an optional port, 53 when it has none: public DNS servers of different providers do well, such as your own provider's and one other's. None is set to begin with, and Raaqeb then judges every check as it finds it.
+
+- A check that got no answer and would open an outage waits up to three seconds for a reference to answer. While none does, the check is not judged: no check is recorded, no outage opens and nothing is sent. The time counts as no data. So is a check that began during the cut and failed after it.
+- **Raaqeb holds a monitor's checks for ten minutes at most, then judges them as if no reference were named.** A real outage is told at most ten minutes and one check interval late, plus the time the check itself takes (32 seconds by default, minutes with a long timeout and many retries), and only when nothing Raaqeb can reach answers. A restart starts the ten minutes again. When the link comes and goes for an hour, a monitor may send many down and recovered messages, because the hold ends after ten minutes.
+- When a reference answers again, each monitor that was not judged, or was judged down meanwhile, is checked at once. Once the network has stayed for two minutes, each of their channels gets one message: from when to when, and how many monitors.
+- A target with a private address, a name that resolves to one, and a DNS monitor whose resolver has one are judged all the same. So is every monitor that was already down.
+- A heartbeat monitor is judged as always: a call that could not reach Raaqeb did not arrive.
+
+Meanwhile the admin area says so on every page, your status pages say [when they were last confirmed](/en/docs/status-pages#last-confirmed), and [`checks` in the health answer](/en/docs/operate/health-and-logs) reads `no_network`. All three last until the network is back, or until a check passes after the ten minutes: Raaqeb then reaches what it watches.
+
+A reference counts only once it has answered Raaqeb, and at least two must count, so a firewall that blocks them changes nothing. The settings page says which have answered; Raaqeb asks one that has not every five minutes. Allow the install to open a TCP connection to them.
+
+**When the references fail and your network does not.** Raaqeb stops believing them as soon as anything else on the internet answers it, such as another monitor's next check, and judges as usual until they answer again. Choose references that share no provider with your targets.
+
+**What it does not cover.** A cut shorter than a check takes to fail may pass unseen, and is judged. So is an answer from something between the install and the target: when your own outbound proxy answers `502` for want of a network, the monitor's outage opens.
+
 ## What the monitor's page shows
 
 The **Locations** card lists each location with its state, its last response time and when its check started, and says how many must agree. The response time chart, the recent checks and the uptime are the monitor's own: one check per run of the install's schedule, whose result is what the locations agreed on and whose response time is one agreeing location's, the main one when it agrees.
