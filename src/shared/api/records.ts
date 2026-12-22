@@ -486,7 +486,9 @@ export const apiErrorSchema = z.object({
           ),
         path: z
           .array(z.union([z.string(), z.int()]))
-          .describe("Where in the body or the query, as keys and indexes."),
+          .describe(
+            "Where in the body or the query, as keys and indexes; `groupName` alone for the name in a group's path."
+          ),
       })
     )
     .optional()

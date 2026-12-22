@@ -1012,7 +1012,11 @@ describe("the management API in the OpenAPI document", () => {
         `${name} 404: ${spec.path.includes("{") && spec.method !== "delete"}`
       );
       const takesInput =
-        spec.body !== undefined || spec.query !== undefined || spec.list;
+        spec.body !== undefined ||
+        spec.query !== undefined ||
+        spec.list ||
+        // A group's name in the path is an input too.
+        spec.path.includes("{groupName}");
       expect(`${name} 422: ${has("422")}`).toBe(
         `${name} 422: ${Boolean(takesInput)}`
       );

@@ -1595,6 +1595,28 @@ describe("each rule code", () => {
   );
 });
 
+test.each<[string, string, RuleCode]>([
+  ["a long", "a".repeat(61), "too_long"],
+  ["a blank", " ", "required"],
+])(
+  "%s group name is refused at its place in the path, whatever the call does with it",
+  async (_, groupName, code) => {
+    const { addToGroup, deleteGroup } = managementOperations;
+    const calls: [ManagementOperation, Call][] = [
+      [addToGroup, { body: { monitorIds: ["a"] }, params: { groupName } }],
+      [deleteGroup, { params: { groupName } }],
+    ];
+    for (const [operation, call] of calls) {
+      // biome-ignore lint/performance/noAwaitInLoops: each refusal is read alone
+      const response = await ask(operation, call, "owner");
+      expect(response.status).toBe(422);
+      expect((await refusal(operation, response)).issues).toEqual([
+        issueOf({ at: ["groupName"], code }),
+      ]);
+    }
+  }
+);
+
 /** Two operations that take the same part, and what is wrong with it: one rule, so one code at one place. */
 const planned = () => maintenance("a");
 test.each<[string, object]>([

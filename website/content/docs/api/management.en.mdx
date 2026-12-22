@@ -101,7 +101,7 @@ A refusal answers its status with a reason that never changes:
 
 Each entry of `issues` names one part of the input that was refused:
 
-- `path` is where it is, as keys and indexes, in the body or the query.
+- `path` is where it is, as keys and indexes, in the body or the query. A group name in the address is `groupName`.
 - `code` is the rule it broke. A code never changes for the same rule, so match on it in a script. A later release may add codes.
 - `message` says the rule in English, for a person to read. Its wording may change in any release, so do not match on it.
 

@@ -584,7 +584,6 @@ const calls: {
 
 /** Where an operation's body sits in its server function's input, so an issue names its place in the body. */
 const bodyAt: Partial<Record<ManagementOperationName, string>> = {
-  addToGroup: "ids",
   editChannel: "input",
   editComponent: "input",
   editIncident: "input",
@@ -634,10 +633,14 @@ function issuesOf(
     return;
   }
   const at = bodyAt[name];
+  const operation = managementOperations[name];
   return parsed.map((issue) => {
     const { path } = issue;
     if (name === "addToGroup" && path[0] === "ids") {
       return { ...issue, path: ["monitorIds", ...path.slice(1)] };
+    }
+    if (path.at(-1) === "group" && operation.path.includes("{groupName}")) {
+      return { ...issue, path: ["groupName"] };
     }
     return {
       ...issue,

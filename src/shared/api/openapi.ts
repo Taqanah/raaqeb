@@ -1274,7 +1274,9 @@ function managedOperation(name: string, operation: ManagementOperation) {
   const takesInput =
     operation.body !== undefined ||
     operation.list === true ||
-    operation.query !== undefined;
+    operation.query !== undefined ||
+    // A record's id only finds it or not; a group's name is judged as the form's.
+    operation.path.includes("{groupName}");
   const refused = (status: keyof typeof refusalWords) => ({
     ...errorContent,
     description: refusalWords[status],
