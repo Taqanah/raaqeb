@@ -5,6 +5,7 @@
  */
 import { chromium } from "@playwright/test";
 import { fakeSmtp } from "@/server/notify/fixture.ts";
+import { chooseChannelType } from "../e2e/support/channel-type.ts";
 import {
   expectPath,
   freePort,
@@ -96,7 +97,7 @@ try {
   step("Docker reads the container healthy");
 
   await page.goto(`${origin}/admin/channels/new`);
-  await page.click("[role=radio][data-value=email]");
+  await chooseChannelType(page, "email");
   const form = page.locator("[data-slot=channel-form]");
   await form.locator("input[name=name]").fill("Mail");
   await form.locator("input[name=from]").fill("raaqeb@example.com");
