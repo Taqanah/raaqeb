@@ -6,7 +6,12 @@
 import { z } from "zod";
 import type { UptimeReading } from "@/shared/domain/uptime.ts";
 import type { CertificateRecord } from "./certificate.ts";
-import type { CaptureHeader, Check, CheckResult } from "./check.ts";
+import type {
+  CaptureHeader,
+  Check,
+  CheckResult,
+  FailureDetail,
+} from "./check.ts";
 import type { HeartbeatView } from "./heartbeat.ts";
 import type { Assertion, GapLimit, Monitor } from "./monitor.ts";
 import type { Outage } from "./outage.ts";
@@ -90,6 +95,8 @@ export interface MonitorDetail {
   readonly covered: boolean;
   /** Its last `monitorBarDays` UTC days for its day bar, oldest first, today last. */
   readonly days: readonly MonitorDay[];
+  /** What the check that opened the open outage saw; none while no outage is open, or once its raw day is purged. */
+  readonly failure: FailureDetail | undefined;
   /** A heartbeat monitor's URL and last heartbeat. */
   readonly heartbeat: HeartbeatView | undefined;
   /** Each location's state, for a monitor checked from more than one. */

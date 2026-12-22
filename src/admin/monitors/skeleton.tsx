@@ -11,6 +11,7 @@ import {
   TableSkeleton,
   TextBar,
 } from "@/admin/shell/page-skeleton.tsx";
+import { uptimeWindows } from "@/shared/domain/uptime.ts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import {
@@ -33,7 +34,6 @@ const inset = "box-content p-0.5";
 const detailActions = [
   "w-28 max-sm:w-control",
   "w-24 max-sm:w-control",
-  "w-26 max-sm:w-control",
   "w-20",
 ] as const;
 
@@ -133,14 +133,11 @@ function TableRows(): ReactNode {
   );
 }
 
-/** The four uptime windows' tiles. */
-const windows = ["24h", "7d", "30d", "90d"] as const;
-
 /** The detail: the summary, the uptime tiles, the day bar, the chart and the recent checks. */
 export function MonitorDetailSkeleton(): ReactNode {
   return (
     <SkeletonPage
-      // Check now, pause and duplicate, icons on a phone and labelled wider, then edit.
+      // Check now and pause, icons on a phone and labelled wider, then edit.
       action={detailActions}
       parent
     >
@@ -153,8 +150,8 @@ export function MonitorDetailSkeleton(): ReactNode {
           <TextBar className="ms-auto w-28" />
         </CardContent>
       </Card>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {windows.map((window) => (
+      <div className="grid grid-cols-2 gap-4">
+        {uptimeWindows.map((window) => (
           <Card key={window}>
             <CardContent className="flex flex-col gap-1">
               <TextBar className="w-20 text-xs" />

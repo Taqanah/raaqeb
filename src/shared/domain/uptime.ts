@@ -73,13 +73,11 @@ export interface OutageSpan {
 }
 
 /** The windows the monitor detail shows, each ending now. */
-export const uptimeWindows = ["24h", "7d", "30d", "90d"] as const;
+export const uptimeWindows = ["24h", "90d"] as const;
 export type UptimeWindow = (typeof uptimeWindows)[number];
 
 export const uptimeWindowMs: Readonly<Record<UptimeWindow, number>> = {
   "24h": 86_400_000,
-  "7d": 7 * 86_400_000,
-  "30d": 30 * 86_400_000,
   "90d": 90 * 86_400_000,
 };
 

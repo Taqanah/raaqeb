@@ -546,7 +546,7 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await expect(page.locator("h1")).toHaveText(renamedName);
   });
 
-  test("duplicate from the item menu opens the new-monitor form filled from the original, its header and value left out with a note, and from the detail page too", async ({
+  test("duplicate from the item menu: the form opens filled, without the header's value and saying so", async ({
     page,
   }) => {
     await signIn(page);
@@ -572,18 +572,12 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
       page.locator("[data-slot=credentials-not-copied]")
     ).toBeVisible();
     expect(await page.content()).not.toContain("secret-probe-value");
-    await page.goto(`${englishOrigin}/admin/monitors/${id}`);
-    await page.click("[data-slot=duplicate-monitor]");
-    await expectPath(page, "/admin/monitors/new");
-    await expect(page.locator("input[name=name]")).toHaveValue(
-      "Copy of Health check"
-    );
     // Nothing was written: the list still holds the nine monitors it had.
     await page.goto(`${englishOrigin}/admin/monitors`);
     await expect(knownRows(page)).toHaveCount(9);
   });
 
-  test("the detail page shows the state, the target as a token, uptime over four windows and the response-time chart; check now records a check, shown even after another check landed unread", async ({
+  test("check now: the page shows its check, even after another check landed unread", async ({
     context,
     page,
   }) => {
@@ -591,7 +585,7 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await expect(page.locator("[data-slot=monitor-target]")).toHaveText(
       `${englishOrigin}/health`
     );
-    await expect(page.locator("[data-slot=uptime]")).toHaveCount(4);
+    await expect(page.locator("[data-slot=uptime]")).toHaveCount(2);
     await expect(page.locator("[data-slot=response-chart] svg")).toBeVisible();
     // The race forced: another check lands that this page has not read, then the one it asks for, and only then does it read again.
     let release: () => void = () => undefined;

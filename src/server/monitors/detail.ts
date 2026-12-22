@@ -1,16 +1,4 @@
-/**
- * The monitor detail's reads: one monitor with its state,
- * its uptime over the four windows, the response-time series of the chart,
- * its day bar's days with the outages that ran on each, the recent
- * checks, a page at a time back through the raw checks' window or, zoomed,
- * the span, the outages, the certificate record, the domain registration and, for a heartbeat monitor,
- * its URL and last heartbeat; one check's failure detail and capture;
- * "check now", which hands the monitor to the scheduler; and acknowledging
- * the open outage, which stops its reminders. Uptime reads the checks over
- * the raw window and the hourly rollups before it, or before the oldest
- * check a size-budget delete left. Every function answers a result and
- * never throws.
- */
+/** The reads behind a monitor's page, and its "check now" and acknowledge. Each answers a result and never throws. */
 
 import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
@@ -35,6 +23,7 @@ import {
   uptimeReadings,
   uptimeWindowMs,
 } from "@/shared/domain/uptime.ts";
+import type { FailureDetail } from "@/shared/schemas/check.ts";
 import {
   type AcknowledgeInput,
   type AcknowledgeResult,
@@ -211,6 +200,7 @@ export async function readMonitorDetail(
           outages: ranOn(outages, each.day),
         })),
         chart,
+        failure: await readFailure(storage, outages[0]),
         heartbeat: beats,
         locations: locations?.(id),
         monitor,
@@ -245,6 +235,24 @@ export async function readMonitorDetail(
     return corrupt === undefined
       ? unavailable
       : { id: corrupt, ok: false, reason: "corrupt" };
+  }
+}
+
+/** What the check that opened the monitor's latest outage saw, while it is open; one this version cannot read leaves the page its reason. */
+async function readFailure(
+  storage: DetailStorage,
+  latest: Outage | undefined
+): Promise<FailureDetail | undefined> {
+  if (!latest || latest.endedAt !== undefined) {
+    return;
+  }
+  try {
+    return await storage.checks.detail(latest.monitorId, latest.startedAt);
+  } catch (error) {
+    if (error instanceof CheckShapeError) {
+      return;
+    }
+    throw error;
   }
 }
 

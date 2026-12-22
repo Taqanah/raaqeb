@@ -455,9 +455,22 @@ test("an open outage is acknowledged from the monitor's page and from the list's
   await page.click("[data-slot=check-now]");
   const acknowledge = page.locator("[data-slot=acknowledge-outage]");
   await expect(acknowledge).toBeVisible({ timeout: 15_000 });
+  // With no signal the press says that nothing was done, and the button stays.
+  await page.route("**/_serverFn/**", (route) => route.abort());
+  await acknowledge.click();
+  await expect(page.locator("[data-slot=detail-refused]")).toBeVisible();
+  await expect(acknowledge).toBeFocused();
+  await page.unroute("**/_serverFn/**");
+  await expect(acknowledge).toBeEnabled();
   await acknowledge.click();
   await expect(page.locator("[data-slot=outage-acknowledged]")).toBeVisible();
+  // The button is gone; the keyboard goes on from the block, not from the top of the page.
+  await expect(page.locator("[data-slot=problem] :focus")).toHaveCount(1);
   await expect(acknowledge).toHaveCount(0);
+  // The page still leads with the problem, and with the incident it may need.
+  await expect(
+    page.locator("[data-slot=problem] [data-slot=open-incident]")
+  ).toHaveAttribute("href", `/admin/incidents/new?monitor=${first}`);
   await page.reload();
   await expect(page.locator("[data-slot=outage-acknowledged]")).toBeVisible();
   await expect(acknowledge).toHaveCount(0);

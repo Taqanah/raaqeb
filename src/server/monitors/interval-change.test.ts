@@ -143,7 +143,7 @@ async function figures(
   const cell = shown?.days?.find((each) => each.date === date);
   const bar = admin.detail.days.find((each) => each.date === date);
   return {
-    admin: admin.detail.uptime.find((each) => each.window === "7d"),
+    admin: admin.detail.uptime.find((each) => each.window === "90d"),
     adminBar: { downtimeMs: bar?.downtimeMs, observedMs: bar?.observedMs },
     publicBar: { downtimeMs: cell?.downtimeMs, observedMs: cell?.observedMs },
     publicUptime: shown?.uptime?.percent,
@@ -202,7 +202,7 @@ describe("the uptime of the day a monitor's interval changed", () => {
       const shown = await figures(await changedAtNoon(change, now), now);
       const day1 = { downtimeMs: 2 * hour, observedMs };
       expect(shown).toEqual({
-        admin: { ...day1, window: "7d" },
+        admin: { ...day1, window: "90d" },
         adminBar: day1,
         publicBar: day1,
         publicUptime: percent,

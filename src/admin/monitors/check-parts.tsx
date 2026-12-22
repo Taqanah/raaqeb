@@ -95,25 +95,32 @@ export function FailureDetail({
           <span className="text-muted-foreground text-xs">
             {t("monitor_test_error")}
           </span>
-          {/* A failing heartbeat's error is its job's message, and an open alert's is the tool's: their own words, text that follows its own direction. Any other is a driver's text, a machine token. Words break at spaces first; only a word longer than the line breaks inside. */}
-          {failure.params.reason === "heartbeat_failed" ||
-          failure.params.reason === "alert_open" ? (
-            <p className="wrap-anywhere" dir="auto">
-              {failure.error}
-            </p>
-          ) : (
-            <Token className="wrap-anywhere block whitespace-pre-wrap">
-              {failure.error}
-            </Token>
-          )}
+          <FailureError error={failure.error} reason={failure.params.reason} />
         </div>
       ) : null}
     </>
   );
 }
 
+/** The raw error text. A failing heartbeat's is its job's message, and an open alert's is the tool's: their own words, text that follows its own direction. Any other is a driver's text, a machine token. Words break at spaces first; only a word longer than the line breaks inside. */
+export function FailureError({
+  error,
+  reason,
+}: {
+  readonly error: string;
+  readonly reason: ReasonParams["reason"];
+}): ReactNode {
+  return reason === "heartbeat_failed" || reason === "alert_open" ? (
+    <p className="wrap-anywhere" dir="auto">
+      {error}
+    </p>
+  ) : (
+    <Token className="wrap-anywhere block whitespace-pre-wrap">{error}</Token>
+  );
+}
+
 /** The expected and observed values a reason's parameters carry: machine values as tokens, times inline in the locale's unit. */
-function detailOf(
+export function detailOf(
   { locale, t }: Pick<ReturnType<typeof useMessages>, "locale" | "t">,
   failure:
     | {

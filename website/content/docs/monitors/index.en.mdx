@@ -30,7 +30,7 @@ These fields are common to every check type:
 | Field | What it means | Default and limits |
 |---|---|---|
 | **Name** | What the list and notifications call the monitor. | Required, up to 120 characters. |
-| **Description** | What whoever reads the notification needs to know, such as the runbook. Sent in the monitor's [notifications](/en/docs/notifications#what-a-notification-says). | Optional, up to 1000 characters. |
+| **Description** | What whoever reads the notification needs to know, such as the runbook. Sent in the monitor's [notifications](/en/docs/notifications#what-a-notification-says), and shown on its page while it is down or degraded. | Optional, up to 1000 characters. |
 | **Group** | The one group the monitor belongs to. Groups are one level deep. | Optional, up to 60 characters. |
 | **Tags** | Free labels for filtering, separated by commas. | Up to 20 tags of up to 40 characters each. |
 | **Retention** | **The install default** or **Its own** number of days of check history. | The install default, 90 days unless changed. Its own: 1 to 3650 days. |
@@ -49,7 +49,7 @@ The interval, and the timeout and retries under **Advanced**, apply to every che
 | **Retries before down** | How many more attempts a check makes after a failed one. | 2. From 0 to 10. |
 | **Degraded threshold** | A response time in milliseconds. A successful check slower than this is degraded. | Empty, which is off. 1 to 60000 ms. |
 
-**Duplicate**, on the monitor's page or in the list's item menu, opens a new form with every field copied and the name "Copy of" the original. Credentials are not copied: type them again.
+**Duplicate**, in the list's item menu, opens a new form with every field copied and the name "Copy of" the original. Credentials are not copied: type them again.
 
 ## How a check runs
 
@@ -149,9 +149,10 @@ A monitor holds its dependents only once Raaqeb has seen it down since Raaqeb la
 
 Open a monitor from the list to see:
 
-- **Uptime, last 24 hours**, and the same over 7, 30 and 90 days. Hover a figure for its downtime and observed time.
+- While it is down or degraded, what is wrong comes first: the reason with the value the check saw, since when, what the latest check says if that changed, the monitor's description with its web addresses as links, and the buttons **Acknowledge** and **Open an incident**.
+- **Uptime, last 24 hours**, and the same over 90 days, with a link to its [uptime report](/en/docs/monitors/reports) for any other range. Hover a figure for its downtime and observed time.
 - **Daily uptime**, one cell per UTC day for the last 90 days.
-- **Response time**, a chart over the same four ranges, with **Download the history** for the range shown; four such downloads run at once. A heartbeat or webhook monitor shows its URL instead.
+- **Response time**, a chart over 24 hours, 7, 30 or 90 days, with **Download the history** for the range shown; four such downloads run at once. A heartbeat or webhook monitor shows its URL instead.
 - **Recent checks**: the newest 20, each with its time, result, reason, response time and attempts. **Details** opens what was kept with it: the failure detail of a down check (the failed assertion, the expected and observed values, the error text) and the capture, if the capture mode kept one.
 - **Outages**: the newest 20 of the last 90 days, with how many there were in those 90 days.
 - **Certificate record**, for an HTTPS monitor with the certificate warning on and for a TLS certificate monitor.

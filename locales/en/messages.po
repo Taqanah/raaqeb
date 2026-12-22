@@ -1396,7 +1396,7 @@ msgstr "{count, plural, one {# monitor} other {# monitors}} and the check histor
 
 #. js-lingui-explicit-id
 msgid "monitor_unavailable"
-msgstr "The action could not be done because the database did not answer. Try again."
+msgstr "The action could not be done because the server or its database did not answer. Try again."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_http"
@@ -3061,6 +3061,18 @@ msgstr "Ongoing for {duration}"
 #. js-lingui-explicit-id
 msgid "monitor_outage_acknowledged"
 msgstr "Acknowledged {when}"
+
+#. js-lingui-explicit-id
+msgid "monitor_problem_since"
+msgstr "Since {when}, for {duration}"
+
+#. js-lingui-explicit-id
+msgid "monitor_problem_since_or_earlier"
+msgstr "Since {when} or earlier"
+
+#. js-lingui-explicit-id
+msgid "monitor_problem_latest"
+msgstr "Latest check: {reason}"
 
 #. js-lingui-explicit-id
 msgid "monitor_acknowledged_toast"

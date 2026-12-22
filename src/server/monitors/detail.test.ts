@@ -219,7 +219,7 @@ describe("the monitor detail's read", () => {
       throw new Error(result.reason);
     }
     expect(result.detail.uptime).toEqual(
-      (["24h", "7d", "30d", "90d"] as const).map((window) => ({
+      (["24h", "90d"] as const).map((window) => ({
         downtimeMs: 5 * minute,
         observedMs: hour,
         window,
@@ -377,7 +377,7 @@ describe("the monitor detail's read", () => {
     if (!result.ok) {
       throw new Error(result.reason);
     }
-    expect(result.detail.uptime[3]).toEqual({
+    expect(result.detail.uptime[1]).toEqual({
       downtimeMs: 0,
       observedMs: 90 * day,
       window: "90d",
@@ -419,12 +419,7 @@ describe("the monitor detail's read", () => {
     if (!result.ok) {
       throw new Error(result.reason);
     }
-    expect(result.detail.uptime[2]).toEqual({
-      downtimeMs: 0,
-      observedMs: 30 * day,
-      window: "30d",
-    });
-    expect(result.detail.uptime[3]).toEqual({
+    expect(result.detail.uptime[1]).toEqual({
       downtimeMs: 30 * minute,
       observedMs: 45 * day - 10 * hour,
       window: "90d",
@@ -453,10 +448,10 @@ describe("the monitor detail's read", () => {
     if (!(before.ok && after.ok)) {
       throw new Error("the detail did not read");
     }
-    expect(after.detail.uptime[2]?.observedMs).toBe(
-      before.detail.uptime[2]?.observedMs
+    expect(after.detail.uptime[1]?.observedMs).toBe(
+      before.detail.uptime[1]?.observedMs
     );
-    expect(after.detail.uptime[2]?.observedMs).toBeGreaterThan(9 * day);
+    expect(after.detail.uptime[1]?.observedMs).toBeGreaterThan(9 * day);
   });
 
   test("a heartbeat monitor's gap limit is twice its period plus grace, not twice the stored interval", async () => {
@@ -627,6 +622,65 @@ describe("the monitor detail's read", () => {
     }
     expect(result.detail.days.at(-2)?.outages).toHaveLength(1);
     expect(result.detail.days.at(-1)?.outages).toEqual([]);
+  });
+
+  test("a monitor that is down reads what the check that opened its outage saw, not what a later one did", async () => {
+    const store = await storage();
+    const monitor = await store.monitors.create(site);
+    const base = monitor.updatedAt + 1000;
+    const refused = check(monitor.id, base, "down");
+    await store.checks.record({
+      ...refused,
+      detail: refused.detail && {
+        ...refused.detail,
+        params: {
+          expected: ["2xx"],
+          observed: 503,
+          reason: "unexpected_status",
+        },
+      },
+    });
+    await store.checks.record(check(monitor.id, base + minute, "down"));
+    await store.outages.open(monitor.id, base, reasons.unexpected_status);
+    const down = await readMonitorDetail(
+      store,
+      monitor.id,
+      options(base + 2 * minute)
+    );
+    expect(down.ok && down.detail.failure?.params).toEqual({
+      expected: ["2xx"],
+      observed: 503,
+      reason: "unexpected_status",
+    });
+    await store.outages.close(monitor.id, base + 2 * minute);
+    const up = await readMonitorDetail(
+      store,
+      monitor.id,
+      options(base + 3 * minute)
+    );
+    expect(up.ok && up.detail.outages).toHaveLength(1);
+    expect(up.ok && up.detail.failure).toBeUndefined();
+  });
+
+  test("an outage whose failure detail this version cannot read: the page still opens, with its reason", async () => {
+    const store = await storage();
+    const monitor = await store.monitors.create(site);
+    const base = monitor.updatedAt + 1000;
+    await store.checks.record(check(monitor.id, base, "down"));
+    await store.outages.open(monitor.id, base, reasons.timeout);
+    if (!open) {
+      throw new Error("no database");
+    }
+    await runSql(open.location, "UPDATE failure_details SET params = ?", [
+      '{"reason":"from_a_newer_version"}',
+    ]);
+    const read = await readMonitorDetail(
+      store,
+      monitor.id,
+      options(base + minute)
+    );
+    expect(read.ok && read.detail.outages[0]?.reason).toBe(reasons.timeout);
+    expect(read.ok && read.detail.failure).toBeUndefined();
   });
 
   test("a monitor checked from probes alone whose latest check is past its bound has no state and says so", async () => {

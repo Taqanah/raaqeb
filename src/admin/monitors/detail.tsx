@@ -1,15 +1,14 @@
 /**
- * The monitor detail (direction B): the monitor's state,
- * target and schedule, its uptime over four windows with the exact downtime
- * and observed time on hover, its day bar whose day card lists the
- * day's outages and zooms the chart to the day, one large response-time
- * chart (a heartbeat monitor shows its URL instead), the recent checks
- * with "show more" (zoomed, the span's checks at their clock time) with the failure detail and capture a down check kept, the outages with
- * "detected at", the certificate record and the domain registration. Every time is in the operator's time zone, relative
- * to the moment the server read the page, so hydration sees the same text.
+ * Every relative time counts from the moment the server read the page, never from the browser's
+ * clock, so hydration sees the same text.
  */
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useState,
+} from "react";
 import { useCan } from "@/admin/shell/role.tsx";
 import {
   certificateExpiresWithin,
@@ -18,11 +17,7 @@ import {
 import { dayZoom, zoomedChart } from "@/shared/domain/chart.ts";
 import { spanChecksShown } from "@/shared/domain/checks.ts";
 import { registrationExpiring } from "@/shared/domain/registrations.ts";
-import {
-  displayedUptime,
-  type UptimeReading,
-  type UptimeWindow,
-} from "@/shared/domain/uptime.ts";
+import { displayedUptime, type UptimeReading } from "@/shared/domain/uptime.ts";
 import {
   formatDateTime,
   formatDateTimeWithZone,
@@ -74,6 +69,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card.tsx";
+import { cn } from "@/shared/ui/cn.ts";
 import { FieldError } from "@/shared/ui/field.tsx";
 import { FolderIcon, TriangleAlertIcon, XIcon } from "@/shared/ui/icons.tsx";
 import {
@@ -102,10 +98,11 @@ import { ResponseChart } from "./detail-chart.tsx";
 import { HeartbeatPanel } from "./heartbeat-parts.tsx";
 import { LocationsCard } from "./location-card.tsx";
 import { MaintenanceBadge, StateBadge, windowNotice } from "./monitor-item.tsx";
+import { ProblemCard } from "./problem-card.tsx";
 
-/** Each window's length in words, from Intl: `24 ساعة`, `7 days`. */
+/** Each range's length in words, from Intl: `24 ساعة`, `7 days`. */
 const windowUnits: Readonly<
-  Record<UptimeWindow, readonly [number, "hour" | "day"]>
+  Record<ChartRange, readonly [number, "hour" | "day"]>
 > = {
   "24h": [24, "hour"],
   "7d": [7, "day"],
@@ -113,7 +110,7 @@ const windowUnits: Readonly<
   "90d": [90, "day"],
 };
 
-function windowWords(locale: Locale, window: UptimeWindow): string {
+function windowWords(locale: Locale, window: ChartRange): string {
   const [amount, unit] = windowUnits[window];
   return formatUnit(locale, amount, unit, "long");
 }
@@ -137,6 +134,8 @@ function HistoryRefused({
 export interface MonitorDetailViewProps {
   readonly clock: TimeOptions;
   readonly detail: MonitorDetail;
+  /** Acknowledges the open outage the page shows. */
+  readonly onAcknowledge: () => Promise<void>;
   readonly onRange: (range: ChartRange) => void;
   /** Zooms the chart into a selected span; without it the chart selects nothing. */
   readonly onZoom?: (span: ChartSpan) => void;
@@ -158,6 +157,7 @@ function timeLabel(type: CheckType): MessageId {
 export function MonitorDetailView({
   clock,
   detail,
+  onAcknowledge,
   onRange,
   onZoom,
   onZoomOut,
@@ -180,7 +180,12 @@ export function MonitorDetailView({
   return (
     <div className="flex flex-col gap-6" data-monitor={monitor.id}>
       <Summary clock={clock} detail={detail} />
-      <UptimeTiles readings={detail.uptime} />
+      <ProblemCard
+        clock={clock}
+        detail={detail}
+        onAcknowledge={onAcknowledge}
+      />
+      <UptimeTiles monitorId={monitor.id} readings={detail.uptime} />
       {detail.locations ? (
         <LocationsCard
           clock={clock}
@@ -421,6 +426,7 @@ function Summary({
   const { locale, t } = useMessages();
   const { monitor } = detail;
   const [latest] = detail.recent;
+  const [outage] = detail.outages;
   // Its probes keep their own schedule: the install reads their results once an interval.
   const nextResultAt = latest && latest.startedAt + monitor.intervalMs;
   const changes = useCan("monitors");
@@ -429,7 +435,7 @@ function Summary({
       className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm"
       data-slot="monitor-summary"
     >
-      <span className="flex items-center gap-1">
+      <span className="flex flex-wrap items-center gap-x-2">
         <StateBadge
           heard={detail.heartbeat?.last !== undefined}
           monitor={monitor}
@@ -437,6 +443,12 @@ function Summary({
           unknown={detail.unknown}
         />
         {detail.covered && !monitor.paused ? <MaintenanceBadge /> : null}
+        {outage && outage.endedAt === undefined ? (
+          // Here before anyone acknowledges, so a screen reader hears that the button did its work.
+          <span role="status">
+            <Acknowledged clock={clock} now={detail.now} outage={outage} />
+          </span>
+        ) : null}
       </span>
       {monitor.resumeAt === undefined ? null : (
         <span className="text-muted-foreground" data-slot="monitor-resumes">
@@ -537,15 +549,28 @@ function Schedule({
 }
 
 function UptimeTiles({
+  monitorId,
   readings,
 }: {
+  readonly monitorId: string;
   readonly readings: readonly UptimeReading[];
 }): ReactNode {
+  const { t } = useMessages();
   return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
-      {readings.map((reading) => (
-        <UptimeTile key={reading.window} reading={reading} />
-      ))}
+    <div className="flex flex-col gap-3" data-slot="uptime-figures">
+      <div className="grid grid-cols-2 gap-x-6">
+        {readings.map((reading) => (
+          <UptimeTile key={reading.window} reading={reading} />
+        ))}
+      </div>
+      <Link
+        className="self-start font-medium text-sm underline underline-offset-4"
+        data-slot="uptime-report"
+        search={{ id: monitorId, subject: "monitor" }}
+        to="/admin/reports"
+      >
+        {t("report_title")}
+      </Link>
     </div>
   );
 }
@@ -610,13 +635,6 @@ export function UptimeHover({
   );
 }
 
-const rangeWindows: Readonly<Record<ChartRange, UptimeWindow>> = {
-  "24h": "24h",
-  "7d": "7d",
-  "30d": "30d",
-  "90d": "90d",
-};
-
 function RangeSwitch({
   current,
   onRange,
@@ -663,7 +681,7 @@ function RangeButton({
       type="button"
       variant="ghost"
     >
-      {windowWords(locale, rangeWindows[range])}
+      {windowWords(locale, range)}
     </Button>
   );
 }
@@ -1073,26 +1091,49 @@ function OutageRow({
             {formatDuration(locale, outage.endedAt - outage.startedAt)}
           </span>
         )}
-        {outage.acknowledgedAt === undefined ? null : (
-          <time
-            className="mt-1 block text-muted-foreground text-xs"
-            data-slot="outage-acknowledged"
-            dateTime={new Date(outage.acknowledgedAt).toISOString()}
-            title={formatDateTimeWithZone(locale, outage.acknowledgedAt, clock)}
-          >
-            {t("monitor_outage_acknowledged", {
-              when: formatWhen(locale, outage.acknowledgedAt, {
-                ...clock,
-                now,
-              }),
-            })}
-          </time>
-        )}
+        <Acknowledged
+          className="mt-1 block text-xs"
+          clock={clock}
+          data-slot="outage-acknowledged"
+          now={now}
+          outage={outage}
+        />
       </TableCell>
       <TableCell>
         {t(reasonMessageId(reasonName(outage.reason) ?? "unknown", checkType))}
       </TableCell>
     </TableRow>
+  );
+}
+
+/** When the operator acknowledged the outage; nothing until then. */
+function Acknowledged({
+  className,
+  clock,
+  now,
+  outage,
+  ...props
+}: Omit<ComponentProps<"time">, "children" | "dateTime" | "title"> & {
+  readonly clock: TimeOptions;
+  readonly now: number;
+  readonly outage: Outage;
+}): ReactNode {
+  const { locale, t } = useMessages();
+  const { acknowledgedAt } = outage;
+  if (acknowledgedAt === undefined) {
+    return null;
+  }
+  return (
+    <time
+      {...props}
+      className={cn("text-muted-foreground", className)}
+      dateTime={new Date(acknowledgedAt).toISOString()}
+      title={formatDateTimeWithZone(locale, acknowledgedAt, clock)}
+    >
+      {t("monitor_outage_acknowledged", {
+        when: formatWhen(locale, acknowledgedAt, { ...clock, now }),
+      })}
+    </time>
   );
 }
 

@@ -253,25 +253,14 @@ describe("the four windows", () => {
       outages: [{ endedAt: now - 2 * day + hour, startedAt: now - 2 * day }],
       rawFrom: now - 90 * day,
     });
-    expect(readings.map((reading) => reading.window)).toEqual([
-      "24h",
-      "7d",
-      "30d",
-      "90d",
-    ]);
+    expect(readings.map((reading) => reading.window)).toEqual(["24h", "90d"]);
     expect(readings[0]).toEqual({
       downtimeMs: 0,
       observedMs: uptimeWindowMs["24h"],
       window: "24h",
     });
+    // The monitor is ten days old: the longer window observes those ten days only.
     expect(readings[1]).toEqual({
-      downtimeMs: hour,
-      observedMs: uptimeWindowMs["7d"],
-      window: "7d",
-    });
-    // The monitor is ten days old: the longer windows observe those ten days only.
-    expect(readings[2]?.observedMs).toBe(10 * day);
-    expect(readings[3]).toEqual({
       downtimeMs: hour,
       observedMs: 10 * day,
       window: "90d",
@@ -375,8 +364,6 @@ describe("uptime beyond the raw window", () => {
     });
     expect(readings.map((reading) => reading.observedMs)).toEqual([
       day,
-      7 * day,
-      30 * day,
       30 * day + 30 * day,
     ]);
   });
@@ -402,7 +389,7 @@ describe("uptime beyond the raw window", () => {
         },
       ],
       rawFrom,
-    }).slice(3);
+    }).slice(1);
     expect(reading).toEqual({
       downtimeMs: 20 * minute + 15 * minute,
       observedMs: 20 * minute + hour,
@@ -424,7 +411,7 @@ describe("uptime beyond the raw window", () => {
       now: later,
       outages: [{ endedAt: edge + hour, startedAt: edge }],
       rawFrom: later - rawWindowMs,
-    }).slice(3);
+    }).slice(1);
     expect(reading).toEqual({
       downtimeMs: 30 * minute,
       observedMs: 30 * minute + 40 * minute,
@@ -446,8 +433,7 @@ describe("uptime beyond the raw window", () => {
       outages: [],
       rawFrom,
     });
-    expect(readings[2]?.observedMs).toBe(0);
-    expect(readings[3]?.observedMs).toBe(hour + 30 * minute);
+    expect(readings[1]?.observedMs).toBe(hour + 30 * minute);
   });
 
   test("an hour partly observed and cut at a millisecond that is not a whole hour still reads whole milliseconds, which the displayed figure can take", () => {
@@ -464,7 +450,7 @@ describe("uptime beyond the raw window", () => {
       now: later,
       outages: [{ endedAt: edge + hour + minute, startedAt: edge + hour }],
       rawFrom: later - rawWindowMs,
-    }).slice(3);
+    }).slice(1);
     expect(Number.isInteger(reading?.observedMs)).toBe(true);
     expect(Number.isInteger(reading?.downtimeMs)).toBe(true);
     expect(reading && displayedUptime(reading)).toBeDefined();

@@ -36,11 +36,8 @@ import {
 } from "@/shared/schemas/detail.ts";
 import { type Monitor, probesOnly } from "@/shared/schemas/monitor.ts";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
-import { cn } from "@/shared/ui/cn.ts";
 import {
-  BellOffIcon,
   ChevronDownIcon,
-  CopyIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -94,7 +91,7 @@ async function readDetail(
   return { clock, result };
 }
 
-// A phone shows the secondary actions as icons, so the four fit one row; the label stays for screen readers.
+// A phone shows the secondary actions as icons, so they fit one row; the label stays for screen readers.
 const iconOnPhone = "max-sm:size-control max-sm:px-0";
 
 /** How often the page reads itself again while it is visible. */
@@ -103,6 +100,11 @@ const refreshMs = 30_000;
 const waitStepMs = 1000;
 /** How long the wait for "check now" outlasts the longest check, for the tick and the write. */
 const waitMarginMs = 5000;
+
+/** What an action answered; nothing when the server was out of reach, which the page says as it says a refusal. */
+function answered<Answer>(call: Promise<Answer>): Promise<Answer | undefined> {
+  return call.catch(() => undefined);
+}
 
 function MonitorDetailPage(): ReactNode {
   const { clock, result } = Route.useLoaderData();
@@ -197,7 +199,7 @@ function MonitorDetailPage(): ReactNode {
       return;
     }
     setRefused(false);
-    const answer = await checkNow({ data: { id } });
+    const answer = await answered(checkNow({ data: { id } }));
     if (answer?.ok) {
       setWaiting({
         from: answer.from,
@@ -219,33 +221,31 @@ function MonitorDetailPage(): ReactNode {
   const onPause = useCallback(
     async (durationMs: number | undefined) =>
       settle(
-        await pause({
-          data: { ids: [id], input: durationMs ? { durationMs } : undefined },
-        })
+        await answered(
+          pause({
+            data: { ids: [id], input: durationMs ? { durationMs } : undefined },
+          })
+        )
       ),
     [id, pause, settle]
   );
   const onResume = useCallback(
-    async () => settle(await resume({ data: { ids: [id] } })),
+    async () => settle(await answered(resume({ data: { ids: [id] } }))),
     [id, resume, settle]
   );
 
   // The outages are newest first, so an open one leads.
   const latestOutage = detail?.outages[0];
-  const acknowledgeable =
-    latestOutage !== undefined &&
-    latestOutage.endedAt === undefined &&
-    latestOutage.acknowledgedAt === undefined;
   const acknowledge = useCallback(async () => {
     if (!latestOutage) {
       return;
     }
     // The outage as the page showed it, so one opened since is never the one acknowledged.
-    const answer = await acknowledgeFn({
-      data: { id, startedAt: latestOutage.startedAt },
-    });
-    setRefused(!answer?.ok);
-    // A refusal means the page is stale (acknowledged in another tab, or recovered), so it reads itself again too.
+    const answer = await answered(
+      acknowledgeFn({ data: { id, startedAt: latestOutage.startedAt } })
+    );
+    // Any other refusal means the page is stale (acknowledged in another tab, or recovered): what it reads again says so.
+    setRefused(!answer || (!answer.ok && answer.reason === "unavailable"));
     if (answer) {
       await router.invalidate();
     }
@@ -267,8 +267,6 @@ function MonitorDetailPage(): ReactNode {
   const { monitor } = detail;
   const action = (
     <DetailActions
-      acknowledge={acknowledge}
-      acknowledgeable={acknowledgeable}
       askCheck={askCheck}
       id={id}
       monitor={monitor}
@@ -287,6 +285,7 @@ function MonitorDetailPage(): ReactNode {
       <MonitorDetailView
         clock={clock}
         detail={detail}
+        onAcknowledge={acknowledge}
         onRange={onRange}
         onZoom={onZoom}
         onZoomOut={onZoomOut}
@@ -305,8 +304,6 @@ function MonitorDetailPage(): ReactNode {
 
 /** The detail page's actions, each offered to the roles that may take it. */
 function DetailActions({
-  acknowledge,
-  acknowledgeable,
   askCheck,
   id,
   monitor,
@@ -314,8 +311,6 @@ function DetailActions({
   onResume,
   waiting,
 }: {
-  readonly acknowledge: () => void;
-  readonly acknowledgeable: boolean;
   readonly askCheck: () => void;
   readonly id: string;
   readonly monitor: Monitor;
@@ -328,18 +323,6 @@ function DetailActions({
   const allowed = useAllows();
   return (
     <>
-      {acknowledgeable && allowed("acknowledge") ? (
-        <Button
-          className={iconOnPhone}
-          data-slot="acknowledge-outage"
-          onClick={acknowledge}
-          type="button"
-          variant="outline"
-        >
-          <BellOffIcon />
-          <span className="max-sm:sr-only">{t("monitor_acknowledge")}</span>
-        </Button>
-      ) : null}
       {/* A heartbeat monitor's checks come from its heartbeats, a paused monitor runs none, and probes keep their own schedule: none offers check now. */}
       {monitor.config.type === "heartbeat" ||
       monitor.paused ||
@@ -391,15 +374,6 @@ function DetailActions({
               <ChevronDownIcon className="max-sm:hidden" />
             </PauseMenu>
           )}
-          <Link
-            className={cn(buttonVariants({ variant: "outline" }), iconOnPhone)}
-            data-slot="duplicate-monitor"
-            search={{ copy: id }}
-            to="/admin/monitors/new"
-          >
-            <CopyIcon />
-            <span className="max-sm:sr-only">{t("monitor_duplicate")}</span>
-          </Link>
           <Link
             className={buttonVariants()}
             data-slot="edit-monitor"

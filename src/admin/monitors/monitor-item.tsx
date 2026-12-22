@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu.tsx";
 import {
-  BellOffIcon,
+  CheckIcon,
   CopyIcon,
   EllipsisIcon,
   FolderIcon,
@@ -447,7 +447,7 @@ function ItemMenu({
         ) : null}
         {onAcknowledge ? (
           <DropdownMenuItem data-action="acknowledge" onClick={onAcknowledge}>
-            <BellOffIcon />
+            <CheckIcon />
             {t("monitor_acknowledge")}
           </DropdownMenuItem>
         ) : null}

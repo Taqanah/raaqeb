@@ -1396,7 +1396,7 @@ msgstr "{count, plural, zero {لن يُحذف شيء} one {ستُحذف مراق
 
 #. js-lingui-explicit-id
 msgid "monitor_unavailable"
-msgstr "تعذّر تنفيذ الإجراء لأن قاعدة البيانات لم تُجب. حاول مرة أخرى."
+msgstr "تعذّر تنفيذ الإجراء لأن الخادم أو قاعدة بياناته لم يُجب. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_http"
@@ -3061,6 +3061,18 @@ msgstr "مستمر منذ {duration}"
 #. js-lingui-explicit-id
 msgid "monitor_outage_acknowledged"
 msgstr "أُقِرّ به {when}"
+
+#. js-lingui-explicit-id
+msgid "monitor_problem_since"
+msgstr "بدأ في {when}، ومضى عليه {duration}"
+
+#. js-lingui-explicit-id
+msgid "monitor_problem_since_or_earlier"
+msgstr "بدأ في {when} أو قبله"
+
+#. js-lingui-explicit-id
+msgid "monitor_problem_latest"
+msgstr "نتيجة آخر فحص: {reason}"
 
 #. js-lingui-explicit-id
 msgid "monitor_acknowledged_toast"

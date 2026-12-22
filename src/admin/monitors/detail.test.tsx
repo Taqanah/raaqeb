@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
 import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
@@ -6,7 +12,7 @@ import { createMessages } from "@/shared/i18n/messages.ts";
 import { MessagesProvider } from "@/shared/i18n/react.tsx";
 import type { Check } from "@/shared/schemas/check.ts";
 import type { MonitorDetail } from "@/shared/schemas/detail.ts";
-import type { CaptureMode } from "@/shared/schemas/monitor.ts";
+import type { Assertion, CaptureMode } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { messages as ar } from "../../../locales/ar/messages.ts";
@@ -37,6 +43,7 @@ function detail(captureMode: CaptureMode): MonitorDetail {
     covered: false,
     tellsNoOne: false,
     days: [],
+    failure: undefined,
     heartbeat: undefined,
     monitor: {
       config: {
@@ -84,10 +91,18 @@ function detail(captureMode: CaptureMode): MonitorDetail {
 }
 
 function render(locale: Locale, node: React.ReactNode): string {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routeTree: createRootRoute(),
+  });
   return renderToString(
-    <MessagesProvider i18n={createMessages(locale, locale === "ar" ? ar : en)}>
-      {node}
-    </MessagesProvider>
+    <RouterContextProvider router={router}>
+      <MessagesProvider
+        i18n={createMessages(locale, locale === "ar" ? ar : en)}
+      >
+        {node}
+      </MessagesProvider>
+    </RouterContextProvider>
   );
 }
 
@@ -97,6 +112,7 @@ const clock = {
   timeZone: "UTC",
 } as const;
 const noRange = () => undefined;
+const nothing = () => Promise.resolve();
 const noRecord = () =>
   Promise.resolve({ ok: false, reason: "unavailable" } as const);
 
@@ -106,6 +122,7 @@ function page(locale: Locale, captureMode: CaptureMode): string {
     <MonitorDetailView
       clock={clock}
       detail={detail(captureMode)}
+      onAcknowledge={nothing}
       onRange={noRange}
       openRecord={noRecord}
     />
@@ -132,6 +149,7 @@ describe("a history download that could not start", () => {
             to: now,
           },
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
         refused={refused}
@@ -163,6 +181,7 @@ describe("the detail's state", () => {
         <MonitorDetailView
           clock={clock}
           detail={{ ...read, monitor: { ...read.monitor, locations } }}
+          onAcknowledge={nothing}
           onRange={noRange}
           openRecord={noRecord}
         />
@@ -179,6 +198,7 @@ describe("the detail's state", () => {
       <MonitorDetailView
         clock={clock}
         detail={{ ...detail("off"), recent: [], state: undefined }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -222,6 +242,7 @@ describe("the detail's state", () => {
           recent: [],
           state: undefined,
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -263,6 +284,7 @@ describe("a webhook monitor's page", () => {
             target: undefined,
           },
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -296,6 +318,7 @@ describe("an acknowledged outage", () => {
       <MonitorDetailView
         clock={clock}
         detail={{ ...base, outages: [{ ...open, acknowledgedAt }] }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -312,6 +335,246 @@ describe("an acknowledged outage", () => {
 
   test("an outage nobody acknowledged shows none", () => {
     expect(outages(undefined)).not.toContain("outage-acknowledged");
+  });
+});
+
+const tags = /<[^>]*>/g;
+const spaces = /\s+/g;
+const anchors = /<a [^>]*>/g;
+
+describe("the problem a monitor's page leads with", () => {
+  /** The problem's own markup; empty when the page has none. */
+  function problem(changes: Partial<MonitorDetail>): string {
+    const html = render(
+      "en",
+      <MonitorDetailView
+        clock={clock}
+        detail={{ ...detail("off"), ...changes }}
+        onAcknowledge={nothing}
+        onRange={noRange}
+        openRecord={noRecord}
+      />
+    );
+    const [, after = ""] = html.split("data-problem=");
+    return after.split('data-slot="uptime-figures"')[0] ?? "";
+  }
+  const failure = {
+    assertion: undefined,
+    error: undefined,
+    monitorId: "m",
+    startedAt: now - 3 * minute,
+  };
+  const { monitor } = detail("off");
+
+  test("a monitor that is down: the value its check saw and what it expected, since the outage began", () => {
+    const html = problem({
+      failure: {
+        ...failure,
+        params: {
+          expected: ["2xx"],
+          observed: 503,
+          reason: "unexpected_status",
+        },
+      },
+    });
+    expect(html).toContain(">503</bdi>");
+    expect(html).toContain(">2xx</bdi>");
+    expect(html).toContain(
+      `dateTime="${new Date(now - 3 * minute).toISOString()}"`
+    );
+  });
+
+  /** What a failed assertion reads as: the block's text, tags out. */
+  function failed(
+    assertion: Assertion,
+    expected: string,
+    observed: string
+  ): string {
+    return problem({
+      failure: {
+        ...failure,
+        assertion,
+        params: { expected, observed, reason: "assertion_failed" },
+      },
+      outages: [
+        {
+          endedAt: undefined,
+          monitorId: "m",
+          reason: reasons.assertion_failed,
+          startedAt: now - 3 * minute,
+        },
+      ],
+    })
+      .replaceAll("&quot;", '"')
+      .replace(tags, " ")
+      .replace(spaces, " ");
+  }
+
+  test("a forbidden text the body holds: what was expected is that it does not", () => {
+    const text = failed(
+      { kind: "body_not_contains", text: "disk array degraded" },
+      "disk array degraded",
+      '{"status":"disk array degraded"}'
+    );
+    expect(text).toContain(
+      "Expected Body does not contain disk array degraded"
+    );
+    expect(text).toContain('{"status":"disk array degraded"}');
+  });
+
+  test("a missing header, and a missing JSON path: the block names each, and that nothing was there", () => {
+    const header = failed(
+      { kind: "header_equals", name: "X-Cache", value: "HIT" },
+      "HIT",
+      ""
+    );
+    expect(header).toContain("Header equals X-Cache: HIT");
+    expect(header).toContain("Observed empty");
+    const path = failed(
+      { kind: "json_exists", path: "$.queue.depth" },
+      "$.queue.depth",
+      ""
+    );
+    expect(path).toContain("JSON path exists $.queue.depth");
+  });
+
+  test("a credential the check masked in the expected value stays masked in the rule", () => {
+    const text = failed(
+      { kind: "json_equals", path: "$.token", value: "hunter2" },
+      "[REDACTED]",
+      "none"
+    );
+    expect(text).toContain("$.token = [REDACTED]");
+    expect(text).not.toContain("hunter2");
+  });
+
+  test("a later check that fails for another reason: the block says so beside the reason it opened with", () => {
+    const later = {
+      ...check("down", now),
+      reason: reasons.unexpected_status,
+      statusCode: 503,
+    };
+    const html = problem({ recent: [later, check("down", now - minute)] });
+    expect(html).toStartWith('"timeout"');
+    expect(html).toContain('data-latest="unexpected_status"');
+    expect(html).toContain(">503</bdi>");
+    expect(problem({})).not.toContain("data-latest");
+  });
+
+  test("a job that reported its own failure: its exit code and its message, as text", () => {
+    const html = problem({
+      failure: {
+        ...failure,
+        error: "disk <b>full</b>",
+        params: { exitCode: 2, reason: "heartbeat_failed" },
+      },
+    });
+    expect(html).toContain(">exit 2</bdi>");
+    expect(html).toContain("disk &lt;b&gt;full&lt;/b&gt;");
+  });
+
+  test("an outage whose failure detail was purged still says why and since when", () => {
+    const html = problem({ failure: undefined });
+    expect(html).toContain("Timed out");
+    expect(html).toContain("dateTime=");
+  });
+
+  test("a later answer that is slow: its line carries no status, which would read as the time", () => {
+    const later = { ...check("down", now), reason: reasons.slow };
+    const html = problem({ recent: [later] });
+    expect(html).toContain('data-latest="slow"');
+    expect(html).not.toContain(">200</bdi>");
+  });
+
+  test("a status that changed while the monitor stays down: the later one is said too", () => {
+    const [outage] = detail("off").outages;
+    const html = problem({
+      failure: {
+        ...failure,
+        params: {
+          expected: ["2xx"],
+          observed: 503,
+          reason: "unexpected_status",
+        },
+      },
+      outages: outage ? [{ ...outage, reason: reasons.unexpected_status }] : [],
+      recent: [
+        {
+          ...check("down", now),
+          reason: reasons.unexpected_status,
+          statusCode: 404,
+        },
+      ],
+    });
+    expect(html).toContain(">503</bdi>");
+    expect(html).toContain(">404</bdi>");
+  });
+
+  test("a runbook's address in the description opens in a new tab, and any other scheme stays text", () => {
+    const html = problem({
+      monitor: {
+        ...monitor,
+        description:
+          "See https://wiki.example.com/pay?a=1&b=2. Not javascript:alert(1)",
+      },
+    });
+    const [link = "", ...more] = html.match(anchors) ?? [];
+    expect(more).toEqual([]);
+    expect(link).toContain('href="https://wiki.example.com/pay?a=1&amp;b=2"');
+    expect(link).toContain('rel="noopener noreferrer"');
+    expect(link).toContain('target="_blank"');
+    expect(html).toContain("javascript:alert(1)");
+  });
+
+  test("the monitor's description is on the page while it is down, as text", () => {
+    const html = problem({
+      monitor: { ...monitor, description: "Runbook: <a href=x>restart</a>" },
+    });
+    expect(html).toContain("Runbook: &lt;a href=x&gt;restart&lt;/a&gt;");
+  });
+
+  test("a viewer reads the problem and is offered neither action", () => {
+    const html = problem({});
+    expect(html).toContain("Timed out");
+    expect(html).not.toContain("acknowledge-outage");
+    expect(html).not.toContain("open-incident");
+  });
+
+  test("a degraded monitor: its latest response time and limit, since the first slow check of the run", () => {
+    const html = problem({
+      monitor: { ...monitor, degradedMs: 1000 },
+      outages: [],
+      recent: [
+        { ...check("degraded", now - minute), responseMs: 2140 },
+        { ...check("degraded", now - 2 * minute), responseMs: 1500 },
+        check("up", now - 3 * minute),
+        check("degraded", now - 4 * minute),
+      ],
+      state: "degraded",
+    });
+    expect(html).toStartWith('"slow"');
+    expect(html).toContain("2,140 ms");
+    expect(html).toContain("1,000 ms");
+    expect(html).toContain(
+      `dateTime="${new Date(now - 2 * minute).toISOString()}"`
+    );
+  });
+
+  test("a monitor that recovered, and a paused one, lead with no problem", () => {
+    const [outage] = detail("off").outages;
+    const up = { recent: [check("up", now)], state: "up" } as const;
+    expect(problem({})).not.toBe("");
+    expect(
+      problem({ ...up, outages: outage ? [{ ...outage, endedAt: now }] : [] })
+    ).toBe("");
+    expect(
+      problem({
+        monitor: { ...monitor, paused: true },
+        outages: [],
+        recent: [check("degraded", now)],
+        state: "degraded",
+      })
+    ).toBe("");
   });
 });
 
@@ -339,6 +602,7 @@ describe("the recent checks' response time", () => {
           recent,
           spanChecks: { checks: recent, from: 0, kept: true, more: false },
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -368,6 +632,7 @@ describe("the operator's calendar", () => {
       <MonitorDetailView
         clock={{ ...clock, calendar: "hijri" }}
         detail={{ ...detail("off"), days: [day] }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -418,6 +683,7 @@ describe("the checks of a zoomed span", () => {
           },
           spanChecks,
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
         readSpanChecks={noPage}
@@ -496,6 +762,7 @@ describe("the checks of a zoomed span", () => {
           chart: undefined,
           spanChecks: { kept: false },
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
         readSpanChecks={noPage}
@@ -528,6 +795,7 @@ describe("the checks of a zoomed span", () => {
             to: now,
           },
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
@@ -549,6 +817,7 @@ describe("the checks of a zoomed span", () => {
             more: true,
           },
         }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
         readSpanChecks={noPage}
@@ -588,6 +857,7 @@ describe("the checks of a zoomed span", () => {
             days,
             spanChecks: { checks, from, kept: true, more },
           }}
+          onAcknowledge={nothing}
           onRange={noRange}
           openRecord={noRecord}
           readSpanChecks={noPage}
@@ -637,6 +907,7 @@ describe("the domain registration card", () => {
       <MonitorDetailView
         clock={clock}
         detail={{ ...detail("off"), registration }}
+        onAcknowledge={nothing}
         onRange={noRange}
         openRecord={noRecord}
       />
