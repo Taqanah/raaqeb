@@ -2,7 +2,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { isAPIError } from "better-auth/api";
-import { type Auth, tooManyPasswordsCode } from "@/server/auth/auth.ts";
+import {
+  type Auth,
+  ssoIssuerOf,
+  tooManyPasswordsCode,
+} from "@/server/auth/auth.ts";
 import { smtpTimeoutMs } from "@/server/notify/channel.ts";
 import {
   changeRole,
@@ -53,7 +57,11 @@ export const readTeamFn = createServerFn({ method: "GET" })
   .middleware([permitted("team")])
   .handler(
     async ({ context }): Promise<TeamView | undefined> =>
-      await readTeam(context.storage, context.operator).catch(() => undefined)
+      await readTeam(
+        context.storage,
+        context.operator,
+        await ssoIssuerOf(context.auth)
+      ).catch(() => undefined)
   );
 
 export const inviteFn = createServerFn({ method: "POST" })
@@ -141,12 +149,13 @@ export const removeIdentityFn = createServerFn({ method: "POST" })
   .middleware([permitted("owners")])
   .validator(identityRemovalSchema)
   .handler(
-    ({ context, data }): Promise<TeamResult> =>
-      removeIdentity(
+    async ({ context, data }): Promise<TeamResult> =>
+      await removeIdentity(
         context.storage,
         context.operator,
         data,
-        passwordOf(context.auth)
+        passwordOf(context.auth),
+        await ssoIssuerOf(context.auth)
       )
   );
 

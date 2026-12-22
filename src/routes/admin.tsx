@@ -22,11 +22,13 @@ import { InstallLanguageProvider } from "@/admin/shell/content.tsx";
 import { HoldBanner } from "@/admin/shell/hold-banner.tsx";
 import { FormGate, RoleProvider, useCan } from "@/admin/shell/role.tsx";
 import { AdminShell } from "@/admin/shell/shell.tsx";
+import { ssoIssuerOf } from "@/server/auth/auth.ts";
 import { type Operator, refusalOf } from "@/server/auth/session.ts";
 import { readNewerRelease, refreshRelease } from "@/server/release/release.ts";
 import { readNotificationHold } from "@/server/settings/hold.ts";
 import { readInstallLanguage } from "@/server/settings/language.ts";
 import { readOperatorClock } from "@/server/settings/operator.ts";
+import { countMarkedIdentities } from "@/server/team/team.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { Calendar } from "@/shared/schemas/clock.ts";
 import type { Release } from "@/shared/schemas/release.ts";
@@ -68,6 +70,8 @@ interface ShellData {
   readonly held: boolean;
   /** Whose text install-wide content requires. */
   readonly installLanguage: Locale;
+  /** How many linked identities an owner should look at; none while the list is closed to the operator. */
+  readonly markedIdentities: number;
   readonly operator: Operator;
   /** An owner requires a second step the operator has not switched on: they reach their own account alone. */
   readonly pending: boolean;
@@ -89,16 +93,24 @@ const readShell = createServerFn({ method: "GET" })
     refreshRelease(context.storage, { fetch, now: Date.now }).catch(
       () => undefined
     );
+    const pending =
+      (await refusalOf(context.storage, context.operator, "read")) ===
+      "second_step";
     return {
       calendar: (
         await readOperatorClock(context.storage, context.operator.preferences)
       ).calendar,
       held: (await readNotificationHold(context.storage)) !== undefined,
       installLanguage: await readInstallLanguage(context.storage),
+      markedIdentities: pending
+        ? 0
+        : await countMarkedIdentities(
+            context.storage,
+            context.operator,
+            await ssoIssuerOf(context.auth)
+          ),
       operator: context.operator,
-      pending:
-        (await refusalOf(context.storage, context.operator, "read")) ===
-        "second_step",
+      pending,
       release: await readNewerRelease(context.storage),
       sidebarOpen: sidebarOpenFromCookie(headers.get("cookie")),
     };
@@ -142,6 +154,7 @@ function AdminLayout() {
     calendar,
     held,
     installLanguage,
+    markedIdentities,
     operator,
     pending,
     release,
@@ -161,6 +174,7 @@ function AdminLayout() {
     <RoleProvider pending={pending} role={operator.role}>
       <AdminShell
         hold={held ? <Hold /> : null}
+        markedIdentities={markedIdentities}
         operatorEmail={operator.email}
         readMonitors={readMonitors}
         release={release}

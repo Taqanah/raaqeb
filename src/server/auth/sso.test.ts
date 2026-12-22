@@ -171,9 +171,10 @@ function beforeSession(
 /** The browser's whole sign-in through the provider as the person: where Raaqeb sends it at the end, and the cookies it set. */
 async function ssoSignIn(
   auth: Auth,
-  who: OidcPerson
+  who: OidcPerson,
+  at = provider
 ): Promise<{ readonly location: string; readonly response: Response }> {
-  provider.signInAs(who);
+  at.signInAs(who);
   const started = await call(auth, "/sign-in/social", {
     body: {
       callbackURL: "/admin",
@@ -223,6 +224,82 @@ async function invite(s: Scratch, email: string, role: "editor" | "viewer") {
     tokenHash: invitationTokenHash(newInvitationToken()),
   });
 }
+
+describe("an identity linked at the provider before this one", () => {
+  const five = { email: testEmail, name: "Owner", sub: "5" };
+  const stranger = person({
+    email: "mallory@elsewhere.example",
+    emailVerified: false,
+    name: "Mallory",
+    sub: "5",
+  });
+
+  /** The owner linked as subject 5 at the first provider, then an instance with another one in its place. */
+  async function replaced(s: Scratch, over: Heard = {}) {
+    const linked = await ssoSignIn(await ssoAuth(s), person(five));
+    expect(setsSession(linked.response)).toBe(true);
+    const next = await startOidcProvider();
+    const auth = ssoInstance(
+      s,
+      ssoOf({ discoveryUrl: next.discoveryUrl }),
+      over
+    );
+    return { auth, next };
+  }
+  const links = async (s: Scratch) =>
+    (await s.storage.operatorAccounts.identities()).map((one) => one.subject);
+
+  test("signs nobody in at the new one: a stranger with its subject opens no session", async () => {
+    const s = await scratch();
+    const { auth, next } = await replaced(s);
+    try {
+      const { response } = await ssoSignIn(auth, stranger, next);
+      expect(setsSession(response)).toBe(false);
+      expect(await links(s)).toEqual([]);
+      const view = await readAuditLog(s.storage, { kind: "identity" }, "UTC");
+      expect(view?.entries).toMatchObject([
+        {
+          action: "identity.delete",
+          actorId: null,
+          detail: {
+            provider: provider.issuer,
+            reason: "PROVIDER_CHANGED",
+            subject: "5",
+          },
+          targetId: await accountIdOf(s.storage),
+        },
+      ]);
+    } finally {
+      next.stop();
+    }
+  });
+
+  test("links again at the new one by a verified address, under any subject", async () => {
+    const s = await scratch();
+    const { auth, next } = await replaced(s);
+    try {
+      const { response } = await ssoSignIn(auth, person(five), next);
+      expect(setsSession(response)).toBe(true);
+      expect(await links(s)).toEqual(["5"]);
+      const again = await ssoSignIn(auth, person(five), next);
+      expect(setsSession(again.response)).toBe(true);
+    } finally {
+      next.stop();
+    }
+  });
+
+  test("whose stored token does not say which provider it was made at signs nobody in", async () => {
+    const s = await scratch();
+    const auth = await ssoAuth(s);
+    await ssoSignIn(auth, person(five));
+    await runSql(
+      s.location,
+      "UPDATE auth_account SET id_token = NULL WHERE provider_id = 'oidc'"
+    );
+    const { response } = await ssoSignIn(auth, stranger);
+    expect(setsSession(response)).toBe(false);
+  });
+});
 
 describe("the provider's settings", () => {
   test("store the client secret sealed with the install key and show it nowhere", async () => {
@@ -901,6 +978,103 @@ describe("the password under single sign-on", () => {
     expect(await read(owner)).toBeDefined();
     expect(await read(throughProvider)).toBeDefined();
   });
+  describe("a provider put in place of another", () => {
+    const elsewhere = () =>
+      input({ discoveryUrl: `${provider.discoveryUrl}?next` });
+    /** A session of the owner opened through the provider, one opened with the password, and which of them still reads. */
+    async function both(s: Scratch) {
+      const auth = await ssoAuth(s);
+      await saveSso(s.storage, s.boot.installKey, input());
+      const { response } = await ssoSignIn(
+        auth,
+        person({ email: testEmail, sub: "the-owner" })
+      );
+      const password = await call(auth, "/sign-in/email", {
+        body: { email: testEmail, password: testPassword },
+      });
+      const read = async (from: Response) =>
+        await readOperator(auth, new Headers({ cookie: cookiesOf(from) }));
+      return {
+        stillOpen: async () => [
+          (await read(response)) !== undefined,
+          (await read(password)) !== undefined,
+        ],
+        through: (await read(response))?.operator.sessionId,
+      };
+    }
+
+    test("ends the sessions opened through the old one, and no password's", async () => {
+      const s = await scratch();
+      const { stillOpen } = await both(s);
+      await saveSso(s.storage, s.boot.installKey, input({ name: "Renamed" }));
+      expect(await stillOpen()).toEqual([true, true]);
+      expect(await saveSso(s.storage, s.boot.installKey, elsewhere())).toEqual({
+        ok: true,
+      });
+      expect(await stillOpen()).toEqual([false, true]);
+    });
+
+    test("keeps the session of the owner who saves it", async () => {
+      const s = await scratch();
+      const { stillOpen, through } = await both(s);
+      await saveSso(s.storage, s.boot.installKey, elsewhere(), through);
+      expect(await stillOpen()).toEqual([true, true]);
+    });
+
+    test("an old one whose sessions cannot be ended: the new one is not stored", async () => {
+      const s = await scratch();
+      await both(s);
+      await runSql(s.location, "ALTER TABLE auth_session RENAME TO away");
+      expect(await saveSso(s.storage, s.boot.installKey, elsewhere())).toEqual({
+        ok: false,
+        reason: "unavailable",
+      });
+      expect((await readSsoView(s.storage, undefined))?.discoveryUrl).toBe(
+        provider.discoveryUrl
+      );
+    });
+
+    test("an old one that no longer reads: its sessions end all the same", async () => {
+      const s = await scratch();
+      const { stillOpen } = await both(s);
+      await runSql(
+        s.location,
+        "UPDATE settings SET value = '{' WHERE key = 'sso_provider'"
+      );
+      expect(await saveSso(s.storage, s.boot.installKey, input())).toEqual({
+        ok: true,
+      });
+      expect(await stillOpen()).toEqual([false, true]);
+    });
+
+    test("lets no sign-in still in progress at the old one open a session", async () => {
+      const s = await scratch();
+      await ssoAuth(s);
+      await saveSso(s.storage, s.boot.installKey, input());
+      await runSql(s.location, "DELETE FROM auth_session");
+      const auth = await authFor(
+        {
+          ...s.storage,
+          authDatabase: beforeSession(s, () =>
+            saveSso(s.storage, s.boot.installKey, elsewhere())
+          ),
+        },
+        s.boot
+      );
+      const { location, response } = await ssoSignIn(
+        auth,
+        person({ email: testEmail, sub: "the-owner" })
+      );
+      expect(new URL(location).searchParams.get("error")).toBe(
+        "PROVIDER_CHANGED"
+      );
+      expect(setsSession(response)).toBe(false);
+      expect(await runSql(s.location, "SELECT id FROM auth_session")).toEqual(
+        []
+      );
+    });
+  });
+
   test("keeps the password sessions open when single sign-on is saved off with Require still switched on", async () => {
     const s = await scratch();
     const auth = await ssoAuth(s);

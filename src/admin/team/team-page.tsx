@@ -1002,6 +1002,7 @@ const concernWords = {
   address_unknown: "team_identity_address_unknown",
   address_unverified: "team_identity_address_unverified",
   other_address: "team_identity_other_address",
+  other_provider: "team_identity_other_provider",
 } as const satisfies Record<IdentityConcern, MessageId>;
 
 function IdentityRow({
@@ -1024,6 +1025,7 @@ function IdentityRow({
     concern,
     lastWayIn,
     name,
+    provider,
     subject,
   } = identity;
   const ask = useCallback(() => setRemoving(true), []);
@@ -1078,6 +1080,14 @@ function IdentityRow({
           <Token className="wrap-anywhere self-start text-muted-foreground">
             {subject}
           </Token>
+          {provider === undefined ? null : (
+            <Token
+              className="wrap-anywhere self-start text-muted-foreground"
+              data-slot="identity-provider"
+            >
+              {provider}
+            </Token>
+          )}
         </div>
       </TableCell>
       <TableCell label={t("team_identity_account")}>

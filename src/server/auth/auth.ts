@@ -10,7 +10,7 @@
  * through `readOperator`.
  */
 
-import type { BetterAuthPlugin } from "better-auth";
+import type { AuthContext, BetterAuthPlugin } from "better-auth";
 import {
   APIError,
   createAuthMiddleware,
@@ -28,6 +28,7 @@ import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import type { AuthDatabase } from "@/server/storage/auth.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { claimsOf } from "@/server/team/presented.ts";
 import type { Role } from "@/shared/domain/roles.ts";
 import { emailMaxLength } from "@/shared/schemas/auth.ts";
 import {
@@ -48,6 +49,7 @@ import { hashPassword, verifyPassword } from "./password.ts";
 import { disabledPaths, unblockablePaths } from "./paths.ts";
 import { parseSecrets, resolveSecrets } from "./secret.ts";
 import {
+  type LinkCheck,
   notInvitedCode,
   passwordRefused,
   readSso,
@@ -55,6 +57,8 @@ import {
   signUpRole,
   ssoCallbackPath,
   ssoPlugin,
+  ssoProviderId,
+  ssoReplaced,
   ssoRequiredCode,
   ssoRequired as ssoRequiredStored,
   testDiscovery,
@@ -104,6 +108,12 @@ export async function resetLinkOpen(
   now: number
 ): Promise<boolean> {
   return (await resetLinkAccount(auth, token, now)) !== undefined;
+}
+
+/** The issuer of the provider the instance signs in through; none while single sign-on is off or its provider did not answer. */
+export async function ssoIssuerOf(auth: Auth): Promise<string | undefined> {
+  const { socialProviders } = await auth.$context;
+  return socialProviders.find(({ id }) => id === ssoProviderId)?.issuer;
 }
 
 /** The id of the account an open reset link resets; nothing for a link the install would not honour now. */
@@ -160,6 +170,8 @@ export interface CreateAuthInput {
   readonly secrets: string;
   /** The identity provider operators may sign in with; none while single sign-on is off or the provider cannot be used. */
   readonly sso?: SsoProvider;
+  /** Whether another provider than `sso` is stored at this moment, for a sign-in the owner's save overtook. */
+  readonly ssoReplacedNow?: () => Promise<boolean>;
   /** Whether only an owner signs in with a password: the owner's stored decision, in force whether or not `sso` is there. */
   readonly ssoRequired?: boolean;
   /** Whether it is stored as required at this moment, for a sign-in the owner's save overtook. */
@@ -393,6 +405,9 @@ function methodKept(
 
 /** The code a sign-in through the provider is refused with when its identity was removed meanwhile. */
 const identityRemovedCode = "IDENTITY_REMOVED";
+
+/** Why a link is gone that nobody removed, and why a sign-in through the provider before this one is refused. */
+const providerChangedCode = "PROVIDER_CHANGED";
 
 /** The code an id token posted by the browser is refused with. */
 const idTokenRefusedCode = "ID_TOKEN_REFUSED";
@@ -643,6 +658,18 @@ export function createAuth(input: CreateAuthInput) {
           message: "the identity was removed from the account meanwhile",
         });
   };
+  /** The refusal of a session the provider opens once an owner has put another in its place. */
+  const replacedMeanwhile = async (session: {
+    readonly userId: string;
+  }): Promise<APIError | undefined> =>
+    "method" in session &&
+    session.method === "oidc" &&
+    (await input.ssoReplacedNow?.())
+      ? new APIError("FORBIDDEN", {
+          code: providerChangedCode,
+          message: "the identity provider was replaced meanwhile",
+        })
+      : undefined;
   /** The refusal of a password session whose account single sign-on is required of by now. */
   const overtaken = async (
     session: { readonly userId: string },
@@ -728,6 +755,43 @@ export function createAuth(input: CreateAuthInput) {
   const providerEmails = new WeakMap<Request, string>();
   // The identity a callback signs in, so its session is refused when the identity was removed meanwhile.
   const providerSubjects = new WeakMap<Request, string>();
+  let context: AuthContext | undefined;
+  const linkKeeper: BetterAuthPlugin = {
+    id: "raaqeb-links",
+    init: (ctx) => {
+      context = ctx;
+    },
+  };
+  /** Removes the subject's link unless its own latest token names this provider: at another one the same subject is someone else. */
+  const checkLink: LinkCheck = async ({ issuer, subject }) => {
+    if (!context) {
+      throw new Error("a link was asked for before the instance was built");
+    }
+    const link = await context.internalAdapter.findAccountByKey({
+      accountId: subject,
+      providerId: ssoProviderId,
+    });
+    if (!link) {
+      return;
+    }
+    const madeAt = claimsOf({ idToken: link.idToken ?? null, subject })?.iss;
+    if (madeAt === issuer) {
+      return;
+    }
+    await context.internalAdapter.deleteAccount(link.id);
+    log("a single sign-on link was removed: it was not made at this provider");
+    await input.audit?.({
+      action: "identity.delete",
+      actor: undefined,
+      address: undefined,
+      input: {
+        id: link.userId,
+        provider: madeAt,
+        reason: providerChangedCode,
+        subject,
+      },
+    });
+  };
   return betterAuth({
     // An address that has an account is linked to the provider only when the provider says the address is verified: no provider is trusted without it.
     account: {
@@ -809,11 +873,12 @@ export function createAuth(input: CreateAuthInput) {
       },
       session: {
         create: {
-          // An owner may remove the identity, or require single sign-on, while a sign-in is in progress. Asked once the session is stored: both changes are stored before they end the sessions, so one side always meets the other.
+          // An owner may remove the identity, replace the provider or require single sign-on while a sign-in is in progress. Asked once the session is stored: each change is stored before or as it ends the sessions, so one side always meets the other.
           after: async (session, ctx) => {
             const refusal =
               ctx &&
               ((await identityGone(session, ctx)) ??
+                (await replacedMeanwhile(session)) ??
                 (await overtaken(session, ctx)));
             if (refusal) {
               await ctx.context.internalAdapter.deleteSession(session.token);
@@ -1007,7 +1072,7 @@ export function createAuth(input: CreateAuthInput) {
       ),
       signedIn,
       signInLog(log, input.audit, providerEmails),
-      ...(sso ? [ssoPlugin(sso)] : []),
+      ...(sso ? [linkKeeper, ssoPlugin(sso, checkLink)] : []),
     ],
     // The entry's rate rules count every request under /api/auth/ before its body is read (server.ts, `ruleOf`), so Better Auth's own, which counts after, is off.
     rateLimit: { enabled: false },
@@ -1200,6 +1265,7 @@ async function buildFor(storage: Storage, boot: AuthBoot): Promise<Auth> {
     sso,
     ssoRequired: required,
     ssoRequiredNow: () => ssoRequiredStored(storage),
+    ssoReplacedNow: sso && (() => ssoReplaced(storage, sso.discoveryUrl)),
   });
   if (sso) {
     withSso.add(auth);

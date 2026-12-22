@@ -127,7 +127,8 @@ const refused = (reason: TeamRefusal): TeamResult => ({ ok: false, reason });
 async function identitiesFor(
   storage: TeamStorage,
   by: Actor,
-  accounts: readonly OperatorAccount[]
+  accounts: readonly OperatorAccount[],
+  issuer: string | undefined
 ): Promise<TeamIdentity[]> {
   if (!can(by.role, "owners")) {
     return [];
@@ -137,34 +138,62 @@ async function identitiesFor(
     storage.operatorAccounts.hasPassword(by.id),
     readSsoOffer(storage),
   ]);
-  const own = linked.filter((one) => one.accountId === by.id).length;
-  // An identity signs in only while single sign-on is on.
-  const spare = password || (offer !== undefined && own > 1);
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  const shown = linked.flatMap(({ idToken, ...identity }) => {
+  const presented = linked.flatMap(({ idToken, ...identity }) => {
     const account = byId.get(identity.accountId);
-    if (!account) {
-      return [];
-    }
+    return account
+      ? {
+          ...identity,
+          ...presentedBy({ ...identity, idToken }, account.email, issuer),
+          account,
+        }
+      : [];
+  });
+  // An identity signs in only while single sign-on is on, and at the provider it was linked at.
+  const waysIn = offer
+    ? presented.filter(
+        ({ account, concern }) =>
+          account.id === by.id && concern !== "other_provider"
+      ).length
+    : 0;
+  const shown = presented.map(({ account, ...identity }) => {
     const self = account.id === by.id;
-    return [
-      {
-        ...identity,
-        ...presentedBy({ ...identity, idToken }, account.email),
-        accountEmail: account.email,
-        guarded: !self && account.role === "owner",
-        lastWayIn: self && !spare,
-        self,
-      },
-    ];
+    return {
+      ...identity,
+      accountEmail: account.email,
+      guarded: !self && account.role === "owner",
+      lastWayIn:
+        self &&
+        identity.concern !== "other_provider" &&
+        !(password || waysIn > 1),
+      self,
+    };
   });
   // The marked ones first: an owner looks for the one that does not belong.
   return shown.toSorted((a, b) => Number(!a.concern) - Number(!b.concern));
 }
 
+/** How many linked identities that can sign in an owner should look at twice; none for anyone else, who cannot open the list. One of another provider is marked in the list and signs nobody in. */
+export async function countMarkedIdentities(
+  storage: TeamStorage,
+  by: Actor,
+  issuer?: string
+): Promise<number> {
+  if (!can(by.role, "owners")) {
+    return 0;
+  }
+  const accounts = await storage.operatorAccounts.list();
+  const identities = await identitiesFor(storage, by, accounts, issuer);
+  return identities.filter(
+    ({ concern }) => concern && concern !== "other_provider"
+  ).length;
+}
+
 export async function readTeam(
   storage: TeamStorage,
-  actor: Actor
+  actor: Actor,
+  /** The provider's issuer, as the auth instance read it. */
+  issuer?: string
 ): Promise<TeamView | undefined> {
   const now = await current(storage, actor);
   if (!(now && can(now.role, "team"))) {
@@ -177,7 +206,7 @@ export async function readTeam(
   ]);
   const byId = new Map(accounts.map((account) => [account.id, account]));
   return {
-    identities: await identitiesFor(storage, now, accounts),
+    identities: await identitiesFor(storage, now, accounts, issuer),
     invitable: assignableRoles(now.role),
     invitations: invitations.map((invitation) => {
       const sender = invitation.invitedBy
@@ -388,7 +417,8 @@ export function removeIdentity(
   storage: TeamStorage,
   actor: Actor & { readonly sessionId?: string | undefined },
   input: IdentityRemovalInput,
-  checkPassword: PasswordCheck
+  checkPassword: PasswordCheck,
+  issuer?: string
 ): Promise<TeamResult> {
   return oneAtATime(storage, async () => {
     try {
@@ -397,7 +427,12 @@ export function removeIdentity(
         return refused("not_allowed");
       }
       const found = (
-        await identitiesFor(storage, by, await storage.operatorAccounts.list())
+        await identitiesFor(
+          storage,
+          by,
+          await storage.operatorAccounts.list(),
+          issuer
+        )
       ).find(
         (one) => one.accountId === input.id && one.subject === input.subject
       );

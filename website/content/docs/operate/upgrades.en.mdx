@@ -19,3 +19,7 @@ On the first 0.3 release, someone could link their own identity at your provider
 1. As an owner, open the team page and read **Single sign-on identities**. Look at each one marked **Address not verified**, **Address unknown** or **Another address**, and at any name you do not expect. The provider can say whose ID it is.
 2. **Remove** one that does not belong. It stops signing in as the account, and the account's sessions end.
 3. Undo what it may have done as that account: set a new password, revoke API keys you do not recognise, and read the audit log.
+
+**If you replaced your provider while on that release, do the steps above even if nothing looked wrong.** It let someone at the new provider sign in as an account linked under the same ID at the old one. The upgrade does not undo that: their identity counts as the new provider's, so it still signs in, and a session they opened stays open. Remove every marked identity you do not recognise, which also ends the account's sessions. When the account is your own, the session you are using stays.
+
+Links made at the old provider, marked **Another provider**, sign nobody in from this release on. While any other marked identity remains, every admin page shows owners a banner that links to the list.

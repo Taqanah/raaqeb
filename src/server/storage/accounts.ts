@@ -24,6 +24,7 @@ import type {
   OperatorAccount,
 } from "@/shared/schemas/team.ts";
 import type { Executor } from "./connection.ts";
+import { type Setting, settingsRepository } from "./settings.ts";
 
 export interface OperatorAccountsRepository {
   /** Removes the account's authenticator app and its backup codes and leaves the second step as it is. */
@@ -52,6 +53,12 @@ export interface OperatorAccountsRepository {
   /** Deletes the account, with its sessions, credentials, second step and settings of its own; false when there is none. */
   remove: (id: string) => Promise<boolean>;
   rename: (id: string, name: string) => Promise<boolean>;
+  /** Stores another identity provider and ends every session opened through the one before, but the one to keep when it is given, in one transaction. */
+  replaceProvider: <T>(
+    setting: Setting<T>,
+    value: T,
+    keptSessionId?: string
+  ) => Promise<void>;
   /** Switches the account's second step off and removes its authenticator app and backup codes. */
   secondStepOff: (id: string) => Promise<void>;
   /** The account's live sessions, newest first; `current` is the one whose id is given. */
@@ -123,7 +130,8 @@ function accountOf(row: AccountRow): OperatorAccount {
 }
 
 export function operatorAccountsRepository(
-  executor: Executor
+  executor: Executor,
+  writtenAt: () => number
 ): OperatorAccountsRepository {
   const {
     apiKeys,
@@ -177,6 +185,15 @@ export function operatorAccountsRepository(
       await executor.run(
         sql`DELETE FROM ${authSession} WHERE ${authSession.userId} = ${id} AND ${authSession.id} <> ${keptSessionId}`
       );
+    },
+    replaceProvider: async (setting, value, keptSessionId = "") => {
+      const ended = sql`DELETE FROM ${authSession} WHERE ${authSession.method} = 'oidc' AND ${authSession.id} <> ${keptSessionId}`;
+      await executor.transaction(async (tx) => {
+        await settingsRepository(tx, writtenAt).set(setting, value);
+        await tx.run(ended);
+      });
+      // On Postgres a session stored between the delete and the commit is seen by neither, so once more.
+      await executor.run(ended);
     },
     exists: async () => {
       const rows = await executor.rows<{ one: number }>(

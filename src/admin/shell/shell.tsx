@@ -39,6 +39,7 @@ import {
   useSidebar,
 } from "@/shared/ui/sidebar.tsx";
 import { websiteDocs } from "@/shared/ui/website.ts";
+import { IdentitiesBanner } from "./identities-banner.tsx";
 import { keyLabel } from "./keyboard.ts";
 import { navIcons } from "./nav-icons.ts";
 import { navigationFor, type PaletteItem } from "./navigation.ts";
@@ -58,6 +59,8 @@ export interface AdminShellProps {
   readonly children: ReactNode;
   /** The notification hold's banner while one lasts, else nothing. */
   readonly hold: ReactNode;
+  /** How many linked identities the operator, an owner, should look at. */
+  readonly markedIdentities: number;
   readonly operatorEmail: string;
   /** The palette's read of every monitor's name and target; nothing when the session check redirected. */
   readonly readMonitors: () => Promise<MonitorChoicesResult | undefined>;
@@ -69,6 +72,7 @@ export interface AdminShellProps {
 export function AdminShell({
   children,
   hold,
+  markedIdentities,
   operatorEmail,
   readMonitors,
   release,
@@ -79,6 +83,7 @@ export function AdminShell({
       <SidebarProvider defaultOpen={sidebarOpen}>
         <ShellInner
           hold={hold}
+          markedIdentities={markedIdentities}
           operatorEmail={operatorEmail}
           readMonitors={readMonitors}
           release={release}
@@ -93,6 +98,7 @@ export function AdminShell({
 function ShellInner({
   children,
   hold,
+  markedIdentities,
   operatorEmail,
   readMonitors,
   release,
@@ -320,6 +326,9 @@ function ShellInner({
       <SidebarInset className="@container">
         {release ? <ReleaseBanner release={release} /> : null}
         {hold}
+        {markedIdentities > 0 ? (
+          <IdentitiesBanner count={markedIdentities} />
+        ) : null}
         {children}
       </SidebarInset>
       <Palette

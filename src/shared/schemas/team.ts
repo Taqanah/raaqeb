@@ -64,17 +64,20 @@ export interface LinkedIdentity {
   readonly subject: string;
 }
 
-/** Why an identity may not be the account holder's: its address is another one, not verified, or not known. */
+/** Why an identity may not be the account holder's: its address is another one, not verified, or not known; or it was linked at the provider before this one, and signs in no more. */
 export type IdentityConcern =
   | "address_unknown"
   | "address_unverified"
-  | "other_address";
+  | "other_address"
+  | "other_provider";
 
 /** Who the provider says an identity is, by its latest sign-in. */
 export interface PresentedIdentity {
   readonly address: string | undefined;
   readonly concern: IdentityConcern | undefined;
   readonly name: string | undefined;
+  /** The issuer it was linked at; none when its token does not say. */
+  readonly provider: string | undefined;
 }
 
 /** One row of the team page's identities: the account it signs in as, and who it is at the provider. */

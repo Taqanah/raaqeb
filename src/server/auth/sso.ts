@@ -12,8 +12,9 @@
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { z } from "zod";
 import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
-import { defineSetting } from "@/server/storage/settings.ts";
+import { defineSetting, SettingShapeError } from "@/server/storage/settings.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { readIdToken } from "@/server/team/presented.ts";
 import type { Role } from "@/shared/domain/roles.ts";
 import {
   atDomain,
@@ -71,6 +72,19 @@ export async function ssoRequired(storage: SsoStorage): Promise<boolean> {
   }
 }
 
+/** Whether another provider is stored by now than the one at the discovery URL; a setting that cannot be read counts as another. */
+export async function ssoReplaced(
+  storage: SsoStorage,
+  discoveryUrl: string
+): Promise<boolean> {
+  try {
+    const held = await storage.settings.get(ssoSetting);
+    return held?.discoveryUrl !== discoveryUrl;
+  } catch {
+    return true;
+  }
+}
+
 /** The settings page's read; nothing before a provider is stored. */
 export async function readSsoView(
   storage: SsoStorage,
@@ -91,11 +105,12 @@ export async function readSsoView(
   };
 }
 
-/** Stores the provider, sealing a new client secret and keeping the stored one when none is given and the discovery URL is the same; a required one ends the non-owners' password sessions. */
+/** Stores the provider, sealing a new client secret and keeping the stored one when none is given and the discovery URL is the same; another discovery URL ends every session opened through single sign-on but the one to keep, and a required one the non-owners' password sessions. */
 export async function saveSso(
   storage: Pick<Storage, "bump" | "operatorAccounts" | "settings">,
   key: InstallKey,
-  input: SsoInput
+  input: SsoInput,
+  keptSessionId?: string
 ): Promise<SsoSaveResult> {
   const parsed = ssoInputSchema.safeParse(input);
   if (!parsed.success) {
@@ -103,10 +118,18 @@ export async function saveSso(
   }
   try {
     const { clientSecret, ...rest } = parsed.data;
-    const held =
-      clientSecret === undefined
-        ? await storage.settings.get(ssoSetting)
-        : undefined;
+    const held = await storage.settings
+      .get(ssoSetting)
+      .catch((cause: unknown) => {
+        // A stored provider that no longer reads is replaced by one saved whole.
+        if (
+          clientSecret === undefined ||
+          !(cause instanceof SettingShapeError)
+        ) {
+          throw cause;
+        }
+        return { clientSecret: undefined, discoveryUrl: undefined };
+      });
     const kept = keepsClientSecret(held?.discoveryUrl, rest.discoveryUrl)
       ? held?.clientSecret
       : undefined;
@@ -115,7 +138,16 @@ export async function saveSso(
     if (sealed === undefined) {
       return { ok: false, reason: "secret_not_stored" };
     }
-    await storage.settings.set(ssoSetting, { ...rest, clientSecret: sealed });
+    const next = { ...rest, clientSecret: sealed };
+    if (held && held.discoveryUrl !== rest.discoveryUrl) {
+      await storage.operatorAccounts.replaceProvider(
+        ssoSetting,
+        next,
+        keptSessionId
+      );
+    } else {
+      await storage.settings.set(ssoSetting, next);
+    }
     // "Required" counts only while enabled, as `ssoRequired` does; then only owners use a password, so the password sessions already open end too.
     if (rest.enabled && rest.requireSso) {
       await storage.operatorAccounts.endPasswordSessions();
@@ -261,11 +293,27 @@ export async function signUpRole(
   return { code: notInvitedCode, ok: false };
 }
 
+/** What an instance does before it looks up the link of an identity the provider vouched for. */
+export type LinkCheck = (identity: {
+  readonly issuer: string;
+  readonly subject: string;
+}) => Promise<void>;
+
 /** The generic OAuth plugin for the provider: discovery, PKCE, and every id token checked against the keys and the nonce discovery binds. */
-export function ssoPlugin(provider: SsoProvider) {
+export function ssoPlugin(provider: SsoProvider, checkLink: LinkCheck) {
   return genericOAuth({
     config: [
       {
+        // Better Auth finds a link by its subject alone, right after it asks for the subject here.
+        accountSubject: async ({ tokens }) => {
+          const { iss: issuer, sub: subject } =
+            readIdToken(tokens.idToken) ?? {};
+          if (issuer === undefined || subject === undefined) {
+            throw new Error("the provider's id token names no one");
+          }
+          await checkLink({ issuer, subject });
+          return subject;
+        },
         clientId: provider.clientId,
         clientSecret: provider.clientSecret,
         discoveryUrl: provider.discoveryUrl,

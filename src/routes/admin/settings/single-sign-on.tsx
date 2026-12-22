@@ -48,7 +48,12 @@ const saveSsoFn = createServerFn({ method: "POST" })
   .validator(ssoInputSchema)
   .handler(
     ({ context, data }): Promise<SsoSaveResult> =>
-      saveSso(context.storage, context.boot.installKey, data)
+      saveSso(
+        context.storage,
+        context.boot.installKey,
+        data,
+        context.operator.sessionId
+      )
   );
 
 const testDiscoveryFn = createServerFn({ method: "POST" })

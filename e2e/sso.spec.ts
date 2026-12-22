@@ -336,7 +336,11 @@ test.describe("identities linked to accounts", () => {
     await page.fill("input[name=password]", operatorPassword);
     await page.click("form button[type=submit]");
     await expectPath(page, "/admin/monitors");
-    await page.goto(`${origin}/admin/team`);
+    const banner = page.locator("[data-slot=identities-banner]");
+    await expect(banner).toContainText("1 linked identity");
+    await banner.locator("a").click();
+    await expectPath(page, "/admin/team");
+    await expect(page.locator("#team-identities")).toBeInViewport();
     const row = page.locator("[data-slot=team-identity]");
     await expect(row).toHaveAttribute("data-concern", "address_unverified");
     await expect(row).toContainText(claims.name);
@@ -348,10 +352,102 @@ test.describe("identities linked to accounts", () => {
     await expect(dialog).toContainText("except the one you are using");
     await dialog.locator("[data-slot=team-confirm]").click();
     await expect(page.locator("[data-slot=team-identities]")).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
     // Still signed in, though the account's other sessions ended.
     await page.goto(`${origin}/admin/audit`);
     await expect(
       page.locator("[data-slot=audit-entry][data-action='identity.delete']")
     ).toContainText(claims.sub);
+  });
+});
+
+test.describe("a provider put in place of another", () => {
+  let first: OidcProviderFixture | undefined;
+  let second: OidcProviderFixture | undefined;
+  let install: Install | undefined;
+  test.beforeAll(async () => {
+    first = await startOidcProvider();
+    second = await startOidcProvider();
+    install = await spawnInstall({ account: true, language: "en" });
+  });
+  test.afterAll(async () => {
+    await install?.stop();
+    first?.stop();
+    second?.stop();
+  });
+
+  test("a stranger with the owner's ID at the new provider does not get in, and the owner is told what ends", async ({
+    context,
+    page,
+  }) => {
+    const origin = install?.origin ?? "";
+    const store = async (provider: OidcProviderFixture | undefined) => {
+      await page.fill("input[name=discoveryUrl]", provider?.discoveryUrl ?? "");
+      await page.fill("input[name=clientId]", provider?.clientId ?? "");
+      await page.fill("input[name=clientSecret]", provider?.clientSecret ?? "");
+      const said = await page
+        .locator("[data-slot=sso-links-end], [data-slot=sso-sessions-end]")
+        .count();
+      await page.click("[data-slot=save-sso]");
+      await expect(
+        page.locator("[data-slot=save-outcome][data-state=saved]")
+      ).toBeVisible();
+      return said;
+    };
+    /** Signs in through the provider with no cookie of the owner's, who is signed in again after; `path` is where it ends. */
+    const through = async (
+      provider: OidcProviderFixture | undefined,
+      person: { email: string; emailVerified: boolean },
+      path: string
+    ) => {
+      provider?.signInAs({ ...person, name: "Five", sub: "5" });
+      const kept = await context.cookies();
+      await context.clearCookies();
+      const other = await context.newPage();
+      await other.goto(`${origin}/sign-in`);
+      await hydrated(other);
+      await other.click("[data-slot=sso-sign-in]");
+      await expect
+        .poll(
+          () =>
+            new URL(other.url()).search !== "" ||
+            !other.url().endsWith("/sign-in")
+        )
+        .toBe(true);
+      await expectPath(other, path);
+      await other.close();
+      await context.clearCookies();
+      await context.addCookies(kept);
+    };
+
+    await page.goto(`${origin}/sign-in`);
+    await page.fill("input[name=email]", operatorEmail);
+    await page.fill("input[name=password]", operatorPassword);
+    await page.click("form button[type=submit]");
+    await expectPath(page, "/admin/monitors");
+    await page.goto(`${origin}/admin/settings/single-sign-on`);
+    await page.click("label[for=enabled]");
+    await page.fill("input[name=name]", "Company login");
+    expect(await store(first)).toBe(0);
+    await through(
+      first,
+      { email: operatorEmail, emailVerified: true },
+      "/admin/monitors"
+    );
+
+    await page.reload();
+    expect(await store(second)).toBe(2);
+    // Links of the old provider sign nobody in, so none needs a look.
+    const banner = page.locator("[data-slot=identities-banner]");
+    await expect(banner).toHaveCount(0);
+    await through(
+      second,
+      { email: "mallory@elsewhere.example", emailVerified: false },
+      "/sign-in"
+    );
+    await page.goto(`${origin}/admin/audit`);
+    await expect(
+      page.locator("[data-slot=audit-entry][data-action='identity.delete']")
+    ).toContainText(first?.issuer ?? "no issuer");
   });
 });

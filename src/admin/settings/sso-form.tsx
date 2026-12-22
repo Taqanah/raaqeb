@@ -98,6 +98,27 @@ function DiscoveryLine({
   );
 }
 
+/** Said before the save that changes the discovery URL, true of another provider and of a new URL for the same one. */
+function LinksEnd({
+  stored,
+  typed,
+}: {
+  readonly stored: string | undefined;
+  readonly typed: string;
+}): ReactNode {
+  const { t } = useMessages();
+  return stored === undefined || stored === typed ? null : (
+    <>
+      <FieldDescription data-slot="sso-links-end">
+        {t("setting_sso_links_end")}
+      </FieldDescription>
+      <FieldDescription data-slot="sso-sessions-end">
+        {t("setting_sso_sessions_end")}
+      </FieldDescription>
+    </>
+  );
+}
+
 export interface SsoFormProps {
   /** The callback address to register, read from the public address. */
   readonly callbackUrl: string | undefined;
@@ -261,6 +282,10 @@ export function SsoForm({
                     </Button>
                   </div>
                   <DiscoveryLine tested={tested} />
+                  <LinksEnd
+                    stored={view?.discoveryUrl}
+                    typed={draft.discoveryUrl.trim()}
+                  />
                 </Field>
                 <Field>
                   <FieldLabel>{t("setting_sso_callback_url")}</FieldLabel>

@@ -19,6 +19,7 @@ import type { SsoInput } from "@/shared/schemas/sso.ts";
 import {
   type Actor,
   changeRole,
+  countMarkedIdentities,
   deactivate,
   invitationDays,
   invitationsPerHour,
@@ -1105,6 +1106,7 @@ describe("the identities linked to accounts", () => {
         lastWayIn: false,
         linkedAt: 5,
         name: "editor.e",
+        provider: undefined,
         self: false,
         subject: "short",
       },
@@ -1117,6 +1119,7 @@ describe("the identities linked to accounts", () => {
         lastWayIn: true,
         linkedAt: 14,
         name: "Huda",
+        provider: undefined,
         self: true,
         subject: "longer-subject",
       },
@@ -1143,6 +1146,57 @@ describe("the identities linked to accounts", () => {
       "dddd",
       "a",
       "ccc",
+    ]);
+  });
+
+  test("the marked ones are counted for an owner alone, until each is removed", async () => {
+    const { location, storage } = await team();
+    await link(location, "editor", "stranger");
+    await link(location, "editor", "own", {
+      email: "editor@example.com",
+      email_verified: true,
+      sub: "own",
+    });
+    expect(await countMarkedIdentities(storage, as("owner"))).toBe(1);
+    expect(await countMarkedIdentities(storage, as("admin"))).toBe(0);
+    // Every link of a replaced provider is marked, and none signs anyone in.
+    const here = "https://idp.example.com";
+    await saveSso(storage, key, singleSignOn);
+    await link(location, "editor", "before", {
+      iss: "https://old.example.com",
+      sub: "before",
+    });
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(1);
+    await storage.operatorAccounts.unlink("editor", "stranger");
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(0);
+  });
+
+  test("one made at another provider says so before anything else, and is no way in to keep", async () => {
+    const { location, storage } = await team();
+    const here = "https://idp.example.com";
+    const own = { email: "owner@example.com", email_verified: true };
+    await saveSso(storage, key, singleSignOn);
+    await link(location, "owner", "here", { ...own, iss: here, sub: "here" });
+    await link(location, "owner", "before", {
+      ...own,
+      iss: "https://old.example.com",
+      sub: "before",
+    });
+    const view = await readTeam(storage, as("owner"), here);
+    expect(view?.identities).toMatchObject([
+      {
+        concern: "other_provider",
+        lastWayIn: false,
+        provider: "https://old.example.com",
+        subject: "before",
+      },
+      { concern: undefined, lastWayIn: true, provider: here, subject: "here" },
+    ]);
+    // With no provider to compare with, neither is said to be another's.
+    const unknown = await readTeam(storage, as("owner"));
+    expect(unknown?.identities.map((one) => one.concern)).toEqual([
+      undefined,
+      undefined,
     ]);
   });
 

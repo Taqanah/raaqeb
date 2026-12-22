@@ -273,7 +273,7 @@ export async function openStorage(
       monitors: monitorsRepository(run, now),
       notifications: notificationsRepository(run),
       invitations: invitationsRepository(run),
-      operatorAccounts: operatorAccountsRepository(run),
+      operatorAccounts: operatorAccountsRepository(run, now),
       outages: outagesRepository(run),
       pages: pagesRepository(run, now),
       probes: probesRepository(run, now),

@@ -983,6 +983,10 @@ msgid "app_release_notes"
 msgstr "Release notes"
 
 #. js-lingui-explicit-id
+msgid "app_identities_banner"
+msgstr "{count, plural, one {# linked identity needs a look.} other {# linked identities need a look.}}"
+
+#. js-lingui-explicit-id
 msgid "app_hold_banner"
 msgstr "Notifications are held since the import: nothing goes to the notification channels or to subscribers."
 
@@ -6511,6 +6515,10 @@ msgid "team_identity_other_address"
 msgstr "Another address"
 
 #. js-lingui-explicit-id
+msgid "team_identity_other_provider"
+msgstr "Another provider"
+
+#. js-lingui-explicit-id
 msgid "team_identity_last"
 msgstr "This is your only way to sign in."
 
@@ -6941,6 +6949,14 @@ msgstr "The address answered with something other than a discovery document."
 #. js-lingui-explicit-id
 msgid "setting_sso_discovery_no_keys"
 msgstr "The document names no signing keys, so identity tokens cannot be checked."
+
+#. js-lingui-explicit-id
+msgid "setting_sso_links_end"
+msgstr "Identities of another provider stop working; a verified address links again."
+
+#. js-lingui-explicit-id
+msgid "setting_sso_sessions_end"
+msgstr "Sessions opened through single sign-on end, except the one you are using."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_callback_url"

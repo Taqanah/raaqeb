@@ -983,6 +983,10 @@ msgid "app_release_notes"
 msgstr "ملاحظات الإصدار"
 
 #. js-lingui-explicit-id
+msgid "app_identities_banner"
+msgstr "{count, plural, zero {لا هويات مرتبطة تحتاج إلى مراجعة.} one {هوية مرتبطة واحدة تحتاج إلى مراجعة.} two {هويتان مرتبطتان تحتاجان إلى مراجعة.} few {# هويات مرتبطة تحتاج إلى مراجعة.} many {# هوية مرتبطة تحتاج إلى مراجعة.} other {# هوية مرتبطة تحتاج إلى مراجعة.}}"
+
+#. js-lingui-explicit-id
 msgid "app_hold_banner"
 msgstr "الإشعارات موقوفة منذ الاستيراد: لا يصل شيء إلى قنوات الإشعار ولا إلى المشتركين."
 
@@ -6511,6 +6515,10 @@ msgid "team_identity_other_address"
 msgstr "عنوان آخر"
 
 #. js-lingui-explicit-id
+msgid "team_identity_other_provider"
+msgstr "مزوّد آخر"
+
+#. js-lingui-explicit-id
 msgid "team_identity_last"
 msgstr "هذه وسيلتك الوحيدة لتسجيل الدخول."
 
@@ -6941,6 +6949,14 @@ msgstr "أجاب العنوان بغير مستند اكتشاف."
 #. js-lingui-explicit-id
 msgid "setting_sso_discovery_no_keys"
 msgstr "لا يذكر المستند مفاتيح توقيع، فلا يمكن التحقق من رموز الهوية."
+
+#. js-lingui-explicit-id
+msgid "setting_sso_links_end"
+msgstr "تتوقف هويات أي مزوّد آخر، وترتبط من جديد بعنوان موثّق."
+
+#. js-lingui-explicit-id
+msgid "setting_sso_sessions_end"
+msgstr "تنتهي الجلسات المفتوحة بالدخول الموحد، عدا الجلسة التي تستخدمها."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_callback_url"
