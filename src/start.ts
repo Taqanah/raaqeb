@@ -4,6 +4,14 @@ import {
   createMiddleware,
   createStart,
 } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+import {
+  bodyItemsMax,
+  entriesIn,
+  jsonOf,
+  sendsFormKinds,
+  serverFunctions,
+} from "@/server/body.ts";
 import { error as logError, loggedPath, reasonOf } from "@/server/log.ts";
 
 // A custom createStart() drops Start's default CSRF middleware, so it is
@@ -34,33 +42,83 @@ const escaped = createMiddleware().server(async ({ next, request }) => {
   }
 });
 
-/** Whether a server function call carries a payload that is not JSON: Start parses it before any handler, and logs the failure as a stack trace with the install's paths. */
-export async function malformedPayload(request: Request): Promise<boolean> {
+/** The most items a function call's JSON holds, and the most entries its schema then reads: Start writes each value as an object with its kind, which takes up to five, so it allows what the management API's bodies may hold. */
+const callItemsMax = 5 * bodyItemsMax;
+
+/** The status a server function call is refused with before Start parses its payload, or nothing: Start parses it whole whoever sent it, and logs a failure as a stack trace with the install's paths. */
+export async function refusedPayload(
+  request: Request
+): Promise<400 | 413 | undefined> {
+  const type = request.headers.get("content-type") ?? "";
+  // The forms first, as Start does. Raaqeb posts one only to upload an image, with no context for Start to parse.
+  if (
+    type.includes("application/x-www-form-urlencoded") ||
+    (type.includes("multipart/form-data") &&
+      (await request.clone().text()).includes("__TSS_CONTEXT"))
+  ) {
+    return 400;
+  }
+  let payload: string | null = null;
+  if (request.method === "GET") {
+    payload = new URL(request.url).searchParams.get("payload") || null;
+  } else if (type.includes("application/json")) {
+    // ponytail: the body is parsed twice, here and by Start; the entry caps it at 64 KiB for a stranger, at 8 MiB for a session.
+    payload = await request.clone().text();
+  }
+  const read = payload === null ? undefined : jsonOf(payload, callItemsMax);
+  if (!read) {
+    return;
+  }
+  if (!read.ok) {
+    return read.reason === "malformed" ? 400 : 413;
+  }
+  return sendsFormKinds(read.body) ? undefined : 400;
+}
+
+// After the CSRF check, so a forged call is still a 403.
+const refused = createMiddleware().server(
+  async ({ handlerType, next, request }) => {
+    const status =
+      handlerType === "serverFn" ? await refusedPayload(request) : undefined;
+    return status
+      ? new Response(status === 400 ? "Bad Request" : "Payload Too Large", {
+          status,
+        })
+      : await next();
+  }
+);
+
+/** Whether a server function runs for a call to its own address, not for the management API or a page. */
+export const isCall = (url: string): boolean =>
+  new URL(url).pathname.startsWith(serverFunctions);
+
+/** The longest message an error answers a server function call with. */
+const messageMax = 4096;
+
+/** What a server function answers, or the error it throws with the message cut short: Start writes every fault a schema found into it, and no form reads them. The management API's calls keep theirs whole, since it names the faults it answers. */
+export async function shortened<Answer>(
+  run: () => Answer | Promise<Answer>,
+  url: string
+): Promise<Answer> {
   try {
-    if (request.method === "GET") {
-      const payload = new URL(request.url).searchParams.get("payload");
-      if (payload) {
-        JSON.parse(payload);
-      }
-    } else if (
-      request.headers.get("content-type")?.includes("application/json")
-    ) {
-      // ponytail: the body is parsed twice, here and by Start; the entry caps it at 64 KiB for a stranger, at 8 MiB for a session.
-      await request.clone().json();
+    return await run();
+  } catch (thrown) {
+    if (thrown instanceof Error && isCall(url)) {
+      thrown.message = thrown.message.slice(0, messageMax);
     }
-    return false;
-  } catch {
-    return true;
+    throw thrown;
   }
 }
 
-// After the CSRF check, so a forged call is still a 403; a call whose payload is not JSON is a plain 400 before Start logs it as a stack trace.
-const refused = createMiddleware().server(
-  async ({ handlerType, next, request }) => {
-    if (handlerType === "serverFn" && (await malformedPayload(request))) {
-      return new Response("Bad Request", { status: 400 });
+// Runs for every server function, once its call is decoded and before its own validator reads it.
+const bounded = createMiddleware({ type: "function" }).server(
+  async ({ data, next }) => {
+    const { url } = getRequest();
+    // Counted here and not in the JSON, where one object may be named many times and only Start knows which.
+    if (isCall(url) && entriesIn(data, callItemsMax) > callItemsMax) {
+      throw new Response("Payload Too Large", { status: 413 });
     }
-    return await next();
+    return await shortened(() => next(), url);
   }
 );
 
@@ -206,6 +264,7 @@ if (typeof window !== "undefined") {
 }
 
 export const startInstance = createStart(() => ({
+  functionMiddleware: [bounded],
   requestMiddleware: [stamped, escaped, csrf, refused],
   serverFns: {
     fetch: reloadingFetch(build, tabStorage, () => window.location.reload()),

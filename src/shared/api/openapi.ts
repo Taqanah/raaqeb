@@ -61,6 +61,7 @@ import {
   probeResultSchema,
   probeResultsSchema,
   probeVersionHeader,
+  resultsMax,
   roundTripHeader,
 } from "@/shared/schemas/probe.ts";
 import { reasonNameSchema } from "@/shared/schemas/reason.ts";
@@ -611,6 +612,9 @@ const probeResults = {
         "Taken. The answer is the assignments' current `ETag`: one the probe does not hold means it asks for them again.",
     },
     400: { description: "The body does not fit the protocol." },
+    413: {
+      description: `The body is over 8 MiB, or holds more fields and list items than ${resultsMax} results do.`,
+    },
     ...probeRefusals,
   },
   security: [{ probeToken: [] }],

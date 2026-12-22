@@ -75,6 +75,14 @@ test("a server function call forged from another site is refused before the hand
     headers: { ...protocol, origin: new URL(url).origin },
   });
   expect(malformed.status()).toBe(400);
+
+  // Nor is an input that holds itself handed to the function's own rules.
+  const itself = { a: [{ i: 1, t: 4 }], i: 1, t: 9 };
+  const endless = await context.request.post(url, {
+    data: { m: [1], t: { i: 0, p: { k: ["data"], v: [itself] }, t: 10 } },
+    headers: { ...protocol, origin: new URL(url).origin },
+  });
+  expect(endless.status()).toBe(413);
 });
 
 // Bun.serve sends its empty fallback for a Response that is not its own, so a throw that escapes

@@ -22,6 +22,7 @@ import {
   isOperator,
   signedInAccount,
 } from "./server/auth/session.ts";
+import { serverFunctions } from "./server/body.ts";
 import {
   type CommandLine,
   parseCommandLine,
@@ -585,9 +586,6 @@ function refusedBody(request: Request, keep: () => boolean): Response {
   });
 }
 
-// Start runs the server function a path's first segment after this names, whatever follows it.
-const serverFunctions = "/_serverFn/";
-
 /** The subscribe function's id, which the build names after its file and function. */
 const subscribeId = "routes.-subscriptions--subscribeFn";
 
@@ -652,6 +650,7 @@ function ruleOf(request: Request, pathname: string): RateRule | undefined {
     return "heartbeat";
   }
   if (pathname.startsWith(serverFunctions)) {
+    // Start runs the one the first segment names, whatever follows it.
     const id = pathname.slice(serverFunctions.length).split("/")[0] ?? "";
     return id === subscribeId
       ? "subscribe"

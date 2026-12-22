@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { jsonOf } from "@/server/body.ts";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { LocationRequests } from "@/server/scheduler/scheduler.ts";
@@ -271,11 +272,10 @@ export function answerAssignments(
 }
 
 /** The results a push carries that this install can take: up to `resultsMax`, each judged on its own, a reason it does not know read as unknown; how many it dropped. */
-export function takenResults(body: unknown): {
+export function takenResults(listed: readonly unknown[]): {
   readonly dropped: number;
   readonly results: ProbeResult[];
 } {
-  const listed = pushSchema.parse(body).results;
   const results: ProbeResult[] = [];
   for (const each of listed.slice(0, resultsMax)) {
     const parsed = probeResultSchema.safeParse(withKnownReason(each));
@@ -285,6 +285,9 @@ export function takenResults(body: unknown): {
   }
   return { dropped: listed.length - results.length, results };
 }
+
+/** Several times the most items one result holds, so a list inside its assertion never costs the push. */
+const resultItemsMax = 200;
 
 const pushSchema = z.object({ results: z.array(z.unknown()) });
 
@@ -317,13 +320,13 @@ export function answerResults(
     if (!(scheduler && assignments)) {
       return empty(503, { "retry-after": "5" });
     }
-    let taken: ReturnType<typeof takenResults>;
-    try {
-      taken = takenResults(await request.json());
-    } catch {
+    const read = jsonOf(await request.text(), resultsMax * resultItemsMax);
+    const pushed = read.ok ? pushSchema.safeParse(read.body).data : undefined;
+    if (!pushed) {
       context.gate.pushed(probe.id, true);
-      return empty(400);
+      return empty(!read.ok && read.reason === "too_many" ? 413 : 400);
     }
+    const taken = takenResults(pushed.results);
     context.gate.pushed(probe.id, false);
     scheduler.report(probe.id, taken.results, context.now);
     const receipt: ProbeReceipt = {

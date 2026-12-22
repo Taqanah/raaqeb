@@ -9,8 +9,6 @@
 import type { z } from "zod";
 import type { RequestContext } from "@/handler.ts";
 import {
-  bodyItemsMax,
-  itemsIn,
   matchOperation,
   pageOfList,
   refusal,
@@ -18,6 +16,7 @@ import {
 } from "@/server/api/answer.ts";
 import { callerOfRequest, permittedCaller } from "@/server/api/caller.ts";
 import { wordedIssues } from "@/server/api/issues.ts";
+import { bodyItemsMax, jsonOf } from "@/server/body.ts";
 import { probeGate } from "@/server/probes/api.ts";
 import { readProbes } from "@/server/probes/probes.ts";
 import {
@@ -714,21 +713,18 @@ async function bodyOf(
   if (text === "") {
     return { body: undefined, ok: true };
   }
-  if (itemsIn(text, bodyItemsMax) > bodyItemsMax) {
-    return invalidAt({
-      code: "too_many",
-      path: [],
-      values: { max: bodyItemsMax },
-    });
+  const read = jsonOf(text, bodyItemsMax);
+  if (!read.ok) {
+    return read.reason === "malformed"
+      ? { ok: false, reason: read.reason }
+      : invalidAt({
+          code: read.reason,
+          path: [],
+          values: { max: bodyItemsMax },
+        });
   }
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return { ok: false, reason: "malformed" };
-  }
-  const broken = unstorableIn(body);
-  return broken ? invalidAt(broken) : { body, ok: true };
+  const broken = unstorableIn(read.body);
+  return broken ? invalidAt(broken) : read;
 }
 
 const json = (body: unknown, status: number) =>

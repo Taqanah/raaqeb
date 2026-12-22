@@ -365,6 +365,40 @@ describe("the probe API", () => {
     expect(it.reports[0]?.results).toHaveLength(resultsMax);
   });
 
+  test("a push of more values than its results hold is refused unread", async () => {
+    const it = await install();
+    const results = new Array(300_000).fill({});
+    const answer = await answerResults(
+      it.context(),
+      push(it.token, { results })
+    );
+    expect(answer.status).toBe(413);
+    expect(it.reports).toEqual([]);
+    expect(it.context().gate.refusedPush(it.probe.id)).toBe(true);
+  });
+
+  test("a push of every result it may carry, each with all it can say, is taken", async () => {
+    const it = await install();
+    const full = {
+      ...saw,
+      detail: {
+        assertion: { codes: ["2xx", "301"], kind: "status" },
+        error: "refused",
+        params: { reason: "timeout", timeoutMs: 5000 },
+      },
+      reason: "timeout",
+      responseMs: 5,
+      result: "down",
+      statusCode: 500,
+    };
+    const answer = await answerResults(
+      it.context(),
+      push(it.token, { results: new Array(resultsMax).fill(full) })
+    );
+    expect(answer.status).toBe(200);
+    expect(probeReceiptSchema.parse(await answer.json()).dropped).toBe(0);
+  });
+
   test("a push refused whole marks the probe as refused until one is taken", async () => {
     const it = await install();
     const { gate } = it.context();

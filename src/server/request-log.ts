@@ -7,6 +7,7 @@
  */
 
 import { browserAgentOf } from "@/shared/domain/user-agent.ts";
+import { serverFunctions } from "./body.ts";
 import { clientAddressHeader } from "./boot/proxies.ts";
 import { loggedPath } from "./log.ts";
 
@@ -20,9 +21,6 @@ export const closed = "closed";
 const slowMs = 1000;
 
 const megabyte = 1024 * 1024;
-
-// TanStack Start's default base for server functions, which the build keeps.
-const serverFunctions = "/_serverFn/";
 
 /** What answered a request, as its line names it. */
 function kindOf(path: string, memo: MemoAnswer | undefined): string {

@@ -2,6 +2,7 @@
  * An unpublished page resolves at the same addresses, marked so, for the memo to answer the operator
  * alone. A prefix in the page's own language is no address.
  */
+import { serverFunctions } from "@/server/body.ts";
 import { type Locale, locales, pathLocale } from "@/shared/i18n/locale.ts";
 import {
   type PagePaths,
@@ -339,9 +340,6 @@ const appRoutes: readonly RegExp[] = [
   ),
   /^\/status\/[^/]+\/api\/v2\/(components|status|summary)\.json$/,
 ];
-
-/** Start answers its server functions under this base, matched as spelled. */
-const serverFunctions = "/_serverFn/";
 
 /** Who answers `pathname` when no page resolves it. The router matches a path whatever its case and a trailing slash, so this reads it the same way. */
 export function unresolvedAt(pathname: string): Unresolved {

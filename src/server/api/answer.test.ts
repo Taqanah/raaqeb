@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { bodyItemsMax } from "@/server/body.ts";
 import { managementOperations } from "@/shared/api/management.ts";
 import {
-  bodyItemsMax,
-  itemsIn,
   matchOperation,
   pageOfList,
   refusal,
@@ -85,32 +84,6 @@ describe("which operation a request names", () => {
       ok: false,
       reason: "method_not_allowed",
     });
-  });
-});
-
-describe("a body's items, counted before it is parsed", () => {
-  const count = (body: unknown) => itemsIn(JSON.stringify(body), 100);
-
-  test("a body's items are the entries of its lists and its objects, whatever its texts hold", () => {
-    expect(count(1)).toBe(0);
-    expect(count({ name: "a, [b], {c}" })).toBe(1);
-    expect(count({ name: 'a \\ "b, c"', tags: ["x", "y"] })).toBe(4);
-    expect(count([[], {}, [1, 2]])).toBe(5);
-    expect(count([{}, {}, {}])).toBe(3);
-    expect(itemsIn("[ [ ] , { \n } ]", 100)).toBe(2);
-    // A quote inside a text, after an even and an odd number of characters, and a backslash that ends one.
-    expect(count(['"', ",,"])).toBe(2);
-    expect(count(['a"', ",,"])).toBe(2);
-    expect(count(["\\", ",,"])).toBe(2);
-  });
-
-  test("a count of items stops at the first past the most asked about", () => {
-    expect(itemsIn("[".repeat(1000), 10)).toBe(11);
-    expect(itemsIn(`[${"1,".repeat(1000)}`, 10)).toBe(11);
-  });
-
-  test("a text that never ends holds no items", () => {
-    expect(itemsIn('["a,,,,', 10)).toBe(1);
   });
 });
 

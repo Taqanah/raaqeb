@@ -2,9 +2,10 @@ import { describe, expect, mock, test } from "bun:test";
 import type { CustomFetch } from "@tanstack/react-start";
 import {
   buildHeader,
-  malformedPayload,
+  refusedPayload,
   reloadingFetch,
   reloadOnce,
+  shortened,
 } from "./start.ts";
 
 /** sessionStorage's two calls over a Map, which outlives a reload as the tab's own does. */
@@ -424,6 +425,18 @@ describe("a reload for a chunk that failed to load", () => {
   });
 });
 
+test("an error thrown to a function call is cut short, and one the management API reads is whole", async () => {
+  const fails = () => Promise.reject(new Error("fault ".repeat(10_000)));
+  const messageAt = (path: string) =>
+    shortened(fails, `http://h${path}`).catch(
+      (thrown: Error) => thrown.message
+    );
+  expect(await messageAt("/_serverFn/routes.-pages--savePageFn")).toHaveLength(
+    4096
+  );
+  expect(await messageAt("/api/v1/status-pages/a")).toHaveLength(60_000);
+});
+
 describe("a server function call's payload", () => {
   const url = "http://h/_serverFn/routes.-admin--readSession";
   const post = (body: string, type = "application/json") =>
@@ -432,33 +445,96 @@ describe("a server function call's payload", () => {
       headers: { "content-type": type },
       method: "POST",
     });
+  const form = "multipart/form-data; boundary=x";
+  const part = (name: string) =>
+    `--x\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n[]\r\n--x--\r\n`;
 
-  test("JSON that does not parse is malformed, in a body or in the query", async () => {
-    expect(await malformedPayload(post("{bad"))).toBe(true);
-    expect(await malformedPayload(new Request(`${url}?payload=%7Bbad`))).toBe(
-      true
+  test("JSON that does not parse is refused, in a body or in the query", async () => {
+    expect(await refusedPayload(post("{bad"))).toBe(400);
+    expect(await refusedPayload(new Request(`${url}?payload=%7Bbad`))).toBe(
+      400
     );
   });
 
   test("JSON that parses is not, and the body stays readable for the handler", async () => {
     const request = post('{"data":1}');
-    expect(await malformedPayload(request)).toBe(false);
+    expect(await refusedPayload(request)).toBeUndefined();
     expect(await request.json()).toEqual({ data: 1 });
     expect(
-      await malformedPayload(new Request(`${url}?payload=%7B%22data%22%3A1%7D`))
-    ).toBe(false);
+      await refusedPayload(new Request(`${url}?payload=%7B%22data%22%3A1%7D`))
+    ).toBeUndefined();
   });
 
-  test("a JSON body that is empty is malformed too, as Start would fail to parse it", async () => {
-    expect(await malformedPayload(post(""))).toBe(true);
+  test("a JSON body that is empty is refused too, as Start would fail to parse it", async () => {
+    expect(await refusedPayload(post(""))).toBe(400);
   });
 
   test("a call with no payload, or a form body, is not", async () => {
-    expect(await malformedPayload(new Request(url))).toBe(false);
-    expect(
-      await malformedPayload(
-        post("not=json", "multipart/form-data; boundary=x")
-      )
-    ).toBe(false);
+    expect(await refusedPayload(new Request(url))).toBeUndefined();
+    expect(await refusedPayload(post(part("id"), form))).toBeUndefined();
+  });
+
+  test("JSON of more values than any form sends is too large, and ten thousand ids at once are not", async () => {
+    // A list of texts as Start's client writes it.
+    const ids = (count: number) =>
+      post(
+        JSON.stringify({ a: new Array(count).fill({ s: "a", t: 1 }), t: 9 })
+      );
+    expect(await refusedPayload(ids(10_000))).toBeUndefined();
+    expect(await refusedPayload(ids(200_000))).toBe(413);
+  });
+
+  const wrapped = (value: object) =>
+    post(JSON.stringify({ f: 63, m: [], t: { a: [value], i: 0, t: 9 } }));
+
+  test.each<[string, object]>([
+    ["a text as an object", { f: { s: "a", t: 1 }, i: 1, t: 21 }],
+    ["bytes", { i: 1, s: "AAAA", t: 19 }],
+    [
+      "a view of bytes",
+      {
+        b: 0,
+        c: "Uint8Array",
+        f: { i: 2, s: "AAAA", t: 19 },
+        i: 1,
+        l: 3,
+        t: 15,
+      },
+    ],
+    ["a set", { a: [{ s: 1, t: 0 }], i: 1, t: 7 }],
+    ["a map", { e: { k: [], v: [] }, i: 1, t: 8 }],
+  ])(
+    "%s, which no form sends, is refused: it may build more than its JSON holds",
+    async (_, value) => {
+      expect(await refusedPayload(wrapped(value))).toBe(400);
+    }
+  );
+
+  test("numbers, texts, true, null, lists and objects are taken", async () => {
+    const fields = {
+      k: ["a", "b"],
+      v: [
+        { s: 1, t: 0 },
+        { s: 2, t: 2 },
+      ],
+    };
+    const objects = [10, 11].map((t) => ({ i: t, p: fields, t }));
+    const taken = wrapped({ a: objects, i: 1, t: 9 });
+    expect(await refusedPayload(taken)).toBeUndefined();
+  });
+
+  test("a payload in the query is read as a body is", async () => {
+    const bytes = JSON.stringify({ t: { i: 0, s: "AAAA", t: 19 } });
+    const query = `payload=${encodeURIComponent(bytes)}`;
+    expect(await refusedPayload(new Request(`${url}?${query}`))).toBe(400);
+  });
+
+  test("a form Raaqeb never sends is refused before Start reads it: urlencoded fields, or a context", async () => {
+    const fields = "application/x-www-form-urlencoded";
+    expect(await refusedPayload(post("a&".repeat(100), fields))).toBe(400);
+    expect(await refusedPayload(post(part("__TSS_CONTEXT"), form))).toBe(400);
+    // Start reads a body of both types as the form.
+    const both = `application/json, ${fields}`;
+    expect(await refusedPayload(post(`"${"a&".repeat(100)}"`, both))).toBe(400);
   });
 });
