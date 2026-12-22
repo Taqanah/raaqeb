@@ -21,6 +21,7 @@ export const ruleMessages = {
   unknown_option: "rule_unknown_option",
   unknown_key: "rule_unknown_key",
   other_rule: "monitor_error_invalid",
+  unstorable_text: "rule_unstorable_text",
   install_language_text: "rule_install_language_text",
   page_language_text: "rule_page_language_text",
   time_zone: "rule_time_zone",

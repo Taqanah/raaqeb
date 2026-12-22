@@ -1370,6 +1370,7 @@ const breaches: Breaches = {
       params: { incidentId: await makeIncident() },
     };
   },
+  unstorable_text: monitorWith({ name: "a\0" }, "name"),
   http_url: httpWith({ url: "ftp://example.com/" }, "url"),
   websocket_url: configWith(
     { type: "websocket", url: "http://a.test/" },
@@ -1612,6 +1613,74 @@ function withList(
   const parts = z.record(z.string(), z.unknown()).catch({}).parse(value);
   return { ...parts, [name]: withList(parts[name], rest, list) };
 }
+
+describe("a text no database stores", () => {
+  const odd = { "a NUL": "a\0b", "half a character": "a\ud800" };
+  const { addToGroup, createMonitor, listOutages, readMonitor, testMonitor } =
+    managementOperations;
+  const guarded = (clientSecret: string) => ({
+    ...monitor(),
+    credentials: {
+      auth: {
+        clientId: "raaqeb",
+        clientSecret,
+        kind: "oauth2",
+        tokenUrl: address(),
+      },
+    },
+  });
+
+  test.each(Object.entries(odd))(
+    "%s is refused in a body at its place",
+    async (_, value) => {
+      const calls: [ManagementOperation, unknown, (number | string)[]][] = [
+        [createMonitor, { ...monitor(), name: value }, ["name"]],
+        [createMonitor, { ...monitor(), tags: ["fine", value] }, ["tags", 1]],
+        [createMonitor, { ...monitor(), group: value }, ["group"]],
+        [addToGroup, { monitorIds: [value] }, ["monitorIds", 0]],
+        [testMonitor, guarded(value), ["credentials", "auth", "clientSecret"]],
+      ];
+      for (const [operation, body, at] of calls) {
+        // biome-ignore lint/performance/noAwaitInLoops: each refusal is read alone
+        const response = await ask(operation, { body }, "owner");
+        expect(response.status).toBe(422);
+        expect((await refusal(operation, response)).issues).toEqual([
+          issueOf({ at, code: "unstorable_text" }),
+        ]);
+      }
+    }
+  );
+
+  test.each([
+    [5000, 100],
+    [2000, 400],
+    [1, 1_000_000],
+  ])(
+    "a hundred of them %d keys deep, each key %d long, get an answer that fits a screen",
+    async (deep, long) => {
+      const key = "k".repeat(long);
+      const bad = JSON.stringify(new Array(100).fill("\0"));
+      const raw = `{"${key}":`.repeat(deep) + bad + "}".repeat(deep);
+      const response = await ask(createMonitor, { raw }, "owner");
+      expect(response.status).toBe(422);
+      const answer = await response.text();
+      expect(answer.length).toBeLessThan(4096);
+      expect(JSON.parse(answer).issues).toHaveLength(1);
+    }
+  );
+
+  test("a NUL in a query is refused at its name, and one in an address names no record", async () => {
+    const query = { monitorId: "a\0" };
+    const asked = await ask(listOutages, { query }, "owner");
+    expect(asked.status).toBe(422);
+    expect((await refusal(listOutages, asked)).issues).toEqual([
+      issueOf({ at: ["monitorId"], code: "unstorable_text" }),
+    ]);
+    const params = { monitorId: "a\0" };
+    const read = await ask(readMonitor, { params }, "owner");
+    expect(read.status).toBe(404);
+  });
+});
 
 describe("a list in a body", () => {
   const takers = operations.flatMap(([name, operation]) => {

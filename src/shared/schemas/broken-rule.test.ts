@@ -24,6 +24,7 @@ const released = [
   "unknown_option",
   "unknown_key",
   "other_rule",
+  "unstorable_text",
   "install_language_text",
   "page_language_text",
   "time_zone",

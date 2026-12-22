@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { managementOperations } from "@/shared/api/management.ts";
 import {
+  bodyItemsMax,
   itemsIn,
   matchOperation,
   pageOfList,
   refusal,
   statusOf,
+  unstorableIn,
 } from "./answer.ts";
 
 const templateParameter = /\{(\w+)\}/g;
@@ -109,6 +111,35 @@ describe("a body's items, counted before it is parsed", () => {
 
   test("a text that never ends holds no items", () => {
     expect(itemsIn('["a,,,,', 10)).toBe(1);
+  });
+});
+
+describe("a text of a body that no database stores alike", () => {
+  const place = (body: unknown) => unstorableIn(body)?.path;
+
+  test("a NUL or half of a character is named where it sits", () => {
+    expect(place({ name: "a\0" })).toEqual(["name"]);
+    expect(place({ tags: ["fine 🟢", "\ud83d"] })).toEqual(["tags", 1]);
+    expect(place({ title: { en: "\udfe2" } })).toEqual(["title", "en"]);
+  });
+
+  test("a map whose key holds one is named itself", () => {
+    expect(place({ values: { "a\0": "b" } })).toEqual(["values"]);
+  });
+
+  test("whole texts, numbers and nothing are not named", () => {
+    expect(place([1, null, true, "سطر\nوآخر 👩‍💻"])).toBeUndefined();
+    expect(place(undefined)).toBeUndefined();
+  });
+
+  test("the deepest body that is parsed is walked to its end, and its place cut to ten parts", () => {
+    const deep = `${"[".repeat(bodyItemsMax)}"\\u0000"${"]".repeat(bodyItemsMax)}`;
+    expect(place(JSON.parse(deep))).toEqual(new Array(10).fill(0));
+  });
+
+  test("a key longer than any input has ends the place before it", () => {
+    const held = { ["k".repeat(100)]: { ["k".repeat(101)]: "\0" } };
+    expect(place({ values: held })).toEqual(["values", "k".repeat(100)]);
   });
 });
 

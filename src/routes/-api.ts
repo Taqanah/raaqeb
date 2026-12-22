@@ -14,6 +14,7 @@ import {
   matchOperation,
   pageOfList,
   refusal,
+  unstorableIn,
 } from "@/server/api/answer.ts";
 import { callerOfRequest, permittedCaller } from "@/server/api/caller.ts";
 import { wordedIssues } from "@/server/api/issues.ts";
@@ -684,7 +685,7 @@ function issuesOf(
   });
 }
 
-/** The request body as JSON; `malformed` when it is not JSON, and too many items refused before it is parsed. */
+/** The request body as JSON; `malformed` when it is not JSON, too many items refused before it is parsed, and a text no database stores at its place. */
 async function bodyOf(
   request: Request
 ): Promise<{ readonly ok: true; readonly body: unknown } | Refused> {
@@ -699,11 +700,14 @@ async function bodyOf(
       values: { max: bodyItemsMax },
     });
   }
+  let body: unknown;
   try {
-    return { body: JSON.parse(text), ok: true };
+    body = JSON.parse(text);
   } catch {
     return { ok: false, reason: "malformed" };
   }
+  const broken = unstorableIn(body);
+  return broken ? invalidAt(broken) : { body, ok: true };
 }
 
 const json = (body: unknown, status: number) =>
@@ -758,6 +762,10 @@ export async function answerApi(
   }
   const operation = managementOperations[match.name];
   const asked = Object.fromEntries(url.searchParams);
+  const broken = unstorableIn(asked);
+  if (broken) {
+    return refusedAnswer(invalidAt(broken));
+  }
   const query =
     "list" in operation ? pageQuerySchema.safeParse(asked) : undefined;
   if (query && !query.success) {

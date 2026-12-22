@@ -1703,6 +1703,10 @@ msgid "rule_unknown_key"
 msgstr "مفاتيح غير معروفة: ⁦{keys}⁩."
 
 #. js-lingui-explicit-id
+msgid "rule_unstorable_text"
+msgstr "في النص حرف NUL أو حرف مكسور، ولا يمكن حفظه."
+
+#. js-lingui-explicit-id
 msgid "rule_install_language_text"
 msgstr "اكتب هذا النص بلغة التثبيت."
 

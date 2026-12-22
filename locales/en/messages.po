@@ -1703,6 +1703,10 @@ msgid "rule_unknown_key"
 msgstr "These keys are not known: {keys}."
 
 #. js-lingui-explicit-id
+msgid "rule_unstorable_text"
+msgstr "The text holds a NUL or a broken character, which cannot be stored."
+
+#. js-lingui-explicit-id
 msgid "rule_install_language_text"
 msgstr "Write this in the install language."
 

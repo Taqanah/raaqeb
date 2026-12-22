@@ -9,6 +9,7 @@ import {
   managementOperations,
 } from "@/shared/api/management.ts";
 import type { ApiError, PageQuery } from "@/shared/api/records.ts";
+import type { Issue } from "@/shared/schemas/issue.ts";
 
 /** The operation a request names, with its path's parameters; or why none. */
 export type OperationMatch =
@@ -88,6 +89,10 @@ function fit(
       try {
         params[segment.param] = decodeURIComponent(part);
       } catch {
+        return;
+      }
+      // No record's id or name holds one, and Postgres takes none in a query.
+      if (part.includes("%00")) {
         return;
       }
     }
@@ -188,6 +193,55 @@ export function itemsIn(text: string, most: number): number {
     }
   }
   return items;
+}
+
+/** What Postgres and SQLite do not store alike: Postgres takes no NUL, and half of a character pair is written as another character. */
+const unstorable = /\0|\p{Surrogate}/u;
+
+/** A value inside a body, by its key in the one that holds it. */
+interface Held {
+  readonly in?: Held;
+  readonly key?: number | string;
+  readonly value: unknown;
+}
+
+/** The most parts a place names, and the longest key among them: more than any input has, since a caller's own keys may be as many and as long as the body. */
+const placePartsMax = 10;
+const placeKeyMax = 100;
+
+/** The place of a value, or of the part around it where the rest is too long to name. */
+function placeOf(held: Held): (number | string)[] {
+  const path: (number | string)[] = [];
+  for (let at: Held | undefined = held; at?.key !== undefined; at = at.in) {
+    path.push(at.key);
+  }
+  const place = path.reverse().slice(0, placePartsMax);
+  const long = place.findIndex((key) => String(key).length > placeKeyMax);
+  return long === -1 ? place : place.slice(0, long);
+}
+
+/** The first text of a body, or of a query, that no database stores alike, at its place; a map's key at the map. One is enough to refuse it, and a place for each could outgrow the body many times over. */
+export function unstorableIn(body: unknown): Issue | undefined {
+  // A queue and not a recursion: a body may nest as deep as it has items.
+  const held: Held[] = [{ value: body }];
+  for (const each of held) {
+    const { value } = each;
+    const entries =
+      typeof value === "object" && value !== null ? Object.entries(value) : [];
+    if (
+      (typeof value === "string" && unstorable.test(value)) ||
+      entries.some(([key]) => unstorable.test(key))
+    ) {
+      return { code: "unstorable_text", path: placeOf(each) };
+    }
+    for (const [key, inner] of entries) {
+      held.push({
+        in: each,
+        key: Array.isArray(value) ? Number(key) : key,
+        value: inner,
+      });
+    }
+  }
 }
 
 /** One page of a list, as the query asks for it. */
