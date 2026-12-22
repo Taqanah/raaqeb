@@ -3,6 +3,7 @@
  * checkout's commit: on a machine with several checkouts, a pass on another's image would go unseen.
  */
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 import {
   buildName,
   buildTag,
@@ -70,28 +71,30 @@ export async function expectPath(page: Page, path: string): Promise<void> {
   );
 }
 
+const inspected = z.object({
+  // Docker leaves the labels out of an image that carries none.
+  Config: z.object({ Labels: z.record(z.string(), z.string()).nullish() }),
+  Id: z.string(),
+});
+
 /** The image Docker holds under a name; one from a registry is pulled first when it holds none. */
 export async function inspectImage(name: string): Promise<Image> {
-  const label = (key: string) =>
-    `{{index .Config.Labels "org.opencontainers.image.${key}"}}`;
-  const inspect = [
-    "docker",
-    "image",
-    "inspect",
-    "--format",
-    `{{.Id}}|${label("version")}|${label("revision")}`,
-    name,
-  ];
+  const inspect = ["docker", "image", "inspect", "--format={{json .}}", name];
   if ((await run(inspect)).code !== 0) {
     if (name.startsWith(`${buildName}:`)) {
       throw new Error(`Docker holds no ${name}: run bun run image`);
     }
     await must(["docker", "pull", "--quiet", name]);
   }
-  const [id = "", version = "", revision = ""] = (await must(inspect)).split(
-    "|"
-  );
-  return { id, name, revision, version };
+  const { Config, Id } = inspected.parse(JSON.parse(await must(inspect)));
+  const label = (key: string) =>
+    Config.Labels?.[`org.opencontainers.image.${key}`] ?? "";
+  return {
+    id: Id,
+    name,
+    revision: label("revision"),
+    version: label("version"),
+  };
 }
 
 /** Why an image does not stand for this checkout, or nothing when it does. */

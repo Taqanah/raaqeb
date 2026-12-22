@@ -25,7 +25,7 @@ import {
   migrationProblems,
   upgradeDifferences,
 } from "./upgrade-check-export.ts";
-import { seedFile } from "./upgrade-check-seed.ts";
+import { seedFile, settledSeed } from "./upgrade-check-seed.ts";
 
 const args = Bun.argv.slice(2);
 const [named, given] = args.filter((arg) => !arg.startsWith("--"));
@@ -42,6 +42,8 @@ if (named === undefined) {
 The to-image is this checkout's own build unless given, and must be of its commit: --any-revision takes another on purpose.
 --without=docker,ntfy leaves out the check types and channel kinds the old image does not know.
 --seed=<file> restores an export the old image can read, where its format is not the built-in seed's.
+
+Exit 1: the upgrade failed, or an image was refused. Exit 3: the old image never came up with its data, so no upgrade was tried.
 `
   );
   process.exit(2);
@@ -296,13 +298,21 @@ async function exportOf(page: Page, origin: string): Promise<ExportLine[]> {
   );
 }
 
-/** One backend through the whole upgrade; throws at the first thing that does not hold. */
-async function checkBackend(
+/** The old install as the upgrade finds it. */
+interface OldInstall {
+  readonly backup: string;
+  readonly before: ExportLine[];
+  readonly port: number;
+  readonly uri: string;
+}
+
+/** Fills an install of the old image with the seed, exports it and stops it. */
+async function oldInstall(
+  base: string,
   backend: Backend,
   seed: Uint8Array,
   open: () => Promise<Page>
-): Promise<void> {
-  const base = `raaqeb-upgrade-${tag}-${backend}`;
+): Promise<OldInstall> {
   await must(["docker", "volume", "create", base]);
   volumes.push(base);
   const databaseUrl =
@@ -322,6 +332,25 @@ async function checkBackend(
   const before = await exportOf(page, old.origin);
   say(backend, `the old version holds ${counts(before)}`);
   await stop(old.name);
+  return { backup, before, port, uri };
+}
+
+/** One backend through the whole upgrade; throws at the first thing that does not hold. */
+async function checkBackend(
+  backend: Backend,
+  seed: Uint8Array,
+  open: () => Promise<Page>
+): Promise<void> {
+  const base = `raaqeb-upgrade-${tag}-${backend}`;
+  const { backup, before, port, uri } = await oldInstall(
+    base,
+    backend,
+    seed,
+    open
+  ).catch((error: unknown) => {
+    neverCameUp = backend;
+    throw error;
+  });
 
   const upgraded = await start(base, to, "to", port);
   say(backend, `started ${to.name} on the same data`);
@@ -365,6 +394,8 @@ async function checkBackend(
 
 const browser = await chromium.launch();
 let failed = false;
+/** The backend whose old install never stood, so its upgrade was not tried. */
+let neverCameUp: Backend | undefined;
 try {
   if (from.id === to.id) {
     throw new Error(
@@ -377,7 +408,7 @@ try {
   const seed =
     seedPath === undefined
       ? await seedFile(Date.now(), without)
-      : await Bun.file(seedPath).bytes();
+      : await settledSeed(Bun.file(seedPath).stream(), Date.now());
   if (without.length > 0) {
     process.stdout.write(
       `upgrade:check: the seed holds no ${without.join(", ")}\n`
@@ -395,7 +426,9 @@ try {
   );
 } catch (error) {
   failed = true;
-  process.stderr.write(`upgrade:check failed: ${String(error)}\n`);
+  process.stderr.write(
+    `upgrade:check ${neverCameUp === undefined ? "failed" : "stopped"}: ${String(error)}\n`
+  );
   for (const name of containers) {
     // biome-ignore lint/performance/noAwaitInLoops: the logs print in order
     process.stderr.write(`--- ${name}\n${await logOf(name)}`);
@@ -408,6 +441,12 @@ try {
   await Promise.all(
     volumes.map((name) => run(["docker", "volume", "rm", name]))
   );
+}
+if (neverCameUp !== undefined) {
+  process.stdout.write(
+    `upgrade:check: the old image never came up with its data on ${neverCameUp}, so ${to.name} was not tested there (the reason is above)\n`
+  );
+  process.exit(3);
 }
 process.stdout.write(verdict("upgrade:check", !failed, to));
 process.exit(failed ? 1 : 0);

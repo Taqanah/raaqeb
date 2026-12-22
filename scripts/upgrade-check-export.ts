@@ -6,16 +6,10 @@
  */
 import { z } from "zod";
 import {
-  occurrencesBetween,
-  scheduledUntilAt,
-} from "@/shared/domain/series.ts";
-import {
   fromEarlierVersion,
   headerSchema,
   recordSchema,
 } from "@/shared/schemas/export.ts";
-import { recurrenceSchema } from "@/shared/schemas/maintenance.ts";
-import { confirmationLifetimeMs } from "@/shared/schemas/subscription.ts";
 
 /** One line of an export file, parsed. */
 export type ExportLine = Record<string, unknown>;
@@ -208,8 +202,8 @@ export interface UpgradeDifferences {
 
 /**
  * What differs between the old version's export, read as the new version imports it, and the new one's.
- * A difference that reading, the check's own sign-ins or the clock explains is allowed and named with
- * its reason; anything else is found. `read` is given only by a test.
+ * A difference that reading or the check's own sign-ins explain is allowed and named with its reason;
+ * anything else is found. `read` is given only by a test.
  */
 export function upgradeDifferences(
   before: readonly ExportLine[],
@@ -224,13 +218,6 @@ export function upgradeDifferences(
   const given = tablesOf(read);
   const [first, ...history] = after;
   const header = objectSchema.catch({}).parse(first);
-  const exportedAfter = Date.parse(String(header.exportedAt));
-  const scheduled = scheduledBetween(
-    given,
-    tablesOf(after),
-    exportedAt,
-    exportedAfter
-  );
   const configuration = Object.fromEntries(
     Object.entries(objectSchema.catch({}).parse(header.configuration)).map(
       ([table, rows]) => [
@@ -254,44 +241,11 @@ export function upgradeDifferences(
               );
               return false;
             }
-            if (
-              table === "maintenanceWindows" &&
-              scheduled.windows.has(rowName(row))
-            ) {
-              into.allowed.push(
-                `${table} ${rowName(row)} appeared: an occurrence of the series ${String(row.seriesId)}, scheduled between the two exports`
-              );
-              return false;
-            }
-            // The components of such an occurrence, compared with its series' there.
-            return !(
-              table === "maintenanceComponents" &&
-              scheduled.windows.has(String(row.windowId))
-            );
+            return true;
           })
           .map((row) => {
             const name = rowName(row);
             const stand = given.get(table)?.get(name);
-            if (
-              table === "maintenanceSeries" &&
-              stand !== undefined &&
-              scheduled.series.has(name)
-            ) {
-              into.allowed.push(
-                `${table} ${name} changed: scheduledUntil: its next occurrence came within a week between the two exports`
-              );
-              return { ...row, scheduledUntil: stand.scheduledUntil };
-            }
-            if (
-              table === "maintenanceWindows" &&
-              stand !== undefined &&
-              advancedBetween(stand, row, exportedAt, exportedAfter)
-            ) {
-              into.allowed.push(
-                `${table} ${name} changed: stage, updatedAt: its start or end came between the two exports`
-              );
-              return { ...row, stage: stand.stage, updatedAt: stand.updatedAt };
-            }
             if (
               table === "operatorAccounts" &&
               stand !== undefined &&
@@ -310,164 +264,13 @@ export function upgradeDifferences(
       ]
     )
   );
-  const kept = new Set(
-    rowsSchema.catch([]).parse(configuration.subscriptions).map(rowName)
-  );
   return {
     allowed: into.allowed,
     found: [
       ...into.found,
-      ...differences(withoutExpired(read, kept, exportedAfter, into), [
-        { ...header, configuration },
-        ...history,
-      ]),
+      ...differences(read, [{ ...header, configuration }, ...history]),
     ],
   };
-}
-
-/** Whether the new version moved the window on as the scheduler does at the time it wrote, between the two exports, and changed nothing else of it. */
-function advancedBetween(
-  was: Record<string, unknown>,
-  is: Record<string, unknown>,
-  oldAt: number,
-  newAt: number
-): boolean {
-  const at = Date.parse(String(is.updatedAt));
-  if (!(at > oldAt && at <= newAt)) {
-    return false;
-  }
-  // The scheduler's advance: a window past its end completes, a scheduled one past its start begins.
-  const { endsAt, stage: from, startsAt } = was;
-  let stage = from;
-  if (from !== "completed" && Date.parse(String(endsAt)) <= at) {
-    stage = "completed";
-  } else if (from === "scheduled" && Date.parse(String(startsAt)) <= at) {
-    stage = "in_progress";
-  }
-  return (
-    stage !== from &&
-    is.stage === stage &&
-    changedFields(was, is).join() === "stage,updatedAt"
-  );
-}
-
-type Tables = ReturnType<typeof tablesOf>;
-
-/** The components a row of a link table names for one window or series, sorted. */
-function componentsOf(
-  tables: Tables,
-  table: string,
-  field: string,
-  owner: string
-): string {
-  return [...(tables.get(table)?.values() ?? [])]
-    .filter((row) => row[field] === owner)
-    .map((row) => String(row.componentId))
-    .toSorted((a, b) => a.localeCompare(b))
-    .join();
-}
-
-/** The series the new version scheduled further as the scheduler does, between the two exports, and the occurrences it added: a series only with exactly the occurrences its recurrence names, each with the series' text and components. */
-function scheduledBetween(
-  was: Tables,
-  is: Tables,
-  oldAt: number,
-  newAt: number
-): { readonly series: Set<string>; readonly windows: Set<string> } {
-  const allowed = { series: new Set<string>(), windows: new Set<string>() };
-  const between = (at: number) => at > oldAt && at <= newAt;
-  for (const [id, row] of is.get("maintenanceSeries") ?? []) {
-    const stand = was.get("maintenanceSeries")?.get(id);
-    const until = Date.parse(String(row.scheduledUntil));
-    const at = until - scheduledUntilAt(0);
-    if (
-      !(stand && between(at)) ||
-      changedFields(stand, row).join() !== "scheduledUntil"
-    ) {
-      continue;
-    }
-    const skipped = z.array(z.number()).parse(stand.skippedStarts);
-    const expected = occurrencesBetween(
-      recurrenceSchema.parse(stand.recurrence),
-      Math.max(Date.parse(String(stand.scheduledUntil)), at),
-      until
-    ).filter(({ startsAt }) => !skipped.includes(startsAt));
-    const added = [...(is.get("maintenanceWindows") ?? [])]
-      .filter(
-        ([name, window]) =>
-          window.seriesId === id && !was.get("maintenanceWindows")?.has(name)
-      )
-      .toSorted(([, a], [, b]) =>
-        String(a.startsAt).localeCompare(String(b.startsAt))
-      );
-    const components = componentsOf(
-      is,
-      "maintenanceSeriesComponents",
-      "seriesId",
-      id
-    );
-    const asScheduled = expected.every(({ endsAt, startsAt }, index) => {
-      const [name, window] = added[index] ?? [];
-      return (
-        name !== undefined &&
-        window !== undefined &&
-        between(Date.parse(String(window.createdAt))) &&
-        changedFields(window, {
-          createdAt: window.createdAt,
-          endsAt: new Date(endsAt).toISOString(),
-          id: name,
-          message: stand.message,
-          seriesId: id,
-          seriesStartsAt: new Date(startsAt).toISOString(),
-          stage: "scheduled",
-          startsAt: new Date(startsAt).toISOString(),
-          title: stand.title,
-          updatedAt: window.createdAt,
-        }).length === 0 &&
-        componentsOf(is, "maintenanceComponents", "windowId", name) ===
-          components
-      );
-    });
-    if (asScheduled && added.length === expected.length) {
-      allowed.series.add(id);
-      for (const [name] of added) {
-        allowed.windows.add(name);
-      }
-    }
-  }
-  return allowed;
-}
-
-/** The old file without the pending subscriptions the new version no longer holds because their confirmation link ran out before its export, each allowed with its reason. */
-function withoutExpired(
-  lines: readonly ExportLine[],
-  kept: ReadonlySet<string>,
-  newAt: number,
-  into: UpgradeDifferences
-): ExportLine[] {
-  const [first, ...history] = lines;
-  const header = objectSchema.catch({}).parse(first);
-  const configuration = objectSchema.catch({}).parse(header.configuration);
-  const subscriptions = rowsSchema
-    .catch([])
-    .parse(configuration.subscriptions)
-    .filter((row) => {
-      const name = rowName(row);
-      const ranOut =
-        row.status === "pending" &&
-        Date.parse(String(row.requestedAt)) + confirmationLifetimeMs <= newAt;
-      if (ranOut && !kept.has(name)) {
-        into.allowed.push(
-          `subscriptions ${name} is missing: its confirmation link ran out between the two exports`
-        );
-        return false;
-      }
-      return true;
-    });
-  return [
-    { ...header, configuration: { ...configuration, subscriptions } },
-    ...history,
-  ];
 }
 
 /** A row reading adds holds the time the conversion gives it, which the new version cannot match: it records the row when it upgrades, after the old export. That time alone is allowed to differ. */

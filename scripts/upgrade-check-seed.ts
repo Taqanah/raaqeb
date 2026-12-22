@@ -1,13 +1,9 @@
 /**
- * The install `bun run upgrade:check` fills the old version with, as the
- * export file an operator would restore from: a monitor of every check type
- * and a channel of every kind, with history, an outage, sealed days, status
- * pages, incidents, a maintenance window, subscribers and settings. Every
- * moment is moved so the newest history ends at `now`, and every monitor is
- * paused, so no check reaches the network and nothing is written between the
- * two exports. An old version that lacks a check type or a channel kind is
- * named in `without`, and the seed holds none of it.
+ * The install `bun run upgrade:check` fills the old version with, as an export file: a monitor of
+ * every check type and a channel of every kind, with history. Every monitor is paused, so no check
+ * reaches the network. What an old version lacks is named in `without` and left out.
  */
+import { z } from "zod";
 import { exportInstall } from "@/server/export/export.ts";
 import {
   checksEvery,
@@ -23,6 +19,7 @@ import {
 import { sealCredentials } from "@/server/monitors/credentials.ts";
 import { sealSecrets } from "@/server/notify/secrets.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import { seriesLeadMs } from "@/shared/domain/series.ts";
 import type { ChannelType } from "@/shared/schemas/channel.ts";
 import type { MonitorConfig } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
@@ -333,6 +330,37 @@ async function addMonitors(
   }
 }
 
+const headSchema = z.looseObject({
+  configuration: z.looseObject({
+    // Version 1 has no series, and an old version may refuse a table it does not know.
+    maintenanceSeries: z.array(z.looseObject({})).optional(),
+  }),
+  exportedAt: z.string(),
+});
+
+/**
+ * A seed file as of `now`, in which nothing comes due while the check runs: the old image's scheduler
+ * works between its import and its export, so whatever it did there would read as the upgrade's doing.
+ * Every moment moves by whole days, and each series counts as planned past the week it plans ahead.
+ */
+export async function settledSeed(
+  file: ReadableStream<Uint8Array>,
+  now: number
+): Promise<Uint8Array<ArrayBuffer>> {
+  const lines = await linesOf(file);
+  const { exportedAt } = headSchema.parse(lines[0]);
+  // Whole days, so a day of history stays one UTC day.
+  const age = Math.floor((now - Date.parse(exportedAt)) / day) * day;
+  const [first, ...history] = shiftTimes(lines, age);
+  const header = headSchema.parse(first);
+  for (const series of header.configuration.maintenanceSeries ?? []) {
+    series.scheduledUntil = new Date(now + 2 * seriesLeadMs).toISOString();
+  }
+  return await new Response(
+    fileOf([header, ...history].map((line) => JSON.stringify(line)))
+  ).bytes();
+}
+
 /** The seed as a zstd-compressed export file. */
 export async function seedFile(
   now: number,
@@ -362,12 +390,7 @@ export async function seedFile(
     if (!started.ok) {
       throw new Error(`the seed could not be exported: ${started.reason}`);
     }
-    // Whole days, so a day of history stays one UTC day.
-    const delta = Math.floor((now - fixtureNow) / day) * day;
-    const lines = shiftTimes(await linesOf(started.body), delta);
-    return await new Response(
-      fileOf(lines.map((line) => JSON.stringify(line)))
-    ).bytes();
+    return await settledSeed(started.body, now);
   } finally {
     await source.cleanup();
   }

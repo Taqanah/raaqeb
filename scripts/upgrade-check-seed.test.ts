@@ -1,10 +1,20 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { day, linesOf, targetInstall } from "@/server/export/fixture.ts";
+import { exportInstall } from "@/server/export/export.ts";
+import {
+  day,
+  hour,
+  linesOf,
+  minute,
+  targetInstall,
+} from "@/server/export/fixture.ts";
 import { importInstall } from "@/server/export/import.ts";
+import { createMaintenancePass } from "@/server/scheduler/maintenance.ts";
+import { createNightlyJob } from "@/server/scheduler/nightly.ts";
 import { channelTypes } from "@/shared/schemas/channel.ts";
 import { checkTypes } from "@/shared/schemas/monitor.ts";
-import { seedFile } from "./upgrade-check-seed.ts";
+import { differences } from "./upgrade-check-export.ts";
+import { seedFile, settledSeed } from "./upgrade-check-seed.ts";
 
 const now = Date.UTC(2027, 3, 14, 9, 30);
 
@@ -121,5 +131,49 @@ describe("the install for an old version that lacks a check type or a channel ki
     expect(new Set(configuration.channels?.map((row) => row.type))).toEqual(
       new Set(channelTypes.filter((type) => type !== "ntfy"))
     );
+  });
+});
+
+describe("the seed and the clock", () => {
+  test("a seed five days old, at any hour of a week: an hour of the scheduler changes nothing in the export", async () => {
+    const quiet = { bump: async () => undefined, isStopped: () => false };
+    const monday = Date.UTC(2026, 11, 21);
+    const old = await seedFile(monday - 5 * day);
+    // The minutes before midnight take the nightly job in.
+    for (const hours of [0, 12, 23.9, 36, 47.9, 60, 84, 108, 132, 156]) {
+      const at = monday + hours * hour;
+      // biome-ignore lint/performance/noAwaitInLoops: one install at a time, each its own database
+      const { cleanup, key, storage } = await targetInstall();
+      const exported = async (when: number) => {
+        const started = await exportInstall(storage, key, "full", when);
+        return started.ok ? await linesOf(started.body) : [];
+      };
+      try {
+        const seed = await settledSeed(new Blob([old]).stream(), at);
+        const answer = await importInstall(
+          storage,
+          key,
+          new Blob([seed]).stream(),
+          at
+        );
+        expect(answer.ok).toBe(true);
+        const before = await exported(at);
+        const maintenance = createMaintenancePass(storage, {
+          ...quiet,
+          onUncovered: async () => undefined,
+        });
+        const nightly = createNightlyJob(storage, quiet);
+        await maintenance.read();
+        for (const later of [at, at + 30 * minute, at + hour]) {
+          // biome-ignore lint/performance/noAwaitInLoops: the clock moves one step after another
+          await maintenance.run(later);
+          nightly.run(later, await storage.monitors.list(), "Asia/Riyadh");
+          await nightly.idle();
+        }
+        expect(differences(before, await exported(at + hour))).toEqual([]);
+      } finally {
+        await cleanup();
+      }
+    }
   });
 });
