@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createMessages } from "@/shared/i18n/messages.ts";
 import {
   type CredentialsView,
   noCredentials,
@@ -9,6 +10,7 @@ import type {
   MonitorTest,
 } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import { messages as ar } from "../../../locales/ar/messages.ts";
 import { changedGroups } from "./advanced.ts";
 import {
   type AssertionDraft,
@@ -18,11 +20,13 @@ import {
   curlLine,
   draftOf,
   durationDraft,
+  expiryHintOf,
   type FieldErrors,
   inputOf,
   intervalChoicesMs,
   jsonOperatorOf,
   keptIn,
+  knownCertificate,
   type MonitorDraft,
   newAssertion,
   registrationHostOf,
@@ -170,7 +174,7 @@ describe("a new monitor's draft", () => {
     expect(draft.retries).toBe("2");
     expect(draft.degradedMs).toBe("");
     expect(draft.retentionDays).toBe("");
-    expect(draft.tlsExpiry).toBe(false);
+    expect(draft.tlsExpiry).toBe(true);
     expect(draft.tlsExpiryDays).toBe("14");
     expect(draft.recordType).toBe("A");
     expect(draft.auth).toBe("none");
@@ -450,13 +454,84 @@ describe("a Docker monitor's fields", () => {
     expect(postedOf(inputOf(off)).config).toEqual(socket);
   });
 
-  test("TLS chosen: the expiry warning turns on, and another way to start TLS leaves it as set", () => {
-    const on = withField(typed(mail), "tls", "direct");
-    expect(on.tlsExpiry).toBe(true);
-    const off = withField({ ...on, tlsExpiry: false }, "tls", "imap");
-    expect(off).toMatchObject({ startTls: "imap", tlsExpiry: false });
-    expect(postedOf(inputOf(off)).config).not.toHaveProperty("tlsExpiryDays");
+  test("a new https monitor: posts the expiry warning at 14 days, and none once it is turned off", () => {
+    expect(postedOf(inputOf(typed({}))).config).toMatchObject({
+      tlsExpiryDays: 14,
+    });
+    const off = inputOf(typed({ tlsExpiry: false }));
+    expect(postedOf(off).config).not.toHaveProperty("tlsExpiryDays");
   });
+
+  test("a stored monitor over TLS: keeps its expiry warning as it was, and any other starts with it on", () => {
+    const plain = { ...mail, port: 587 };
+    const configs: [Monitor["config"], boolean][] = [
+      [{ ...plain, tls: true, tlsExpiryDays: 30 }, true],
+      [{ ...plain, tls: true }, false],
+      [plain, true],
+    ];
+    for (const [config, on] of configs) {
+      const draft = draftOf(monitorOf({ ...tcpFields, config }), noCredentials);
+      expect(draft.tlsExpiry).toBe(on);
+    }
+  });
+
+  test("the line under the expiry days: follows the certificate's life once the certificate is known", () => {
+    const day = 86_400_000;
+    const hint = (tlsExpiryDays: string, life?: number) =>
+      expiryHintOf(
+        typed({ tlsExpiryDays }),
+        life === undefined ? undefined : { validFrom: 0, validTo: life },
+        "en"
+      );
+    const known = "monitor_field_tls_expiry_known_hint";
+    expect(hint("14")).toEqual({
+      id: "monitor_field_tls_expiry_short_hint",
+      time: "56 days",
+    });
+    expect(hint("14", 90 * day)).toEqual({ id: known, time: "14 days" });
+    expect(hint("14", 45 * day)).toEqual({ id: known, time: "11 days" });
+    expect(hint("14", (160 / 24) * day)).toEqual({
+      id: known,
+      time: "40 hours",
+    });
+    expect(hint("2", 90 * day)).toEqual({ id: known, time: "2 days" });
+    expect(hint("14", day / 24)).toEqual({ id: known, time: "15 minutes" });
+    for (const typo of ["", "-3", "0", "soon"]) {
+      expect(hint(typo, 90 * day)).toBeUndefined();
+    }
+  });
+
+  test("two minutes, hours or days in Arabic: the time stands after a colon, where its dual is right", () => {
+    const i18n = createMessages("ar", ar);
+    const minute = 60_000;
+    for (const [time, warning] of [
+      ["دقيقتان", 2 * minute],
+      ["ساعتان", 120 * minute],
+      ["يومان", 48 * 60 * minute],
+    ] as const) {
+      // The warning goes in the last quarter of a short life.
+      const life = { validFrom: 0, validTo: 4 * warning };
+      const hint = expiryHintOf(typed({ tlsExpiryDays: "14" }), life, "ar");
+      expect(hint && i18n._(hint.id, { time: hint.time })).toEndWith(
+        `: ${time}.`
+      );
+    }
+  });
+
+  test.each(["url", "host", "port"] as const)(
+    "a new %s in the form: the life of the certificate read at the old one no longer counts",
+    (field) => {
+      const life = { validFrom: 0, validTo: 1 };
+      const start = typed({
+        host: "a.test",
+        port: "443",
+        url: "https://a.test",
+      });
+      expect(knownCertificate(life, start, start)).toBe(life);
+      const moved = { ...start, [field]: `${start[field]}1` };
+      expect(knownCertificate(life, moved, start)).toBeUndefined();
+    }
+  );
 
   test("TLS turned off: what follows from it is as a new monitor has it, so Advanced names nothing", () => {
     const fresh = draftOf(undefined, noCredentials);

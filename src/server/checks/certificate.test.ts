@@ -112,16 +112,23 @@ describe("when the reader is due", () => {
     expect(certificateReadDue(undefined, now)).toBe(true);
   });
 
+  /** Whether a certificate of this life is due once it was last seen this long ago. */
+  const dueAfter = (since: number, life: number) =>
+    certificateReadDue(
+      { lastSeenAt: now - since, validFrom: now, validTo: now + life },
+      now
+    );
+  const hour = 3_600_000;
+
   test("a record last seen 12 hours ago is due; one seen a millisecond later is not", () => {
-    expect(
-      certificateReadDue({ lastSeenAt: now - certificateReadIntervalMs }, now)
-    ).toBe(true);
-    expect(
-      certificateReadDue(
-        { lastSeenAt: now - certificateReadIntervalMs + 1 },
-        now
-      )
-    ).toBe(false);
+    const life = 160 * hour;
+    expect(dueAfter(certificateReadIntervalMs, life)).toBe(true);
+    expect(dueAfter(certificateReadIntervalMs - 1, life)).toBe(false);
+  });
+
+  test("a certificate of 24 hours is due after 2, so one renewed on time is read before it would warn", () => {
+    expect(dueAfter(2 * hour, 24 * hour)).toBe(true);
+    expect(dueAfter(2 * hour - 1, 24 * hour)).toBe(false);
   });
 });
 

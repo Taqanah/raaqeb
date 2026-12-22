@@ -7,13 +7,24 @@
  * Pure: the form holds one draft in state and calls these.
  */
 import type { z } from "zod";
+import {
+  type CertificateLife,
+  expiryDaysOf,
+  expiryWarningMs,
+  hasCertificate,
+} from "@/shared/domain/certificates.ts";
 import { registrableHost } from "@/shared/domain/registrations.ts";
 import {
   type Destinations,
   destinationsOf,
   keptSecrets,
 } from "@/shared/domain/secrets.ts";
-import { normalizeDigits } from "@/shared/i18n/format.ts";
+import {
+  formatTimeLeft,
+  formatUnit,
+  normalizeDigits,
+} from "@/shared/i18n/format.ts";
+import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import { tlsExpiryDefaultDays } from "@/shared/schemas/certificate.ts";
@@ -493,6 +504,9 @@ export function draftOf(
     channels:
       monitor?.channels ??
       channels.filter((each) => each.appliesToNew).map((each) => each.id),
+    // On until a monitor that reaches a certificate is saved without it.
+    tlsExpiry:
+      !(config && hasCertificate(config)) || expiryDaysOf(config) !== undefined,
     type: (monitor && checkTypeOf(monitor)) ?? "http",
     wsUrl: config?.type === "websocket" ? config.url : "",
   };
@@ -679,7 +693,6 @@ function sharedDraft(
     send: config?.send ?? "",
     startTls: config?.startTls,
     tls: config?.tls ?? false,
-    tlsExpiry: config?.tlsExpiryDays !== undefined,
     tlsExpiryDays: String(config?.tlsExpiryDays ?? tlsExpiryDefaultDays),
     trustAnyIssuer: config?.trustAnyIssuer ?? false,
   };
@@ -1067,7 +1080,7 @@ function domainExpiryOf(draft: MonitorDraft) {
 }
 
 /** The days before the certificate's expiry that warn; off posts none. */
-function expiryDaysOf(draft: MonitorDraft, refusals: Refusals) {
+function expiryDaysInput(draft: MonitorDraft, refusals: Refusals) {
   return (
     draft.tlsExpiry && {
       tlsExpiryDays: refusals.number(
@@ -1087,6 +1100,41 @@ export function warnsOfExpiry(draft: MonitorDraft): boolean {
       ? isHttps(draft.url)
       : draft.type === "tcp" && draft.tls)
   );
+}
+
+/** When the warning goes for the days typed, with its time in words: for the certificate the server presents once it is known, and until then for one too short for those days. Nothing while no number of days is typed. */
+export function expiryHintOf(
+  draft: MonitorDraft,
+  certificate: CertificateLife | undefined,
+  locale: Locale
+): { readonly id: MessageId; readonly time: string } | undefined {
+  const days = wholeNumber(draft.tlsExpiryDays);
+  if (!days || days < 0) {
+    return;
+  }
+  if (!certificate) {
+    return {
+      id: "monitor_field_tls_expiry_short_hint",
+      time: formatUnit(locale, days * 4, "day", "long"),
+    };
+  }
+  return {
+    id: "monitor_field_tls_expiry_known_hint",
+    time: formatTimeLeft(locale, expiryWarningMs(certificate, days), "long"),
+  };
+}
+
+/** The life of the certificate read at the monitor's address, while the form still names that address. */
+export function knownCertificate(
+  certificate: CertificateLife | undefined,
+  draft: MonitorDraft,
+  start: MonitorDraft
+): CertificateLife | undefined {
+  return draft.url === start.url &&
+    draft.host === start.host &&
+    draft.port === start.port
+    ? certificate
+    : undefined;
 }
 
 /** How a TCP monitor connects, as its one choice shows it: without TLS, with TLS from the first byte, or after a protocol's STARTTLS. */
@@ -1192,7 +1240,7 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
           startTls: draft.startTls,
           tls: true,
           ...(draft.trustAnyIssuer && { trustAnyIssuer: true }),
-          ...expiryDaysOf(draft, refusals),
+          ...expiryDaysInput(draft, refusals),
         }),
         type: "tcp",
         ...domainExpiryOf(draft),
@@ -1248,7 +1296,7 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         ...ipVersionOf(draft),
         url: refusals.required("config.url", draft.url),
         // Off posts no day count at all (absent means off); only an https address has a certificate to read.
-        ...(isHttps(draft.url) && expiryDaysOf(draft, refusals)),
+        ...(isHttps(draft.url) && expiryDaysInput(draft, refusals)),
       };
   }
 }
@@ -1904,8 +1952,6 @@ function withChoice(
         ...draft,
         startTls: oneOf(startTlsProtocols, choice),
         tls: true,
-        // Turning TLS on turns its expiry warning on, which most who choose it came for.
-        tlsExpiry: draft.tls ? draft.tlsExpiry : true,
       };
     }
     case "responseCode":

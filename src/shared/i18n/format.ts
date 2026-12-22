@@ -470,6 +470,26 @@ export function formatUnit(
   }).format(value);
 }
 
+/** The time before an expiry, cut to whole units: days from two up, then hours, then minutes, never zero of them. */
+export function formatTimeLeft(
+  locale: Locale,
+  ms: number,
+  display: "short" | "long" = "short"
+): string {
+  const hours = Math.floor(ms / 3_600_000);
+  if (hours >= 48) {
+    return formatUnit(locale, Math.floor(hours / 24), "day", display);
+  }
+  return hours >= 1
+    ? formatUnit(locale, hours, "hour", display)
+    : formatUnit(
+        locale,
+        Math.max(1, Math.floor(ms / 60_000)),
+        "minute",
+        display
+      );
+}
+
 /** A size in bytes in the largest unit under its value, to one decimal: `512 بايت`, `4.2 ميغابايت`, `4.2 MB`, `363 bytes`; a kilobyte is 1024 bytes, as the storage page counts. */
 export function formatBytes(locale: Locale, bytes: number): string {
   const [unit, size] = byteUnits.find(([, each]) => bytes >= each) ?? [

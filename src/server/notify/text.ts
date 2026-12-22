@@ -9,6 +9,7 @@ import {
   formatDateTimeWithZone,
   formatDuration,
   formatRunTime,
+  formatTimeLeft,
   formatUnit,
   joinNames,
 } from "@/shared/i18n/format.ts";
@@ -328,26 +329,22 @@ export async function notificationText(
     lines.push(...failureLines(notification.data.failure, line));
   }
   lines.push(...durationLines(notification, locale, line));
-  /** Under a day the hours say more than "0 days"; what has expired has no time left to give. */
-  const timeLeft = (daysLeft: number, endsAt: string) => {
+  /** What has expired has no time left to give. */
+  const timeLeft = (endsAt: string) => {
     const left = Date.parse(endsAt) - Date.parse(notification.timestamp);
-    if (daysLeft >= 1) {
-      lines.push(
-        line("channel_line_time_left", formatUnit(locale, daysLeft, "day"))
-      );
-    } else if (left > 0) {
-      lines.push(line("channel_line_time_left", formatDuration(locale, left)));
+    if (left > 0) {
+      lines.push(line("channel_line_time_left", formatTimeLeft(locale, left)));
     }
   };
   if ("certificate" in notification.data) {
-    const { daysLeft, notAfter } = notification.data.certificate;
-    timeLeft(daysLeft, notAfter);
+    const { notAfter } = notification.data.certificate;
+    timeLeft(notAfter);
     lines.push(line("channel_line_expires_at", when(notAfter)));
   }
   if ("domain" in notification.data) {
-    const { daysLeft, expiresAt, name } = notification.data.domain;
+    const { expiresAt, name } = notification.data.domain;
     lines.push(line("channel_line_domain", name));
-    timeLeft(daysLeft, expiresAt);
+    timeLeft(expiresAt);
     lines.push(line("channel_line_registration_expires", when(expiresAt)));
   }
   lines.push(line("channel_line_time", when(notification.timestamp)));

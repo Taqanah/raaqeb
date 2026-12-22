@@ -26,6 +26,12 @@ describe("what the closed Advanced section says is changed", () => {
     expect(changed({ clientCertificate: "PEM" })).toEqual(["certificates"]);
   });
 
+  test("only the days of the certificate warning changed: their group, for HTTPS and for TCP", () => {
+    const days = { tlsExpiryDays: "30" };
+    expect(changed(days)).toEqual(["capture"]);
+    expect(changed({ ...days, tls: true, type: "tcp" })).toEqual(["check"]);
+  });
+
   test("a success rule beside the first one, or in its place: the success rules", () => {
     const [status] = fresh.assertions;
     if (!status) {

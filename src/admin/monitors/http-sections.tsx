@@ -906,6 +906,7 @@ const captureLabels = {
 } as const;
 
 export function CaptureSection({
+  certificate,
   draft,
   errors,
   onChoice,
@@ -925,6 +926,7 @@ export function CaptureSection({
       <DomainExpiryField draft={draft} onFlag={onFlag} />
       <ExpiryFields
         available={isHttps(draft.url)}
+        certificate={certificate}
         draft={draft}
         errors={errors}
         onField={onField}

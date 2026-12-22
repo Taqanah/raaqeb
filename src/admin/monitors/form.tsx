@@ -85,6 +85,7 @@ import {
   inputOf,
   intervalChoicesMs,
   keptIn,
+  knownCertificate,
   type MonitorDraft,
   newAssertion,
   serverErrorsOf,
@@ -134,6 +135,8 @@ export interface SaveOptions {
 }
 
 export interface MonitorFormProps {
+  /** The life of the certificate a stored monitor's server presented last. */
+  readonly certificate: SectionProps["certificate"];
   /** The operator's time zone and clock, for the last heartbeat's time. */
   readonly clock: TimeOptions | undefined;
   readonly credentials: CredentialsView;
@@ -215,6 +218,7 @@ const listPath = "/admin/monitors";
 const formId = "monitor-form";
 
 export function MonitorForm({
+  certificate,
   clock,
   credentials,
   credentialsUnreadable,
@@ -373,7 +377,14 @@ export function MonitorForm({
   // A save to another address removes the stored credentials the install key cannot open.
   const dropsCredentials =
     credentialsUnreadable && draft.type === "http" && !keptIn(draft).headers;
-  const sections: SectionProps = { draft, errors, onChoice, onField, onFlag };
+  const sections: SectionProps = {
+    certificate: knownCertificate(certificate, draft, start),
+    draft,
+    errors,
+    onChoice,
+    onField,
+    onFlag,
+  };
   const footer = (
     <SaveFooter
       fresh={!monitor}

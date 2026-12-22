@@ -559,15 +559,34 @@ describe("a notification as text", () => {
     const text = await notificationText(
       sent({
         data: {
-          certificate: { daysLeft: 13, notAfter: "2026-10-08T12:00:00.000Z" },
+          certificate: { daysLeft: 12, notAfter: "2026-10-08T12:00:00.000Z" },
           monitor,
         },
         timestamp,
         type: "monitor.certificate_expiring",
       })
     );
-    expect(text.lines).toContain("المدة المتبقية: 13 يومًا");
+    expect(text.lines).toContain("المدة المتبقية: 12 يومًا");
     expect(text.lines).toContain("تنتهي في: 8 أكتوبر 2026، 3:00 م (غرينتش+3)");
+  });
+
+  test("a certificate with under two days left: the hours, as the form words them, then the minutes", async () => {
+    const left = async (daysLeft: number, notAfter: string) => {
+      const data = { certificate: { daysLeft, notAfter }, monitor };
+      const type = "monitor.certificate_expiring";
+      const { lines } = await notificationText(
+        sent({ data, timestamp, type }, "en", utc)
+      );
+      return lines.find((line) => line.startsWith("Time left"));
+    };
+    const at = Date.parse(timestamp);
+    const after = (minutes: number) =>
+      new Date(at + minutes * 60_000).toISOString();
+    expect(await left(1, after(35 * 60 + 59))).toBe("Time left: 35 hr");
+    expect(await left(2, after(48 * 60))).toBe("Time left: 2 days");
+    expect(await left(0, after(60))).toBe("Time left: 1 hr");
+    expect(await left(0, after(59))).toBe("Time left: 59 min");
+    expect(await left(0, after(0))).toBeUndefined();
   });
 
   test("a certificate with less than a day left gives the hours left, and an expired one no time left", async () => {

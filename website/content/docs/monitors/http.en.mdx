@@ -119,8 +119,8 @@ openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
 
 | Field | What it means | Default and limits |
 |---|---|---|
-| **Warn before the certificate expires** | Records the site's certificate and sends the certificate expiring event. See [Certificate record](/en/docs/monitors/certificates). | Off. For `https` addresses only. |
-| **Before it expires** | How many days before expiry the first warning goes. | 14 days. 1 to 365. |
+| **Warn before the certificate expires** | Records the site's certificate and sends the certificate expiring event. See [Certificate record](/en/docs/monitors/certificates). | On for a new monitor. For `https` addresses only. |
+| **Before it expires** | How many days before expiry the first warning goes. A certificate shorter than four times that warns in the last quarter of its life instead: 11 days before for one of 45 days, 40 hours before for one of 160 hours. | 14 days. 1 to 365. |
 | **Capture mode** | When a check keeps the response headers and the first 4 KB of the body: **Off**, **On failure** (down checks only) or **Always**. | Off. **Always** costs about 5.8 MB a day at a 1 minute interval. |
 
 A capture never holds request headers or credentials. `Set-Cookie` and any response header whose name contains `auth`, `token`, `key` or `cookie` keep their name and lose their value. Any credential the check sent that the response repeats is replaced with `[REDACTED]`. The values of the standard request headers `Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Type`, `Cache-Control` and `User-Agent` are not treated as credentials.

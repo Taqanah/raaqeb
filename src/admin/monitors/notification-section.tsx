@@ -10,11 +10,7 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useCallback } from "react";
 import { AdvancedGroup } from "@/admin/shell/advanced.tsx";
-import {
-  formatUnit,
-  joinNames,
-  normalizeDigits,
-} from "@/shared/i18n/format.ts";
+import { formatUnit, joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
@@ -193,13 +189,6 @@ function EventChoices({
 }): ReactNode {
   const { locale, t } = useMessages();
   const sent = sentEvents(draft);
-  const days = Number(normalizeDigits(draft.tlsExpiryDays).trim());
-  const certificateHint =
-    Number.isInteger(days) && days > 0
-      ? t("monitor_event_certificate_hint", {
-          days: formatUnit(locale, days, "day", "long"),
-        })
-      : undefined;
   return (
     <FieldGroup className="gap-3" data-slot="monitor-events">
       <FieldLabel>{t("monitor_field_events")}</FieldLabel>
@@ -208,8 +197,6 @@ function EventChoices({
         let hint: string | undefined;
         if (disabled) {
           hint = t("monitor_event_degraded_hint");
-        } else if (kind === "certificate_expiring") {
-          hint = certificateHint;
         } else if (kind === "domain_expiring") {
           hint = t("monitor_event_domain_hint", {
             days: formatUnit(locale, domainExpiryWarningDays, "day", "long"),

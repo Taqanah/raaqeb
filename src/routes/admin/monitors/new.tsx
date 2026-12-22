@@ -80,6 +80,7 @@ function NewMonitorPage() {
   }
   return (
     <MonitorForm
+      certificate={form.certificate}
       clock={undefined}
       credentials={form.credentials}
       credentialsUnreadable={form.credentialsUnreadable}

@@ -11,8 +11,10 @@ The option is on the [HTTP](/en/docs/monitors/http) monitor form, under **Advanc
 
 | Field | What it means | Default and limits |
 |---|---|---|
-| **Warn before the certificate expires** | Keeps a certificate record and sends the certificate expiring event. | HTTP: off, and for `https` addresses only. TCP: on once TLS is chosen. |
-| **Before it expires** | How many days before expiry the first warning goes. | 14 days. 1 to 365. |
+| **Warn before the certificate expires** | Keeps a certificate record and sends the certificate expiring event. | On for a new monitor, for `https` addresses and TCP over TLS only. |
+| **Before it expires** | How many days before expiry the first warning goes. A certificate shorter than four times that warns in the last quarter of its life instead: 11 days before for one of 45 days, 40 hours before for one of 160 hours. | 14 days. 1 to 365. |
+
+A monitor saved with the warning off keeps it off, and so does one created through the API without `tlsExpiryDays`. Once Raaqeb has read the certificate, the form says how long before its expiry the warning goes.
 
 **Certificate expiring** then appears under **Events that notify**, on by default.
 
@@ -30,14 +32,14 @@ The **Certificate record** card on the monitor's page shows:
 | **Fingerprint** | Its SHA-256 fingerprint. |
 | **Last read** | When Raaqeb last read it. |
 
-The card marks a certificate **Expiring soon** once it is within the monitor's warning days, and **Expired** once its validity has ended.
+The card marks a certificate **Expiring soon** once it is due its first warning, and **Expired** once its validity has ended.
 
 ## How it is read
 
 Raaqeb reads the certificate over its own TLS connection to the URL's host and port, `443` unless the URL names another, or to the TCP monitor's own, after its STARTTLS when it names one, apart from the checks. It reads the certificate the server sends first, the leaf, and does not verify it, so a self-signed or mismatched certificate is still recorded.
 
 - A monitor with no record is read within about a minute of saving.
-- After that, the record is read again every 12 hours.
+- After that, the record is read again every 12 hours, or more often for a certificate of less than 6 days: every 2 hours for one of 24.
 - A read that fails leaves the record as it was and is tried again an hour later.
 - Reads go one connection at a time, each with a 10 second timeout. A paused monitor is not read.
 
@@ -47,8 +49,8 @@ There is one record per monitor, replaced when the certificate's fingerprint cha
 
 The certificate expiring event goes at most twice for each certificate:
 
-1. Once the certificate is within the days set in **Before it expires**.
-2. Once more when it is within one day of expiry, or has expired.
+1. Once the certificate is within the days set in **Before it expires**, or in the last quarter of its life when that is shorter.
+2. Once more when it is within one day of expiry, or has expired. For a certificate of less than 4 days, that too waits for the last quarter.
 
 A certificate first seen already within a day of expiry gets only the second warning. A renewed certificate has a new fingerprint and starts over.
 

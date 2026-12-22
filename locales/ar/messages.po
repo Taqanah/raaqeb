@@ -895,10 +895,6 @@ msgid "monitor_event_degraded_hint"
 msgstr "يُرسل حين يُحدَّد حد التعثّر."
 
 #. js-lingui-explicit-id
-msgid "monitor_event_certificate_hint"
-msgstr "قبل الانتهاء بـ {days}، ثم قبله بيوم واحد."
-
-#. js-lingui-explicit-id
 msgid "monitor_event_domain_expiring"
 msgstr "قرب انتهاء تسجيل النطاق"
 
@@ -2645,6 +2641,14 @@ msgstr "نبّه قبل انتهاء الشهادة"
 #. js-lingui-explicit-id
 msgid "monitor_field_tls_expiry_days"
 msgstr "قبل الانتهاء"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_tls_expiry_short_hint"
+msgstr "إن كانت مدة الشهادة أقل من {time}، جاء التنبيه في ربعها الأخير."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_tls_expiry_known_hint"
+msgstr "المدة بين التنبيه وانتهاء هذه الشهادة: {time}."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_tls_expiry_hint"

@@ -895,10 +895,6 @@ msgid "monitor_event_degraded_hint"
 msgstr "Sent once a degraded threshold is set."
 
 #. js-lingui-explicit-id
-msgid "monitor_event_certificate_hint"
-msgstr "At {days} before expiry, then one day before."
-
-#. js-lingui-explicit-id
 msgid "monitor_event_domain_expiring"
 msgstr "Domain expiring"
 
@@ -2645,6 +2641,14 @@ msgstr "Warn before the certificate expires"
 #. js-lingui-explicit-id
 msgid "monitor_field_tls_expiry_days"
 msgstr "Before it expires"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_tls_expiry_short_hint"
+msgstr "A certificate shorter than {time} warns in the last quarter of its life."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_tls_expiry_known_hint"
+msgstr "This certificate warns {time} before it expires."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_tls_expiry_hint"

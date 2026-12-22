@@ -356,6 +356,24 @@ describe("the monitors module", () => {
       expect(records).toEqual([undefined, undefined, undefined]);
     });
 
+    test("the edit form reads how long the certificate is valid, once it was read", async () => {
+      const store = await storage();
+      const id = await withRecord(store);
+      const read = async () => {
+        const form = await readMonitorForm(store, key, id, undefined);
+        if (!form.ok) {
+          throw new Error(form.reason);
+        }
+        return form.certificate;
+      };
+      expect(await read()).toEqual({
+        validFrom: 1_690_000_000_000,
+        validTo: 1_710_000_000_000,
+      });
+      await store.certificates.remove(id);
+      expect(await read()).toBeUndefined();
+    });
+
     test("an edit that switches the expiry option off removes the record", async () => {
       const store = await storage();
       const id = await withRecord(store);
@@ -1089,6 +1107,7 @@ describe("the form's read", () => {
     await store.settings.set(retentionDays, 180);
     const form = await readMonitorForm(store, key, undefined, undefined);
     expect(form).toEqual({
+      certificate: undefined,
       credentials: { auth: undefined, headers: [], url: false },
       credentialsUnreadable: false,
       heartbeat: undefined,

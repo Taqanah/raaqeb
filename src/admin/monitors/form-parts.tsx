@@ -6,6 +6,7 @@
  */
 import { type ChangeEvent, type ReactNode, useCallback } from "react";
 import { FieldMark } from "@/admin/shell/field-mark.tsx";
+import type { CertificateLife } from "@/shared/domain/certificates.ts";
 import { formatUnit, type Unit } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { cn } from "@/shared/ui/cn.ts";
@@ -44,6 +45,8 @@ export type FlagChange = (
 
 /** What every section gets: the draft, its refusals and the three ways to change it. */
 export interface SectionProps {
+  /** The life of the certificate at the address the form holds, once it was read. */
+  readonly certificate?: CertificateLife | undefined;
   readonly draft: MonitorDraft;
   readonly errors: FieldErrors;
   readonly onChoice: FieldChoice;

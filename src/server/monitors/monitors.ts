@@ -641,6 +641,7 @@ export async function readMonitorForm(
     };
     if (id === undefined) {
       return {
+        certificate: undefined,
         credentials: noCredentials,
         credentialsUnreadable: false,
         heartbeat: undefined,
@@ -654,11 +655,16 @@ export async function readMonitorForm(
     if (!monitor) {
       return { ok: false, reason: "not_found" };
     }
+    const certificate = await storage.certificates.find(id);
     // Credentials this key cannot open read as none, and typing them again repairs them.
     const sealed = await storage.monitors.credentialsOf(id);
     const stored =
       sealed === undefined ? undefined : await openCredentials(key, sealed);
     return {
+      certificate: certificate && {
+        validFrom: certificate.validFrom,
+        validTo: certificate.validTo,
+      },
       credentials: credentialsView(stored),
       credentialsUnreadable: sealed !== undefined && stored === undefined,
       heartbeat: await heartbeatView(storage, monitor, requestOrigin),

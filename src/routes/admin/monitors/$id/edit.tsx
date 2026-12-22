@@ -82,6 +82,7 @@ function EditMonitorPage() {
   }
   return (
     <MonitorForm
+      certificate={form.certificate}
       clock={clock}
       credentials={form.credentials}
       credentialsUnreadable={form.credentialsUnreadable}

@@ -19,6 +19,7 @@ import {
   mongoUrlFits,
   readOnlyCommandOf,
 } from "@/shared/domain/mongodb.ts";
+import type { CertificateRecord } from "./certificate.ts";
 import type { ChannelChoice } from "./channel.ts";
 import type { CaptureHeader, CheckResult } from "./check.ts";
 import {
@@ -253,7 +254,7 @@ const expiryDays = z
   .max(365)
   .optional()
   .describe(
-    "Days before the certificate expires that warn; left out, no warning."
+    "Days before the certificate's expiry that warn, or the last quarter of its life when that is shorter. Left out, nothing warns; the form starts a new monitor at 14."
   );
 
 export const captureModes = ["off", "on_failure", "always"] as const;
@@ -1290,6 +1291,10 @@ export interface MonitorOriginal {
 export type MonitorFormResult =
   | {
       readonly ok: true;
+      /** When the certificate a stored monitor's server presented last is valid; none before it was read. */
+      readonly certificate:
+        | Pick<CertificateRecord, "validFrom" | "validTo">
+        | undefined;
       readonly credentials: CredentialsView;
       /** Whether the install key cannot open the stored credentials, which then read as none. */
       readonly credentialsUnreadable: boolean;

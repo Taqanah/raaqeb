@@ -10,12 +10,17 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
-import { type TlsChoice, tlsChoiceOf, tlsChoices } from "./draft.ts";
+import {
+  expiryHintOf,
+  type TlsChoice,
+  tlsChoiceOf,
+  tlsChoices,
+} from "./draft.ts";
 import { FlagField, type SectionProps, TextField } from "./form-parts.tsx";
 
 type FieldsProps = Pick<
   SectionProps,
-  "draft" | "errors" | "onField" | "onFlag"
+  "certificate" | "draft" | "errors" | "onField" | "onFlag"
 >;
 
 /** A TCP monitor's one TLS choice. It stands on the first screen: without it a certificate is never looked at. */
@@ -71,16 +76,18 @@ export function TlsOptions(props: FieldsProps): ReactNode {
   ) : null;
 }
 
-/** The warning before the certificate expires and its days; greyed, and saying why, while the address has no certificate. */
+/** The warning before the certificate expires and its days, with when it will go; greyed, and saying why, while the address has no certificate. */
 export function ExpiryFields({
   available,
+  certificate,
   draft,
   errors,
   onField,
   onFlag,
 }: FieldsProps & { readonly available: boolean }): ReactNode {
-  const { t } = useMessages();
+  const { locale, t } = useMessages();
   const on = available && draft.tlsExpiry;
+  const hint = expiryHintOf(draft, certificate, locale);
   return (
     <>
       <FlagField
@@ -95,6 +102,7 @@ export function ExpiryFields({
         <TextField
           className="max-w-36"
           errors={errors}
+          hint={hint && t(hint.id, { time: hint.time })}
           inputMode="numeric"
           label={t("monitor_field_tls_expiry_days")}
           name="tlsExpiryDays"

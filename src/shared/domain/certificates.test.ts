@@ -6,57 +6,64 @@ import {
 } from "./certificates.ts";
 
 const day = 86_400_000;
+const hour = 3_600_000;
 const now = 1_700_000_000_000;
+
+/** A certificate valid for a year, long enough that only the days asked for count. */
+const yearLong = (validTo: number) => ({
+  validFrom: validTo - 365 * day,
+  validTo,
+});
 
 describe("the TLS expiry threshold", () => {
   test("a certificate expiring at the threshold or inside it is expiring", () => {
-    expect(certificateExpiresWithin({ validTo: now + 14 * day }, 14, now)).toBe(
+    expect(certificateExpiresWithin(yearLong(now + 14 * day), 14, now)).toBe(
       true
     );
-    expect(certificateExpiresWithin({ validTo: now + 3 * day }, 14, now)).toBe(
+    expect(certificateExpiresWithin(yearLong(now + 3 * day), 14, now)).toBe(
       true
     );
   });
 
   test("a certificate expiring one millisecond past the threshold is not", () => {
     expect(
-      certificateExpiresWithin({ validTo: now + 14 * day + 1 }, 14, now)
+      certificateExpiresWithin(yearLong(now + 14 * day + 1), 14, now)
     ).toBe(false);
   });
 
   test("an expired certificate is expiring at every threshold", () => {
-    expect(certificateExpiresWithin({ validTo: now - day }, 1, now)).toBe(true);
+    expect(certificateExpiresWithin(yearLong(now - day), 1, now)).toBe(true);
   });
 });
 
 describe("the certificate warning due", () => {
   test("a certificate with more than its threshold left is owed no warning", () => {
     expect(
-      certificateWarningDue({ validTo: now + 14 * day + 1 }, 14, now)
+      certificateWarningDue(yearLong(now + 14 * day + 1), 14, now)
     ).toBeUndefined();
   });
 
   test("a certificate that crosses the threshold is owed the threshold's warning", () => {
-    expect(certificateWarningDue({ validTo: now + 14 * day }, 14, now)).toBe(
+    expect(certificateWarningDue(yearLong(now + 14 * day), 14, now)).toBe(
       "threshold"
     );
-    expect(certificateWarningDue({ validTo: now + 2 * day }, 14, now)).toBe(
+    expect(certificateWarningDue(yearLong(now + 2 * day), 14, now)).toBe(
       "threshold"
     );
   });
 
   test("a certificate with a day or less left, or already expired, is owed the last day's warning", () => {
-    expect(certificateWarningDue({ validTo: now + day }, 14, now)).toBe(
+    expect(certificateWarningDue(yearLong(now + day), 14, now)).toBe(
       "last_day"
     );
     expect(
       certificateWarningDue(
-        { validTo: now + day, warned: "threshold" },
+        { ...yearLong(now + day), warned: "threshold" },
         14,
         now
       )
     ).toBe("last_day");
-    expect(certificateWarningDue({ validTo: now - day }, 14, now)).toBe(
+    expect(certificateWarningDue(yearLong(now - day), 14, now)).toBe(
       "last_day"
     );
   });
@@ -64,14 +71,14 @@ describe("the certificate warning due", () => {
   test("each warning is owed once: a certificate that had it is owed nothing until the next", () => {
     expect(
       certificateWarningDue(
-        { validTo: now + 3 * day, warned: "threshold" },
+        { ...yearLong(now + 3 * day), warned: "threshold" },
         14,
         now
       )
     ).toBeUndefined();
     expect(
       certificateWarningDue(
-        { validTo: now + day / 2, warned: "last_day" },
+        { ...yearLong(now + day / 2), warned: "last_day" },
         14,
         now
       )
@@ -81,7 +88,7 @@ describe("the certificate warning due", () => {
   test("a certificate that had the last day's warning is owed no threshold warning after it, even when the threshold grows", () => {
     expect(
       certificateWarningDue(
-        { validTo: now + 20 * day, warned: "last_day" },
+        { ...yearLong(now + 20 * day), warned: "last_day" },
         30,
         now
       )
@@ -89,12 +96,41 @@ describe("the certificate warning due", () => {
   });
 
   test("a threshold of one day gives the last day's warning alone", () => {
-    expect(certificateWarningDue({ validTo: now + day }, 1, now)).toBe(
-      "last_day"
-    );
+    expect(certificateWarningDue(yearLong(now + day), 1, now)).toBe("last_day");
     expect(
-      certificateWarningDue({ validTo: now + day + 1 }, 1, now)
+      certificateWarningDue(yearLong(now + day + 1), 1, now)
     ).toBeUndefined();
+  });
+});
+
+describe("a certificate's warning over its life, asked for 14 days before expiry", () => {
+  /** The warning due at an age, for a certificate of this life that had none yet. */
+  const dueAt = (life: number, age: number) =>
+    certificateWarningDue(
+      { validFrom: now - age, validTo: now - age + life },
+      14,
+      now
+    );
+
+  const lives: readonly [string, number, number][] = [
+    ["90 days warns 14 days before", 90 * day, 14 * day],
+    ["45 days warns 11 days and 6 hours before", 45 * day, 11.25 * day],
+    ["160 hours warns 40 hours before", 160 * hour, 40 * hour],
+  ];
+  for (const [name, life, before] of lives) {
+    test(`one of ${name}: never at birth nor at two thirds of its life, when it is renewed`, () => {
+      expect(dueAt(life, 0)).toBeUndefined();
+      expect(dueAt(life, (life * 2) / 3)).toBeUndefined();
+      expect(dueAt(life, life - before - 1)).toBeUndefined();
+      expect(dueAt(life, life - before)).toBe("threshold");
+      expect(dueAt(life, life - day)).toBe("last_day");
+    });
+  }
+
+  test("one of 24 hours is on its last day from birth, and warns in its last 6 hours alone", () => {
+    expect(dueAt(day, 0)).toBeUndefined();
+    expect(dueAt(day, 18 * hour - 1)).toBeUndefined();
+    expect(dueAt(day, 18 * hour)).toBe("last_day");
   });
 });
 

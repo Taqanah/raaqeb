@@ -2,7 +2,10 @@
  * Whether a check takes a server's certificate, and the reader of the certificate record, which
  * connects apart from the checks: a failed read leaves the record as it was and is no check's reason.
  */
-import { expiryDaysOf } from "@/shared/domain/certificates.ts";
+import {
+  type CertificateLife,
+  expiryDaysOf,
+} from "@/shared/domain/certificates.ts";
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
 import type {
   IpVersion,
@@ -76,7 +79,7 @@ export interface TlsIo {
   readonly readTls: ReadTls;
 }
 
-/** A record is read again this long after it was last seen (every 12 hours). */
+/** A record is read again this long after it was last seen (every 12 hours), or sooner for a short certificate. */
 export const certificateReadIntervalMs = 12 * 60 * 60 * 1000;
 
 /** The reader's own timeout for one connection and handshake. */
@@ -116,13 +119,18 @@ export function isIpLiteral(host: string): boolean {
   return host.includes(":") || ipv4.test(host);
 }
 
-/** Whether the reader is due: no record, or the record was last seen the read interval ago or longer. */
+/** Whether the reader is due: no record, or the record was last seen the read interval ago or longer. A certificate renewed at two thirds of its life is read before the warning at three quarters: a twelfth of that life lies between. */
 export function certificateReadDue(
-  record: Pick<CertificateRecord, "lastSeenAt"> | undefined,
+  record: (CertificateLife & Pick<CertificateRecord, "lastSeenAt">) | undefined,
   now: number
 ): boolean {
   return (
-    record === undefined || record.lastSeenAt + certificateReadIntervalMs <= now
+    record === undefined ||
+    now - record.lastSeenAt >=
+      Math.min(
+        certificateReadIntervalMs,
+        (record.validTo - record.validFrom) / 12
+      )
   );
 }
 

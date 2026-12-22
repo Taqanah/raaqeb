@@ -133,7 +133,7 @@ export const places: Readonly<
   timeoutSeconds: { schedule: polled },
   tls: "first",
   tlsExpiry: { capture: http, check: ["tcp"] },
-  tlsExpiryDays: "follows",
+  tlsExpiryDays: { capture: http, check: ["tcp"] },
   token: "follows",
   trustAnyIssuer: { check: ["tcp"] },
   type: "first",

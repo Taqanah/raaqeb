@@ -7,28 +7,50 @@ import type {
   CertificateRecord,
   CertificateWarning,
 } from "@/shared/schemas/certificate.ts";
-import type { MonitorConfig } from "@/shared/schemas/monitor.ts";
+import type {
+  HttpConfig,
+  MonitorConfig,
+  TcpConfig,
+} from "@/shared/schemas/monitor.ts";
 
-/** How many days before expiry the monitor's certificate warns, or nothing: the expiry option is off, or the monitor connects without TLS. */
-export function expiryDaysOf(config: MonitorConfig): number | undefined {
-  const secure =
+/** Whether the monitor reaches a server that presents a certificate: an https address, or TCP over TLS. */
+export function hasCertificate(
+  config: MonitorConfig
+): config is HttpConfig | TcpConfig {
+  return (
     (config.type === "http" && config.url.toLowerCase().startsWith("https:")) ||
-    (config.type === "tcp" && config.tls);
-  return secure ? config.tlsExpiryDays : undefined;
+    (config.type === "tcp" && config.tls === true)
+  );
 }
 
-/** Whether the certificate expires within `days` of `now`, or already has. */
+/** The days before expiry the monitor's certificate warns at, or nothing: the expiry option is off, or the monitor reaches no certificate. */
+export function expiryDaysOf(config: MonitorConfig): number | undefined {
+  return hasCertificate(config) ? config.tlsExpiryDays : undefined;
+}
+
+/** From when to when a certificate is valid, UTC milliseconds. */
+export type CertificateLife = Pick<CertificateRecord, "validFrom" | "validTo">;
+
+/** How long before expiry a certificate warns when asked to at `days`: that long, or the last quarter of its life when that is shorter, so one renewed in time never does. */
+export function expiryWarningMs(
+  { validFrom, validTo }: CertificateLife,
+  days: number
+): number {
+  return Math.min(days * 86_400_000, (validTo - validFrom) / 4);
+}
+
+/** Whether the certificate is due the warning asked for at `days`, or has expired. */
 export function certificateExpiresWithin(
-  record: Pick<CertificateRecord, "validTo">,
+  certificate: CertificateLife,
   days: number,
   now: number
 ): boolean {
-  return record.validTo - now <= days * 86_400_000;
+  return certificate.validTo - now <= expiryWarningMs(certificate, days);
 }
 
-/** The warning to send at `now`, or nothing: the last day's once the certificate expires within a day or has expired, the threshold's once within the monitor's days, each only when the certificate has not had it yet, and no threshold warning after the last day's. */
+/** The warning due at `now`, or nothing. Each goes once for a certificate, and none for the threshold follows the last day's. */
 export function certificateWarningDue(
-  record: Pick<CertificateRecord, "validTo" | "warned">,
+  record: CertificateLife & Pick<CertificateRecord, "warned">,
   thresholdDays: number,
   now: number
 ): CertificateWarning | undefined {

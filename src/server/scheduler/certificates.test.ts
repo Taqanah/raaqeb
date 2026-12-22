@@ -43,7 +43,7 @@ const peer: PeerCertificate = {
   },
   subject: { CN: "example.test" },
   subjectaltname: "DNS:example.test, DNS:*.example.test, IP Address:192.0.2.1",
-  valid_from: "Jul 29 22:10:08 2026 GMT",
+  valid_from: "Jul 29 22:10:08 2022 GMT",
   valid_to: "Oct 27 22:17:21 2026 GMT",
 };
 
@@ -54,7 +54,7 @@ const record: CertificateRecord = {
   monitorId: "m1",
   names: ["example.test", "*.example.test", "192.0.2.1"],
   subject: "CN=example.test",
-  validFrom: Date.UTC(2026, 6, 29, 22, 10, 8),
+  validFrom: Date.UTC(2022, 6, 29, 22, 10, 8),
   validTo: Date.UTC(2026, 9, 27, 22, 17, 21),
 };
 

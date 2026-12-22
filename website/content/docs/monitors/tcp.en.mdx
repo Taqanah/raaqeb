@@ -15,8 +15,8 @@ Select **Add monitor** and choose **TCP / TLS** as the **Check type**. The field
 | **Port** | The TCP port. | Required. 1 to 65535. |
 | **IP version** | Connects to an IPv4 or an IPv6 address of the host. Kept to one version, the monitor uses its first address only, where an HTTP monitor moves on from one it cannot reach. A name with none of that version fails as "DNS lookup failed". | **Automatic**, which takes whichever the system prefers. |
 | **Connect over TLS** | **No**, or how TLS starts: **From the first byte**, or **After STARTTLS** in SMTP, IMAP or LDAP. The certificate must then be within its dates, chain to a well-known authority and carry the host's name. | No. |
-| **Warn before the certificate expires** | Over TLS. Keeps a [certificate record](/en/docs/monitors/certificates) and sends the certificate expiring event. | On once TLS is chosen. |
-| **Before it expires** | How many days before expiry the first warning goes. | 14 days. 1 to 365. |
+| **Warn before the certificate expires** | Over TLS. Keeps a [certificate record](/en/docs/monitors/certificates) and sends the certificate expiring event. | On for a new monitor. |
+| **Before it expires** | How many days before expiry the first warning goes. A certificate shorter than four times that warns in the last quarter of its life instead: 11 days before for one of 45 days, 40 hours before for one of 160 hours. | 14 days. 1 to 365. |
 | **Trust any issuer** | Over TLS. Accepts a certificate whatever authority signed it and whatever name it carries, as a private CA's or a self-signed one. Its dates are still judged: an expired certificate is down. | Off. |
 | **Text to send** | What is sent once connected, exactly as typed. `\r`, `\n`, `\t`, `\0` and `\\` stand for one byte each, and `\xHH` for the byte in hex. | Optional, up to 4096 characters. Stored in clear, so no password. |
 | **Expected value** | Text the first KB of the reply must contain. Case matters. The escapes of **Text to send** work here too, so `250 ok\r\n` looks for a whole line. | Optional, up to 200 characters. Spaces at either end are dropped: write one that matters as `\x20`. |
