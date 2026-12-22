@@ -56,11 +56,10 @@ function withUrl(url: string, more: Partial<HttpConfig> = {}) {
 }
 
 describe("where a monitor's certificate is read", () => {
-  test("an HTTPS monitor with the expiry option on is read at its host and port with the host as the server name", () => {
+  test("an HTTPS monitor with the expiry option on is read at its host and port", () => {
     expect(certificateTarget(withUrl("https://example.test/health"))).toEqual({
       host: "example.test",
       port: 443,
-      serverName: "example.test",
       timeoutMs: certificateReadTimeoutMs,
     });
     expect(
@@ -72,16 +71,25 @@ describe("where a monitor's certificate is read", () => {
     expect(
       certificateTarget(withUrl("https://example.test/", { ipVersion: 6 }))
     ).toMatchObject({ host: "example.test", ipVersion: 6 });
+    expect(
+      certificateTarget({
+        config: {
+          host: "example.test",
+          ipVersion: 4,
+          port: 25,
+          startTls: "smtp",
+          tls: true,
+          tlsExpiryDays: 14,
+          type: "tcp",
+        },
+      })
+    ).toMatchObject({ ipVersion: 4, startTls: "smtp" });
   });
 
-  test("an IP literal has no server name, and an IPv6 literal loses its brackets", () => {
-    expect(certificateTarget(withUrl("https://192.0.2.1/"))).toMatchObject({
-      host: "192.0.2.1",
-      serverName: undefined,
-    });
+  test("an IPv6 literal loses its brackets", () => {
     expect(
       certificateTarget(withUrl("https://[2001:db8::1]:8443/"))
-    ).toMatchObject({ host: "2001:db8::1", port: 8443, serverName: undefined });
+    ).toMatchObject({ host: "2001:db8::1", port: 8443 });
   });
 
   test("a plain HTTP monitor, one with the option off, and another check type have no target", () => {
@@ -185,7 +193,6 @@ describe("reading one monitor's certificate", () => {
       {
         host: "example.test",
         port: 443,
-        serverName: "example.test",
         timeoutMs: certificateReadTimeoutMs,
       },
     ]);

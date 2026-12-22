@@ -1,19 +1,7 @@
 /**
- * The certificate reader's pass (CONTEXT.md "Certificate record"
- * TLS, 2.3): on the scheduler's tick, at most once a minute and never twice
- * at once, it reads the due certificate of every unpaused TLS monitor and HTTPS monitor with
- * the expiry option on, one connection at a time, beside the checks and
- * never in their way, and stores what it read. A failed read leaves the
- * record as it was and is tried again an hour later, not on the next pass;
- * the attempts live in memory, so a restart tries at once. Once the
- * scheduler stops, the pass ends at the next monitor and a read that ends
- * later writes nothing. What is due and how one certificate is read are the
- * reader's rules in `checks/certificate.ts`. After the reads, each record's
- * certificate warning that fell due (at the monitor's threshold,
- * then at 1 day) is raised and then remembered on the record, so a warning
- * whose notification could not be queued is raised again at the next pass.
- * A monitor with no channel selected has no warning due at all, so a channel
- * selected later still gets it.
+ * The pass that reads due certificates and raises their warnings. A warning is remembered only once
+ * its notification is queued, so one that was not is raised again at the next pass, and one held
+ * back by a missing channel or a maintenance window still goes later.
  */
 
 import {
@@ -225,7 +213,7 @@ async function raised(
   }
 }
 
-/** The warning due for an unpaused TLS monitor, or HTTPS monitor with the expiry option, with the event on and a channel selected, at its own threshold; nothing for any other. */
+/** The warning due for an unpaused monitor with the expiry option, with the event on and a channel selected, at its own threshold; nothing for any other. */
 function warningOf(
   monitor: CertificateMonitor,
   record: CertificateRecord,
@@ -237,8 +225,7 @@ function warningOf(
     monitor.paused ||
     !monitor.events.includes("certificate_expiring") ||
     monitor.channels.length === 0 ||
-    days === undefined ||
-    certificateTarget(monitor) === undefined
+    days === undefined
   ) {
     return;
   }

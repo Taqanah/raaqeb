@@ -15,12 +15,7 @@ import { Textarea } from "@/shared/ui/textarea.tsx";
 import { checkTypeLabels } from "./check-parts.tsx";
 import { DockerOptions } from "./docker-parts.tsx";
 import { responseCodeChoices } from "./draft.ts";
-import {
-  FlagField,
-  Problem,
-  type SectionProps,
-  TextField,
-} from "./form-parts.tsx";
+import { Problem, type SectionProps, TextField } from "./form-parts.tsx";
 import { GrpcOptions } from "./grpc-parts.tsx";
 import { HeartbeatLimits } from "./heartbeat-parts.tsx";
 import type { RowActions } from "./http-sections.tsx";
@@ -44,7 +39,6 @@ export function CheckOptions(props: SectionProps & RowActions): ReactNode {
 }
 
 function OptionsOf(props: SectionProps & RowActions): ReactNode {
-  const { t } = useMessages();
   const { draft, onFlag } = props;
   switch (draft.type) {
     case "docker":
@@ -59,8 +53,6 @@ function OptionsOf(props: SectionProps & RowActions): ReactNode {
       return <ExchangeFields {...props} />;
     case "grpc":
       return <GrpcOptions {...props} />;
-    case "tls":
-      return <TlsOptions {...props} />;
     case "dns":
       return (
         <>
@@ -71,12 +63,7 @@ function OptionsOf(props: SectionProps & RowActions): ReactNode {
     case "tcp":
       return (
         <>
-          <FlagField
-            checked={draft.tls}
-            label={t("monitor_field_tls")}
-            name="tls"
-            onFlag={onFlag}
-          />
+          <TlsOptions {...props} />
           <ExchangeFields {...props} />
           <IpVersionField {...props} />
           <DomainExpiryField draft={draft} onFlag={onFlag} />

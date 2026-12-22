@@ -957,7 +957,7 @@ function webhook(
 const sentWhen: Readonly<Record<NotificationType, string>> = {
   "channel.test": "Sent when the operator presses the channel's send test.",
   "monitor.certificate_expiring":
-    "Sent when the certificate of an HTTPS or TLS certificate monitor expires within the monitor's warning threshold, then once more within one day. A new certificate starts over.",
+    "Sent when the certificate of an HTTPS monitor, or of a TCP monitor over TLS, expires within the monitor's warning threshold, then once more within one day. A new certificate starts over.",
   "monitor.domain_expiring":
     "Sent once when the registration of the domain an HTTP, TCP or DNS monitor's host is in expires within 30 days. A renewed registration starts over.",
   "monitor.degraded_ended":

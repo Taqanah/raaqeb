@@ -41,10 +41,10 @@ import {
 import { Switch } from "@/shared/ui/switch.tsx";
 import {
   type FieldErrors,
-  isHttps,
   type MonitorDraft,
   registrationHostOf,
   reminderChoicesMs,
+  warnsOfExpiry,
 } from "./draft.ts";
 import {
   type FieldChange,
@@ -157,14 +157,11 @@ export function NotificationsSection({
 
 /** The events the form offers: the degraded pair is hidden for a heartbeat monitor, which is never degraded, certificate expiring shows only once the form reads a certificate, and domain expiring only once it reads a registration. */
 function shownEvents(draft: MonitorDraft): readonly MonitorEventKind[] {
-  const withCertificate =
-    draft.type === "tls" ||
-    (draft.type === "http" && draft.tlsExpiry && isHttps(draft.url));
   const withRegistration =
     draft.domainExpiry && registrationHostOf(draft) !== undefined;
   return monitorEventKinds.filter((kind) => {
     if (kind === "certificate_expiring") {
-      return withCertificate;
+      return warnsOfExpiry(draft);
     }
     if (kind === "domain_expiring") {
       return withRegistration;

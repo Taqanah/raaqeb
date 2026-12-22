@@ -83,6 +83,7 @@ export function TextField({
   ...rest
 }: {
   readonly autoComplete?: "off" | "new-password";
+  readonly className?: string;
   readonly dir?: "auto" | "ltr";
   readonly errors: FieldErrors;
   readonly hint?: string;

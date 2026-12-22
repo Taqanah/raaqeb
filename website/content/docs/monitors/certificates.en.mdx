@@ -1,22 +1,20 @@
 ---
 title: Certificate record
-description: How Raaqeb records the TLS certificate of an HTTPS or TLS certificate monitor and warns before it expires.
+description: How Raaqeb records the TLS certificate of an HTTPS monitor or a TCP monitor over TLS and warns before it expires.
 ---
 
-For an HTTPS monitor with the certificate warning on, and for every TLS certificate monitor, Raaqeb keeps a certificate record: what it knows about the certificate the site serves now. It reads the certificate on its own schedule, shows it on the monitor's page, and sends the certificate expiring event before the certificate runs out.
+For an HTTPS monitor, or a TCP monitor over TLS, with the certificate warning on, Raaqeb keeps a certificate record: what it knows about the certificate the server presents now. It reads the certificate on its own schedule, shows it on the monitor's page, and sends the certificate expiring event before the certificate runs out.
 
 ## Switch it on
 
-The option is on the [HTTP](/en/docs/monitors/http) monitor form, under **Advanced**, in **Expiry and capture**:
+The option is on the [HTTP](/en/docs/monitors/http) monitor form, under **Advanced**, in **Expiry and capture**, and on the [TCP](/en/docs/monitors/tcp) monitor form once **Connect over TLS** is chosen, for a mail or LDAP server or any other that does not speak HTTP:
 
 | Field | What it means | Default and limits |
 |---|---|---|
-| **Warn before the certificate expires** | Keeps a certificate record and sends the certificate expiring event. | Off. For `https` addresses only. |
+| **Warn before the certificate expires** | Keeps a certificate record and sends the certificate expiring event. | HTTP: off, and for `https` addresses only. TCP: on once TLS is chosen. |
 | **Before it expires** | How many days before expiry the first warning goes. | 14 days. 1 to 365. |
 
 **Certificate expiring** then appears under **Events that notify**, on by default.
-
-A [TLS certificate monitor](/en/docs/monitors/tls) always keeps a certificate record, for a mail or LDAP server or any other that does not speak HTTP. Its form has the days alone, and the record is read at the monitor's host and port, after its STARTTLS when it names one.
 
 ## What the record holds
 
@@ -36,14 +34,14 @@ The card marks a certificate **Expiring soon** once it is within the monitor's w
 
 ## How it is read
 
-Raaqeb reads the certificate over its own TLS connection to the URL's host and port, `443` unless the URL names another, apart from the checks. It reads the certificate the server sends first, the leaf, and does not verify it, so a self-signed or mismatched certificate is still recorded.
+Raaqeb reads the certificate over its own TLS connection to the URL's host and port, `443` unless the URL names another, or to the TCP monitor's own, after its STARTTLS when it names one, apart from the checks. It reads the certificate the server sends first, the leaf, and does not verify it, so a self-signed or mismatched certificate is still recorded.
 
 - A monitor with no record is read within about a minute of saving.
 - After that, the record is read again every 12 hours.
 - A read that fails leaves the record as it was and is tried again an hour later.
 - Reads go one connection at a time, each with a 10 second timeout. A paused monitor is not read.
 
-There is one record per monitor, replaced when the certificate's fingerprint changes; earlier certificates are not kept. Changing the URL's host, port or scheme, or switching the option off, deletes the record, and the next read starts a new one.
+There is one record per monitor, replaced when the certificate's fingerprint changes; earlier certificates are not kept. Changing the host, the port or the scheme, or switching the option off, deletes the record, and the next read starts a new one.
 
 ## Warnings
 

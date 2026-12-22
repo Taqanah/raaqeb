@@ -1,14 +1,17 @@
 /**
- * The TCP check: the port accepts a connection, over TLS when asked, and a reply comes when the
- * monitor sends something or expects a value. No I/O beyond `connect`, and it never throws.
+ * The TCP check: the port accepts a connection, plain, over TLS or after STARTTLS, with a
+ * certificate that passes, and a reply comes when the monitor sends something or expects a value.
+ * No I/O beyond `connect`, and it never throws.
  */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type {
   IpVersion,
   Monitor,
+  StartTlsProtocol,
   TcpConfig,
 } from "@/shared/schemas/monitor.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+import { certificateError, type TlsHandshake } from "./certificate.ts";
 import { reasonForError } from "./errors.ts";
 import { bytesOf, textOf, unexpectedReply } from "./exchange.ts";
 
@@ -22,7 +25,15 @@ export interface ConnectTarget {
   /** Written once connected. */
   readonly send?: Uint8Array | undefined;
   readonly timeoutMs: number;
-  readonly tls?: boolean | undefined;
+  /** Absent, the connection is plain. */
+  readonly tls?:
+    | {
+        /** Why the certificate is refused, as the error to reject with, or nothing; asked once the handshake completes, before anything is sent. */
+        readonly refuses: (handshake: TlsHandshake) => unknown;
+        /** The protocol asked to upgrade a plain connection first. */
+        readonly startTls?: StartTlsProtocol | undefined;
+      }
+    | undefined;
 }
 
 /** The server answered, and what it said does not contain the expected value. */
@@ -58,7 +69,16 @@ export function runTcpCheck(
 
 /** One connection opened and closed, or the error it met. */
 async function attemptOnce(monitor: TcpMonitor, io: TcpIo): Promise<Attempt> {
-  const { expected, host, ipVersion, port, send, tls } = monitor.config;
+  const {
+    expected,
+    host,
+    ipVersion,
+    port,
+    send,
+    startTls,
+    tls,
+    trustAnyIssuer,
+  } = monitor.config;
   const target = {
     // What is sent asks for a reply, whatever the reply is.
     expected:
@@ -70,7 +90,13 @@ async function attemptOnce(monitor: TcpMonitor, io: TcpIo): Promise<Attempt> {
     port,
     send: send === undefined ? undefined : bytesOf(send),
     timeoutMs: monitor.timeoutMs,
-    tls,
+    tls: tls
+      ? {
+          refuses: (handshake: TlsHandshake) =>
+            certificateError(handshake, trustAnyIssuer, io.now()),
+          startTls,
+        }
+      : undefined,
   };
   const start = io.now();
   const elapsed = () => Math.min(io.now() - start, monitor.timeoutMs);

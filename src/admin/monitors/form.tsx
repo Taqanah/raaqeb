@@ -124,6 +124,7 @@ import {
 } from "./notification-section.tsx";
 import { SendField, SocketFields } from "./socket-parts.tsx";
 import { TestPanel, type TestState } from "./test-panel.tsx";
+import { TlsField } from "./tls-parts.tsx";
 import { WebhookTarget } from "./webhook-parts.tsx";
 
 /** What a save carries beside the input. */
@@ -771,15 +772,6 @@ function Target({
           <SendField draft={draft} errors={errors} onField={onField} />
         </>
       );
-    case "tls":
-      return (
-        <SocketFields
-          draft={draft}
-          errors={errors}
-          onField={onField}
-          placeholder="mail.example.com"
-        />
-      );
     case "websocket":
       return (
         <TextField
@@ -793,12 +785,15 @@ function Target({
       );
     case "tcp":
       return (
-        <SocketFields
-          draft={draft}
-          errors={errors}
-          onField={onField}
-          placeholder="db.example.com"
-        />
+        <>
+          <SocketFields
+            draft={draft}
+            errors={errors}
+            onField={onField}
+            placeholder="db.example.com"
+          />
+          <TlsField draft={draft} onField={onField} />
+        </>
       );
     case "dns":
       return (

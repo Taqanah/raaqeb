@@ -35,7 +35,7 @@ export const resultWords: Readonly<Record<CheckResult, MessageId>> = {
   up: "monitor_status_up",
 };
 
-/** Each check type's name, as the list, the detail and the form show it. */
+/** Each check type's name, as the form offers it. */
 export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   dns: "monitor_type_dns",
   docker: "monitor_type_docker",
@@ -47,23 +47,32 @@ export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   postgres: "monitor_type_postgres",
   redis: "monitor_type_redis",
   mongodb: "monitor_type_mongodb",
-  tcp: "monitor_type_tcp",
-  tls: "monitor_type_tls",
+  tcp: "monitor_type_tcp_or_tls",
   udp: "monitor_type_udp",
   websocket: "monitor_type_websocket",
 };
 
-/** A monitor's check type; none for one saved with a type this version does not have. */
+/** What a monitor is, as the list and its page show it: a TCP one by the half of its type's name that it uses; nothing for one saved with a type this version does not have. */
+export function monitorTypeLabel(
+  config: StoredMonitor["config"]
+): MessageId | undefined {
+  const type = checkTypeOf({ config });
+  if (type !== "tcp") {
+    return type && checkTypeLabels[type];
+  }
+  return config.type === "tcp" && config.tls
+    ? "monitor_type_tls"
+    : "monitor_type_tcp";
+}
+
 export function CheckTypeBadge({
   monitor,
 }: {
   readonly monitor: StoredMonitor;
 }): ReactNode {
   const { t } = useMessages();
-  const type = checkTypeOf(monitor);
-  return type ? (
-    <Badge variant="outline">{t(checkTypeLabels[type])}</Badge>
-  ) : null;
+  const label = monitorTypeLabel(monitor.config);
+  return label ? <Badge variant="outline">{t(label)}</Badge> : null;
 }
 
 /** On the page and the form of a monitor whose stored settings cannot be read: that it is not checked, and the part; the form passes the stored credentials, to say which are not kept. */

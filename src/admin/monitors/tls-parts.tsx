@@ -1,66 +1,65 @@
 /**
- * A TLS monitor's options in the form: the protocol
- * asked to upgrade a plain connection first, the days before expiry that
- * warn, and whether any issuer is trusted.
+ * What the form asks of a TLS connection: how a TCP monitor starts it and
+ * whether it trusts any issuer, and the warning before the certificate
+ * expires, which an HTTPS monitor has too.
  */
 import type { ReactNode } from "react";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import { startTlsProtocols } from "@/shared/schemas/monitor.ts";
 import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
-import { Input } from "@/shared/ui/input.tsx";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
-import { FlagField, Problem, type SectionProps } from "./form-parts.tsx";
+import { type TlsChoice, tlsChoiceOf, tlsChoices } from "./draft.ts";
+import { FlagField, type SectionProps, TextField } from "./form-parts.tsx";
 
-export function TlsOptions({
+type FieldsProps = Pick<
+  SectionProps,
+  "draft" | "errors" | "onField" | "onFlag"
+>;
+
+/** A TCP monitor's one TLS choice. It stands on the first screen: without it a certificate is never looked at. */
+export function TlsField({
   draft,
-  errors,
   onField,
-  onFlag,
-}: Pick<SectionProps, "draft" | "errors" | "onField" | "onFlag">): ReactNode {
+}: Pick<FieldsProps, "draft" | "onField">): ReactNode {
   const { t } = useMessages();
+  const label = (choice: TlsChoice) => {
+    if (choice === "none" || choice === "direct") {
+      return t(choice === "none" ? "monitor_tls_none" : "monitor_tls_direct");
+    }
+    return t("monitor_tls_starttls", { protocol: choice.toUpperCase() });
+  };
   return (
-    <>
-      <Field>
-        <FieldLabel htmlFor="startTls">
-          {t("monitor_field_starttls")}
-        </FieldLabel>
-        <NativeSelect
-          className="w-full"
-          id="startTls"
-          name="startTls"
-          onChange={onField}
-          value={draft.startTls}
-        >
-          <NativeSelectOption value="none">
-            {t("monitor_field_starttls_none")}
+    <Field>
+      <FieldLabel htmlFor="tls">{t("monitor_field_tls")}</FieldLabel>
+      <NativeSelect
+        className="w-full"
+        id="tls"
+        name="tls"
+        onChange={onField}
+        value={tlsChoiceOf(draft)}
+      >
+        {tlsChoices.map((choice) => (
+          <NativeSelectOption key={choice} value={choice}>
+            {label(choice)}
           </NativeSelectOption>
-          {startTlsProtocols.map((protocol) => (
-            <NativeSelectOption key={protocol} value={protocol}>
-              {protocol.toUpperCase()}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <FieldDescription>{t("monitor_field_starttls_hint")}</FieldDescription>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="tlsExpiryDays">
-          {t("monitor_field_tls_expiry")}
-        </FieldLabel>
-        <Input
-          aria-invalid={errors["config.tlsExpiryDays"] ? true : undefined}
-          className="max-w-36"
-          id="tlsExpiryDays"
-          inputMode="numeric"
-          name="tlsExpiryDays"
-          onChange={onField}
-          unit={t("monitor_unit_days")}
-          value={draft.tlsExpiryDays}
-        />
-        <Problem errors={errors} path="config.tlsExpiryDays" />
-      </Field>
+        ))}
+      </NativeSelect>
+      {draft.tls ? (
+        <FieldDescription>{t("monitor_field_tls_hint")}</FieldDescription>
+      ) : null}
+    </Field>
+  );
+}
+
+/** What follows from a TCP monitor's TLS; nothing without it. */
+export function TlsOptions(props: FieldsProps): ReactNode {
+  const { t } = useMessages();
+  const { draft, onFlag } = props;
+  return draft.tls ? (
+    <>
+      <ExpiryFields {...props} available />
       <FlagField
         checked={draft.trustAnyIssuer}
         hint={t("monitor_field_trust_any_issuer_hint")}
@@ -68,6 +67,43 @@ export function TlsOptions({
         name="trustAnyIssuer"
         onFlag={onFlag}
       />
+    </>
+  ) : null;
+}
+
+/** The warning before the certificate expires and its days; greyed, and saying why, while the address has no certificate. */
+export function ExpiryFields({
+  available,
+  draft,
+  errors,
+  onField,
+  onFlag,
+}: FieldsProps & { readonly available: boolean }): ReactNode {
+  const { t } = useMessages();
+  const on = available && draft.tlsExpiry;
+  return (
+    <>
+      <FlagField
+        checked={on}
+        disabled={!available}
+        hint={available ? undefined : t("monitor_field_tls_expiry_hint")}
+        label={t("monitor_field_tls_expiry")}
+        name="tlsExpiry"
+        onFlag={onFlag}
+      />
+      {on ? (
+        <TextField
+          className="max-w-36"
+          errors={errors}
+          inputMode="numeric"
+          label={t("monitor_field_tls_expiry_days")}
+          name="tlsExpiryDays"
+          onField={onField}
+          path="config.tlsExpiryDays"
+          unit={t("monitor_unit_days")}
+          value={draft.tlsExpiryDays}
+        />
+      ) : null}
     </>
   );
 }

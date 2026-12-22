@@ -1,12 +1,6 @@
 /**
- * Which monitor events notify a monitor's channels (CONTEXT.md "Monitor
- * event"): the ones switched on that can happen for it. Down and
- * recovered can for every monitor; the degraded pair only with a
- * response-time threshold; certificate expiring only for a TLS monitor and
- * for an https monitor with the expiry option on; domain expiring only for an HTTP, TCP or DNS
- * monitor whose host is in a domain, with the domain expiry option on. The
- * form greys what cannot happen, and the scheduler sends nothing for it.
- * No I/O.
+ * Which monitor events notify a monitor's channels: the ones switched on that can happen for it.
+ * The form greys the others, and the scheduler sends nothing for them.
  */
 import {
   type MonitorEventKind,
@@ -14,6 +8,7 @@ import {
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
 import type { NotificationType } from "@/shared/schemas/notification.ts";
+import { expiryDaysOf } from "./certificates.ts";
 import { registrationHost } from "./registrations.ts";
 
 /** Whether the event can happen for the monitor as configured. */
@@ -25,15 +20,8 @@ export function eventApplies(
     case "degraded_started":
     case "degraded_ended":
       return monitor.degradedMs !== undefined;
-    case "certificate_expiring": {
-      const { config } = monitor;
-      return (
-        config.type === "tls" ||
-        (config.type === "http" &&
-          config.tlsExpiryDays !== undefined &&
-          config.url.toLowerCase().startsWith("https:"))
-      );
-    }
+    case "certificate_expiring":
+      return expiryDaysOf(monitor.config) !== undefined;
     case "domain_expiring":
       return registrationHost(monitor.config) !== undefined;
     default:

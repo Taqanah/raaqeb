@@ -14,7 +14,7 @@ describe("the check types the form offers", () => {
 
   test("a search in an engineer's words: it finds the type that does the job", () => {
     expect(found("website")).toEqual(["http"]);
-    expect(found("SSL")).toEqual(["tls"]);
+    expect(found("SSL")).toEqual(["tcp"]);
     expect(found("mariadb")).toEqual(["mysql"]);
     expect(found("cron")).toEqual(["heartbeat"]);
     expect(found("sql")).toEqual(["postgres", "mysql"]);
@@ -28,7 +28,7 @@ describe("the check types the form offers", () => {
   });
 
   test("a search in Arabic: it finds the type however the alef or the taa is written", () => {
-    expect(found("شهاده")).toEqual(["tls"]);
+    expect(found("شهاده")).toEqual(["tcp"]);
     expect(found("مهمة")).toEqual(["heartbeat"]);
     expect(found("قاعده")).toEqual(["postgres", "mysql", "redis", "mongodb"]);
   });

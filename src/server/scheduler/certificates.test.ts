@@ -514,7 +514,7 @@ describe("the certificate warnings the pass raises", () => {
     expect(w.raised).toHaveLength(1);
   });
 
-  test("a TLS monitor's certificate is read through its STARTTLS and warns at the monitor's own days", async () => {
+  test("a TCP monitor's certificate is read through its STARTTLS and warns at the monitor's own days", async () => {
     // 20 days left: inside this monitor's 30, outside the default 14.
     const w = warning(
       [],
@@ -524,8 +524,9 @@ describe("the certificate warnings the pass raises", () => {
       host: "mail.example.test",
       port: 587,
       startTls: "smtp",
+      tls: true,
       tlsExpiryDays: 30,
-      type: "tls",
+      type: "tcp",
     });
     w.pass.run(now, [tls]);
     await w.pass.idle();

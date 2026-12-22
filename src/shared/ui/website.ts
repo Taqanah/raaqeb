@@ -32,7 +32,6 @@ export const checkTypeDocs: Readonly<Record<CheckType, string>> = {
   postgres: "monitors/database",
   redis: "monitors/database",
   tcp: "monitors/tcp",
-  tls: "monitors/tls",
   udp: "monitors/udp",
   webhook: "monitors/external-alert",
   websocket: "monitors/websocket",

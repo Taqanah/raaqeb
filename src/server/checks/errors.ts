@@ -7,6 +7,7 @@ import { errorMaxLength } from "@/shared/schemas/check.ts";
 import { isSocketPath } from "@/shared/schemas/monitor.ts";
 import type { ReasonName, ReasonParams } from "@/shared/schemas/reason.ts";
 import { type CredentialPatterns, maskCredentialText } from "./capture.ts";
+import { startTlsRefusedCode } from "./starttls.ts";
 
 export interface MappedError {
   /** The driver's raw text, cut to the failure detail's cap. */
@@ -36,12 +37,17 @@ const failedCodes = new Set([
   "ETIMEDOUT",
   // A TLS handshake the server answered without TLS.
   "EPROTO",
+  startTlsRefusedCode,
 ]);
 /** The codes of a connection the peer closed. */
 const closedCodes = new Set(["ECONNRESET", "ConnectionClosed"]);
 /** OpenSSL's verification codes and Bun's own, apart from the expired one. */
 const certificateCodeShape =
   /CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|HOSTNAME_MISMATCH/;
+
+/** Whether an error is about the certificate itself, and not a handshake that broke off. */
+export const aboutCertificate = (error: unknown): boolean =>
+  certificateCodeShape.test(codeOf(error) ?? "");
 
 /** The reason a thrown fetch error stands for; `target` supplies the host and port the reason names. The credentials sent are masked in the raw text before its cut, so one straddling the cut leaves no prefix. `clientCertificate` says the request presented one, which makes a connection the server closed its refusal of it. `proxied` says the request went through a proxy, the only peer it connected to, which makes a refused connection or a name that did not resolve the proxy's. */
 export function reasonForError(

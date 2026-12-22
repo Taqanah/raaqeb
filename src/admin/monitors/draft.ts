@@ -70,7 +70,6 @@ import {
   type StoredMonitor,
   startTlsProtocols,
   type TcpConfig,
-  type TlsConfig,
   thresholdMax,
   timeoutMaxMs,
   timeoutMinMs,
@@ -399,8 +398,8 @@ export interface MonitorDraft {
   readonly send: string;
   /** Whether its credentials travel to its probes. */
   readonly shareCredentials: boolean;
-  /** The protocol a TLS monitor asks to upgrade first; `none` is TLS from the first byte. */
-  readonly startTls: StartTlsProtocol | "none";
+  /** The protocol a TCP monitor over TLS asks to upgrade first; none is TLS from the first byte. */
+  readonly startTls: StartTlsProtocol | undefined;
   /** An external alert monitor's path of the state in a call's body. */
   readonly statePath: string;
   /** The addresses the stored secrets were typed for, which an empty field keeps while they stay. */
@@ -423,7 +422,7 @@ export interface MonitorDraft {
   readonly tlsExpiry: boolean;
   readonly tlsExpiryDays: string;
   readonly token: string;
-  /** Whether a TLS monitor accepts a certificate whatever authority signed it. */
+  /** Whether a TCP monitor over TLS accepts a certificate whatever authority signed it. */
   readonly trustAnyIssuer: boolean;
   readonly type: CheckType;
   /** An external alert monitor's values that say an alert is closed, separated by commas. */
@@ -480,7 +479,6 @@ export function draftOf(
     ...fieldsDraft(monitor),
     ...httpDraft(config?.type === "http" ? config : undefined),
     ...sharedDraft(config),
-    ...tlsDraft(config?.type === "tls" ? config : undefined),
     ...dnsDraft(config?.type === "dns" ? config : undefined),
     ...databaseDraft(config, credentials),
     ...dockerDraft(config?.type === "docker" ? config : undefined),
@@ -657,8 +655,6 @@ function httpDraft(config: HttpConfig | undefined) {
     ignoreTlsErrors: config?.ignoreTlsErrors ?? false,
     method: config?.method ?? "GET",
     proxy: config?.proxy ?? "",
-    tlsExpiry: config?.tlsExpiryDays !== undefined,
-    tlsExpiryDays: String(config?.tlsExpiryDays ?? tlsExpiryDefaultDays),
     url: config?.url ?? "",
   };
 }
@@ -681,16 +677,11 @@ function sharedDraft(
     host: config?.host ?? "",
     port: text(config?.port),
     send: config?.send ?? "",
+    startTls: config?.startTls,
     tls: config?.tls ?? false,
-  };
-}
-
-/** A TLS monitor's own fields; its days before expiry are the draft's one day count, the last to be spread. */
-function tlsDraft(config: TlsConfig | undefined) {
-  return {
-    startTls: config?.startTls ?? ("none" as const),
-    trustAnyIssuer: config?.trustAnyIssuer === true,
-    ...(config && { tlsExpiryDays: String(config.tlsExpiryDays) }),
+    tlsExpiry: config?.tlsExpiryDays !== undefined,
+    tlsExpiryDays: String(config?.tlsExpiryDays ?? tlsExpiryDefaultDays),
+    trustAnyIssuer: config?.trustAnyIssuer ?? false,
   };
 }
 
@@ -1075,6 +1066,37 @@ function domainExpiryOf(draft: MonitorDraft) {
   return draft.domainExpiry ? {} : { domainExpiry: false };
 }
 
+/** The days before the certificate's expiry that warn; off posts none. */
+function expiryDaysOf(draft: MonitorDraft, refusals: Refusals) {
+  return (
+    draft.tlsExpiry && {
+      tlsExpiryDays: refusals.number(
+        "config.tlsExpiryDays",
+        draft.tlsExpiryDays,
+        true
+      ),
+    }
+  );
+}
+
+/** Whether the form as it stands warns before a certificate expires. */
+export function warnsOfExpiry(draft: MonitorDraft): boolean {
+  return (
+    draft.tlsExpiry &&
+    (draft.type === "http"
+      ? isHttps(draft.url)
+      : draft.type === "tcp" && draft.tls)
+  );
+}
+
+/** How a TCP monitor connects, as its one choice shows it: without TLS, with TLS from the first byte, or after a protocol's STARTTLS. */
+export const tlsChoices = ["none", "direct", ...startTlsProtocols] as const;
+export type TlsChoice = (typeof tlsChoices)[number];
+
+export function tlsChoiceOf(draft: MonitorDraft): TlsChoice {
+  return draft.tls ? (draft.startTls ?? "direct") : "none";
+}
+
 /** The IP version as posted: automatic posts nothing. */
 function ipVersionOf(draft: MonitorDraft) {
   return draft.ipVersion === "auto"
@@ -1166,7 +1188,12 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
       return {
         ...socketOf(draft, refusals),
         ...exchangeOf(draft),
-        ...(draft.tls && { tls: true }),
+        ...(draft.tls && {
+          startTls: draft.startTls,
+          tls: true,
+          ...(draft.trustAnyIssuer && { trustAnyIssuer: true }),
+          ...expiryDaysOf(draft, refusals),
+        }),
         type: "tcp",
         ...domainExpiryOf(draft),
         ...ipVersionOf(draft),
@@ -1186,18 +1213,6 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         ...exchangeOf(draft),
         ...socketOf(draft, refusals),
         type: "udp",
-      };
-    case "tls":
-      return {
-        ...socketOf(draft, refusals),
-        ...(draft.startTls !== "none" && { startTls: draft.startTls }),
-        tlsExpiryDays: refusals.number(
-          "config.tlsExpiryDays",
-          draft.tlsExpiryDays,
-          true
-        ),
-        ...(draft.trustAnyIssuer && { trustAnyIssuer: true }),
-        type: "tls",
       };
     case "dns":
       return {
@@ -1233,14 +1248,7 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         ...ipVersionOf(draft),
         url: refusals.required("config.url", draft.url),
         // Off posts no day count at all (absent means off); only an https address has a certificate to read.
-        ...(draft.tlsExpiry &&
-          isHttps(draft.url) && {
-            tlsExpiryDays: refusals.number(
-              "config.tlsExpiryDays",
-              draft.tlsExpiryDays,
-              true
-            ),
-          }),
+        ...(isHttps(draft.url) && expiryDaysOf(draft, refusals)),
       };
   }
 }
@@ -1874,10 +1882,34 @@ function withChoice(
       return set("method", oneOf(httpMethods, value));
     case "recordType":
       return set("recordType", oneOf(dnsRecordTypes, value));
+    case "tls": {
+      const choice = oneOf(tlsChoices, value);
+      if (choice === undefined) {
+        return draft;
+      }
+      if (choice === "none") {
+        // What follows from TLS goes with it, or Advanced would name a change it does not show.
+        const { startTls, tls, tlsExpiry, tlsExpiryDays, trustAnyIssuer } =
+          draftOf(undefined, noCredentials);
+        return {
+          ...draft,
+          startTls,
+          tls,
+          tlsExpiry,
+          tlsExpiryDays,
+          trustAnyIssuer,
+        };
+      }
+      return {
+        ...draft,
+        startTls: oneOf(startTlsProtocols, choice),
+        tls: true,
+        // Turning TLS on turns its expiry warning on, which most who choose it came for.
+        tlsExpiry: draft.tls ? draft.tlsExpiry : true,
+      };
+    }
     case "responseCode":
       return set("responseCode", oneOf(responseCodeChoices, value));
-    case "startTls":
-      return set("startTls", oneOf(["none", ...startTlsProtocols], value));
     case "type":
       return set("type", oneOf(checkTypes, value));
     default:

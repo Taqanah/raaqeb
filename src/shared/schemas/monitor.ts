@@ -19,7 +19,6 @@ import {
   mongoUrlFits,
   readOnlyCommandOf,
 } from "@/shared/domain/mongodb.ts";
-import { tlsExpiryDefaultDays } from "./certificate.ts";
 import type { ChannelChoice } from "./channel.ts";
 import type { CaptureHeader, CheckResult } from "./check.ts";
 import {
@@ -42,7 +41,6 @@ export const checkTypes = [
   "http",
   "websocket",
   "tcp",
-  "tls",
   "udp",
   "grpc",
   "dns",
@@ -249,6 +247,15 @@ const ipVersionSchema = z.literal(ipVersions).optional();
 /** Stored only when off, so a monitor saved before the option has it on. */
 const domainExpirySchema = z.literal(false).optional();
 
+const expiryDays = z
+  .int()
+  .min(1)
+  .max(365)
+  .optional()
+  .describe(
+    "Days before the certificate expires that warn; left out, no warning."
+  );
+
 export const captureModes = ["off", "on_failure", "always"] as const;
 export const captureModeSchema = z.enum(captureModes);
 export type CaptureMode = z.infer<typeof captureModeSchema>;
@@ -301,8 +308,7 @@ export const httpConfigSchema = z.object({
       rule("url_credentials")
     )
     .optional(),
-  /** Days before expiry that warn; absent means the option is off (default 14). */
-  tlsExpiryDays: z.int().min(1).max(365).optional(),
+  tlsExpiryDays: expiryDays,
   type: z.literal("http"),
   // A user name or a password in the URL would be a credential stored in clear; the form takes them as sealed credentials.
   // Zod runs every check even after the format failed, so the parse is guarded.
@@ -351,8 +357,12 @@ const socketShape = {
   port: z.int().min(1).max(65_535),
 };
 
-/** Whether the connection is TLS, its certificate verified against the well-known CAs; absent is a plain one. */
-const overTls = z.boolean().optional();
+const overTls = z
+  .boolean()
+  .optional()
+  .describe(
+    "Whether the connection is TLS, its certificate verified against the well-known CAs; left out, it is plain."
+  );
 
 const websocketProtocol = /^wss?$/;
 
@@ -373,40 +383,40 @@ export const websocketConfigSchema = z.object({
 });
 export type WebSocketConfig = z.infer<typeof websocketConfigSchema>;
 
-/** A TCP monitor's config: the host and port, what the check sends once connected, and what the first KB of the reply must contain. With neither, an open connection is up. */
-export const tcpConfigSchema = z.object({
-  ...socketShape,
-  /** The domain expiry option: absent means on, the default; `false` switches it off. */
-  domainExpiry: domainExpirySchema,
-  expected: expectedBytes.optional(),
-  ipVersion: ipVersionSchema,
-  send: sendBytes.optional(),
-  tls: overTls,
-  type: z.literal("tcp"),
-});
-export type TcpConfig = z.infer<typeof tcpConfigSchema>;
-
-/** The protocols whose plain connection a TLS monitor asks to upgrade (STARTTLS) before the handshake. */
+/** The protocols whose plain connection a check can ask to upgrade to TLS (STARTTLS). */
 export const startTlsProtocols = ["smtp", "imap", "ldap"] as const;
 export type StartTlsProtocol = (typeof startTlsProtocols)[number];
 
-/**
- * A TLS monitor's config: the host and port whose certificate the check
- * reads over a TLS handshake, from the first byte or after the protocol's
- * STARTTLS. The certificate must be within its dates and verify, and it
- * warns before it expires as an HTTPS monitor's does.
- */
-export const tlsConfigSchema = z.object({
-  ...socketShape,
-  /** The protocol asked to upgrade a plain connection; absent is TLS from the first byte. */
-  startTls: z.enum(startTlsProtocols).optional(),
-  /** Days before expiry that warn. */
-  tlsExpiryDays: z.int().min(1).max(365).default(tlsExpiryDefaultDays),
-  /** Stored only when on: the check accepts a certificate whatever authority signed it and whatever name it carries, as a private CA's; its dates are judged all the same. */
-  trustAnyIssuer: z.literal(true).optional(),
-  type: z.literal("tls"),
-});
-export type TlsConfig = z.infer<typeof tlsConfigSchema>;
+/** A TCP monitor's config: the host and port, whether the connection is TLS and what is asked of its certificate, what the check sends once connected, and what the first KB of the reply must contain. With nothing sent or expected, an open connection is up. */
+export const tcpConfigSchema = z
+  .object({
+    ...socketShape,
+    /** The domain expiry option: absent means on, the default; `false` switches it off. */
+    domainExpiry: domainExpirySchema,
+    expected: expectedBytes.optional(),
+    ipVersion: ipVersionSchema,
+    send: sendBytes.optional(),
+    startTls: z
+      .enum(startTlsProtocols)
+      .optional()
+      .describe(
+        "With `tls`, the protocol that upgrades a plain connection to it (STARTTLS); left out, TLS starts from the first byte."
+      ),
+    tls: overTls,
+    tlsExpiryDays: expiryDays,
+    trustAnyIssuer: z
+      .boolean()
+      .optional()
+      .describe(
+        "With `tls`, takes a certificate whoever signed it and whatever name it carries, as a private CA's; its dates are judged all the same."
+      ),
+    type: z.literal("tcp"),
+  })
+  .refine((config) => config.tls || !config.startTls, {
+    message: rule("starttls_needs_tls"),
+    path: ["startTls"],
+  });
+export type TcpConfig = z.infer<typeof tcpConfigSchema>;
 
 /** A UDP monitor's config: the datagram the check sends to the host and port, and what the first datagram that comes back must contain. */
 export const udpConfigSchema = z.object({
@@ -768,7 +778,6 @@ export const assignedConfigSchema = z.discriminatedUnion("type", [
   httpConfigSchema,
   websocketConfigSchema,
   tcpConfigSchema,
-  tlsConfigSchema,
   udpConfigSchema,
   grpcConfigSchema,
   dnsConfigSchema,
@@ -812,7 +821,6 @@ export const probeCheckTypes = [
   "http",
   "websocket",
   "tcp",
-  "tls",
   "udp",
   "grpc",
   "dns",

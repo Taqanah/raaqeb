@@ -20,11 +20,7 @@ export function DomainExpiryField({
     <FlagField
       checked={registered && draft.domainExpiry}
       disabled={!registered}
-      hint={t(
-        registered
-          ? "monitor_field_domain_expiry_hint"
-          : "monitor_field_domain_expiry_disabled"
-      )}
+      hint={registered ? undefined : t("monitor_field_domain_expiry_disabled")}
       label={t("monitor_field_domain_expiry")}
       name="domainExpiry"
       onFlag={onFlag}

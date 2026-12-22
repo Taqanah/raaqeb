@@ -19,6 +19,7 @@ import { messages as en } from "../../../locales/en/messages.ts";
 import {
   CapturedResponse,
   FailureDetail,
+  monitorTypeLabel,
   printableBody,
   UnreadableNotice,
 } from "./check-parts.tsx";
@@ -41,6 +42,19 @@ const slow = (
     }}
   />
 );
+
+describe("what the list calls a TCP monitor", () => {
+  const config = { host: "db.example.test", port: 5432, type: "tcp" } as const;
+  test.each([
+    ["TCP", config],
+    ["TCP", { ...config, tls: false }],
+    ["TLS", { ...config, tls: true }],
+    ["TLS", { ...config, startTls: "smtp", tls: true }],
+  ] as const)("%s: by whether the connection is TLS", (name, shown) => {
+    const label = monitorTypeLabel(shown);
+    expect(label && createMessages("en", en).t(label)).toBe(name);
+  });
+});
 
 describe("the failure detail of a slow check", () => {
   for (const locale of ["ar", "en"] as const) {

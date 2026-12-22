@@ -214,6 +214,7 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 | `state_in_both_lists` | لا تعني القيمة نفسها فتح التنبيه وإغلاقه معًا. |
 | `pem_certificate` | ليس شهادة PEM؛ يجب أن يبدأ النص بـ-----BEGIN CERTIFICATE-----. |
 | `pem_key` | ليس مفتاحًا خاصًا بصيغة PEM؛ يجب أن يبدأ النص بـ-----BEGIN PRIVATE KEY----- أو ما يشبهه. |
+| `starttls_needs_tls` | يحتاج STARTTLS أن يكون الاتصال عبر TLS. |
 | `certificate_needs_https` | تحتاج شهادة العميل إلى عنوان https. |
 | `key_needs_certificate` | يحتاج مفتاح العميل إلى شهادة العميل. |
 | `tls_through_https_proxy` | لا تعمل سلطة الشهادات المخصصة ولا شهادة العميل عبر وكيل https؛ استخدم وكيل http أو لا وكيل. |

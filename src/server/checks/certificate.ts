@@ -1,28 +1,22 @@
 /**
- * The certificate reader (CONTEXT.md "Certificate record"): reads the leaf certificate of an HTTPS monitor with the expiry
- * option on, and of a TLS monitor, over its own TLS connection, every 12 hours and when the monitor
- * has no record yet (a new monitor, or one whose address changed and whose
- * record the monitors module removed). It does no I/O beyond the injected
- * `readTls`; the scheduler's certificate pass (`scheduler/certificates.ts`)
- * reads the records, calls it for each due monitor and stores what it
- * read. A handshake failure on a check is that check's reason, never this
- * reader's business.
+ * Whether a check takes a server's certificate, and the reader of the certificate record, which
+ * connects apart from the checks: a failed read leaves the record as it was and is no check's reason.
  */
+import { expiryDaysOf } from "@/shared/domain/certificates.ts";
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
 import type {
   IpVersion,
   Monitor,
   StartTlsProtocol,
-  TlsConfig,
 } from "@/shared/schemas/monitor.ts";
+import { aboutCertificate } from "./errors.ts";
 
-/** A connection target for the TLS read; `serverName` is the SNI, absent for an IP literal, and `startTls` the protocol asked to upgrade a plain connection first. */
+/** Where a certificate is read; `startTls` is the protocol asked to upgrade a plain connection first. */
 export interface TlsTarget {
   readonly host: string;
   /** The IP version the monitor keeps to, whose address is read. */
   readonly ipVersion?: IpVersion | undefined;
   readonly port: number;
-  readonly serverName: string | undefined;
   readonly startTls?: StartTlsProtocol | undefined;
   readonly timeoutMs: number;
 }
@@ -45,6 +39,34 @@ export interface PeerCertificate {
   readonly valid_to: string;
 }
 
+/** A completed handshake: the leaf certificate, and what the platform's verification of the chain and the name found, nothing when it passed. */
+export interface TlsHandshake {
+  readonly peer: PeerCertificate;
+  readonly verifyError: unknown;
+}
+
+/** Why a check refuses the certificate, as the error the connection then fails with, or nothing: its own dates first, which no setting waives, then what the verification found, unless the monitor trusts any issuer. */
+export function certificateError(
+  { peer, verifyError }: TlsHandshake,
+  trustAnyIssuer: boolean | undefined,
+  now: number
+): unknown {
+  if (now >= Date.parse(peer.valid_to)) {
+    return Object.assign(new Error("the certificate has expired"), {
+      code: "CERT_HAS_EXPIRED",
+    });
+  }
+  if (now < Date.parse(peer.valid_from)) {
+    return Object.assign(new Error("the certificate is not valid yet"), {
+      code: "CERT_NOT_YET_VALID",
+    });
+  }
+  // Trusting any issuer skips who signed the certificate, never whether the handshake completed.
+  return trustAnyIssuer && aboutCertificate(verifyError)
+    ? undefined
+    : verifyError;
+}
+
 /** Connects with TLS, completes the handshake without verifying, and answers the peer's leaf certificate; rejects with the runtime error. */
 export type ReadTls = (target: TlsTarget) => Promise<PeerCertificate>;
 
@@ -60,41 +82,30 @@ export const certificateReadIntervalMs = 12 * 60 * 60 * 1000;
 /** The reader's own timeout for one connection and handshake. */
 export const certificateReadTimeoutMs = 10_000;
 
-/** Where a TLS monitor's handshake happens, within `timeoutMs`. */
-export function tlsTarget(config: TlsConfig, timeoutMs: number): TlsTarget {
-  const { host, port, startTls } = config;
-  return {
-    host,
-    port,
-    serverName: isIpLiteral(host) ? undefined : host,
-    startTls,
-    timeoutMs,
-  };
-}
-
-/** Where the monitor's certificate is read, or nothing: the monitor is neither a TLS monitor nor HTTPS, or its expiry option is off. */
+/** Where the monitor's certificate is read, or nothing: the monitor connects without TLS, or its expiry option is off. */
 export function certificateTarget(
   monitor: Pick<Monitor, "config">
 ): TlsTarget | undefined {
   const { config } = monitor;
-  if (config.type === "tls") {
-    return tlsTarget(config, certificateReadTimeoutMs);
+  if (expiryDaysOf(config) === undefined) {
+    return;
   }
-  if (config.type !== "http" || config.tlsExpiryDays === undefined) {
+  const timeoutMs = certificateReadTimeoutMs;
+  if (config.type === "tcp") {
+    const { host, ipVersion, port, startTls } = config;
+    return { host, ipVersion, port, startTls, timeoutMs };
+  }
+  if (config.type !== "http") {
     return;
   }
   const url = new URL(config.url);
-  if (url.protocol !== "https:") {
-    return;
-  }
   // The URL keeps an IPv6 literal in brackets; the socket wants it bare.
   const host = url.hostname.replace(bracketed, "$1");
   return {
     host,
     ipVersion: config.ipVersion,
     port: url.port ? Number(url.port) : 443,
-    serverName: isIpLiteral(host) ? undefined : host,
-    timeoutMs: certificateReadTimeoutMs,
+    timeoutMs,
   };
 }
 

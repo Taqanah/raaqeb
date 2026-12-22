@@ -52,6 +52,7 @@ import {
   TextField,
 } from "./form-parts.tsx";
 import { DomainExpiryField, IpVersionField } from "./target-options.tsx";
+import { ExpiryFields } from "./tls-parts.tsx";
 
 /** Adds or removes a row; the button's `data-index` names the row to remove. */
 export interface RowActions {
@@ -912,7 +913,6 @@ export function CaptureSection({
   onFlag,
 }: SectionProps): ReactNode {
   const { locale, t } = useMessages();
-  const https = isHttps(draft.url);
   const cost = t("monitor_capture_cost", {
     size: formatUnit(
       locale,
@@ -923,32 +923,13 @@ export function CaptureSection({
   return (
     <AdvancedGroup title={t("monitor_section_capture")}>
       <DomainExpiryField draft={draft} onFlag={onFlag} />
-      <FlagField
-        checked={https && draft.tlsExpiry}
-        disabled={!https}
-        hint={https ? undefined : t("monitor_field_tls_expiry_hint")}
-        label={t("monitor_field_tls_expiry")}
-        name="tlsExpiry"
+      <ExpiryFields
+        available={isHttps(draft.url)}
+        draft={draft}
+        errors={errors}
+        onField={onField}
         onFlag={onFlag}
       />
-      {https && draft.tlsExpiry ? (
-        <Field>
-          <FieldLabel htmlFor="tlsExpiryDays">
-            {t("monitor_field_tls_expiry_days")}
-          </FieldLabel>
-          <Input
-            aria-invalid={errors["config.tlsExpiryDays"] ? true : undefined}
-            className="max-w-36"
-            id="tlsExpiryDays"
-            inputMode="numeric"
-            name="tlsExpiryDays"
-            onChange={onField}
-            unit={t("monitor_unit_days")}
-            value={draft.tlsExpiryDays}
-          />
-          <Problem errors={errors} path="config.tlsExpiryDays" />
-        </Field>
-      ) : null}
       <ChoiceField
         choices={captureModes.map((value) => ({
           hint: value === "always" ? cost : undefined,

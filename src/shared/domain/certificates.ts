@@ -9,11 +9,12 @@ import type {
 } from "@/shared/schemas/certificate.ts";
 import type { MonitorConfig } from "@/shared/schemas/monitor.ts";
 
-/** How many days before expiry the monitor's certificate warns, or nothing: the check type reads no certificate, or an HTTP monitor's expiry option is off. */
+/** How many days before expiry the monitor's certificate warns, or nothing: the expiry option is off, or the monitor connects without TLS. */
 export function expiryDaysOf(config: MonitorConfig): number | undefined {
-  return config.type === "http" || config.type === "tls"
-    ? config.tlsExpiryDays
-    : undefined;
+  const secure =
+    (config.type === "http" && config.url.toLowerCase().startsWith("https:")) ||
+    (config.type === "tcp" && config.tls);
+  return secure ? config.tlsExpiryDays : undefined;
 }
 
 /** Whether the certificate expires within `days` of `now`, or already has. */

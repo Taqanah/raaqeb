@@ -57,6 +57,8 @@ export function startTlsServer(
   protocol: StartTlsProtocol,
   pem: { readonly cert: string; readonly key: string },
   behaviour: {
+    /** What it says to anything sent over TLS. */
+    readonly answer?: string;
     readonly refuse?: boolean;
     readonly silent?: boolean;
     /** Sends the accepting answer in two writes, cut after this many bytes, with a pause between them. */
@@ -95,7 +97,14 @@ export function startTlsServer(
         upgraded.add(socket.remotePort);
         const upgrade = () =>
           socket.upgradeTLS({
-            socket: { data: () => undefined, error: () => undefined },
+            socket: {
+              data: (secure) => {
+                if (behaviour.answer !== undefined) {
+                  secure.write(behaviour.answer);
+                }
+              },
+              error: () => undefined,
+            },
             tls: pem,
           });
         const { accepts } = script;
@@ -106,8 +115,11 @@ export function startTlsServer(
         }
         socket.write(accepts.subarray(0, behaviour.splitAt));
         setTimeout(() => {
-          socket.write(accepts.subarray(behaviour.splitAt));
-          upgrade();
+          // Upgrading a closed socket throws, into whichever test runs then.
+          if (socket.readyState === 1) {
+            socket.write(accepts.subarray(behaviour.splitAt));
+            upgrade();
+          }
         }, 30);
       },
       error: () => undefined,

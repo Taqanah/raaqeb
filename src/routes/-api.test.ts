@@ -1767,6 +1767,10 @@ const breaches: Breaches = {
     "clientKey",
     "key"
   ),
+  starttls_needs_tls: configWith(
+    { host: "a.test", port: 587, startTls: "smtp", type: "tcp" },
+    "startTls"
+  ),
   certificate_needs_https: configWith(
     {
       clientCertificate: pem("CERTIFICATE"),
@@ -3611,9 +3615,11 @@ const configs = (): Record<CheckType, object> => {
       ...host,
       expected: "ready",
       send: "PING",
+      startTls: "smtp",
+      tls: true,
+      tlsExpiryDays: 14,
       type: "tcp",
     },
-    tls: { ...host, type: "tls" },
     udp: { ...host, send: "ping", type: "udp" },
     webhook: webhook.config,
     websocket: { type: "websocket", url: "ws://127.0.0.1:1/" },

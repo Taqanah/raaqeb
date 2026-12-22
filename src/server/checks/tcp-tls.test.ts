@@ -10,7 +10,7 @@ import { liveIo } from "./io.ts";
 import { type MutualTls, mutualTls } from "./mtls-fixture.ts";
 import { runCheck } from "./run.ts";
 import { type StartTlsServer, startTlsServer } from "./starttls-fixture.ts";
-import { runTlsCheck } from "./tls.ts";
+import { runTcpCheck } from "./tcp.ts";
 
 const fixtures = `${import.meta.dir}/fixtures`;
 const pem = async (name: string) => ({
@@ -20,6 +20,8 @@ const pem = async (name: string) => ({
 /** Self-signed, for `localhost` and 127.0.0.1, valid for a century. */
 const valid = await pem("tls");
 const expired = await pem("tls-expired");
+
+const acceptedPort = /ACCEPT \S+:(\d+)/;
 
 let certs: MutualTls;
 const servers: StartTlsServer[] = [];
@@ -45,6 +47,60 @@ function tlsServer(pair: { cert: string; key: string }): number {
   return server.port;
 }
 
+/** OpenSSL's own server, held to TLS 1.2, where the handshake ends with the server's answer to the client's part. */
+async function opensslServer(...options: string[]): Promise<number> {
+  const server = Bun.spawn(
+    [
+      ...["openssl", "s_server", "-accept", "127.0.0.1:0", "-tls1_2"],
+      ...["-cert", `${fixtures}/tls-cert.pem`],
+      ...["-key", `${fixtures}/tls-key.pem`],
+      ...options,
+    ],
+    { stderr: "ignore", stdin: "pipe", stdout: "pipe" }
+  );
+  let said = "";
+  for await (const chunk of server.stdout) {
+    said += new TextDecoder().decode(chunk);
+    const port = Number(acceptedPort.exec(said)?.[1]);
+    if (port) {
+      servers.push({ port, stop: () => server.kill() });
+      return port;
+    }
+  }
+  throw new Error(`openssl s_server named no port: ${said}`);
+}
+
+/** Passes the client's first message to the server and what the server answers back, and closes on the client's next one. */
+function hangingUp(behind: number): number {
+  const relay = Bun.listen<{ passed: boolean }>({
+    data: { passed: false },
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data: async (client, bytes) => {
+        if (client.data.passed) {
+          client.end();
+          return;
+        }
+        client.data = { passed: true };
+        const hello = new Uint8Array(bytes);
+        const server = await Bun.connect({
+          hostname: "127.0.0.1",
+          port: behind,
+          socket: {
+            data: (_, answer) => {
+              client.write(answer);
+            },
+          },
+        });
+        server.write(hello);
+      },
+    },
+  });
+  servers.push({ port: relay.port, stop: () => relay.stop(true) });
+  return relay.port;
+}
+
 function serving(...args: Parameters<typeof startTlsServer>): number {
   const server = startTlsServer(...args);
   servers.push(server);
@@ -54,12 +110,13 @@ function serving(...args: Parameters<typeof startTlsServer>): number {
 function configOf(fields: Record<string, unknown>): MonitorConfig {
   return monitorConfigSchema.parse({
     host: "127.0.0.1",
-    type: "tls",
+    tls: true,
+    type: "tcp",
     ...fields,
   });
 }
 
-/** One check of a TLS monitor on the loopback, with no retry. */
+/** One check of a TCP monitor over TLS on the loopback, with no retry. */
 async function check(fields: Record<string, unknown>, timeoutMs = 2000) {
   const outcome = await runCheck(
     {
@@ -72,7 +129,7 @@ async function check(fields: Record<string, unknown>, timeoutMs = 2000) {
     liveIo()
   );
   if (!outcome) {
-    throw new Error("a TLS monitor has a check to run");
+    throw new Error("a TCP monitor has a check to run");
   }
   return {
     error: outcome.detail?.error,
@@ -82,7 +139,7 @@ async function check(fields: Record<string, unknown>, timeoutMs = 2000) {
   };
 }
 
-describe("one TLS check against a real listener", () => {
+describe("one TCP check over TLS against a real listener", () => {
   test("a certificate no well-known authority signed is invalid, with the platform's code", async () => {
     expect(await check({ port: tlsServer(valid) })).toMatchObject({
       params: {
@@ -121,6 +178,22 @@ describe("one TLS check against a real listener", () => {
     });
   });
 
+  test("a TLS 1.2 server that wants a client certificate: down for a monitor that trusts any issuer", async () => {
+    const port = await opensslServer("-Verify", "1", "-verify_return_error");
+    expect(await check({ port, trustAnyIssuer: true })).toMatchObject({
+      params: { code: "EPROTO", reason: "connection_failed" },
+      result: "down",
+    });
+  });
+
+  test("a server that hangs up between its certificate and the end of the handshake: down", async () => {
+    const port = hangingUp(await opensslServer());
+    expect(await check({ port, trustAnyIssuer: true })).toMatchObject({
+      params: { code: "ECONNRESET", reason: "connection_failed" },
+      result: "down",
+    });
+  });
+
   for (const startTls of startTlsProtocols) {
     test(`a ${startTls} server that upgrades on STARTTLS is up, and its certificate is judged as any other`, async () => {
       const good = serving(startTls, valid);
@@ -150,6 +223,40 @@ describe("one TLS check against a real listener", () => {
       ).toMatchObject({ reason: "ok", result: "up" });
     });
   }
+
+  test("a server that is slower to finish its answer than the check may take is a timeout", async () => {
+    const port = serving("ldap", valid, { splitAt: 10 });
+    expect(await check({ port, startTls: "ldap" }, 20)).toMatchObject({
+      params: { reason: "timeout", timeoutMs: 20 },
+      result: "down",
+    });
+  });
+
+  test("what is sent and expected goes over the connection STARTTLS upgraded", async () => {
+    const port = serving("smtp", valid, {
+      answer: "250 mail.example.test\r\n",
+    });
+    const over = {
+      port,
+      send: String.raw`EHLO raaqeb\r\n`,
+      startTls: "smtp",
+      trustAnyIssuer: true,
+    };
+    expect(await check({ ...over, expected: "250 mail" })).toMatchObject({
+      reason: "ok",
+      result: "up",
+    });
+    expect(await check({ ...over, expected: "PIPELINING" }, 500)).toMatchObject(
+      {
+        params: {
+          expected: "PIPELINING",
+          observed: String.raw`250 mail.example.test\r\n`,
+          reason: "assertion_failed",
+        },
+        result: "down",
+      }
+    );
+  });
 
   test("a refused STARTTLS keeps the server's own words as the error", async () => {
     const port = serving("smtp", valid, { refuse: true });
@@ -189,13 +296,13 @@ describe("a certificate at the edge of its dates", () => {
   const to = Date.UTC(2027, 0, 1);
   /** One check at `now` of a certificate valid from 2026 to 2027 that the platform verified. */
   async function reasonAt(now: number) {
-    const outcome = await runTlsCheck(
+    const outcome = await runTcpCheck(
       {
         config: {
           host: "mail.example.test",
           port: 465,
-          tlsExpiryDays: 14,
-          type: "tls",
+          tls: true,
+          type: "tcp",
         },
         degradedMs: undefined,
         id: "m1",
@@ -203,8 +310,8 @@ describe("a certificate at the edge of its dates", () => {
         timeoutMs: 1000,
       },
       {
-        handshakeTls: () =>
-          Promise.resolve({
+        connect: ({ tls }) => {
+          const refused = tls?.refuses({
             peer: {
               fingerprint256: "AA",
               issuer: {},
@@ -213,7 +320,11 @@ describe("a certificate at the edge of its dates", () => {
               valid_to: new Date(to).toUTCString(),
             },
             verifyError: undefined,
-          }),
+          });
+          return refused
+            ? Promise.reject(refused)
+            : Promise.resolve("192.0.2.1");
+        },
         now: () => now,
         sleep: () => Promise.resolve(),
       }
@@ -229,11 +340,14 @@ describe("a certificate at the edge of its dates", () => {
   });
 });
 
-describe("the certificate record of a TLS monitor", () => {
+describe("the certificate record of a TCP monitor over TLS", () => {
   test("is read through the server's STARTTLS", async () => {
     const port = serving("imap", valid);
     const record = await readCertificate(
-      { config: configOf({ port, startTls: "imap" }), id: "m1" },
+      {
+        config: configOf({ port, startTls: "imap", tlsExpiryDays: 14 }),
+        id: "m1",
+      },
       liveIo()
     );
     expect(record).toMatchObject({
@@ -244,23 +358,18 @@ describe("the certificate record of a TLS monitor", () => {
   });
 });
 
-describe("a TLS monitor's config", () => {
-  test("warns 14 days before expiry unless told otherwise, and takes no protocol but SMTP, IMAP and LDAP", () => {
-    expect(configOf({ port: 636 })).toEqual({
-      host: "127.0.0.1",
-      port: 636,
-      tlsExpiryDays: 14,
-      type: "tls",
-    });
+describe("a TCP monitor's TLS choice", () => {
+  test("takes STARTTLS for SMTP, IMAP and LDAP, and only with TLS on", () => {
     const parses = (fields: Record<string, unknown>) =>
       monitorConfigSchema.safeParse({
         host: "mail.example.test",
         port: 587,
-        type: "tls",
+        type: "tcp",
         ...fields,
       }).success;
-    expect(parses({ startTls: "smtp", tlsExpiryDays: 30 })).toBe(true);
-    expect(parses({ startTls: "pop3" })).toBe(false);
-    expect(parses({ tlsExpiryDays: 366 })).toBe(false);
+    expect(parses({ startTls: "smtp", tls: true })).toBe(true);
+    expect(parses({ startTls: "pop3", tls: true })).toBe(false);
+    expect(parses({ startTls: "smtp", tls: false })).toBe(false);
+    expect(parses({ startTls: "smtp" })).toBe(false);
   });
 });

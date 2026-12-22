@@ -37,7 +37,7 @@ Every metric is a gauge. Those of a monitor are labelled `monitor` (the monitor'
 | `raaqeb_monitor_response_seconds` | The latest check's response time in seconds. Absent while paused, for a heartbeat monitor, whose time is its job's run, and for a check with no response time. |
 | `raaqeb_monitor_last_check_timestamp_seconds` | When the latest check started, in seconds since the Unix epoch. |
 | `raaqeb_monitor_uptime_ratio` | The share of the monitor's observed time over the last seven UTC days, today included, that it was not down, from 0 to 1, labelled `window="7d"`. Maintenance windows and gaps in the checks are left out, as on the status page. Absent while the monitor has no observed time. A paused monitor keeps the ratio it earned. |
-| `raaqeb_certificate_expiry_timestamp_seconds` | When the monitor's TLS certificate expires, in seconds since the Unix epoch. Present for an HTTPS monitor with the certificate expiry option on and for a TLS certificate monitor, once Raaqeb has read the certificate. |
+| `raaqeb_certificate_expiry_timestamp_seconds` | When the monitor's TLS certificate expires, in seconds since the Unix epoch. Present for an HTTPS monitor, or a TCP monitor over TLS, with the certificate warning on, once Raaqeb has read the certificate. |
 | `raaqeb_build_info` | Always `1`, labelled with the running `version`. |
 
 These say how Raaqeb itself is doing. They cost a scrape one read of the notifications and one of the database's size: about 2 ms on SQLite and 3 ms on Postgres with 1,000 failed and 5,000 waiting notifications.

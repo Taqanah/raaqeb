@@ -79,10 +79,11 @@ export function SendField({ draft, errors, onField }: FieldsProps): ReactNode {
 /** What the reply must contain; without it, any reply will do. */
 export function ReplyField({ draft, errors, onField }: FieldsProps): ReactNode {
   const { t } = useMessages();
+  const unjudged = draft.send !== "" && draft.expected.trim() === "";
   return (
     <TextField
       errors={errors}
-      hint={t("monitor_field_reply_expected_hint")}
+      hint={unjudged ? t("monitor_field_reply_expected_hint") : undefined}
       label={t("monitor_field_expected")}
       name="expected"
       onField={onField}

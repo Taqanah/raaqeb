@@ -71,6 +71,7 @@ export const ruleMessages = {
   state_in_both_lists: "monitor_error_state_values",
   pem_certificate: "monitor_error_pem_certificate",
   pem_key: "monitor_error_pem_key",
+  starttls_needs_tls: "rule_starttls_needs_tls",
   certificate_needs_https: "monitor_error_client_certificate_https",
   key_needs_certificate: "rule_key_needs_certificate",
   tls_through_https_proxy: "monitor_error_tls_proxy",

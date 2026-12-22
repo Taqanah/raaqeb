@@ -83,6 +83,8 @@ const units = ["graceUnit", "maxRunUnit"];
 const draft = (type: CheckType): MonitorDraft => ({
   ...draftOf(undefined, noCredentials, options.channels),
   type,
+  // Over TLS a TCP monitor has more to ask.
+  tls: type === "tcp",
 });
 const render = (node: React.ReactNode) =>
   fieldsIn(

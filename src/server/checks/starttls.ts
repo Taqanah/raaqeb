@@ -1,8 +1,6 @@
 /**
- * What a TLS monitor says on a plain connection before the handshake
- * (STARTTLS): the SMTP, IMAP and LDAP exchange that asks the server to
- * upgrade, and how each server's answer reads. Pure: the adapter feeds a
- * dialogue the bytes the server sent and does what it answers.
+ * What a check says on a plain connection to have it upgraded to TLS, in SMTP, IMAP and LDAP. Pure:
+ * the adapter feeds a dialogue the bytes the server sent and does what it answers.
  */
 import type { StartTlsProtocol } from "@/shared/schemas/monitor.ts";
 

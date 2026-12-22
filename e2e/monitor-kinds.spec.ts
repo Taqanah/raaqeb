@@ -77,6 +77,8 @@ async function createTcpMonitor(
 interface Kind {
   /** Each input the form shows for the type, and what is typed in it. */
   readonly fields: Readonly<Record<string, string>>;
+  /** What the test is named by, where the type alone names another. */
+  readonly label?: string;
   /** A select and the option picked in it. */
   readonly select?: readonly [string, string];
   /** What the edit form holds after the save, where it differs from what was typed. */
@@ -123,9 +125,10 @@ const kinds: readonly Kind[] = [
   },
   {
     fields: { host: "127.0.0.1", port: "8", tlsExpiryDays: "30" },
-    select: ["startTls", "imap"],
+    label: "tcp over TLS",
+    select: ["tls", "imap"],
     target: "127.0.0.1:8",
-    type: "tls",
+    type: "tcp",
   },
   {
     fields: {
@@ -189,26 +192,28 @@ const kinds: readonly Kind[] = [
 ];
 
 for (const kind of kinds) {
-  test(`a saved ${kind.type} monitor: its page shows the target, its edit form what was typed`, async ({
+  const label = kind.label ?? kind.type;
+  test(`a saved ${label} monitor: its page shows the target, its edit form what was typed`, async ({
     page,
   }) => {
-    const name = unique(kind.type);
+    const name = unique(label);
     await signIn(page);
     await page.goto(`${englishOrigin}/admin/monitors/new`);
     await page.fill("input[name=name]", name);
     await chooseCheckType(page, kind.type);
     await openAdvanced(page);
     const form = page.locator("[data-slot=monitor-form]");
-    // Filled one after another; the form redraws its fields on each input.
-    await Object.entries(kind.fields).reduce(async (before, [field, value]) => {
-      await before;
-      await form.locator(`[name=${field}]`).fill(value);
-    }, Promise.resolve());
+    // Before the fields: a choice of TLS shows the days before the certificate expires.
     if (kind.select) {
       await form
         .locator(`select[name=${kind.select[0]}]`)
         .selectOption(kind.select[1]);
     }
+    // Filled one after another; the form redraws its fields on each input.
+    await Object.entries(kind.fields).reduce(async (before, [field, value]) => {
+      await before;
+      await form.locator(`[name=${field}]`).fill(value);
+    }, Promise.resolve());
     await page.fill("input[name=group]", name);
     await untickChannels(page);
     await page.click("[data-slot=save-monitor]");

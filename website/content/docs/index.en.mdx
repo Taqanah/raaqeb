@@ -11,8 +11,7 @@ Raaqeb is a self-hosted, single-tenant uptime monitor and status page. It checks
 
 - HTTP and HTTPS, with success rules: assertions on the status code, the body, a JSON value, a header and the response time. An HTTPS monitor can warn before its certificate expires, and an HTTP, TCP or DNS monitor before its domain's registration does.
 - WebSocket: whether a server accepts a connection, and what its first message says.
-- TCP: whether a port accepts a connection.
-- TLS certificate: the certificate of a mail, LDAP or other non-HTTP server, over direct TLS or STARTTLS, with a warning before it expires.
+- TCP: whether a port accepts a connection, and over TLS or STARTTLS the certificate of a mail, LDAP or other non-HTTP server, with a warning before it expires.
 - UDP: whether a service answers a datagram, and what its reply holds.
 - gRPC: whether a server or one of its services answers SERVING to the gRPC health check, in plain HTTP/2 or over TLS.
 - DNS: the records a name answers, against the ones you expect.

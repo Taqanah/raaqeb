@@ -55,19 +55,19 @@ describe("which monitor events can happen for a monitor", () => {
     expect(eventApplies("degraded_ended", monitor())).toBe(false);
   });
 
-  test("certificate expiring can happen only for a TLS monitor and for an https monitor with the expiry option on", () => {
+  test("certificate expiring: happens over https or TCP with TLS, with the expiry option on", () => {
     expect(
       eventApplies("certificate_expiring", monitor({ config: https(14) }))
     ).toBe(true);
-    const tls = {
-      host: "mail.example.test",
-      port: 465,
-      tlsExpiryDays: 14,
-      type: "tls",
-    } as const;
-    expect(eventApplies("certificate_expiring", monitor({ config: tls }))).toBe(
-      true
-    );
+    const tcp = { host: "mail.example.test", port: 465, type: "tcp" } as const;
+    const applies = (fields: { tls?: boolean; tlsExpiryDays?: number }) =>
+      eventApplies(
+        "certificate_expiring",
+        monitor({ config: { ...tcp, ...fields } })
+      );
+    expect(applies({ tls: true, tlsExpiryDays: 14 })).toBe(true);
+    expect(applies({ tls: true })).toBe(false);
+    expect(applies({ tls: false, tlsExpiryDays: 14 })).toBe(false);
     expect(eventApplies("certificate_expiring", monitor())).toBe(false);
     const plain = {
       ...https(14),

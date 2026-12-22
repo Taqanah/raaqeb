@@ -35,7 +35,6 @@ function io() {
       used.push("connect");
       return Promise.resolve("192.0.2.1");
     },
-    handshakeTls: () => Promise.reject(new Error("not in this test")),
     fetch: ((input: string | URL | Request) => {
       used.push(`fetch ${String(input)}`);
       return Promise.resolve(new Response("ok", { status: 200 }));

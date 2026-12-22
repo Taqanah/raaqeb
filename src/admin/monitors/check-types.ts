@@ -8,7 +8,7 @@ import type { CheckType } from "@/shared/schemas/monitor.ts";
 
 export const checkTypeGroups = {
   web: ["http", "websocket", "grpc"],
-  network: ["tcp", "udp", "dns", "tls"],
+  network: ["tcp", "udp", "dns"],
   data: ["postgres", "mysql", "redis", "mongodb", "docker"],
   called: ["heartbeat", "webhook"],
 } as const satisfies Record<string, readonly CheckType[]>;
@@ -26,7 +26,6 @@ export const checkTypeLeads: Readonly<Record<CheckType, MessageId>> = {
   postgres: "monitor_type_database_lead",
   redis: "monitor_type_database_lead",
   tcp: "monitor_type_tcp_lead",
-  tls: "monitor_type_tls_lead",
   udp: "monitor_type_udp_lead",
   webhook: "monitor_type_webhook_lead",
   websocket: "monitor_type_websocket_lead",
@@ -43,8 +42,20 @@ const otherNames: Readonly<Record<CheckType, readonly string[]>> = {
   mysql: ["mariadb", "database", "sql", "قاعدة بيانات"],
   postgres: ["postgresql", "database", "sql", "قاعدة بيانات"],
   redis: ["valkey", "cache", "database", "قاعدة بيانات"],
-  tcp: ["port", "host", "server", "ping", "smtp", "ssh", "منفذ", "خادم"],
-  tls: ["ssl", "certificate", "expiry", "شهادة"],
+  tcp: [
+    "port",
+    "host",
+    "server",
+    "ping",
+    "smtp",
+    "ssh",
+    "منفذ",
+    "خادم",
+    "ssl",
+    "certificate",
+    "expiry",
+    "شهادة",
+  ],
   udp: ["port", "ntp", "syslog", "منفذ"],
   webhook: [
     "webhook",

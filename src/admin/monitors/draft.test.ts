@@ -9,6 +9,7 @@ import type {
   MonitorTest,
 } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import { changedGroups } from "./advanced.ts";
 import {
   type AssertionDraft,
   assertionStates,
@@ -29,6 +30,8 @@ import {
   ruleChoiceOf,
   serverErrorsOf,
   tagsOf,
+  tlsChoiceOf,
+  warnsOfExpiry,
   withChannel,
   withDependency,
   withEvent,
@@ -429,55 +432,56 @@ describe("a Docker monitor's fields", () => {
     expect(blank["config.url"]?.id).toBe("monitor_error_required");
   });
 
-  test("a TLS monitor posts its host, port, protocol and days, and what is off or direct is left out", () => {
-    const direct = inputOf(
-      typed({ host: "ldap.example.test", port: "636", type: "tls" })
-    );
-    expect(postedOf(direct).config).toEqual({
-      host: "ldap.example.test",
-      port: 636,
-      tlsExpiryDays: 14,
-      type: "tls",
-    });
-    const upgraded = inputOf(
-      typed({
-        host: "mail.example.test",
-        port: "587",
-        startTls: "smtp",
-        tlsExpiryDays: "30",
-        trustAnyIssuer: true,
-        type: "tls",
-      })
-    );
-    expect(postedOf(upgraded).config).toEqual({
-      host: "mail.example.test",
-      port: 587,
+  const mail = { host: "mail.example.test", port: "587", type: "tcp" } as const;
+
+  test("a TCP monitor's TLS choice: posts how TLS starts and the certificate options, or none of them", () => {
+    const chosen = (choice: string) =>
+      withField(typed({ ...mail, trustAnyIssuer: true }), "tls", choice);
+    const posted = (choice: string) => postedOf(inputOf(chosen(choice))).config;
+    const socket = { ...mail, port: 587 };
+    const asked = { tls: true, tlsExpiryDays: 14, trustAnyIssuer: true };
+    expect(posted("direct")).toEqual({ ...socket, ...asked });
+    expect(posted("smtp")).toEqual({
+      ...socket,
+      ...asked,
       startTls: "smtp",
-      tlsExpiryDays: 30,
-      trustAnyIssuer: true,
-      type: "tls",
     });
+    const off = withField(chosen("smtp"), "tls", "none");
+    expect(postedOf(inputOf(off)).config).toEqual(socket);
   });
 
-  test("a TLS monitor's days before expiry are required and run from 1 to 365", () => {
+  test("TLS chosen: the expiry warning turns on, and another way to start TLS leaves it as set", () => {
+    const on = withField(typed(mail), "tls", "direct");
+    expect(on.tlsExpiry).toBe(true);
+    const off = withField({ ...on, tlsExpiry: false }, "tls", "imap");
+    expect(off).toMatchObject({ startTls: "imap", tlsExpiry: false });
+    expect(postedOf(inputOf(off)).config).not.toHaveProperty("tlsExpiryDays");
+  });
+
+  test("TLS turned off: what follows from it is as a new monitor has it, so Advanced names nothing", () => {
+    const fresh = draftOf(undefined, noCredentials);
+    const on = {
+      ...withField(typed(mail), "tls", "smtp"),
+      tlsExpiryDays: "30",
+      trustAnyIssuer: true,
+    };
+    const off = withField(on, "tls", "none");
+    expect(off.tlsExpiry).toBe(fresh.tlsExpiry);
+    expect(changedGroups(off)).toEqual([]);
+    const unwarned = withField({ ...on, tlsExpiry: false }, "tls", "none");
+    expect(changedGroups(unwarned)).toEqual([]);
+  });
+
+  test("the days before a TCP monitor's certificate expires are required and run from 1 to 365", () => {
     const at = (tlsExpiryDays: string) =>
-      errorsOf(
-        typed({
-          host: "mail.example.test",
-          port: "465",
-          tlsExpiryDays,
-          type: "tls",
-        })
-      )["config.tlsExpiryDays"]?.id;
+      errorsOf(typed({ ...mail, tls: true, tlsExpiry: true, tlsExpiryDays }))[
+        "config.tlsExpiryDays"
+      ]?.id;
     expect(at("")).toBe("monitor_error_required");
     expect(at("366")).toBe("monitor_error_range");
-    const portless = errorsOf(
-      typed({ host: "mail.example.test", type: "tls" })
-    );
-    expect(portless["config.port"]?.id).toBe("monitor_error_required");
   });
 
-  test("a stored TLS monitor's draft holds its protocol, its days and its trust, and a choice the form does not have changes nothing", () => {
+  test("a stored TCP monitor's draft: holds its TLS choice, days and trust, and refuses an unknown choice", () => {
     const draft = draftOf(
       monitorOf({
         ...tcpFields,
@@ -485,23 +489,34 @@ describe("a Docker monitor's fields", () => {
           host: "mail.example.test",
           port: 143,
           startTls: "imap",
+          tls: true,
           tlsExpiryDays: 45,
           trustAnyIssuer: true,
-          type: "tls",
+          type: "tcp",
         },
       }),
       noCredentials
     );
     expect(draft).toMatchObject({
-      host: "mail.example.test",
-      port: "143",
-      startTls: "imap",
+      tlsExpiry: true,
       tlsExpiryDays: "45",
       trustAnyIssuer: true,
     });
-    expect(withField(draft, "startTls", "ldap").startTls).toBe("ldap");
-    expect(withField(draft, "startTls", "none").startTls).toBe("none");
-    expect(withField(draft, "startTls", "pop3").startTls).toBe("imap");
+    expect(tlsChoiceOf(draft)).toBe("imap");
+    expect(tlsChoiceOf(withField(draft, "tls", "direct"))).toBe("direct");
+    expect(tlsChoiceOf(withField(draft, "tls", "none"))).toBe("none");
+    expect(withField(draft, "tls", "pop3")).toEqual(draft);
+  });
+
+  test("the form warns of a certificate's expiry over https and over a TCP monitor's TLS alone", () => {
+    const warns = (fields: Partial<MonitorDraft>) =>
+      warnsOfExpiry(typed({ ...mail, tlsExpiry: true, ...fields }));
+    expect(warns({ tls: true })).toBe(true);
+    expect(warns({ tls: true, tlsExpiry: false })).toBe(false);
+    expect(warns({ tls: false })).toBe(false);
+    expect(warns({ tls: true, type: "grpc" })).toBe(false);
+    expect(warns({ type: "http" })).toBe(true);
+    expect(warns({ type: "http", url: "http://example.test/" })).toBe(false);
   });
 
   test("a UDP monitor posts what it sends as typed, and the expected value when there is one", () => {

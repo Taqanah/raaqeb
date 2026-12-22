@@ -1456,7 +1456,11 @@ msgstr "TCP"
 
 #. js-lingui-explicit-id
 msgid "monitor_type_tls"
-msgstr "شهادة TLS"
+msgstr "TLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_tcp_or_tls"
+msgstr "TCP / TLS"
 
 #. js-lingui-explicit-id
 msgid "monitor_type_udp"
@@ -1923,6 +1927,10 @@ msgid "rule_schedule_never_fires"
 msgstr "لا يحين موعد هذا الجدول أبدًا في المنطقة الزمنية للتثبيت."
 
 #. js-lingui-explicit-id
+msgid "rule_starttls_needs_tls"
+msgstr "يحتاج STARTTLS أن يكون الاتصال عبر TLS."
+
+#. js-lingui-explicit-id
 msgid "rule_key_needs_certificate"
 msgstr "يحتاج مفتاح العميل إلى شهادة العميل."
 
@@ -2076,7 +2084,7 @@ msgstr "تقول خدمة gRPC إنها سليمة."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_tcp_lead"
-msgstr "يقبل منفذ الاتصال."
+msgstr "يقبل منفذ الاتصال، وشهادته صالحة عند الاتصال عبر TLS."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_udp_lead"
@@ -2085,10 +2093,6 @@ msgstr "يجيب منفذ عمّا يُرسل إليه."
 #. js-lingui-explicit-id
 msgid "monitor_type_dns_lead"
 msgstr "للاسم سجل DNS."
-
-#. js-lingui-explicit-id
-msgid "monitor_type_tls_lead"
-msgstr "شهادة الخادم صالحة ولم يقترب انتهاؤها."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_database_lead"
@@ -2211,23 +2215,27 @@ msgid "monitor_field_send"
 msgstr "النص المرسَل"
 
 #. js-lingui-explicit-id
-msgid "monitor_field_send_hint"
-msgstr "أنهِ السطر بـ⁦\\r\\n⁩، واكتب البايت بالنظام الست عشري هكذا: ⁦\\xHH⁩."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_reply_expected_hint"
 msgstr "يجب أن تتضمنها الإجابة، واتركها فارغة لتُقبل أي إجابة."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_starttls"
-msgstr "STARTTLS"
+msgid "monitor_field_send_hint"
+msgstr "أنهِ السطر بـ⁦\\r\\n⁩، واكتب البايت بالنظام الست عشري هكذا: ⁦\\xHH⁩."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_starttls_none"
-msgstr "بلا: TLS من أول بايت"
+msgid "monitor_tls_none"
+msgstr "لا"
 
 #. js-lingui-explicit-id
-msgid "monitor_field_starttls_hint"
+msgid "monitor_tls_direct"
+msgstr "من أول بايت"
+
+#. js-lingui-explicit-id
+msgid "monitor_tls_starttls"
+msgstr "بعد STARTTLS (بروتوكول {protocol})"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_tls_hint"
 msgstr "المنافذ 465 و993 و636 تبدأ بـ TLS مباشرة، و587 و143 و389 ترقّي الاتصال إليه."
 
 #. js-lingui-explicit-id
@@ -2645,10 +2653,6 @@ msgstr "لعناوين https فقط."
 #. js-lingui-explicit-id
 msgid "monitor_field_domain_expiry"
 msgstr "نبّه قبل انتهاء تسجيل النطاق"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_domain_expiry_hint"
-msgstr "يقرأ تسجيل النطاق من سجل النطاقات مرة كل يوم."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_domain_expiry_disabled"

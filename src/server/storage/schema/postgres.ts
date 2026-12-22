@@ -363,7 +363,7 @@ export const captures = pgTable(
   (table) => [primaryKey({ columns: [table.monitorId, table.startedAt] })]
 );
 
-/** What Raaqeb knows about the current certificate of an HTTPS or TLS monitor (CONTEXT.md "Certificate record"): one row per monitor, replaced when the fingerprint changes. */
+/** What Raaqeb knows about the current certificate of an HTTPS monitor or a TCP monitor over TLS (CONTEXT.md "Certificate record"): one row per monitor, replaced when the fingerprint changes. */
 export const certificateRecords = pgTable("certificate_records", {
   monitorId: text("monitor_id")
     .primaryKey()

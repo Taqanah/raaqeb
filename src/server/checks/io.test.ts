@@ -37,7 +37,7 @@ type Options = Parameters<SocketOpener>[0];
 function opener(
   script:
     | { opens: true; peer?: PeerCertificate; afterMs?: number }
-    | { opens: true; handshakeFails: Error; peer?: PeerCertificate }
+    | { opens: true; handshakeFails: Error | null; peer?: PeerCertificate }
     | { closes: true }
     | { fails: Error }
     | { hangs: true }
@@ -159,30 +159,10 @@ describe("opening a TCP connection", () => {
         { host: "example.test", port: 5432, timeoutMs: 1000 },
         connect
       )
-    ).toBe("192.0.2.80");
+    ).toEqual({ address: "192.0.2.80", peer: undefined });
     expect(seen[0]).toMatchObject({ hostname: "example.test", port: 5432 });
     expect(seen[0]?.tls).toBeUndefined();
     expect(ended).toEqual([true]);
-  });
-
-  test("a TLS connection: verified for the host by name, and a port with no TLS is a closed connection", async () => {
-    const { connect, seen } = opener({ closes: true });
-    await expect(
-      openConnection(
-        {
-          host: "mail.example.test",
-          port: 465,
-          expected: new TextEncoder().encode("220"),
-          timeoutMs: 1000,
-          tls: true,
-        },
-        connect
-      )
-    ).rejects.toMatchObject({ code: "ConnectionClosed" });
-    expect(seen[0]?.tls).toEqual({
-      rejectUnauthorized: true,
-      serverName: "mail.example.test",
-    });
   });
 
   test("rejects with the platform's error when the connection fails", async () => {
@@ -245,7 +225,9 @@ describe("the IP version of a TCP connection", () => {
         Bun.connect
       );
     try {
-      expect(await connect("localhost", 4)).toBe("127.0.0.1");
+      expect(await connect("localhost", 4)).toMatchObject({
+        address: "127.0.0.1",
+      });
       await expect(connect("127.0.0.1", 6)).rejects.toMatchObject({
         code: "ENOTFOUND",
       });
@@ -266,7 +248,12 @@ describe("a TCP check that looks for a reply", () => {
       answer?: (sent: string) => string;
     },
     config: { expected?: string; send?: string; tls?: boolean },
-    options: { ca?: string; timeoutMs?: number; closes?: boolean } = {}
+    options: {
+      ca?: string;
+      closes?: boolean;
+      serverName?: string;
+      timeoutMs?: number;
+    } = {}
   ) {
     const greet = async (socket: Bun.Socket<undefined>) => {
       for (const part of server.greeting ?? []) {
@@ -296,13 +283,16 @@ describe("a TCP check that looks for a reply", () => {
     });
     const io = {
       ...liveIo(),
-      connect: (target: ConnectTarget) =>
-        openConnection(target, ((given: Options) =>
+      connect: async (target: ConnectTarget) => {
+        const { ca, serverName } = options;
+        const trusting = ((given: Options) =>
           Bun.connect(
-            given.tls && options.ca
-              ? { ...given, tls: { rejectUnauthorized: true, ca: options.ca } }
+            given.tls && ca
+              ? { ...given, tls: { rejectUnauthorized: false, ca, serverName } }
               : given
-          )) as SocketOpener),
+          )) as SocketOpener;
+        return (await openConnection(target, trusting)).address;
+      },
     };
     try {
       return await runCheck(
@@ -431,6 +421,36 @@ describe("a TCP check that looks for a reply", () => {
     });
   });
 
+  test("over TLS, a certificate refused by its issuer or its host name: nothing is sent", async () => {
+    const ca = await Bun.file(`${fixtures}/tls-cert.pem`).text();
+    const sentTo = async (options: { ca?: string; serverName?: string }) => {
+      let received = "";
+      const outcome = await check(
+        {
+          answer: (sent) => {
+            received += sent;
+            return "+PONG";
+          },
+        },
+        { expected: "+PONG", send: "PING", tls: true },
+        options
+      );
+      return [received, outcome?.detail?.params];
+    };
+    expect(await sentTo({ ca, serverName: "localhost" })).toEqual([
+      "PING",
+      undefined,
+    ]);
+    expect(await sentTo({ ca, serverName: "mail.example.test" })).toEqual([
+      "",
+      { code: "ERR_TLS_CERT_ALTNAME_INVALID", reason: "certificate_invalid" },
+    ]);
+    expect(await sentTo({})).toEqual([
+      "",
+      { code: "DEPTH_ZERO_SELF_SIGNED_CERT", reason: "certificate_invalid" },
+    ]);
+  });
+
   test("over TLS the reply is read after the handshake, from a certificate the check trusts", async () => {
     const ca = await Bun.file(`${fixtures}/tls-cert.pem`).text();
     const trusted = await check(
@@ -465,7 +485,6 @@ describe("reading a peer certificate", () => {
       {
         host: "example.test",
         port: 443,
-        serverName: "example.test",
         timeoutMs: 1000,
       },
       connect
@@ -486,7 +505,6 @@ describe("reading a peer certificate", () => {
         host: "localhost",
         ipVersion: 4,
         port: 443,
-        serverName: "localhost",
         timeoutMs: 1000,
       },
       connect
@@ -500,7 +518,7 @@ describe("reading a peer certificate", () => {
   test("an IP literal target sends no server name", async () => {
     const { connect, seen } = opener({ opens: true, peer });
     await readPeerCertificate(
-      { host: "192.0.2.1", port: 443, serverName: undefined, timeoutMs: 1000 },
+      { host: "192.0.2.1", port: 443, timeoutMs: 1000 },
       connect
     );
     expect(seen[0]?.tls).toEqual({ rejectUnauthorized: false });
@@ -516,13 +534,33 @@ describe("reading a peer certificate", () => {
         {
           host: "example.test",
           port: 80,
-          serverName: "example.test",
           timeoutMs: 1000,
         },
         connect
       )
     ).rejects.toMatchObject({ message: "WRONG_VERSION_NUMBER" });
     expect(ended).toEqual([true]);
+  });
+
+  test("a handshake that fails with no error given: judged as a closed connection, not as a good one", async () => {
+    const { connect } = opener({ handshakeFails: null, opens: true, peer });
+    const judged: unknown[] = [];
+    await openConnection(
+      {
+        host: "example.test",
+        port: 443,
+        timeoutMs: 1000,
+        tls: {
+          refuses: ({ verifyError }) => {
+            judged.push(verifyError);
+          },
+        },
+      },
+      connect
+    );
+    expect(judged).toEqual([
+      expect.objectContaining({ code: "ConnectionClosed" }),
+    ]);
   });
 
   test("a handshake the platform did not authorize still answers the leaf when one arrived", async () => {
@@ -532,7 +570,7 @@ describe("reading a peer certificate", () => {
       peer,
     });
     const read = await readPeerCertificate(
-      { host: "192.0.2.1", port: 443, serverName: undefined, timeoutMs: 1000 },
+      { host: "192.0.2.1", port: 443, timeoutMs: 1000 },
       connect
     );
     expect(read).toEqual(peer);
@@ -545,7 +583,6 @@ describe("reading a peer certificate", () => {
         {
           host: "example.test",
           port: 443,
-          serverName: "example.test",
           timeoutMs: 20,
         },
         connect
@@ -562,7 +599,6 @@ describe("reading a peer certificate", () => {
         {
           host: "example.test",
           port: 80,
-          serverName: "example.test",
           timeoutMs: 5000,
         },
         connect
@@ -578,7 +614,6 @@ describe("reading a peer certificate", () => {
         {
           host: "nowhere.example.test",
           port: 443,
-          serverName: "nowhere.example.test",
           timeoutMs: 1000,
         },
         connect
@@ -590,7 +625,6 @@ describe("reading a peer certificate", () => {
         {
           host: "example.test",
           port: 443,
-          serverName: "example.test",
           timeoutMs: 20,
         },
         hanging
@@ -928,7 +962,6 @@ describe("the live bundle", () => {
       const peer = await liveIo().readTls({
         host: "127.0.0.1",
         port: server.port,
-        serverName: undefined,
         timeoutMs: 2000,
       });
       expect(peer.fingerprint256).toBe(fixtureFingerprint);

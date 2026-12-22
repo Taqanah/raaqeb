@@ -27,7 +27,6 @@ export function targetOf(config: MonitorConfig): string | undefined {
     case "websocket":
       return config.url;
     case "tcp":
-    case "tls":
     case "udp":
     case "grpc":
       return addressOf(config.host, config.port);
@@ -52,7 +51,6 @@ export function targetHost(config: MonitorConfig): string | undefined {
     case "websocket":
       return new URL(config.url).hostname;
     case "tcp":
-    case "tls":
     case "udp":
     case "grpc":
       return config.host;

@@ -1456,7 +1456,11 @@ msgstr "TCP"
 
 #. js-lingui-explicit-id
 msgid "monitor_type_tls"
-msgstr "TLS certificate"
+msgstr "TLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_tcp_or_tls"
+msgstr "TCP / TLS"
 
 #. js-lingui-explicit-id
 msgid "monitor_type_udp"
@@ -1923,6 +1927,10 @@ msgid "rule_schedule_never_fires"
 msgstr "This schedule never comes due in the install's time zone."
 
 #. js-lingui-explicit-id
+msgid "rule_starttls_needs_tls"
+msgstr "STARTTLS needs the connection to be over TLS."
+
+#. js-lingui-explicit-id
 msgid "rule_key_needs_certificate"
 msgstr "A client key needs its client certificate."
 
@@ -2076,7 +2084,7 @@ msgstr "A gRPC service says it is healthy."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_tcp_lead"
-msgstr "A port accepts a connection."
+msgstr "A port accepts a connection and, over TLS, its certificate is valid."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_udp_lead"
@@ -2085,10 +2093,6 @@ msgstr "A port answers what is sent to it."
 #. js-lingui-explicit-id
 msgid "monitor_type_dns_lead"
 msgstr "A name has its DNS record."
-
-#. js-lingui-explicit-id
-msgid "monitor_type_tls_lead"
-msgstr "A server's certificate is valid and not about to expire."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_database_lead"
@@ -2211,23 +2215,27 @@ msgid "monitor_field_send"
 msgstr "Text to send"
 
 #. js-lingui-explicit-id
-msgid "monitor_field_send_hint"
-msgstr "End a line with \\r\\n and write a byte in hex as \\xHH."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_reply_expected_hint"
 msgstr "The reply must contain it; leave it empty to accept any reply."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_starttls"
-msgstr "STARTTLS"
+msgid "monitor_field_send_hint"
+msgstr "End a line with \\r\\n and write a byte in hex as \\xHH."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_starttls_none"
-msgstr "None: TLS from the first byte"
+msgid "monitor_tls_none"
+msgstr "No"
 
 #. js-lingui-explicit-id
-msgid "monitor_field_starttls_hint"
+msgid "monitor_tls_direct"
+msgstr "From the first byte"
+
+#. js-lingui-explicit-id
+msgid "monitor_tls_starttls"
+msgstr "After STARTTLS ({protocol})"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_tls_hint"
 msgstr "Ports 465, 993 and 636 speak TLS at once; 587, 143 and 389 upgrade."
 
 #. js-lingui-explicit-id
@@ -2645,10 +2653,6 @@ msgstr "For https addresses only."
 #. js-lingui-explicit-id
 msgid "monitor_field_domain_expiry"
 msgstr "Warn before the domain's registration expires"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_domain_expiry_hint"
-msgstr "Reads the domain's registration from its registry once a day."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_domain_expiry_disabled"

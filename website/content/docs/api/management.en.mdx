@@ -214,6 +214,7 @@ An answer names the first 100 parts at most. When it leaves some out, `issuesOmi
 | `state_in_both_lists` | A value cannot mean both open and closed. |
 | `pem_certificate` | Not a PEM certificate; the text must start with -----BEGIN CERTIFICATE-----. |
 | `pem_key` | Not a PEM private key; the text must start with -----BEGIN PRIVATE KEY----- or the like. |
+| `starttls_needs_tls` | STARTTLS needs the connection to be over TLS. |
 | `certificate_needs_https` | A client certificate needs an https address. |
 | `key_needs_certificate` | A client key needs its client certificate. |
 | `tls_through_https_proxy` | A custom CA or client certificate does not work through an https proxy; use an http proxy or none. |
