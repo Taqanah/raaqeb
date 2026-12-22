@@ -2792,6 +2792,8 @@ describe("an outage's evidence", () => {
           headers: [{ name: "X-Api-Key", value: secrets.header }],
         },
       });
+      // Its first check waits its turn behind the monitors other tests made in the same second.
+      await readAs("checkMonitor", { params: { monitorId } }, "owner");
       const read = () =>
         readAs("readOutage", {
           params: { monitorId },
