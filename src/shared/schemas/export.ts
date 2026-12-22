@@ -124,6 +124,9 @@ const contentOrNone = jsonTextCodec(
 /** A monitor's numbers take the bounds its form takes, so an import cannot store one the form would refuse. */
 const monitorFields = monitorFieldsSchema.shape;
 
+/** The events a monitor notifies of, or a channel takes. */
+const monitorEvents = jsonTextCodec(z.array(z.enum(monitorEventKinds)));
+
 /** A channel's values, or its secret ones: field name to value. */
 const channelValuesSchema = z.record(z.string(), z.string());
 
@@ -150,6 +153,8 @@ export const configurationSchema = z.object({
       credentials: jsonTextCodec(channelValuesSchema).nullable(),
       locale: localeSchema.nullable(),
       appliesToNew: flagCodec,
+      // A file written before a channel could choose has none, and the channel takes every event.
+      events: monitorEvents.default(JSON.stringify(monitorEventKinds)),
       createdAt: timeCodec,
       updatedAt: timeCodec,
     })
@@ -183,7 +188,7 @@ export const configurationSchema = z.object({
       heartbeatToken: plain.nullable(),
       // A file written before timed runs holds no start.
       heartbeatStartedAt: timeCodec.nullable().default(null),
-      events: jsonTextCodec(z.array(z.enum(monitorEventKinds))),
+      events: monitorEvents,
       reminderMs: monitorFields.reminderMs.unwrap().nullable(),
       fromMain: flagCodec,
       confirmations: monitorFields.confirmations.unwrap(),
@@ -392,7 +397,7 @@ export const headerSchema = z.object({
 });
 export type Header = z.output<typeof headerSchema>;
 
-/** The versions an import reads: this one; version 2, which only lacks what a monitor may hold since; and version 1, written before maintenance series, an HTTP monitor's own proxy, domain expiry (whose option is on when absent) and probes. */
+/** Version 2 only lacks optional fields added since; version 1 needs converting. */
 export const readableExportVersions: readonly number[] = [1, 2, exportVersion];
 
 /**

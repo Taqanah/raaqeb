@@ -62,6 +62,7 @@ import {
   mainLocation,
   probesOnly,
 } from "@/shared/schemas/monitor.ts";
+import type { NotificationType } from "@/shared/schemas/notification.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import {
   type LocationState,
@@ -735,6 +736,12 @@ export function createScheduler(
   const warningHeld = (monitorId: string): boolean =>
     maintenance.covers(monitorId) || parentDown(monitorId);
 
+  /** Whether any of a monitor's channels takes the warning. */
+  const anyTakes =
+    (type: NotificationType) =>
+    async (channelIds: readonly string[]): Promise<boolean> =>
+      (await storage.notifications.takenBy(channelIds, type)).size > 0;
+
   /** Reads the due certificates over the monitors the tick already read, one connection at a time, beside the checks and never in their way; raises each certificate warning that falls due. */
   const certificates = createCertificatePass(storage, io, {
     covers: warningHeld,
@@ -747,6 +754,7 @@ export function createScheduler(
       }
     },
     periodMs: options.certificatePeriodMs,
+    takes: anyTakes("monitor.certificate_expiring"),
   });
 
   /** Reads the due domain registrations over the monitors the tick already read, one at a time, beside the checks and never in their way; raises each domain expiring warning that falls due. */
@@ -763,6 +771,7 @@ export function createScheduler(
           throw new Error("its notification was not queued");
         }
       },
+      takes: anyTakes("monitor.domain_expiring"),
     }
   );
 

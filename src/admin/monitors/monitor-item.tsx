@@ -60,6 +60,8 @@ export interface MonitorItemProps {
   readonly selected: boolean;
   /** The latest check's result, or nothing before the first check. */
   readonly state: CheckResult | undefined;
+  /** No one is told when it goes down. */
+  readonly tellsNoOne: boolean;
   /** No location has a recent result for it. */
   readonly unknown?: boolean;
 }
@@ -126,7 +128,7 @@ export function MonitorTableRow(props: MonitorItemProps): ReactNode {
       </TableCell>
       {/* A long name and a long target end in an ellipsis, the name allowed a little more, both capped by the space beside the sidebar (nameCaps), so the bar and the tags keep their room. From sm the name's column takes only the row's spare width, so the state and its bar sit together before the tags and a target as long as its cap ends in an ellipsis rather than push the table past its frame. */}
       <TableCell className={`w-full sm:max-w-0 ${nameCaps}`}>
-        <Name monitor={monitor} />
+        <Name monitor={monitor} tellsNoOne={props.tellsNoOne} />
       </TableCell>
       {/* The state now in its own column, so every bar lines up whatever the badge says; room after it, so the state, its bar and the tags read apart. */}
       <TableCell className={`@4xl:pe-8 @min-[60rem]:pe-14 ${phoneState}`}>
@@ -163,7 +165,10 @@ export function MonitorTableRow(props: MonitorItemProps): ReactNode {
   );
 }
 
-function Name({ monitor }: { readonly monitor: Monitor }): ReactNode {
+function Name({
+  monitor,
+  tellsNoOne,
+}: Pick<MonitorItemProps, "monitor" | "tellsNoOne">): ReactNode {
   const { t } = useMessages();
   return (
     // The name leads on its own line and the target follows under it, so a long URL never cuts the name.
@@ -180,7 +185,7 @@ function Name({ monitor }: { readonly monitor: Monitor }): ReactNode {
         >
           {monitor.name}
         </Link>
-        {monitor.channels.length === 0 ? (
+        {tellsNoOne ? (
           <span
             className="shrink-0 text-status-degraded-text"
             data-slot="monitor-tells-no-one"

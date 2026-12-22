@@ -493,6 +493,12 @@ export const channels = sqliteTable("channels", {
   credentials: text(),
   locale: text(),
   appliesToNew: flag("applies_to_new").notNull(),
+  /** The monitor events it takes, as a JSON array of their names. */
+  events: text()
+    .notNull()
+    .default(
+      '["down","recovered","degraded_started","degraded_ended","certificate_expiring","domain_expiring"]'
+    ),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });

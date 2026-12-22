@@ -47,6 +47,7 @@ import type {
   Assertion,
   HeartbeatConfig,
   HttpConfig,
+  MonitorEventKind,
   MonitorInput,
 } from "@/shared/schemas/monitor.ts";
 import { mainLocation, monitorEventKinds } from "@/shared/schemas/monitor.ts";
@@ -5331,6 +5332,84 @@ describe("a certificate warning with no channel selected", () => {
       (await queuedFor(h, channel)).map((each) => each.payload.type)
     ).toEqual(["monitor.certificate_expiring"]);
     expect((await h.storage.certificates.find(id))?.warned).toBe("threshold");
+  });
+});
+
+describe("an expiry warning no selected channel takes", () => {
+  test("a phone that takes outages alone: neither warning goes until it takes them, then both do", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const taking = (events: MonitorEventKind[]) =>
+      h.storage.channels.update(channel, {
+        appliesToNew: false,
+        config: {},
+        events,
+        locale: undefined,
+        name: "phone",
+        type: "webhook",
+      });
+    await taking(["down", "recovered"]);
+    const { id } = await h.storage.monitors.create(
+      input(
+        "Secure",
+        { ...http(1), tlsExpiryDays: 14, url: "https://status.raaqeb.dev/" },
+        { channels: [channel] }
+      )
+    );
+    const now = h.io.now();
+    const day = 86_400_000;
+    await h.storage.certificates.replace({
+      fingerprint: "61:53",
+      issuer: "CN=Issuer",
+      lastSeenAt: now,
+      monitorId: id,
+      names: ["status.raaqeb.dev"],
+      subject: "CN=status.raaqeb.dev",
+      validFrom: now - 80 * day,
+      validTo: now + 10 * day + 60_000,
+    });
+    await h.storage.registrations.replace({
+      domain: "raaqeb.dev",
+      expiresAt: now + 10 * day,
+      monitorId: id,
+      readAt: now,
+    });
+    const answers = (() =>
+      Promise.resolve(new Response("hello"))) as unknown as typeof fetch;
+    const s = createScheduler(
+      h.storage,
+      { ...h.io, fetch: answers },
+      { certificatePeriodMs: 60_000, installKey: key }
+    );
+    const pass = async () => {
+      await s.tick();
+      await s.idle();
+      h.advance(60_000);
+    };
+    const written: string[] = [];
+    const quiet = spyOn(process.stderr, "write").mockImplementation((text) => {
+      written.push(String(text));
+      return true;
+    });
+    const warned = async () => [
+      (await h.storage.certificates.find(id))?.warned,
+      (await h.storage.registrations.find(id))?.warned,
+    ];
+    try {
+      await pass();
+      await pass();
+      expect(await warned()).toEqual([undefined, false]);
+      expect(written.filter((line) => line.includes("warning"))).toEqual([]);
+      await taking(["certificate_expiring", "domain_expiring"]);
+      await pass();
+    } finally {
+      quiet.mockRestore();
+      await s.stop();
+    }
+    expect(await warned()).toEqual(["threshold", true]);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload.type).toSorted()
+    ).toEqual(["monitor.certificate_expiring", "monitor.domain_expiring"]);
   });
 });
 

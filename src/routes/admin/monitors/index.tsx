@@ -180,6 +180,7 @@ function MonitorsPage() {
         onSearch={setSearch}
         search={search}
         states={data.states}
+        tellsNoOne={data.tellsNoOne}
         unknown={data.unknown}
       />
     );

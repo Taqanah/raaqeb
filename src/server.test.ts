@@ -21,7 +21,6 @@ import { publicAddress } from "./server/settings/address.ts";
 import { saveGeneralSettings } from "./server/settings/general.ts";
 import { trustedProxies } from "./server/settings/proxies.ts";
 import { requestLogEnabled } from "./server/settings/request-log.ts";
-import { channelsRepository } from "./server/storage/channels.ts";
 import { closeConnection, executor } from "./server/storage/connection.ts";
 import { connectTo, runSql } from "./server/storage/fixture.ts";
 import { runMigrator } from "./server/storage/migrate.ts";
@@ -952,21 +951,25 @@ describe("the raaqeb command", () => {
     const earlier = await clientBuild({});
     await carryMigrations(earlier, count);
     // The migrator alone: an earlier version's database rightly lacks later tables, which `openStorage` checks for.
-    const connection = await connectTo({
+    const file = {
       backend: "sqlite",
       file: `${dataDir}/raaqeb.sqlite`,
-    });
+    } as const;
+    const connection = await connectTo(file);
     await runMigrator(connection, `${earlier}/migrations`);
     const run = executor(connection);
-    const channels = channelsRepository(run, Date.now);
-    const email = (name: string) =>
-      channels.create({
-        appliesToNew: false,
-        config: { from: "raaqeb@example.test", host: "smtp.example.test" },
-        locale: undefined,
-        name,
-        type: "email",
-      });
+    // Written as the earlier version wrote it: today's repository names columns its table lacks.
+    const email = async (name: string) => {
+      const id = Bun.randomUUIDv7();
+      const config = { from: "raaqeb@example.test", host: "smtp.example.test" };
+      const now = Date.now();
+      await runSql(
+        file,
+        "INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES (?, ?, 'email', ?, 0, ?, ?)",
+        [id, name, JSON.stringify(config), now, now]
+      );
+      return { id };
+    };
     const oldest = await email("Oldest");
     const newer = await email("Newer");
     if (chosen !== undefined) {
@@ -976,8 +979,7 @@ describe("the raaqeb command", () => {
       );
     }
     if (deleted === "both") {
-      await channels.remove(oldest.id);
-      await channels.remove(newer.id);
+      await runSql(file, "DELETE FROM channels", []);
     }
     await closeConnection(connection);
     return { dataDir, newer: newer.id, oldest: oldest.id };

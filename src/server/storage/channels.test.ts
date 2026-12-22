@@ -102,18 +102,21 @@ describe("the channels repository", () => {
       ...ops,
       appliesToNew: false,
       config: { room: "ops" },
+      events: ["down"],
       locale: "en",
       name: "Night shift",
     });
     expect(first).toEqual({
       ...ops,
       createdAt: 1_700_000_000_000,
+      events: [...monitorEventKinds],
       id: first.id,
       updatedAt: 1_700_000_000_000,
     });
     expect(await channels.find(second.id)).toEqual(second);
     expect(second.locale).toBe("en");
     expect(second.config).toEqual({ room: "ops" });
+    expect(second.events).toEqual(["down"]);
     expect((await channels.list()).map((channel) => channel.name)).toEqual([
       "فريق التشغيل",
       "Night shift",
@@ -142,13 +145,20 @@ describe("the channels repository", () => {
     clock += 5000;
     const updated = await channels.update(
       created.id,
-      { ...ops, appliesToNew: false, locale: "ar", name: "Ops" },
+      {
+        ...ops,
+        appliesToNew: false,
+        events: ["down", "recovered"],
+        locale: "ar",
+        name: "Ops",
+      },
       "1.new"
     );
     expect(updated).toEqual({
       ...ops,
       appliesToNew: false,
       createdAt: created.createdAt,
+      events: ["down", "recovered"],
       id: created.id,
       locale: "ar",
       name: "Ops",

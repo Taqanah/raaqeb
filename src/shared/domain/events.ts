@@ -8,10 +8,12 @@
  * form greys what cannot happen, and the scheduler sends nothing for it.
  * No I/O.
  */
-import type {
-  MonitorEventKind,
-  MonitorFields,
+import {
+  type MonitorEventKind,
+  type MonitorFields,
+  monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
+import type { NotificationType } from "@/shared/schemas/notification.ts";
 import { registrationHost } from "./registrations.ts";
 
 /** Whether the event can happen for the monitor as configured. */
@@ -45,4 +47,11 @@ export function notifies(
   kind: MonitorEventKind
 ): boolean {
   return monitor.events.includes(kind) && eventApplies(kind, monitor);
+}
+
+/** The monitor event a channel chooses the notification by: a reminder repeats down. None for a probe's notice or a test, which every channel takes. */
+export function eventOf(type: NotificationType): MonitorEventKind | undefined {
+  return type === "monitor.reminder"
+    ? "down"
+    : monitorEventKinds.find((kind) => type === `monitor.${kind}`);
 }

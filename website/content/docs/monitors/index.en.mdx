@@ -35,7 +35,7 @@ These fields are common to every check type:
 | **Tags** | Free labels for filtering, separated by commas. | Up to 20 tags of up to 40 characters each. |
 | **Retention** | **The install default** or **Its own** number of days of check history. | The install default, 90 days unless changed. Its own: 1 to 3650 days. |
 | **Notification channels** | The channels this monitor's notifications go to. | A new monitor starts with the channels set to **Apply to new monitors by default**. |
-| **Events that notify** | The monitor events that send a notification. | All five on. |
+| **Events that notify** | The monitor events that send a notification. A channel can [take fewer](/en/docs/notifications#events-a-channel-takes). | All five on. |
 | **Remind while down** | Repeats the down notification while the monitor stays down. | Off. **Repeat every** 5 minutes to 24 hours, 1 hour when switched on. Needs the down event on. |
 | **Failing checks before the down notice** | How many checks in a row must be down before the down notification goes. The state, the outage and uptime still follow every check. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
 | **Good checks before the recovered notice** | How many checks in a row must succeed before the recovered notification goes, once a down one went. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |

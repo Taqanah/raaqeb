@@ -35,6 +35,7 @@ function detail(captureMode: CaptureMode): MonitorDetail {
     registration: undefined,
     chart: undefined,
     covered: false,
+    tellsNoOne: false,
     days: [],
     heartbeat: undefined,
     monitor: {

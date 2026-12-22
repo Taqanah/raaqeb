@@ -12,6 +12,7 @@ import {
   openStorage,
   type Storage,
 } from "@/server/storage/storage.ts";
+import type { MonitorEventKind } from "@/shared/schemas/monitor.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import type { SubscriberPayload } from "@/shared/schemas/subscription.ts";
@@ -63,14 +64,15 @@ afterEach(async () => {
   }
 });
 
+const monitor = {
+  checkType: "http" as const,
+  id: "m1",
+  name: "الموقع",
+  target: "https://example.test/",
+};
 const down: NotificationPayload = {
   data: {
-    monitor: {
-      checkType: "http",
-      id: "m1",
-      name: "الموقع",
-      target: "https://example.test/",
-    },
+    monitor,
     reason: "timeout",
   },
   timestamp: "2025-09-25T10:00:00.000Z",
@@ -519,6 +521,113 @@ describe("the queue's drain", () => {
     const kept = await store.notifications.recent(channel, 100);
     expect(kept).toHaveLength(sendsKept);
     expect(kept.at(-1)?.queuedAt).toBe(t0 + 2);
+  });
+});
+
+describe("a channel that takes only some monitor events", () => {
+  const { timestamp } = down;
+  const probe = { id: "p1", name: "Frankfurt" };
+  const events: readonly NotificationPayload[] = [
+    {
+      data: { monitor, reason: "slow" },
+      timestamp,
+      type: "monitor.degraded_started",
+    },
+    { data: { monitor }, timestamp, type: "monitor.degraded_ended" },
+    down,
+    {
+      data: { downForMs: 3_600_000, monitor, reason: "timeout" },
+      timestamp,
+      type: "monitor.reminder",
+    },
+    {
+      data: { downtimeMs: 60_000, monitor },
+      timestamp,
+      type: "monitor.recovered",
+    },
+    {
+      data: { certificate: { daysLeft: 14, notAfter: timestamp }, monitor },
+      timestamp,
+      type: "monitor.certificate_expiring",
+    },
+    {
+      data: {
+        domain: { daysLeft: 30, expiresAt: timestamp, name: "example.test" },
+        monitor,
+      },
+      timestamp,
+      type: "monitor.domain_expiring",
+    },
+    {
+      data: { lastHeardAt: timestamp, probe },
+      timestamp,
+      type: "probe.silent",
+    },
+  ];
+
+  /** What each of the channels was queued, oldest first, once every event was sent to all of them. */
+  async function queuedFor(
+    store: Storage,
+    ids: readonly string[]
+  ): Promise<string[][]> {
+    const queue = createNotificationQueue(store, network().io, {
+      installKey: key,
+      isStopped: () => false,
+    });
+    for (const [at, event] of events.entries()) {
+      // biome-ignore lint/performance/noAwaitInLoops: the events come in order
+      await queue.enqueue(ids, event, t0 + at);
+    }
+    return Promise.all(
+      ids.map(async (id) =>
+        (await store.notifications.recent(id, 20))
+          .map((each) => each.payload.type)
+          .toReversed()
+      )
+    );
+  }
+
+  const taking = async (store: Storage, taken?: readonly MonitorEventKind[]) =>
+    (
+      await store.channels.create({
+        appliesToNew: false,
+        config: {},
+        ...(taken && { events: taken }),
+        locale: undefined,
+        name: "x",
+        type: "webhook",
+      })
+    ).id;
+
+  test("the phone takes down and recovered: its reminder comes too, and the rest goes to chat alone", async () => {
+    const store = await storage();
+    const chat = await taking(store);
+    const phone = await taking(store, ["down", "recovered"]);
+    expect(await queuedFor(store, [chat, phone])).toEqual([
+      events.map((each) => each.type),
+      ["monitor.down", "monitor.reminder", "monitor.recovered", "probe.silent"],
+    ]);
+  });
+
+  test("a channel with down off: no reminder of what it was not told", async () => {
+    const store = await storage();
+    const quiet = await taking(store, ["certificate_expiring"]);
+    expect(await queuedFor(store, [quiet])).toEqual([
+      ["monitor.certificate_expiring", "probe.silent"],
+    ]);
+  });
+
+  test("a stored choice this version cannot read: the channel takes every event", async () => {
+    const store = await storage();
+    const channel = await taking(store, []);
+    if (!open) {
+      throw new Error("no storage is open");
+    }
+    await runSql(open.location, "UPDATE channels SET events = ? WHERE id = ?", [
+      "not json",
+      channel,
+    ]);
+    expect((await queuedFor(store, [channel]))[0]).toHaveLength(events.length);
   });
 });
 

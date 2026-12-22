@@ -720,11 +720,7 @@ msgstr "Starts off, since this channel can wake someone."
 
 #. js-lingui-explicit-id
 msgid "channel_field_applies_to_monitors"
-msgstr "{count, plural, one {Apply to the 1 monitor that has no channel} other {Apply to the # monitors that have no channel}}"
-
-#. js-lingui-explicit-id
-msgid "channel_field_applies_to_monitors_wakes"
-msgstr "Without a channel, no one is told of an outage."
+msgstr "{count, plural, one {Apply to the 1 monitor that tells no one when it goes down} other {Apply to the # monitors that tell no one when they go down}}"
 
 #. js-lingui-explicit-id
 msgid "channel_field_kept"
@@ -853,6 +849,14 @@ msgstr "Notification channels"
 #. js-lingui-explicit-id
 msgid "monitor_channels_hint"
 msgstr "This monitor's notifications go to the selected channels."
+
+#. js-lingui-explicit-id
+msgid "monitor_channel_not_taken"
+msgstr "Not sent here: {events}"
+
+#. js-lingui-explicit-id
+msgid "channel_events_hint"
+msgstr "Notices about a probe always go."
 
 #. js-lingui-explicit-id
 msgid "monitor_section_notifications"

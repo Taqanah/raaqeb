@@ -20,10 +20,19 @@ import {
   fieldsFor,
   keepsSecrets,
 } from "@/shared/schemas/channel.ts";
+import {
+  type MonitorEventKind,
+  monitorEventKinds,
+} from "@/shared/schemas/monitor.ts";
 import { wakesSomeone } from "./types.ts";
+
+/** What a new channel that wakes someone takes: an outage and its end. */
+const wakingEvents: readonly MonitorEventKind[] = ["down", "recovered"];
 
 export interface ChannelDraft {
   readonly appliesToNew: boolean;
+  /** The monitor events it takes, in the canonical order. */
+  readonly events: readonly MonitorEventKind[];
   /** Empty follows the install language. */
   readonly locale: Locale | "";
   readonly name: string;
@@ -68,9 +77,10 @@ export function channelDraftOf(
       ? ""
       : (channel?.config[field.name] ?? field.initial ?? "");
   }
+  const wakes = type !== undefined && wakesSomeone(type);
   return {
-    appliesToNew:
-      channel?.appliesToNew ?? !(type !== undefined && wakesSomeone(type)),
+    appliesToNew: channel?.appliesToNew ?? !wakes,
+    events: channel?.events ?? (wakes ? wakingEvents : monitorEventKinds),
     locale: channel?.locale ?? "",
     name: channel?.name ?? "",
     renewGenerated: false,
@@ -142,6 +152,7 @@ export function channelInputOf(
   }
   const input = {
     appliesToNew: draft.appliesToNew,
+    events: [...draft.events],
     name,
     type: draft.type,
     values,

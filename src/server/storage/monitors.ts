@@ -26,6 +26,7 @@ import {
   tagsMax,
 } from "@/shared/schemas/monitor.ts";
 import type { Executor } from "./connection.ts";
+import { tellsNoOne } from "./told.ts";
 
 export interface MonitorsRepository {
   /** Selects the channel for those of these monitors that lack it; answers how many gained it, or nothing when no channel has that id. Unknown monitor ids are skipped. */
@@ -37,8 +38,6 @@ export interface MonitorsRepository {
   addTag: (ids: readonly string[], name: string) => Promise<number | undefined>;
   /** Every monitor's id, name and target, in creation order: one query with no join, for the command palette. */
   choices: () => Promise<MonitorChoice[]>;
-  /** How many monitors select no channel. */
-  countWithoutChannel: () => Promise<number>;
   /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat or webhook monitor, a new token; answers it with its id. */
   create: (input: MonitorFields, credentials?: string) => Promise<Monitor>;
   /** The monitor's sealed credentials, or nothing when it has none or does not exist. */
@@ -84,6 +83,8 @@ export interface MonitorsRepository {
     name: string | undefined,
     existing?: boolean
   ) => Promise<number | undefined>;
+  /** The ids of the monitors that tell no one when they go down: none of their channels takes Down. */
+  tellingNoOne: () => Promise<string[]>;
   /**
    * Replaces every field but the paused state; credentials left out are cleared. A changed gap limit
    * is kept, read in `timeZone`.
@@ -504,12 +505,12 @@ export function monitorsRepository(
         );
         return count;
       }),
-    countWithoutChannel: async () => {
-      const [row] = await executor.rows<{ count: number }>(
-        sql`SELECT COUNT(*) AS count FROM ${monitors} WHERE NOT EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id})`
-      );
-      return Number(row?.count ?? 0);
-    },
+    tellingNoOne: async () =>
+      (
+        await executor.rows<{ id: string }>(
+          sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${await tellsNoOne(executor)}`
+        )
+      ).map(({ id }) => id),
     choices: async () => {
       const rows = await executor.rows<{
         id: string;

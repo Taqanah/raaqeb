@@ -85,7 +85,7 @@ An expiry date more than 90 days gone is read as unknown too: a registry deletes
 
 The domain expiring event goes once for each expiry date, when the registration is within 30 days of its end or has ended. A renewed registration has a new expiry date and starts over.
 
-A warning is sent only when the monitor is not paused, the **Domain expiring** event is on, and at least one notification channel is selected. One that could not go for those reasons is not counted as sent, so turning the event on or selecting a channel later still sends it. While a maintenance window covers the monitor, the warning waits for the window's end.
+A warning is sent only when the monitor is not paused, the **Domain expiring** event is on, and at least one selected notification channel takes the event. One that could not go for those reasons is not counted as sent, so turning the event on or selecting a channel later still sends it. While a maintenance window covers the monitor, the warning waits for the window's end.
 
 ## Privacy
 

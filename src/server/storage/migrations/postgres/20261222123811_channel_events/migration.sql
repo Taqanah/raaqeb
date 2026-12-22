@@ -1,0 +1,1 @@
+ALTER TABLE "channels" ADD COLUMN "events" text DEFAULT '["down","recovered","degraded_started","degraded_ended","certificate_expiring","domain_expiring"]' NOT NULL;

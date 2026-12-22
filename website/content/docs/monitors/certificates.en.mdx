@@ -54,7 +54,7 @@ The certificate expiring event goes at most twice for each certificate:
 
 A certificate first seen already within a day of expiry gets only the second warning. A renewed certificate has a new fingerprint and starts over.
 
-A warning is sent only when the monitor is not paused, the **Certificate expiring** event is on, and at least one notification channel is selected. One that could not go for those reasons is not counted as sent, so turning the event on or selecting a channel later still sends it. While a maintenance window covers the monitor, the warning waits for the window's end.
+A warning is sent only when the monitor is not paused, the **Certificate expiring** event is on, and at least one selected notification channel takes the event. One that could not go for those reasons is not counted as sent, so turning the event on or selecting a channel later still sends it. While a maintenance window covers the monitor, the warning waits for the window's end.
 
 ## The record and the check
 

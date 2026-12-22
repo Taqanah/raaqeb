@@ -10,6 +10,7 @@ const monitor = (
 
 const channel = (id: string): ChannelChoice => ({
   appliesToNew: false,
+  events: ["down"],
   id,
   name: id,
   type: "webhook",

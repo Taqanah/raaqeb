@@ -514,6 +514,12 @@ export const channels = pgTable("channels", {
   credentials: text(),
   locale: text(),
   appliesToNew: flag("applies_to_new").notNull(),
+  /** The monitor events it takes, as a JSON array of their names. */
+  events: text()
+    .notNull()
+    .default(
+      '["down","recovered","degraded_started","degraded_ended","certificate_expiring","domain_expiring"]'
+    ),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
 });

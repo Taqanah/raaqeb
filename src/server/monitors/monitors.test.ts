@@ -145,7 +145,7 @@ function broken(store: Storage): Storage {
       addChannel: failing,
       addTag: failing,
       choices: failing,
-      countWithoutChannel: failing,
+      tellingNoOne: failing,
       create: failing,
       credentialsOf: failing,
       find: failing,
@@ -2085,11 +2085,12 @@ describe("a monitor's notification channels", () => {
     type: "webhook" as const,
   };
 
-  test("the form offers every channel in creation order, with whether it applies to new monitors", async () => {
+  test("the form offers every channel in creation order, with its choices", async () => {
     const store = await storage();
     const ops = await store.channels.create({
       ...channelFields,
       appliesToNew: true,
+      events: ["down"],
       name: "ops",
     });
     const night = await store.channels.create({
@@ -2099,8 +2100,20 @@ describe("a monitor's notification channels", () => {
     });
     const form = await readMonitorForm(store, key, undefined, undefined);
     expect(form.ok && form.options.channels).toEqual([
-      { appliesToNew: true, id: ops.id, name: "ops", type: "webhook" },
-      { appliesToNew: false, id: night.id, name: "night", type: "webhook" },
+      {
+        appliesToNew: true,
+        events: ["down"],
+        id: ops.id,
+        name: "ops",
+        type: "webhook",
+      },
+      {
+        appliesToNew: false,
+        events: [...monitorEventKinds],
+        id: night.id,
+        name: "night",
+        type: "webhook",
+      },
     ]);
   });
 
@@ -2471,13 +2484,26 @@ describe("the selection bar's changes", () => {
     const ops = await store.channels.create({
       ...webhook,
       appliesToNew: true,
+      events: ["down"],
       name: "ops",
     });
     const night = await store.channels.create({ ...webhook, name: "night" });
     const result = await listMonitors(store, Date.now());
     expect(result.ok && result.channels).toEqual([
-      { appliesToNew: true, id: ops.id, name: "ops", type: "webhook" },
-      { appliesToNew: false, id: night.id, name: "night", type: "webhook" },
+      {
+        appliesToNew: true,
+        events: ["down"],
+        id: ops.id,
+        name: "ops",
+        type: "webhook",
+      },
+      {
+        appliesToNew: false,
+        events: [...monitorEventKinds],
+        id: night.id,
+        name: "night",
+        type: "webhook",
+      },
     ]);
   });
 });
@@ -2873,6 +2899,45 @@ describe("the getting-started checklist above the list", () => {
     };
     expect(await checklist(counting)).toBeUndefined();
     expect(asked).toBe(0);
+  });
+
+  test("a monitor whose channels all have Down off tells no one, until one takes it", async () => {
+    const store = await storage();
+    const fields = { appliesToNew: false, config: {}, locale: undefined };
+    const quiet = await store.channels.create({
+      ...fields,
+      events: ["recovered", "certificate_expiring"],
+      name: "quiet",
+      type: "webhook",
+    });
+    const id = await createdId(store, { ...site, channels: [quiet.id] });
+    const silence = async () => {
+      const now = Date.now();
+      const listed = await listMonitors(store, now);
+      const read = await readMonitorDetail(store, id, {
+        now,
+        range: "24h",
+        requestOrigin: "http://localhost",
+      });
+      return {
+        checklist: listed.ok && listed.gettingStarted?.channel,
+        list: listed.ok && listed.tellsNoOne,
+        page: read.ok && read.detail.tellsNoOne,
+      };
+    };
+    expect(await silence()).toEqual({
+      checklist: false,
+      list: [id],
+      page: true,
+    });
+    const loud = await store.channels.create({
+      ...fields,
+      events: ["down"],
+      name: "loud",
+      type: "webhook",
+    });
+    await store.monitors.addChannel([id], loud.id);
+    expect(await silence()).toEqual({ checklist: true, list: [], page: false });
   });
 
   test("a line unticks when its thing goes: deleting the one linked monitor leaves no component linked", async () => {

@@ -184,6 +184,7 @@ export async function sourceInstall(): Promise<Install & { ids: SourceIds }> {
         to: "ops@example.test",
         username: "raaqeb",
       },
+      events: ["down", "recovered"],
       locale: "en",
       name: "Ops mail",
       type: "email",

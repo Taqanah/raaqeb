@@ -278,6 +278,7 @@ describe("the export file's format", () => {
       appliesToNew: 0,
       config: "{}",
       credentials: null,
+      events: '["down"]',
       locale: null,
       name: "Mail",
       type: "email" as const,

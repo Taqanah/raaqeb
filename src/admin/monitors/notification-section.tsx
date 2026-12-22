@@ -9,7 +9,11 @@
  */
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useCallback } from "react";
-import { formatUnit, normalizeDigits } from "@/shared/i18n/format.ts";
+import {
+  formatUnit,
+  joinNames,
+  normalizeDigits,
+} from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
@@ -81,6 +85,7 @@ export function NotificationsSection({
   readonly onFlag: FlagChange;
 }): ReactNode {
   const { t } = useMessages();
+  const sent = sentEvents(draft);
   return (
     <Section
       footer={footer}
@@ -110,6 +115,7 @@ export function NotificationsSection({
                 checked={draft.channels.includes(channel.id)}
                 key={channel.id}
                 onChannel={onChannel}
+                sent={sent}
               />
             ))}
           </div>
@@ -144,7 +150,38 @@ export function NotificationsSection({
   );
 }
 
-/** The six events as switches; the degraded pair is hidden for a heartbeat monitor, which is never degraded, certificate expiring shows only once the form reads a certificate, and domain expiring only once it reads a registration. */
+/** The events the form offers: the degraded pair is hidden for a heartbeat monitor, which is never degraded, certificate expiring shows only once the form reads a certificate, and domain expiring only once it reads a registration. */
+function shownEvents(draft: MonitorDraft): readonly MonitorEventKind[] {
+  const withCertificate =
+    draft.type === "tls" ||
+    (draft.type === "http" && draft.tlsExpiry && isHttps(draft.url));
+  const withRegistration =
+    draft.domainExpiry && registrationHostOf(draft) !== undefined;
+  return monitorEventKinds.filter((kind) => {
+    if (kind === "certificate_expiring") {
+      return withCertificate;
+    }
+    if (kind === "domain_expiring") {
+      return withRegistration;
+    }
+    return !(isDegraded(kind) && isCalled(draft.type));
+  });
+}
+
+const isDegraded = (kind: MonitorEventKind): boolean =>
+  kind === "degraded_started" || kind === "degraded_ended";
+
+/** Whether the event waits for a threshold, as the form stands, saved or not: without one the degraded pair cannot happen (shared/domain/events.ts). */
+const needsThreshold = (draft: MonitorDraft, kind: MonitorEventKind): boolean =>
+  isDegraded(kind) && draft.degradedMs.trim() === "";
+
+/** The events the monitor sends as the form stands: switched on, and able to happen. */
+const sentEvents = (draft: MonitorDraft): readonly MonitorEventKind[] =>
+  shownEvents(draft).filter(
+    (kind) => draft.events.includes(kind) && !needsThreshold(draft, kind)
+  );
+
+/** The monitor's events as switches. */
 function EventChoices({
   draft,
   onEvent,
@@ -153,25 +190,7 @@ function EventChoices({
   readonly onEvent: (kind: MonitorEventKind, on: boolean) => void;
 }): ReactNode {
   const { locale, t } = useMessages();
-  const withCertificate =
-    draft.type === "tls" ||
-    (draft.type === "http" && draft.tlsExpiry && isHttps(draft.url));
-  const withRegistration =
-    draft.domainExpiry && registrationHostOf(draft) !== undefined;
-  const shown = monitorEventKinds.filter((kind) => {
-    if (kind === "certificate_expiring") {
-      return withCertificate;
-    }
-    if (kind === "domain_expiring") {
-      return withRegistration;
-    }
-    if (kind === "degraded_started" || kind === "degraded_ended") {
-      return !isCalled(draft.type);
-    }
-    return true;
-  });
-  // The threshold as the form stands, saved or not: without one the pair cannot happen (shared/domain/events.ts).
-  const withThreshold = draft.degradedMs.trim() !== "";
+  const sent = sentEvents(draft);
   const days = Number(normalizeDigits(draft.tlsExpiryDays).trim());
   const certificateHint =
     Number.isInteger(days) && days > 0
@@ -182,10 +201,8 @@ function EventChoices({
   return (
     <FieldGroup className="gap-3" data-slot="monitor-events">
       <FieldLabel>{t("monitor_field_events")}</FieldLabel>
-      {shown.map((kind) => {
-        const degraded =
-          kind === "degraded_started" || kind === "degraded_ended";
-        const disabled = degraded && !withThreshold;
+      {shownEvents(draft).map((kind) => {
+        const disabled = needsThreshold(draft, kind);
         let hint: string | undefined;
         if (disabled) {
           hint = t("monitor_event_degraded_hint");
@@ -199,7 +216,7 @@ function EventChoices({
         return (
           <EventSwitch
             // An event that cannot happen shows off; the stored choice is kept for when it can.
-            checked={draft.events.includes(kind) && !disabled}
+            checked={sent.includes(kind)}
             disabled={disabled}
             hint={hint}
             key={kind}
@@ -213,17 +230,18 @@ function EventChoices({
   );
 }
 
-function EventSwitch({
+/** One monitor event as a switch, on the monitor form and on a channel's. */
+export function EventSwitch({
   checked,
-  disabled,
+  disabled = false,
   hint,
   kind,
   label,
   onEvent,
 }: {
   readonly checked: boolean;
-  readonly disabled: boolean;
-  readonly hint: string | undefined;
+  readonly disabled?: boolean;
+  readonly hint?: string | undefined;
   readonly kind: MonitorEventKind;
   readonly label: string;
   readonly onEvent: (kind: MonitorEventKind, on: boolean) => void;
@@ -311,12 +329,16 @@ function ChannelChoiceRow({
   channel,
   checked,
   onChannel,
+  sent,
 }: {
   readonly channel: ChannelChoice;
   readonly checked: boolean;
   readonly onChannel: (id: string, on: boolean) => void;
+  /** The events the monitor sends, of which the row names those the channel does not take. */
+  readonly sent: readonly MonitorEventKind[];
 }): ReactNode {
-  const { t } = useMessages();
+  const { locale, t } = useMessages();
+  const notTaken = sent.filter((kind) => !channel.events.includes(kind));
   const change = useCallback(
     (on: boolean) => onChannel(channel.id, on),
     [channel.id, onChannel]
@@ -330,10 +352,22 @@ function ChannelChoiceRow({
         id={id}
         onCheckedChange={change}
       />
-      <FieldLabel className="flex items-center gap-2" htmlFor={id}>
-        <bdi>{channel.name}</bdi>
-        <Badge variant="outline">{t(`channel_type_${channel.type}`)}</Badge>
-      </FieldLabel>
+      <div className="flex flex-col gap-0.5">
+        <FieldLabel className="flex items-center gap-2" htmlFor={id}>
+          <bdi>{channel.name}</bdi>
+          <Badge variant="outline">{t(`channel_type_${channel.type}`)}</Badge>
+        </FieldLabel>
+        {checked && notTaken.length > 0 ? (
+          <FieldDescription data-slot="events-not-taken">
+            {t("monitor_channel_not_taken", {
+              events: joinNames(
+                locale,
+                notTaken.map((kind) => t(eventLabels[kind]))
+              ),
+            })}
+          </FieldDescription>
+        ) : null}
+      </div>
     </Field>
   );
 }

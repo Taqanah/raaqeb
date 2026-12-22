@@ -877,6 +877,39 @@ describe("an import", () => {
     );
   });
 
+  test("a file written before a channel could choose: its channels take every event", async () => {
+    const from = await source();
+    const into = await target();
+    const lines = await exportLines(from, "configuration");
+    const header = JSON.parse(lines[0] ?? "{}");
+    expect(header.configuration.channels[1].events).toEqual([
+      "down",
+      "recovered",
+    ]);
+    header.configuration.channels = header.configuration.channels.map(
+      ({ events: _, ...channel }: Record<string, unknown>) => channel
+    );
+    expect(
+      await importInstall(
+        into.storage,
+        into.key,
+        fileOf([JSON.stringify(header)]),
+        now
+      )
+    ).toMatchObject({ ok: true });
+    const every = [
+      "down",
+      "recovered",
+      "degraded_started",
+      "degraded_ended",
+      "certificate_expiring",
+      "domain_expiring",
+    ];
+    expect<unknown>(
+      (await into.storage.channels.list()).map((each) => each.events)
+    ).toEqual([every, every]);
+  });
+
   test("of a monitor with more past gap limits than Raaqeb keeps: refused, with as many as it keeps taken", async () => {
     const from = await source();
     const header = JSON.parse(

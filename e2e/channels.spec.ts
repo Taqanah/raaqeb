@@ -552,6 +552,57 @@ test("a channel that does not apply to new monitors starts unticked on the new-m
   expect(await signedBy(before, got)).toBe(false);
 });
 
+test("a phone's events: down and recovered at first, one added, and the monitor form names the rest", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/channels/new`);
+  const form = page.locator("[data-slot=channel-form]");
+  const advanced = form.locator("[data-slot=advanced]");
+  const event = (kind: string) => form.locator(`[data-event=${kind}]`);
+  await chooseChannelType(page, "slack");
+  await expect(advanced).not.toHaveAttribute("open");
+  await chooseChannelType(page, "ntfy");
+  await expect(advanced).toHaveAttribute("open");
+  await expect(event("recovered")).toHaveAttribute("aria-checked", "true");
+  await expect(event("certificate_expiring")).toHaveAttribute(
+    "aria-checked",
+    "false"
+  );
+  await event("certificate_expiring").click();
+  await form.locator("input[name=name]").fill(`Phone ${run}`);
+  await form.locator("input[name=topic]").fill("raaqeb-events");
+  await form.locator("button[type=submit]").click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(channelPath);
+  const id = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await page.reload();
+  await expect(advanced).toHaveAttribute("open");
+  await expect(event("certificate_expiring")).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  await expect(event("domain_expiring")).toHaveAttribute(
+    "aria-checked",
+    "false"
+  );
+
+  await page.goto(`${englishOrigin}/admin/monitors/new`);
+  await page.locator("input[name=url]").fill("https://www.example.com/");
+  const missed = page.locator("[data-slot=events-not-taken]", {
+    hasText: "Domain expiring",
+  });
+  await expect(missed).toHaveCount(0);
+  const choice = page.locator(
+    `[data-slot=monitor-channels] [role=checkbox][data-channel="${id}"]`
+  );
+  await choice.click();
+  await expect(missed).toHaveText("Not sent here: Domain expiring");
+  await page
+    .locator("[data-slot=monitor-events] [data-event=domain_expiring]")
+    .click();
+  await expect(missed).toHaveCount(0);
+});
+
 test("the type picker by keyboard: a search by a common name, Enter and the type's fields", async ({
   page,
 }) => {
@@ -666,6 +717,13 @@ test("the first channel is saved onto the monitor that has none, which says no o
     await expect(page.locator("#appliesToNew")).toBeChecked();
     await expect(offer).not.toBeChecked();
     await offer.check();
+    // A channel with Down off would leave them telling no one.
+    const down = page.locator("[data-slot=channel-events] [data-event=down]");
+    await page.click("[data-slot=advanced] summary");
+    await down.click();
+    await expect(offer).toHaveCount(0);
+    await down.click();
+    await expect(offer).toBeChecked();
     await page.fill("[data-slot=channel-form] input[name=name]", "First");
     await page.fill(
       "[data-slot=channel-form] input[name=url]",

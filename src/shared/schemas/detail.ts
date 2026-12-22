@@ -109,6 +109,8 @@ export interface MonitorDetail {
   readonly spanChecks: SpanChecks;
   /** The latest check's result; none before the first check, or while no location has a recent result. */
   readonly state: CheckResult | undefined;
+  /** None of its channels takes Down, so no one is told when it goes down. */
+  readonly tellsNoOne: boolean;
   /** Checked from probes alone and its latest check past its bound: no location has a recent result. */
   readonly unknown?: boolean;
   readonly uptime: readonly UptimeReading[];

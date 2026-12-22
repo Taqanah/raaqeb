@@ -37,6 +37,7 @@ Every channel form has these fields, then the fields of its type:
 | **Type** | The channel type. Fixed once the channel is saved; to change it, add a new channel. | Yes | None |
 | **Channel language** | The language the messages are written in. Not shown for a webhook, which sends machine values only. | No | **The install language** |
 | **Apply to new monitors by default** | Every new monitor starts with this channel selected. | No | On, but off for an on-call tool or a phone |
+| **Events that notify** | Which monitor events the channel takes. Under **Advanced**. | No | All on, but only **Down** and **Recovered** for an on-call tool or a phone |
 
 The channel list shows each channel's type, its destination (the webhook's host, the email recipients, the Telegram chat ID, the ntfy server, an on-call tool's host), its channel language and its **Last notification**.
 
@@ -58,6 +59,16 @@ An event that cannot happen for the monitor sends nothing, even when its switch 
 | **Degraded ended** | A check is up again after the monitor was degraded. A degraded monitor that goes down sends only **Down**. | The monitor has a degraded threshold. |
 | **Certificate expiring** | The certificate expires within the monitor's warning threshold, then once more within one day. A new certificate starts over. | An HTTPS monitor with the certificate expiry option on, and a TLS certificate monitor. See [Certificates](/en/docs/monitors/certificates). |
 | **Domain expiring** | The registration of the domain the monitor's host is in expires within 30 days, once for each expiry date. A renewed registration starts over. An unknown expiry date never sends it. | An HTTP, TCP or DNS monitor whose host is a domain name, with the domain expiry option on. See [Domain registration](/en/docs/monitors/domains). |
+
+### Events a channel takes
+
+A channel has the same switches under **Advanced**. An event goes to a channel when the monitor and the channel both have it on, so a phone can take outages alone while a chat takes everything. The monitor's form names, under each selected channel, the events that channel does not take.
+
+- A new on-call tool or phone starts with only **Down** and **Recovered** on. Every other new channel starts with all of them on, and a channel saved before this choice existed takes everything.
+- A reminder goes with **Down**.
+- An on-call tool with **Recovered** off opens alerts that it never resolves. The same goes for **Degraded ended**.
+- A notice that a probe is silent or reporting again always goes. It is about the install, not one of the monitor events.
+- A change applies to the next event. Notifications already queued still go.
 
 Raaqeb sends one notification per monitor event and per channel. It does not group several monitors into one message.
 
@@ -121,7 +132,7 @@ Each channel writes in its own language: **The install language**, **العرب�
 
 **Apply to new monitors by default** preselects the channel on the form of every monitor you add after that. It does not change existing monitors; select or clear the channel on each monitor's form for those. The channel list marks such channels **On new monitors**. A new channel starts with the switch on, except one that wakes someone: an on-call tool (PagerDuty, incident.io, ilert, SIGNL4, Squadcast, Jira Service Management, GitLab alerts) or a phone (ntfy, Pushover, Gotify, Twilio SMS). Turn it on there when every new monitor should wake the team.
 
-While some monitors have no channel, the form of a new channel also offers to apply it to them on that save. No one is told when those monitors go down, so the offer is the same for every type, an on-call tool or a phone included. It starts on for the first channel of an install, and off after that.
+A monitor tells no one that it is down while it has no channel, or none of its channels takes **Down**. The list and the monitor's page mark such a monitor, and the form of a new channel that takes **Down** offers to apply it to them on that save. The offer is the same for every type, an on-call tool or a phone included. It starts on for the first channel of an install, and off after that.
 
 ## Send test
 

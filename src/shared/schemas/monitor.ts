@@ -86,6 +86,14 @@ export const monitorEventKinds = [
 ] as const;
 export type MonitorEventKind = (typeof monitorEventKinds)[number];
 
+/** A choice of monitor events, a monitor's or a channel's, in the canonical order; all six by default. */
+export const monitorEventsSchema = z
+  .array(z.enum(monitorEventKinds))
+  .transform((kinds) =>
+    monitorEventKinds.filter((kind) => kinds.includes(kind))
+  )
+  .default([...monitorEventKinds]);
+
 /** A reminder repeats "still down" no more often than this and no less often than once a day. */
 export const reminderMinMs = 5 * 60_000;
 export const reminderMaxMs = 86_400_000;
@@ -831,13 +839,8 @@ export const monitorFieldsSchema = z.object({
   /** A response time; never above the longest timeout, so it fits a 32-bit column on Postgres. */
   degradedMs: z.int().positive().max(timeoutMaxMs).optional(),
   description: z.string().trim().max(descriptionMaxLength).optional(),
-  /** The monitor events that notify the selected channels, in the canonical order; all six by default. The degraded pair and the two expiring events notify only where they can happen (shared/domain/events.ts). */
-  events: z
-    .array(z.enum(monitorEventKinds))
-    .transform((kinds) =>
-      monitorEventKinds.filter((kind) => kinds.includes(kind))
-    )
-    .default([...monitorEventKinds]),
+  /** The monitor events that notify the selected channels. The degraded pair and the two expiring events notify only where they can happen (shared/domain/events.ts). */
+  events: monitorEventsSchema,
   failureThreshold: z
     .int()
     .min(1)
@@ -1358,7 +1361,7 @@ export type MonitorStates = Readonly<Record<string, CheckResult>>;
 
 /** The getting-started checklist's lines, each whether its thing exists. */
 export interface GettingStarted {
-  /** A monitor notifies a channel. */
+  /** A monitor has a channel that takes Down. */
   readonly channel: boolean;
   /** A component is linked to at least one monitor. */
   readonly link: boolean;
@@ -1385,6 +1388,8 @@ export type MonitorListResult =
       readonly days: Readonly<Record<string, readonly OverviewDay[]>>;
       readonly monitors: readonly Monitor[];
       readonly states: MonitorStates;
+      /** The monitors that tell no one when they go down: none of their channels takes Down. */
+      readonly tellsNoOne: readonly string[];
       /** The monitors checked from probes alone whose latest check is past its bound: no location has a recent result, so they have no state. */
       readonly unknown: readonly string[];
     }

@@ -12,6 +12,7 @@ import { addressOf } from "@/shared/domain/monitors.ts";
 import { sameOrigin } from "@/shared/domain/secrets.ts";
 import { type Locale, localeSchema } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
+import { type MonitorEventKind, monitorEventsSchema } from "./monitor.ts";
 import type { Notification } from "./notification.ts";
 import { rule } from "./rule.ts";
 import { strict } from "./strict.ts";
@@ -789,6 +790,8 @@ export interface ChannelFields {
   readonly appliesToNew: boolean;
   /** The values of the fields that are not secret, by name. */
   readonly config: Readonly<Record<string, string>>;
+  /** The monitor events it takes; absent takes every one. */
+  readonly events?: readonly MonitorEventKind[];
   /** Absent follows the install language (CONTEXT.md "Channel language"). */
   readonly locale: Locale | undefined;
   readonly name: string;
@@ -798,6 +801,7 @@ export interface ChannelFields {
 /** A channel as the repository answers it: never a secret. */
 export interface Channel extends ChannelFields {
   readonly createdAt: number;
+  readonly events: readonly MonitorEventKind[];
   readonly id: string;
   readonly updatedAt: number;
 }
@@ -812,6 +816,9 @@ const channelInput = z
       .describe(
         "The values of the fields that are not secret, as the read answers them. One in `values` wins."
       ),
+    events: monitorEventsSchema.describe(
+      "The monitor events the channel takes; every one when absent. An event goes when the monitor has it on too, and a reminder goes with `down`."
+    ),
     locale: localeSchema.optional(),
     name: z.string().trim().min(1).max(channelNameMaxLength),
     type: channelTypeSchema,
@@ -828,10 +835,10 @@ const channelInput = z
     path: ["values"],
   });
 export const channelInputSchema = strict(channelInput);
-export type ChannelInput = z.infer<typeof channelInputSchema>;
+export type ChannelInput = z.input<typeof channelInputSchema>;
 
 export const channelCreateSchema = z.object({
-  /** Selects the channel for every monitor that has none at the save. */
+  /** Selects the channel for every monitor that tells no one when it goes down, at the save. */
   forSilentMonitors: z.boolean().optional(),
   input: channelInputSchema,
 });
@@ -857,7 +864,7 @@ export type ChannelRefusal =
 export interface ChannelOffer {
   /** The install has no channel yet. */
   readonly first: boolean;
-  /** How many monitors notify no channel. */
+  /** How many monitors tell no one when they go down. */
   readonly monitors: number;
 }
 
@@ -925,6 +932,7 @@ export type ChannelTestResult =
 /** A channel as the monitor form offers it. */
 export interface ChannelChoice {
   readonly appliesToNew: boolean;
+  readonly events: readonly MonitorEventKind[];
   readonly id: string;
   readonly name: string;
   readonly type: ChannelType;

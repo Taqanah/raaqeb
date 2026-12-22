@@ -160,6 +160,7 @@ export async function readMonitorDetail(
       barDays,
       rawStartsAt,
       zoomedChecks,
+      tellingNoOne,
     ] = await Promise.all([
       // A check just before the raw window covers its start, so the read reaches further back.
       storage.checks.coverage(
@@ -185,6 +186,7 @@ export async function readMonitorDetail(
       span === undefined || zoom === undefined
         ? undefined
         : firstSpanPage(storage, id, span, rawFrom),
+      storage.monitors.tellingNoOne(),
     ]);
     const recent = newest.slice(0, recentChecksShown);
     const chart = chartOf(monitor, newest, {
@@ -224,6 +226,7 @@ export async function readMonitorDetail(
           more: kept.length > recentChecksShown,
         },
         state: stale ? undefined : recent[0]?.result,
+        tellsNoOne: tellingNoOne.includes(id),
         ...(stale && { unknown: true }),
         uptime: uptimeReadings({
           coverage,

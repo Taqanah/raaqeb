@@ -31,6 +31,7 @@ import {
 } from "@/shared/schemas/maintenance.ts";
 import {
   assertionSchema,
+  monitorEventKinds,
   monitorFieldsSchema,
 } from "@/shared/schemas/monitor.ts";
 import {
@@ -442,6 +443,9 @@ export const channelRecordSchema = z.object({
     .record(z.string(), z.string())
     .describe("The values of its fields that are not secret, by name."),
   createdAt,
+  events: z
+    .array(z.enum(monitorEventKinds))
+    .describe("The monitor events the channel takes."),
   id,
   locale: localeSchema
     .optional()

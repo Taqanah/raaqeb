@@ -75,6 +75,8 @@ export interface CertificatePassOptions {
   ) => Promise<void>;
   /** How often a pass starts. */
   readonly periodMs?: number;
+  /** Whether any of the channels takes the warning; one none takes is neither raised nor remembered. Absent, every channel does. */
+  readonly takes?: (channelIds: readonly string[]) => Promise<boolean>;
 }
 
 export function createCertificatePass(
@@ -152,7 +154,12 @@ export function createCertificatePass(
         record && !options.covers?.(monitor.id)
           ? warningOf(monitor, record, now)
           : undefined;
-      if (!(record && warning) || options.isStopped()) {
+      if (
+        !(record && warning) ||
+        // biome-ignore lint/performance/noAwaitInLoops: a warning is rare, and each is remembered before the next
+        (await options.takes?.(monitor.channels)) === false ||
+        options.isStopped()
+      ) {
         continue;
       }
       const event = {
@@ -162,7 +169,6 @@ export function createCertificatePass(
         validTo: record.validTo,
         warning,
       } as const;
-      // biome-ignore lint/performance/noAwaitInLoops: a warning is rare, and each is remembered before the next
       if ((await raised(onExpiring, event)) && !options.isStopped()) {
         write = storage.certificates
           .warned(monitor.id, record.fingerprint, warning)

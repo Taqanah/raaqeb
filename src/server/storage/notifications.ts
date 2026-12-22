@@ -11,10 +11,12 @@
  */
 import { inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { eventOf } from "@/shared/domain/events.ts";
 import {
   type ChannelNotificationKind,
   type Notification,
   type NotificationPayload,
+  type NotificationType,
   notificationKinds,
   notificationPayloadSchema,
   notificationStatuses,
@@ -31,6 +33,7 @@ import {
   subscriberPayloadSchema,
 } from "@/shared/schemas/subscription.ts";
 import type { Executor } from "./connection.ts";
+import { eventsTaken } from "./told.ts";
 
 /** What one attempt left: delivered, given up, or waiting until a later time. */
 export type NotificationSettlement =
@@ -84,7 +87,7 @@ export interface NotificationsRepository {
     limit: number,
     busyLanes: readonly string[]
   ) => Promise<QueuedNotification[]>;
-  /** Queues one pending notification for each channel, due at `at`; answers them in the order of the channels. */
+  /** Queues one pending notification for each channel that takes the payload's event, due at `at`; answers them in the order of the channels. */
   enqueue: (
     channelIds: readonly string[],
     kind: ChannelNotificationKind,
@@ -113,6 +116,11 @@ export interface NotificationsRepository {
   record: (finished: FinishedNotification) => Promise<Notification>;
   /** Stores what an attempt left; answers whether the notification still existed (its channel may have been deleted meanwhile). */
   settle: (id: string, settlement: NotificationSettlement) => Promise<boolean>;
+  /** Which of the channels take a notification of the type: those that still exist and chose its event. */
+  takenBy: (
+    channelIds: readonly string[],
+    type: NotificationType
+  ) => Promise<ReadonlySet<string>>;
 }
 
 /** Thrown by a read when a stored notification no longer fits its schema; the message names the notification, never the text. */
@@ -152,7 +160,7 @@ export function notificationsRepository(
   executor: Executor,
   newId: () => string = () => Bun.randomUUIDv7()
 ): NotificationsRepository {
-  const { notifications } = executor.tables;
+  const { channels, notifications } = executor.tables;
   const column = (name: string) => sql.identifier(name);
   /** A column of the same table under the alias `other`, for the subqueries that compare two rows. */
   const other = (name: string) =>
@@ -171,6 +179,27 @@ export function notificationsRepository(
     (await read(query)).flatMap((row) =>
       row.kind === "subscriber" ? [] : [row]
     );
+
+  const takenBy = async (
+    ids: readonly string[],
+    type: NotificationType
+  ): Promise<ReadonlySet<string>> => {
+    const event = eventOf(type);
+    const rows =
+      ids.length === 0
+        ? []
+        : await executor.rows<{ events: string; id: string }>(
+            sql`SELECT ${channels.id} AS id, ${channels.events} AS events FROM ${channels} WHERE ${inArray(channels.id, [...ids])}`
+          );
+    return new Set(
+      rows
+        .filter(
+          ({ events }) =>
+            event === undefined || eventsTaken(events).includes(event)
+        )
+        .map(({ id }) => id)
+    );
+  };
 
   const insert = (row: QueuedNotification) =>
     sql`(${row.id}, ${row.kind === "subscriber" ? null : row.channelId}, ${row.kind === "subscriber" ? row.subscriptionId : null}, ${row.kind}, ${JSON.stringify(row.payload)}, ${row.status}, ${row.attempts}, ${row.queuedAt}, ${row.nextAttemptAt ?? null}, ${row.finishedAt ?? null}, ${row.failure ? reasons[row.failure.reason] : null}, ${failureText(row.failure)})`;
@@ -212,18 +241,21 @@ export function notificationsRepository(
       );
     },
     enqueue: async (channelIds, kind, payload, at) => {
-      const queued: Notification[] = channelIds.map((channelId) => ({
-        attempts: 0,
-        channelId,
-        failure: undefined,
-        finishedAt: undefined,
-        id: newId(),
-        kind,
-        nextAttemptAt: at,
-        payload,
-        queuedAt: at,
-        status: "pending",
-      }));
+      const taken = await takenBy(channelIds, payload.type);
+      const queued: Notification[] = channelIds
+        .filter((id) => taken.has(id))
+        .map((channelId) => ({
+          attempts: 0,
+          channelId,
+          failure: undefined,
+          finishedAt: undefined,
+          id: newId(),
+          kind,
+          nextAttemptAt: at,
+          payload,
+          queuedAt: at,
+          status: "pending",
+        }));
       await insertAll(queued);
       return queued;
     },
@@ -314,6 +346,7 @@ export function notificationsRepository(
       );
       return changed > 0;
     },
+    takenBy,
   };
 }
 

@@ -2036,9 +2036,27 @@ describe("the line a job runs", () => {
 
 describe("the channels a monitor selects", () => {
   const choices = [
-    { appliesToNew: true, id: "c1", name: "ops", type: "webhook" },
-    { appliesToNew: false, id: "c2", name: "night", type: "webhook" },
-    { appliesToNew: true, id: "c3", name: "all", type: "webhook" },
+    {
+      appliesToNew: true,
+      events: ["down"],
+      id: "c1",
+      name: "ops",
+      type: "webhook",
+    },
+    {
+      appliesToNew: false,
+      events: ["down"],
+      id: "c2",
+      name: "night",
+      type: "webhook",
+    },
+    {
+      appliesToNew: true,
+      events: ["down"],
+      id: "c3",
+      name: "all",
+      type: "webhook",
+    },
   ] as const;
 
   test("a new monitor starts with the channels that apply to new monitors", () => {

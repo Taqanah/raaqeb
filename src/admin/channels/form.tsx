@@ -12,6 +12,12 @@ import {
   useMemo,
   useState,
 } from "react";
+import { withEvent } from "@/admin/monitors/draft.ts";
+import {
+  EventSwitch,
+  eventLabels,
+} from "@/admin/monitors/notification-section.tsx";
+import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { formWidth, formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
@@ -37,6 +43,10 @@ import {
   hintFor,
   type ChannelForm as StoredChannel,
 } from "@/shared/schemas/channel.ts";
+import {
+  type MonitorEventKind,
+  monitorEventKinds,
+} from "@/shared/schemas/monitor.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import {
   AlertDialog,
@@ -61,6 +71,7 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
 import { TrashIcon } from "@/shared/ui/icons.tsx";
@@ -190,6 +201,9 @@ export function ChannelForm({
   const onAppliesToNew = useCallback((on: boolean) => {
     setDraft((current) => ({ ...current, appliesToNew: on }));
   }, []);
+  const onEvent = useCallback((kind: MonitorEventKind, on: boolean) => {
+    setDraft((current) => withEvent(current, kind, on));
+  }, []);
   const onRenew = useCallback((on: boolean) => {
     setDraft((current) => ({ ...current, renewGenerated: on }));
   }, []);
@@ -234,6 +248,20 @@ export function ChannelForm({
   );
 
   const title = form ? form.channel.name : t("channel_new_title");
+  const footer = (
+    <SaveFooter
+      fresh={!form}
+      pendingLabel={t("channel_saving")}
+      refusals={refusals}
+      saved="channel_saved"
+      slot="save-channel"
+      view={saving}
+    >
+      <Link className={buttonVariants({ variant: "outline" })} to={listPath}>
+        {t("app_cancel")}
+      </Link>
+    </SaveFooter>
+  );
   return (
     <Page
       parent={{ label: t("channel_list_title"), to: "/admin/channels" }}
@@ -336,27 +364,23 @@ export function ChannelForm({
                         appliesToNew={draft.appliesToNew}
                         offer={offer}
                         onAppliesToNew={onAppliesToNew}
+                        takesDown={draft.events.includes("down")}
                         type={declaration.type}
                       />
                     </>
                   ) : null}
                 </CardContent>
-                <SaveFooter
-                  fresh={!form}
-                  pendingLabel={t("channel_saving")}
-                  refusals={refusals}
-                  saved="channel_saved"
-                  slot="save-channel"
-                  view={saving}
-                >
-                  <Link
-                    className={buttonVariants({ variant: "outline" })}
-                    to={listPath}
-                  >
-                    {t("app_cancel")}
-                  </Link>
-                </SaveFooter>
+                {!declaration && footer}
               </Card>
+              {declaration ? (
+                <EventsTaken
+                  events={draft.events}
+                  footer={footer}
+                  // Another type starts with its own events, and opens the section by them.
+                  key={declaration.type}
+                  onEvent={onEvent}
+                />
+              ) : null}
             </fieldset>
           </form>
           {remove && !form?.locked ? (
@@ -375,20 +399,53 @@ export function ChannelForm({
   );
 }
 
-/** The monitors that start with the channel: those made later, then the ones that tell no one now. A type that can wake someone says why the first starts off and what the second mends. */
+/** The monitor events the channel takes: the monitor form's switches, open when one loads off. */
+function EventsTaken({
+  events,
+  footer,
+  onEvent,
+}: {
+  readonly events: readonly MonitorEventKind[];
+  readonly footer: ReactNode;
+  readonly onEvent: (kind: MonitorEventKind, on: boolean) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Advanced footer={footer} holds={events.length < monitorEventKinds.length}>
+      <AdvancedGroup>
+        <FieldGroup className="gap-3" data-slot="channel-events">
+          <FieldLabel>{t("monitor_field_events")}</FieldLabel>
+          {monitorEventKinds.map((kind) => (
+            <EventSwitch
+              checked={events.includes(kind)}
+              key={kind}
+              kind={kind}
+              label={t(eventLabels[kind])}
+              onEvent={onEvent}
+            />
+          ))}
+          <FieldDescription>{t("channel_events_hint")}</FieldDescription>
+        </FieldGroup>
+      </AdvancedGroup>
+    </Advanced>
+  );
+}
+
+/** The monitors that start with the channel: those made later, then the ones that tell no one now, whom a channel with Down off would leave so. */
 function AppliesTo({
   appliesToNew,
   offer,
   onAppliesToNew,
+  takesDown,
   type,
 }: {
   readonly appliesToNew: boolean;
   readonly offer: MonitorsOffer | undefined;
   readonly onAppliesToNew: (on: boolean) => void;
+  readonly takesDown: boolean;
   readonly type: ChannelType;
 }): ReactNode {
   const { t } = useMessages();
-  const wakes = wakesSomeone(type);
   return (
     <>
       <Field orientation="horizontal">
@@ -404,14 +461,14 @@ function AppliesTo({
           </FieldLabel>
           <FieldDescription>
             {t(
-              wakes
+              wakesSomeone(type)
                 ? "channel_field_applies_to_new_wakes"
                 : "channel_field_applies_to_new_hint"
             )}
           </FieldDescription>
         </div>
       </Field>
-      {offer && offer.monitors > 0 ? (
+      {offer && offer.monitors > 0 && takesDown ? (
         <Field orientation="horizontal">
           <Switch
             checked={offer.applied}
@@ -419,18 +476,11 @@ function AppliesTo({
             name="appliesToMonitors"
             onCheckedChange={offer.onApplied}
           />
-          <div className="flex flex-col gap-0.5">
-            <FieldLabel htmlFor="appliesToMonitors">
-              {t("channel_field_applies_to_monitors", {
-                count: offer.monitors,
-              })}
-            </FieldLabel>
-            {wakes ? (
-              <FieldDescription>
-                {t("channel_field_applies_to_monitors_wakes")}
-              </FieldDescription>
-            ) : null}
-          </div>
+          <FieldLabel htmlFor="appliesToMonitors">
+            {t("channel_field_applies_to_monitors", {
+              count: offer.monitors,
+            })}
+          </FieldLabel>
         </Field>
       ) : null}
     </>

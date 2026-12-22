@@ -198,7 +198,7 @@ export async function listMonitors(
   now: number
 ): Promise<MonitorListResult> {
   try {
-    const [monitors, latest, reach, channels, ongoing, closed] =
+    const [monitors, latest, reach, channels, ongoing, closed, tellsNoOne] =
       await Promise.all([
         storage.monitors.list(),
         storage.checks.latest(),
@@ -206,6 +206,7 @@ export async function listMonitors(
         channelChoices(storage).catch(noneUnreadable),
         storage.outages.ongoing().catch(noneUnreadable),
         readSetting(storage, gettingStartedClosed, false),
+        storage.monitors.tellingNoOne(),
       ]);
     const covered = coveredMonitors(reach.windows, reach.components);
     // The state is the latest check's result; a monitor with no check yet has none, nor one no location has a recent result for.
@@ -236,7 +237,7 @@ export async function listMonitors(
     const gettingStarted = closed
       ? undefined
       : stillOpen({
-          channel: monitors.some((monitor) => monitor.channels.length > 0),
+          channel: monitors.length > tellsNoOne.length,
           link: reach.components.some(
             (component) => component.monitorIds.length > 0
           ),
@@ -268,6 +269,7 @@ export async function listMonitors(
       ok: true,
       unknown,
       states,
+      tellsNoOne,
     };
   } catch (error) {
     // The one failure that is not the database's: a row this version cannot read, named so the operator can act on it.
@@ -658,6 +660,7 @@ async function channelChoices(
 ): Promise<ChannelChoice[]> {
   return (await storage.channels.list()).map((channel) => ({
     appliesToNew: channel.appliesToNew,
+    events: channel.events,
     id: channel.id,
     name: channel.name,
     type: channel.type,

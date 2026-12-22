@@ -87,6 +87,8 @@ export interface MonitorListProps {
   readonly onSearch: (next: MonitorListSearch) => void;
   readonly search: MonitorListSearch;
   readonly states: MonitorStates;
+  /** The monitors that tell no one when they go down. */
+  readonly tellsNoOne: readonly string[];
   /** The monitors no location has a recent result for. */
   readonly unknown: readonly string[];
 }
@@ -111,6 +113,7 @@ export function MonitorList({
   onSearch,
   search,
   states,
+  tellsNoOne,
   unknown,
 }: MonitorListProps): ReactNode {
   const { locale, t } = useMessages();
@@ -251,6 +254,7 @@ export function MonitorList({
     onSelect: select,
     selected: selected.has(monitor.id),
     state: states[monitor.id],
+    tellsNoOne: tellsNoOne.includes(monitor.id),
     unknown: unknown.includes(monitor.id),
   });
 

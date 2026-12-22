@@ -502,12 +502,10 @@ export const reminderChoicesMs: readonly number[] = [
   21_600_000, 43_200_000, 86_400_000,
 ];
 
-/** The draft with the monitor event switched on or off; the list keeps the canonical order. */
-export function withEvent(
-  draft: MonitorDraft,
-  kind: MonitorEventKind,
-  on: boolean
-): MonitorDraft {
+/** A monitor's or a channel's draft with the event switched on or off; the list keeps the canonical order. */
+export function withEvent<
+  Draft extends { readonly events: readonly MonitorEventKind[] },
+>(draft: Draft, kind: MonitorEventKind, on: boolean): Draft {
   return {
     ...draft,
     events: monitorEventKinds.filter((each) =>

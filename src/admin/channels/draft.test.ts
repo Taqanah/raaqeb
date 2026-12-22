@@ -14,6 +14,7 @@ const stored: ChannelForm = {
     appliesToNew: false,
     config: {},
     createdAt: 1,
+    events: ["down", "recovered", "certificate_expiring"],
     id: "c1",
     locale: "en",
     name: "Ops",
@@ -39,6 +40,14 @@ describe("a channel's draft", () => {
   test("a new channel starts empty, follows the install language and applies to new monitors", () => {
     expect(channelDraftOf(undefined, "webhook")).toEqual({
       appliesToNew: true,
+      events: [
+        "down",
+        "recovered",
+        "degraded_started",
+        "degraded_ended",
+        "certificate_expiring",
+        "domain_expiring",
+      ],
       locale: "",
       name: "",
       renewGenerated: false,
@@ -67,9 +76,27 @@ describe("a channel's draft", () => {
     expect(channelDraftOf(applied).appliesToNew).toBe(true);
   });
 
+  test("a new channel: one that wakes someone takes an outage and its end, any other every event", () => {
+    for (const type of ["pagerduty", "twilio"] as const) {
+      expect(channelDraftOf(undefined, type).events).toEqual([
+        "down",
+        "recovered",
+      ]);
+    }
+    expect(channelDraftOf(undefined, "slack").events).toEqual([
+      "down",
+      "recovered",
+      "degraded_started",
+      "degraded_ended",
+      "certificate_expiring",
+      "domain_expiring",
+    ]);
+  });
+
   test("a stored channel starts from its fields, with its typed secrets empty", () => {
     expect(channelDraftOf(stored)).toEqual({
       appliesToNew: false,
+      events: ["down", "recovered", "certificate_expiring"],
       locale: "en",
       name: "Ops",
       renewGenerated: false,
@@ -83,6 +110,7 @@ describe("what the channel form posts", () => {
   test("the typed values, the flag and the language; a generated field is never posted", () => {
     const parsed = channelInputOf(
       typed({
+        events: ["recovered"],
         locale: "ar",
         values: { url: " https://hooks.example.test/x " },
       }),
@@ -91,6 +119,7 @@ describe("what the channel form posts", () => {
     expect(parsed).toEqual({
       input: {
         appliesToNew: true,
+        events: ["recovered"],
         locale: "ar",
         name: "فريق التشغيل",
         type: "webhook",
@@ -175,6 +204,14 @@ describe("an email channel's draft", () => {
     expect(channelInputOf(email(smtp), [])).toEqual({
       input: {
         appliesToNew: true,
+        events: [
+          "down",
+          "recovered",
+          "degraded_started",
+          "degraded_ended",
+          "certificate_expiring",
+          "domain_expiring",
+        ],
         name: "بريد الفريق",
         type: "email",
         values: {
@@ -413,6 +450,7 @@ describe("a channel's draft after a save", () => {
     expect(channelInputOf(second, ["topic", "token"])).toEqual({
       input: {
         appliesToNew: false,
+        events: ["down", "recovered"],
         name: "Phones 2",
         type: "ntfy",
         values: { server: "https://ntfy.example.test" },

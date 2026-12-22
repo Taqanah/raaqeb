@@ -2410,6 +2410,25 @@ test("a page saved with no access stays closed to strangers and keeps its passwo
   expect((await fetch(url)).status).toBe(403);
 });
 
+test("a channel sent with no events takes every one, and one sent with a choice takes that", async () => {
+  const channelId = await made("createChannel", channel());
+  const params = { channelId };
+  const { editChannel, readChannel } = managementOperations;
+  const taken = async () =>
+    (await (await ask(readChannel, { params }, "owner")).json()).events;
+  expect(await taken()).toEqual([
+    "down",
+    "recovered",
+    "degraded_started",
+    "degraded_ended",
+    "certificate_expiring",
+    "domain_expiring",
+  ]);
+  const body = { ...channel(), events: ["recovered", "down"] };
+  await ask(editChannel, { body, params }, "owner");
+  expect(await taken()).toEqual(["down", "recovered"]);
+});
+
 test("an update of an incident names the part it lacks", async () => {
   const params = { incidentId: await makeIncident() };
   const operation = managementOperations.postUpdate;

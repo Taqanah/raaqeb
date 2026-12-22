@@ -43,7 +43,7 @@ Raaqeb sends every event to `https://events.pagerduty.com/v2/enqueue`. Each aler
 - A monitor has at most one open outage, so the down and recovered events of an outage share one alert, and the next outage opens a new one once this one is resolved.
 - Nothing tells Raaqeb that a certificate or a domain was renewed, so a certificate or domain alert stays open until you resolve it in PagerDuty. A service's auto-resolve setting can close it for you.
 - A test opens one alert, and the next test adds to it. Resolve it in PagerDuty after you have seen it arrive.
-- Which events a monitor notifies is set on the monitor. See [Notifications](/en/docs/notifications).
+- Which events go is set on the monitor and on the channel. See [Notifications](/en/docs/notifications#events-a-channel-takes).
 
 ## The event
 

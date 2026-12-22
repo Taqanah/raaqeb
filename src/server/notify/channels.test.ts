@@ -851,6 +851,50 @@ describe("the monitors a new channel's form offers to use it for", () => {
     });
   });
 
+  test("a monitor whose one channel has Down off is offered too, but never to a channel with it off", async () => {
+    const store = await storage();
+    const quiet = channelOf(
+      await createChannel(store, key, { ...ops, events: ["recovered"] })
+    );
+    const { id } = await store.monitors.create(monitor("API", [quiet.id]));
+    expect(await readChannelOffer(store)).toEqual({
+      first: false,
+      monitors: 1,
+    });
+    await createChannel(
+      store,
+      key,
+      { ...ops, events: ["recovered"] },
+      { forSilentMonitors: true }
+    );
+    expect((await store.monitors.find(id))?.channels).toEqual([quiet.id]);
+    const loud = channelOf(
+      await createChannel(store, key, ops, { forSilentMonitors: true })
+    );
+    expect((await store.monitors.find(id))?.channels.toSorted()).toEqual(
+      [quiet.id, loud.id].toSorted()
+    );
+    expect(await readChannelOffer(store)).toMatchObject({ monitors: 0 });
+  });
+
+  test("a choice naming an event of another version: the channel reads and sends, that name left out", async () => {
+    const store = await storage();
+    const values = { url: `${origin}/ok` };
+    const { id } = await created(store, { ...ops, values });
+    await runSql(
+      open?.location ?? { backend: "sqlite", file: "" },
+      "UPDATE channels SET events = ? WHERE id = ?",
+      ['["down","moon_rising"]', id]
+    );
+    expect((await store.channels.find(id))?.events).toEqual(["down"]);
+    const result = await sendTest(store, key, live, id);
+    expect(result.ok && result.send.status).toBe("sent");
+    expect([
+      ...(await store.notifications.takenBy([id], "monitor.down")),
+      ...(await store.notifications.takenBy([id], "monitor.recovered")),
+    ]).toEqual([id]);
+  });
+
   test("a monitor given a channel since the form opened: the new channel is not added to it", async () => {
     const store = await storage();
     const taken = await store.monitors.create(monitor("API", []));
@@ -893,7 +937,7 @@ describe("the monitors a new channel's form offers to use it for", () => {
       channels: store.channels,
       monitors: {
         ...store.monitors,
-        countWithoutChannel: () => Promise.reject(new Error("database gone")),
+        tellingNoOne: () => Promise.reject(new Error("database gone")),
       },
     };
     expect(await readChannelOffer(failing)).toEqual({

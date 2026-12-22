@@ -82,9 +82,9 @@ export async function readChannelOffer(
   try {
     const [channels, monitors] = await Promise.all([
       storage.channels.list(),
-      storage.monitors.countWithoutChannel(),
+      storage.monitors.tellingNoOne(),
     ]);
-    return { first: channels.length === 0, monitors };
+    return { first: channels.length === 0, monitors: monitors.length };
   } catch {
     return { first: false, monitors: 0 };
   }
@@ -387,6 +387,7 @@ function fieldsOf(
   return {
     appliesToNew: input.appliesToNew,
     config,
+    events: input.events,
     locale: input.locale,
     name: input.name,
     type: input.type,

@@ -490,7 +490,7 @@ function Summary({
             })
           : t("monitor_no_checks")}
       </span>
-      {monitor.channels.length === 0 ? (
+      {detail.tellsNoOne ? (
         <p
           className="flex basis-full flex-wrap items-center gap-x-2 text-muted-foreground"
           data-slot="monitor-tells-no-one"

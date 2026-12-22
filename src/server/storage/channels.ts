@@ -14,11 +14,13 @@ import {
   type ChannelFields,
   channelTypeSchema,
 } from "@/shared/schemas/channel.ts";
+import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import type { Executor } from "./connection.ts";
 import { bumpChangeCounter } from "./counter.ts";
+import { eventsTaken, tellsNoOne } from "./told.ts";
 
 export interface ChannelsRepository {
-  /** Stores a new channel with its sealed secrets, selected in the same write by every monitor that has no channel when asked; answers it with its id. */
+  /** Stores a new channel with its sealed secrets, selected in the same write by every monitor that tells no one when it goes down, when asked and when it takes Down; answers it with its id. */
   create: (
     fields: ChannelFields,
     credentials?: string,
@@ -64,6 +66,7 @@ interface ChannelRow {
   config: string;
   created_at: number;
   credentials: string | null;
+  events: string;
   id: string;
   locale: string | null;
   name: string;
@@ -83,7 +86,7 @@ export function channelsRepository(
   const column = (name: string) => sql.identifier(name);
   const select = (where: ReturnType<typeof sql>) =>
     executor.rows<ChannelRow>(
-      sql`SELECT ${channels.id} AS id, ${channels.name} AS name, ${channels.type} AS type, ${channels.config} AS config, ${channels.locale} AS locale, ${channels.appliesToNew} AS applies_to_new, ${channels.createdAt} AS created_at, ${channels.updatedAt} AS updated_at, ${channels.credentials} AS credentials FROM ${channels} ${where} ORDER BY ${channels.createdAt}, ${channels.id}`
+      sql`SELECT ${channels.id} AS id, ${channels.name} AS name, ${channels.type} AS type, ${channels.config} AS config, ${channels.locale} AS locale, ${channels.events} AS events, ${channels.appliesToNew} AS applies_to_new, ${channels.createdAt} AS created_at, ${channels.updatedAt} AS updated_at, ${channels.credentials} AS credentials FROM ${channels} ${where} ORDER BY ${channels.createdAt}, ${channels.id}`
     );
   const findOne = async (id: string) => {
     const [row] = await select(sql`WHERE ${channels.id} = ${id}`);
@@ -94,20 +97,23 @@ export function channelsRepository(
     create: async (fields, credentials, forSilentMonitors = false) => {
       const id = newId();
       const time = now();
+      const events = fields.events ?? monitorEventKinds;
+      // Given to a monitor that tells no one, a channel with Down off would leave it so.
+      const told = forSilentMonitors && events.includes("down");
       await executor.transaction(async (tx) => {
         await tx.run(
-          sql`INSERT INTO ${channels} (${column("id")}, ${column("name")}, ${column("type")}, ${column("config")}, ${column("credentials")}, ${column("locale")}, ${column("applies_to_new")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${fields.name}, ${fields.type}, ${JSON.stringify(fields.config)}, ${credentials ?? null}, ${fields.locale ?? null}, ${fields.appliesToNew ? 1 : 0}, ${time}, ${time})`
+          sql`INSERT INTO ${channels} (${column("id")}, ${column("name")}, ${column("type")}, ${column("config")}, ${column("credentials")}, ${column("locale")}, ${column("applies_to_new")}, ${column("events")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${fields.name}, ${fields.type}, ${JSON.stringify(fields.config)}, ${credentials ?? null}, ${fields.locale ?? null}, ${fields.appliesToNew ? 1 : 0}, ${JSON.stringify(events)}, ${time}, ${time})`
         );
-        if (forSilentMonitors) {
+        if (told) {
           await tx.run(
-            sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitors.id}, ${id} FROM ${monitors} WHERE NOT EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id})`
+            sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitors.id}, ${id} FROM ${monitors} WHERE ${await tellsNoOne(tx)}`
           );
           await tx.run(
             sql`UPDATE ${monitors} SET ${column("updated_at")} = ${time} WHERE EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id} AND ${monitorChannels.channelId} = ${id})`
           );
         }
         // The scheduler reads its monitors' channels, and a status page whether email is offered, only when the counter moves.
-        if (forSilentMonitors || fields.type === "email") {
+        if (told || fields.type === "email") {
           await bumpChangeCounter(tx);
         }
       });
@@ -151,7 +157,7 @@ export function channelsRepository(
       }),
     update: async (id, fields, credentials) => {
       const changed = await executor.run(
-        sql`UPDATE ${channels} SET ${column("name")} = ${fields.name}, ${column("config")} = ${JSON.stringify(fields.config)}, ${column("credentials")} = ${credentials ?? null}, ${column("locale")} = ${fields.locale ?? null}, ${column("applies_to_new")} = ${fields.appliesToNew ? 1 : 0}, ${column("updated_at")} = ${now()} WHERE ${channels.id} = ${id}`
+        sql`UPDATE ${channels} SET ${column("name")} = ${fields.name}, ${column("config")} = ${JSON.stringify(fields.config)}, ${column("credentials")} = ${credentials ?? null}, ${column("locale")} = ${fields.locale ?? null}, ${column("applies_to_new")} = ${fields.appliesToNew ? 1 : 0}, ${column("events")} = ${JSON.stringify(fields.events ?? monitorEventKinds)}, ${column("updated_at")} = ${now()} WHERE ${channels.id} = ${id}`
       );
       return changed > 0 ? findOne(id) : undefined;
     },
@@ -170,6 +176,7 @@ function channelOf(row: ChannelRow): Channel {
     appliesToNew: row.applies_to_new !== 0,
     config: config.data,
     createdAt: row.created_at,
+    events: eventsTaken(row.events),
     id: row.id,
     locale: locale?.data,
     name: row.name,

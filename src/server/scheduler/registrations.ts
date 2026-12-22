@@ -70,6 +70,8 @@ export interface RegistrationPassOptions {
   ) => Promise<void>;
   /** How often a pass starts. */
   readonly periodMs?: number;
+  /** Whether any of the channels takes the warning; one none takes is neither raised nor remembered. Absent, every channel does. */
+  readonly takes?: (channelIds: readonly string[]) => Promise<boolean>;
 }
 
 type Expiring = Extract<MonitorEvent, { kind: "domain_expiring" }>;
@@ -164,10 +166,15 @@ export function createRegistrationPass(
       const record = seen.get(monitor.id);
       const event = record && warningOf(monitor, record, now);
       // A covered monitor's warning is neither raised nor remembered, so it goes once the window ends.
-      if (!event || options.covers?.(monitor.id) || options.isStopped()) {
+      if (
+        !event ||
+        options.covers?.(monitor.id) ||
+        // biome-ignore lint/performance/noAwaitInLoops: a warning is rare, and each is remembered before the next
+        (await options.takes?.(monitor.channels)) === false ||
+        options.isStopped()
+      ) {
         continue;
       }
-      // biome-ignore lint/performance/noAwaitInLoops: a warning is rare, and each is remembered before the next
       if ((await raised(onExpiring, event)) && !options.isStopped()) {
         await writing(
           storage.registrations.warned(monitor.id, event.expiresAt)

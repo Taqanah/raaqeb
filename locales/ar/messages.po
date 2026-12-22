@@ -720,11 +720,7 @@ msgstr "يبدأ غير مفعّل لأن هذه القناة قد توقظ أح
 
 #. js-lingui-explicit-id
 msgid "channel_field_applies_to_monitors"
-msgstr "{count, plural, zero {لا مراقبات بلا قناة} one {تطبيق على مراقبة واحدة بلا قناة} two {تطبيق على مراقبتين بلا قناة} few {تطبيق على # مراقبات بلا قناة} many {تطبيق على # مراقبة بلا قناة} other {تطبيق على # مراقبة بلا قناة}}"
-
-#. js-lingui-explicit-id
-msgid "channel_field_applies_to_monitors_wakes"
-msgstr "بلا قناة، لا يصل تنبيه إلى أحد عند التعطّل."
+msgstr "{count, plural, zero {كل المراقبات يصل تنبيهها} one {تطبيق على مراقبة واحدة لا يصل تنبيه تعطّلها إلى أحد} two {تطبيق على مراقبتين لا يصل تنبيه تعطّلهما إلى أحد} few {تطبيق على # مراقبات لا يصل تنبيه تعطّلها إلى أحد} many {تطبيق على # مراقبة لا يصل تنبيه تعطّلها إلى أحد} other {تطبيق على # مراقبة لا يصل تنبيه تعطّلها إلى أحد}}"
 
 #. js-lingui-explicit-id
 msgid "channel_field_kept"
@@ -853,6 +849,14 @@ msgstr "قنوات الإشعار"
 #. js-lingui-explicit-id
 msgid "monitor_channels_hint"
 msgstr "تصل إشعارات هذه المراقبة إلى القنوات المحددة."
+
+#. js-lingui-explicit-id
+msgid "monitor_channel_not_taken"
+msgstr "لا يصل إليها: {events}"
+
+#. js-lingui-explicit-id
+msgid "channel_events_hint"
+msgstr "تُرسل إشعارات المسابر دائمًا."
 
 #. js-lingui-explicit-id
 msgid "monitor_section_notifications"
