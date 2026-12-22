@@ -540,7 +540,7 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.count(id)).toBe(1);
   });
 
-  test("check now runs the monitor's next check at the next tick, recorded like any check, and the cadence continues one interval after it", async () => {
+  test("check now runs a check at the next tick, recorded like any other, and the cadence stays where it was", async () => {
     const h = await harness();
     const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
     const s = scheduler(h);
@@ -557,7 +557,7 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.storage.outages.ongoing()).toHaveLength(1);
     expect(h.events.map((event) => event.kind)).toEqual(["down"]);
     h.setMode("ok");
-    h.advance(19_000);
+    h.advance(14_000);
     await s.tick();
     await s.idle();
     expect(await h.count(id)).toBe(2);
@@ -1336,6 +1336,134 @@ describe("the scheduler over three monitors and a local target", () => {
     await Bun.sleep(50);
     expect(ticks).toHaveBeenCalledTimes(ticked);
   });
+});
+
+describe("many monitors made due at one moment", () => {
+  const count = 12;
+  const everyone = (monitors: readonly { id: string }[]) =>
+    monitors.map(({ id }) => id);
+  const doors: [
+    string,
+    (
+      h: Harness,
+      s: ReturnType<typeof scheduler>,
+      ids: string[]
+    ) => Promise<unknown> | undefined,
+  ][] = [
+    [
+      "the clock set on by an hour",
+      (h) => {
+        // Not a whole number of intervals.
+        h.advance(3_607_000);
+      },
+    ],
+    [
+      "the wall clock alone set on by an hour",
+      (h) => {
+        h.step(3_607_000);
+      },
+    ],
+    [
+      "the wall clock alone set back by an hour",
+      (h) => {
+        h.step(-3_607_000);
+      },
+    ],
+    [
+      "resumed together",
+      async (h, s, ids) => {
+        await h.storage.monitors.pause(ids);
+        await h.storage.bump();
+        await s.tick();
+        h.advance(60_000);
+        await h.storage.monitors.resume(ids);
+        await h.storage.bump();
+      },
+    ],
+    [
+      "changed together",
+      async (h, _, ids) => {
+        await h.storage.monitors.addTag(ids, "shop");
+        await h.storage.bump();
+      },
+    ],
+    [
+      "changed together every ten seconds for three minutes",
+      async (h, s, ids) => {
+        for (let round = 0; round < 18; round += 1) {
+          // biome-ignore lint/performance/noAwaitInLoops: one change after another
+          await (round % 2 === 0
+            ? h.storage.monitors.addTag(ids, "shop")
+            : h.storage.monitors.removeTag(ids, "shop"));
+          await h.storage.bump();
+          for (let tick = 0; tick < 10; tick += 1) {
+            // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+            await s.tick();
+            await s.idle();
+            h.advance(1000);
+          }
+        }
+      },
+    ],
+    [
+      "asked for a check now together",
+      (_, s, ids) => {
+        for (const id of ids) {
+          s.checkNow(id);
+        }
+      },
+    ],
+  ];
+  for (const [door, enter] of doors) {
+    test(`${door}: spread again within two intervals, none waiting longer than its own`, async () => {
+      const h = await harness();
+      for (let index = 0; index < count; index += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+        await h.storage.monitors.create(input(`Site ${index}`, http(h.port)));
+      }
+      const s = scheduler(h);
+      /** How many checks each of the next twenty ticks starts, one interval at a tick a second. */
+      const interval = async (): Promise<number[]> => {
+        const started: number[] = [];
+        for (let tick = 0; tick < 20; tick += 1) {
+          const before = h.seen.length;
+          // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+          await s.tick();
+          await s.idle();
+          started.push(h.seen.length - before);
+          h.advance(1000);
+        }
+        return started;
+      };
+      await interval();
+      await interval();
+      const usual = await interval();
+      const ids = everyone(await h.storage.monitors.list());
+      const before = h.io.now();
+      await enter(h, s, ids);
+      const entered = h.io.now();
+      await interval();
+      await interval();
+      const after = await interval();
+      expect(after.reduce((sum, each) => sum + each, 0)).toBe(count);
+      expect(Math.max(...after)).toBeLessThanOrEqual(Math.max(...usual));
+      expect(Math.max(...usual)).toBeLessThan(count / 2);
+      // An hour the clock skipped and a pause are no wait: those count from their end.
+      const changed = door.startsWith("changed");
+      const since = changed ? before - 20_000 : entered;
+      for (const id of ids) {
+        // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+        const checks = await h.storage.checks.range(id, since, h.io.now());
+        const times = checks.map((check) => check.startedAt);
+        const from = changed ? times : [entered, ...times];
+        const waits = from
+          .slice(1)
+          .map((at, index) => at - (from[index] ?? at));
+        // The tick that finds a check due comes up to a second after.
+        expect(Math.max(...waits)).toBeLessThanOrEqual(21_000);
+      }
+    });
+  }
 });
 
 describe("what a message says the check saw", () => {
@@ -5946,10 +6074,10 @@ describe("a monitor that depends on another", () => {
     dead.add("database").add("site");
     await after(20_000);
     expect(await sent()).toEqual(["monitor.down database"]);
-    // The dependent's next check leaves while the database is down, and its answer is slow to come.
+    // The dependent's next check leaves while the database is down and not due, and its answer is slow to come.
     const answer = Promise.withResolvers<void>();
     slow.set("site", answer.promise);
-    h.advance(20_000);
+    h.advance(5000);
     await s.tick();
     dead.delete("database");
     h.advance(60_000);

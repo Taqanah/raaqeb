@@ -822,7 +822,6 @@ export function createScheduler(
       return;
     }
     if (schedule && !(inFlight.has(parentId) || fresh())) {
-      // As "check now" does it: due now, and its interval goes on from this check.
       const startedAt = io.now();
       schedule = bringForward(schedule, new Set([parentId]), startedAt);
       start(parent, startedAt);

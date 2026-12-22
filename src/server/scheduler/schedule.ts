@@ -32,6 +32,9 @@ export const refreshPeriodMs = 5 * 60_000;
 /** First runs after boot are spread over this window, each capped by its monitor's interval, so a restart never fires every check at once. */
 export const spreadWindowMs = 30_000;
 
+/** Monitors new or changed together start this far apart, closer when more come than fit the window. */
+const togetherApartMs = 250;
+
 /** The sealing job seals a closed UTC day this long after its end: past `longestCheckMs` at the form's limits (shared/domain/checks.ts), so no check of the day is still in flight. */
 export const sealingDelayMs = 15 * 60_000;
 
@@ -93,13 +96,14 @@ function windowEntry<M extends Scheduled>(
 export function spreadFirstRuns<M extends Scheduled>(
   monitors: readonly M[],
   bootAt: number,
-  timeZone: string
+  timeZone: string,
+  apartMs = spreadWindowMs
 ): Schedule<M> {
   const runnable = monitors.filter(schedulable);
   const checked = runnable.filter(
     (monitor) => monitor.config.type !== "heartbeat"
   );
-  const step = spreadWindowMs / checked.length;
+  const step = Math.min(apartMs, spreadWindowMs / checked.length);
   let slot = 0;
   return new Map(
     runnable.map((monitor) => {
@@ -164,11 +168,9 @@ export function resumeWindows(
 }
 
 /**
- * The schedule after the operator changed something: a monitor new to the
- * schedule, or edited since (its `updatedAt` moved), is due now, and a
- * heartbeat monitor's window opens now; one gone or no longer schedulable
- * leaves; the rest keep their entry, and a heartbeat window's end is read
- * again in the time zone given.
+ * Monitors new or changed in one tick take places of their own, so that many never share a second
+ * from then on. One about to be checked keeps its earlier time: a change repeated before the new
+ * place came round would put its check off for good.
  */
 export function reconcileSchedule<M extends Scheduled>(
   schedule: Schedule<M>,
@@ -176,26 +178,31 @@ export function reconcileSchedule<M extends Scheduled>(
   now: number,
   timeZone: string
 ): Schedule<M> {
-  return new Map(
-    monitors.filter(schedulable).map((monitor) => {
-      const known = schedule.get(monitor.id);
-      if (known && known.monitor.updatedAt === monitor.updatedAt) {
-        // A heartbeat window keeps when it opened; its end is read again, since the time zone may have changed.
-        return [
-          monitor.id,
-          monitor.config.type === "heartbeat"
-            ? windowEntry(monitor, known.since, timeZone)
-            : { ...known, monitor },
-        ];
-      }
-      return [
-        monitor.id,
-        monitor.config.type === "heartbeat"
-          ? windowEntry(monitor, now, timeZone)
-          : { graceMs: 0, monitor, nextDueAt: now, since: now },
-      ];
-    })
+  const runnable = monitors.filter(schedulable);
+  const placed = spreadFirstRuns(
+    runnable.filter(
+      ({ id, updatedAt }) => schedule.get(id)?.monitor.updatedAt !== updatedAt
+    ),
+    now,
+    timeZone,
+    togetherApartMs
   );
+  const next = new Map(placed);
+  for (const monitor of runnable) {
+    const known = schedule.get(monitor.id);
+    const place = placed.get(monitor.id);
+    if (known && monitor.config.type !== "heartbeat") {
+      const nextDueAt = Math.min(
+        known.nextDueAt,
+        place?.nextDueAt ?? known.nextDueAt
+      );
+      next.set(monitor.id, { ...known, monitor, nextDueAt });
+    } else if (known && !place) {
+      // The time zone may have changed since the window opened.
+      next.set(monitor.id, windowEntry(monitor, known.since, timeZone));
+    }
+  }
+  return next;
 }
 
 /** The monitors whose next run is due and that have no check in flight. */
@@ -233,8 +240,8 @@ function nextOpening(
 }
 
 /**
- * One interval after the check was due, so the tick's lateness never adds up; one that started more than
- * an interval late counts from its own start, so runs never pile up to catch up.
+ * A late check keeps its place in the cadence and skips the runs it missed: anchored on its own
+ * start, every monitor made late by one clock step would share that second until a restart.
  */
 export function afterCheck<M extends Scheduled>(
   schedule: Schedule<M>,
@@ -260,11 +267,11 @@ export function afterCheck<M extends Scheduled>(
     return next;
   }
   const { intervalMs } = entry.monitor;
-  const onCadence = entry.nextDueAt + intervalMs;
+  const missed = Math.floor((startedAt - entry.nextDueAt) / intervalMs);
   next.set(monitorId, {
     graceMs: 0,
     monitor: entry.monitor,
-    nextDueAt: onCadence > startedAt ? onCadence : startedAt + intervalMs,
+    nextDueAt: entry.nextDueAt + (missed + 1) * intervalMs,
     since: startedAt,
   });
   return next;
@@ -301,7 +308,10 @@ export function afterClockSet<M extends Scheduled>(
   );
 }
 
-/** The schedule with each of these monitors due now, for "check now": its next run comes at this tick and the cadence continues one interval after it. A heartbeat monitor, or one not on the schedule, is left as it is. */
+/**
+ * A check asked for now takes nothing from the cadence, whose next run stays where it was: many
+ * asked for at once, as a recovered parent's dependents are, would share its second from then on.
+ */
 export function bringForward(
   schedule: Schedule,
   monitorIds: ReadonlySet<string>,
@@ -311,7 +321,12 @@ export function bringForward(
   for (const id of monitorIds) {
     const entry = schedule.get(id);
     if (entry && entry.monitor.config.type !== "heartbeat") {
-      next.set(id, { ...entry, nextDueAt: Math.min(entry.nextDueAt, now) });
+      const { intervalMs } = entry.monitor;
+      const ahead = Math.ceil((entry.nextDueAt - now) / intervalMs);
+      next.set(id, {
+        ...entry,
+        nextDueAt: entry.nextDueAt - Math.max(0, ahead) * intervalMs,
+      });
     }
   }
   return next;

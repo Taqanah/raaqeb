@@ -52,11 +52,11 @@ The interval, and the timeout and retries under **Advanced**, apply to every che
 
 ## How a check runs
 
-The scheduler looks for due monitors every second. A monitor is due one interval after its previous check was due, so lateness does not add up. Each monitor has at most one check in flight; a check that starts more than an interval late sets the next one an interval after its own start.
+The scheduler looks for due monitors every second. A monitor is due one interval after its previous check was due, so lateness does not add up. Each monitor has at most one check in flight; a check that starts more than an interval late skips the ones it missed, and the next comes when it would have.
 
 - After Raaqeb starts, first checks are spread over 30 seconds, each no later than its own interval.
-- After you save a change to a monitor, it is due at once.
-- **Check now** on the monitor's page runs a check at the next tick, with retries, and records it like any other. The interval continues from it. A heartbeat monitor and one checked from [probes](/en/docs/monitors/locations) alone have no **Check now**, and a paused monitor's is disabled.
+- After you save a change to a monitor, it is due at once. Monitors created, changed, resumed or imported together start a quarter of a second apart, in the order they were created. When many come together, they are spread evenly within 30 seconds.
+- **Check now** on the monitor's page runs a check at the next tick, with retries, and records it like any other. The regular checks stay when they were due, as they do when a monitor it [depends on](#dependencies) recovers. Two failing checks can therefore come less than one interval apart, and reach a threshold of 2 sooner. A heartbeat monitor and one checked from [probes](/en/docs/monitors/locations) alone have no **Check now**, and a paused monitor's is disabled.
 
 One check is one or more attempts. An attempt that fails is followed, one second later, by another, until one succeeds or the retries are spent. The check takes the result, reason and response time of the attempt that ended it, and records how many attempts it took. Retries never produce checks of their own. The longest one check can take is every attempt at its timeout plus one second between attempts: with the defaults, 3 attempts of 10 seconds and 2 pauses, 32 seconds.
 

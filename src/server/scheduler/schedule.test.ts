@@ -194,12 +194,12 @@ describe("picking up what the operator changed", () => {
   test("a monitor edited since is due now; an unchanged one keeps its time", () => {
     const after = reconcileSchedule(
       before,
-      [monitor("a", { updatedAt: t0 + 1 }), monitor("b")],
+      [monitor("a"), monitor("b", { updatedAt: t0 + 1 })],
       t0 + 5000,
       "UTC"
     );
-    expect(dueAt(after, "a")).toBe(t0 + 5000);
-    expect(dueAt(after, "b")).toBe(dueAt(before, "b"));
+    expect(dueAt(after, "b")).toBe(t0 + 5000);
+    expect(dueAt(after, "a")).toBe(dueAt(before, "a"));
   });
 
   test("a heartbeat monitor new to the schedule, edited or resumed opens its window now and is evaluated a period plus grace later", () => {
@@ -263,6 +263,50 @@ describe("picking up what the operator changed", () => {
     });
   });
 
+  /** When each of so many monitors made since the last tick is due, counted from the tick. */
+  const together = (count: number): number[] => {
+    const made = Array.from({ length: count }, (_, index) =>
+      monitor(`n${index}`)
+    );
+    const after = reconcileSchedule(new Map(), made, t0, "UTC");
+    return made.map(({ id }) => (dueAt(after, id) ?? 0) - t0);
+  };
+
+  test("monitors made together start a quarter second apart in their order, the first at once", () => {
+    for (const count of [1, 2, 8, 120]) {
+      expect(together(count)).toEqual(
+        Array.from({ length: count }, (_, index) => index * 250)
+      );
+    }
+  });
+
+  test("more than fit a quarter second apart are spread evenly over 30 seconds", () => {
+    for (const count of [121, 300]) {
+      const places = together(count);
+      expect(places.at(-1)).toBeLessThan(spreadWindowMs);
+      for (const [index, place] of places.entries()) {
+        expect(place).toBeCloseTo((index * spreadWindowMs) / count, 3);
+      }
+    }
+  });
+
+  test("a monitor made in the next tick is due at once, and those still waiting keep their places", () => {
+    const three = [monitor("x"), monitor("y"), monitor("z")];
+    const first = reconcileSchedule(new Map(), three, t0, "UTC");
+    const next = reconcileSchedule(
+      first,
+      [...three, monitor("late")],
+      t0 + 100,
+      "UTC"
+    );
+    expect(["x", "y", "z", "late"].map((id) => dueAt(next, id))).toEqual([
+      t0,
+      t0 + 250,
+      t0 + 500,
+      t0 + 100,
+    ]);
+  });
+
   test("a monitor deleted or paused leaves the schedule; a resumed one is due now", () => {
     const paused = reconcileSchedule(
       before,
@@ -307,11 +351,11 @@ describe("what is due", () => {
     expect(dueAt(after, "b")).toBe(dueAt(schedule, "b"));
   });
 
-  test("a check that starts an interval or more late anchors the next run on its own start, so runs never pile up to catch up", () => {
-    const after = afterCheck(schedule, "a", t0 + 70_000, "UTC");
-    expect(dueAt(after, "a")).toBe(t0 + 70_000 + 60_000);
+  test("a check that starts an interval or more late: the runs it missed skipped, its place kept", () => {
+    const after = afterCheck(schedule, "a", t0 + 190_000, "UTC");
+    expect(dueAt(after, "a")).toBe(t0 + 240_000);
     const exactly = afterCheck(schedule, "a", t0 + 60_000, "UTC");
-    expect(dueAt(exactly, "a")).toBe(t0 + 60_000 + 60_000);
+    expect(dueAt(exactly, "a")).toBe(t0 + 120_000);
   });
 
   describe("a cron heartbeat monitor judged on a call", () => {
@@ -612,14 +656,13 @@ describe("check now brings a monitor's next check forward", () => {
   test("the monitor is due now; the others keep their time", () => {
     const now = t0 + 10_000;
     const next = bringForward(ran, new Set(["a"]), now);
-    expect(dueAt(next, "a")).toBe(now);
     expect(dueAt(next, "b")).toBe(dueAt(ran, "b"));
     expect(dueMonitors(next, new Set(), now).map(({ id }) => id)).toEqual([
       "a",
     ]);
   });
 
-  test("the cadence continues one interval after the check it brought forward", () => {
+  test("the cadence stays where it was after the check it brought forward", () => {
     const now = t0 + 10_000;
     const next = afterCheck(
       bringForward(ran, new Set(["a"]), now),
@@ -627,7 +670,7 @@ describe("check now brings a monitor's next check forward", () => {
       now,
       "UTC"
     );
-    expect(dueAt(next, "a")).toBe(now + 60_000);
+    expect(dueAt(next, "a")).toBe(dueAt(ran, "a"));
   });
 
   test("a monitor already due keeps its earlier time", () => {
