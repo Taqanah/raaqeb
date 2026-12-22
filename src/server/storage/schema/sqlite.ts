@@ -234,6 +234,8 @@ export const monitors = sqliteTable(
     fromMain: flag("from_main").notNull().default(sql`1`),
     /** How many of its locations must see it down (CONTEXT.md "Confirmation count"). */
     confirmations: integer().notNull().default(1),
+    failureThreshold: integer("failure_threshold").notNull().default(1),
+    successThreshold: integer("success_threshold").notNull().default(1),
     /** Whether its sealed credentials travel to its probes; never by default. */
     shareCredentials: flag("share_credentials").notNull().default(sql`0`),
     paused: flag("paused").notNull(),

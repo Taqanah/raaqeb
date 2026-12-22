@@ -185,6 +185,9 @@ export const configurationSchema = z.object({
       reminderMs: monitorFields.reminderMs.unwrap().nullable(),
       fromMain: flagCodec,
       confirmations: monitorFields.confirmations.unwrap(),
+      // A file written before thresholds has none: one check is enough either way.
+      failureThreshold: monitorFields.failureThreshold.unwrap().default(1),
+      successThreshold: monitorFields.successThreshold.unwrap().default(1),
       shareCredentials: flagCodec,
       paused: flagCodec,
       pausedAt: timeCodec.nullable(),

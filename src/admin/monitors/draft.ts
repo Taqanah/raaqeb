@@ -65,6 +65,7 @@ import {
   startTlsProtocols,
   type TcpConfig,
   type TlsConfig,
+  thresholdMax,
   timeoutMaxMs,
   timeoutMinMs,
   tlsProxyMessage,
@@ -228,6 +229,8 @@ export interface MonitorDraft {
   readonly every: string;
   readonly everyUnit: DurationUnit;
   readonly expected: string;
+  /** How many checks in a row must be down, as typed. */
+  readonly failureThreshold: string;
   readonly followRedirects: boolean;
   /** A heartbeat monitor's grace period, as typed in `graceUnit`; empty is a fifth of the period. */
   readonly grace: string;
@@ -307,6 +310,8 @@ export interface MonitorDraft {
   readonly storedProxyAuth: boolean;
   /** The check type of the monitor whose connection URL is stored, which an empty field keeps for that type alone. */
   readonly storedUrlType: DatabaseCheckType | undefined;
+  /** How many checks in a row must succeed before a recovery, as typed. */
+  readonly successThreshold: string;
   /** Tags as typed, separated by commas (Latin or Arabic). */
   readonly tags: string;
   readonly timeoutSeconds: string;
@@ -535,6 +540,7 @@ function fieldsDraft(monitor: Monitor | undefined) {
     locations: monitor?.locations ?? [mainLocation],
     shareCredentials: monitor?.shareCredentials ?? false,
     events: monitor?.events ?? [...monitorEventKinds],
+    failureThreshold: String(monitor?.failureThreshold ?? 1),
     reminder: monitor?.reminderMs !== undefined,
     reminderMs: monitor?.reminderMs ?? reminderDefaultMs,
     group: monitor?.group ?? "",
@@ -543,6 +549,7 @@ function fieldsDraft(monitor: Monitor | undefined) {
     ownRetention: monitor?.retentionDays !== undefined,
     retentionDays: text(monitor?.retentionDays),
     retries: String(monitor?.retries ?? monitorDefaults.retries),
+    successThreshold: String(monitor?.successThreshold ?? 1),
     tags: (monitor?.tags ?? []).join(", "),
     timeoutSeconds: String(
       (monitor?.timeoutMs ?? monitorDefaults.timeoutMs) / 1000
@@ -753,9 +760,11 @@ const ranges: Readonly<Record<string, { min: number; max: number }>> = {
   "config.port": { max: 65_535, min: 1 },
   "config.tlsExpiryDays": { max: 365, min: 1 },
   degradedMs: { max: timeoutMaxMs, min: 1 },
+  failureThreshold: { max: thresholdMax, min: 1 },
   ms: { max: timeoutMaxMs, min: 1 },
   retentionDays: { max: retentionDaysMax, min: retentionDaysMin },
   retries: { max: retriesMax, min: 0 },
+  successThreshold: { max: thresholdMax, min: 1 },
   timeoutMs: { max: timeoutMaxMs / 1000, min: timeoutMinMs / 1000 },
 };
 
@@ -919,10 +928,17 @@ function scheduleOf(draft: MonitorDraft, refusals: Refusals) {
   if (isCalled(draft.type)) {
     return { ...monitorDefaults, degradedMs: undefined };
   }
+  // One is the default, which posts nothing.
+  const thresholdOf = (field: "failureThreshold" | "successThreshold") => {
+    const typed = refusals.number(field, draft[field], true);
+    return typed === 1 ? undefined : typed;
+  };
   return {
     degradedMs: refusals.number("degradedMs", draft.degradedMs, false),
+    failureThreshold: thresholdOf("failureThreshold"),
     intervalMs: draft.intervalMs,
     retries: refusals.number("retries", draft.retries, true),
+    successThreshold: thresholdOf("successThreshold"),
     timeoutMs: refusals.seconds("timeoutMs", draft.timeoutSeconds),
   };
 }
@@ -1602,6 +1618,7 @@ const textFields = [
   "downValues",
   "every",
   "expected",
+  "failureThreshold",
   "grace",
   "group",
   "grpcService",
@@ -1626,6 +1643,7 @@ const textFields = [
   "retries",
   "send",
   "statePath",
+  "successThreshold",
   "tags",
   "timeoutSeconds",
   "tlsExpiryDays",

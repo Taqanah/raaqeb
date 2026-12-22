@@ -160,14 +160,16 @@ async function harness(options: OpenStorageOptions = {}): Promise<Harness> {
   };
 }
 
-afterEach(async () => {
+async function closeOpen() {
   if (open) {
     await open.server.stop(true);
     await open.storage.close();
     await open.cleanup();
     open = undefined;
   }
-});
+}
+
+afterEach(closeOpen);
 
 /** A fetch for a monitor of an address that is not served here: it answers at once, so a check never waits on the network and waiting for the scheduler waits only for what the test is about. */
 const answersAtOnce = (() =>
@@ -2245,6 +2247,400 @@ async function webhookChannel(h: Harness): Promise<string> {
 async function queuedFor(h: Harness, channelId: string) {
   return (await h.storage.notifications.recent(channelId, 50)).toReversed();
 }
+
+describe("with thresholds above 1 a monitor may be told later, never not at all, and never a recovered without a down", () => {
+  type Thresholds = Pick<MonitorInput, "failureThreshold" | "successThreshold">;
+  interface Play {
+    channel: string;
+    h: Harness;
+    id: string;
+    s: ReturnType<typeof scheduler>;
+  }
+  type Step = string | ((play: Play) => Promise<unknown>);
+
+  const tick = async ({ h, s }: Play, ms: number) => {
+    h.advance(ms);
+    await s.tick();
+    await s.idle();
+  };
+  const pause = async (at: Play) => {
+    await pauseMonitors(at.h.storage, [at.id]);
+    await tick(at, 1000);
+    at.h.advance(14 * 86_400_000);
+    await resumeMonitors(at.h.storage, [at.id]);
+  };
+  const restart = async (at: Play) => {
+    await at.s.stop();
+    at.s = scheduler(at.h);
+  };
+  const stopTwoMinutes = async (at: Play) => {
+    await restart(at);
+    at.h.advance(120_000);
+  };
+  const set =
+    (failureThreshold: number, successThreshold: number) =>
+    async ({ h, id }: Play) => {
+      const monitor = await h.storage.monitors.find(id);
+      if (monitor) {
+        await h.storage.monitors.update(id, {
+          ...monitor,
+          failureThreshold,
+          successThreshold,
+        });
+        await h.storage.bump();
+      }
+    };
+  /** A maintenance window over the monitor for its next `checks` checks, three at least: one shorter than a minute may be refused. */
+  const cover =
+    (checks: number) =>
+    async ({ h, id }: Play) => {
+      const { id: component } = await h.storage.components.create({
+        description: undefined,
+        monitorIds: [id],
+        name: { ar: "Web" },
+        status: "operational",
+      });
+      const now = h.io.now();
+      const made = await createWindow(
+        h.storage,
+        {
+          componentIds: [component],
+          endsAt: now + checks * 20_000 + 10_000,
+          message: { ar: "ترقية" },
+          startsAt: now + 1000,
+          title: { ar: "ترقية" },
+        },
+        now
+      );
+      expect(made.ok).toBe(true);
+    };
+  const loseOneWrite = ({ h }: Play) => {
+    const { outages } = h.storage;
+    const { announce } = outages;
+    const lost = spyOn(outages, "announce").mockImplementationOnce(() =>
+      Promise.reject(new Error("connection lost"))
+    );
+    lost.mockImplementation(announce);
+    return Promise.resolve();
+  };
+  const refuseChecks = ({ h }: Play) => {
+    spyOn(h.storage.checks, "record").mockResolvedValue(undefined);
+    return Promise.resolve();
+  };
+
+  const letters: Record<string, string> = {
+    "monitor.down": "D",
+    "monitor.recovered": "R",
+    "monitor.reminder": "r",
+  };
+
+  /** The checks as they ran, `x` failing and `.` good, 20 seconds apart, each followed by what it sent: D a down, R a recovered and the seconds it says, r a reminder. */
+  async function play(
+    steps: readonly Step[],
+    thresholds: Thresholds,
+    reminderMs?: number
+  ): Promise<string> {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        ...thresholds,
+        channels: [channel],
+        reminderMs,
+        retries: 0,
+      })
+    );
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    let told = 0;
+    let ran = "";
+    await tick(now, 0);
+    for (const step of steps) {
+      if (typeof step !== "string") {
+        // biome-ignore lint/performance/noAwaitInLoops: one step after another
+        await step(now);
+        ran += " ";
+        continue;
+      }
+      for (const check of step) {
+        h.setMode(check === "x" ? "error" : "ok");
+        // biome-ignore lint/performance/noAwaitInLoops: one check after another
+        await tick(now, 20_000);
+        await tick(now, 0);
+        const sent = (await queuedFor(h, channel)).slice(told);
+        told += sent.length;
+        ran += `${check}${sent
+          .map(({ payload }) =>
+            payload.type === "monitor.recovered"
+              ? `R${Math.round(payload.data.downtimeMs / 1000)}`
+              : letters[payload.type]
+          )
+          .join("")}`;
+      }
+    }
+    await now.s.stop();
+    return ran;
+  }
+
+  const threeTwo = { failureThreshold: 3, successThreshold: 2 };
+  const cases: [
+    title: string,
+    steps: Step[],
+    /** What a monitor told at every check sent. */
+    one: string,
+    held: string,
+    thresholds?: Thresholds,
+    reminderMs?: number,
+  ][] = [
+    [
+      "a down at the third failure in a row, a recovered at the second good one",
+      ["xxxx..."],
+      "xDxxx.R80..",
+      "xxxDx..R80.",
+    ],
+    [
+      "nothing for an outage shorter than three checks, however often one opens",
+      ["xx.xx.xx."],
+      "xDx.R40xDx.R40xDx.R40",
+      "xx.xx.xx.",
+    ],
+    [
+      "one down and one recovered for a trouble that flaps, over its whole length",
+      ["xxx.x.x.."],
+      "xDxx.R60xD.R20xD.R20.",
+      "xxxD.x.x..R140",
+    ],
+    [
+      "reminders through a trouble that flaps, from its down",
+      ["xxx.xxxxx"],
+      "xDxxr.R60xDxxrxxr",
+      "xxxD.xrxxrxxr",
+      threeTwo,
+      40_000,
+    ],
+    [
+      "reminders at the same pace when the first failure is told at once",
+      ["xxx.xxxxx"],
+      "xDxxr.R60xDxxrxxr",
+      "xDxxr.xrxxrxxr",
+      { successThreshold: 2 },
+      40_000,
+    ],
+    [
+      "no reminder right after a down that took longer than the reminder's interval",
+      ["xxxxxx"],
+      "xDxxrxxrx",
+      "xxxxDxxr",
+      { failureThreshold: 4 },
+      40_000,
+    ],
+    [
+      "a new down after a pause in the outage",
+      ["xxx", pause, "xxxx"],
+      "xDxx xDxxx",
+      "xxxD xxxDx",
+    ],
+    [
+      "a new down after a pause while it recovers",
+      ["xxx.", pause, "xxx.."],
+      "xDxx.R60 xDxx.R60.",
+      "xxxD. xxxD..R60",
+    ],
+    [
+      "the recovered it still owes when a short outage follows a pause",
+      ["xxx.", pause, "x.."],
+      "xDxx.R60 xD.R20.",
+      "xxxD. x..R60",
+    ],
+    [
+      "one down and its recovered when thresholds go up in the outage",
+      ["x", set(3, 2), "xxx..."],
+      "xD xxx..R80.",
+      "xD xxx..R80.",
+      {},
+    ],
+    [
+      "a down at the next failure when thresholds go down in the outage",
+      ["xx", set(1, 1), "xx."],
+      "xDx xx.R80",
+      "xx xDx.R80",
+    ],
+    [
+      "the recovered at the next good check when thresholds go down while it recovers",
+      ["xxx.", set(1, 1), "."],
+      "xDxx.R60 .",
+      "xxxD. .R60",
+    ],
+    [
+      "a down for the outage that follows one a window held",
+      [cover(5), "xxxx.", "xxxx"],
+      " xxxx.xDxxx",
+      " xxxx.xxxDx",
+    ],
+    [
+      "nothing for an outage a window held from its start to its end",
+      [cover(5), "xxxx.", "..."],
+      " xxxx....",
+      " xxxx....",
+    ],
+    [
+      "a down once a window ends over an outage with failures enough",
+      ["x", cover(3), "xxxx..."],
+      "xD xxxxD.R100..",
+      "x xxxxD..R100.",
+    ],
+    [
+      "a down when the window ended while Raaqeb was stopped",
+      [cover(3), "x", stopTwoMinutes, "xxxx"],
+      " x xDxxx",
+      " x xxDxx",
+    ],
+    [
+      "the same after a restart at every point, read from storage",
+      ["xx", restart, "x", restart, "x.", restart, "x.", restart, ".."],
+      "xDx x x.R80 xD.R20 ..",
+      "xx xD x. x. .R120.",
+    ],
+    [
+      "the recovered still owed at a restart, once",
+      ["xxx.", restart, "...", restart, ".."],
+      "xDxx.R60 ... ..",
+      "xxxD. .R60.. ..",
+    ],
+    [
+      "no second down when it fails again after a restart",
+      ["xxx.", restart, "xxxx.."],
+      "xDxx.R60 xDxxx.R80.",
+      "xxxD. xxxx..R160",
+    ],
+    [
+      "nothing more after a restart when the recovered went",
+      ["xxx..x.", restart, "..x", restart, ".."],
+      "xDxx.R60.xD.R20 ..xD .R20.",
+      "xxxD..R60x. ..x ..",
+    ],
+    [
+      "nothing after a restart for an outage never told",
+      ["xx.", restart, ".."],
+      "xDx.R40 ..",
+      "xx. ..",
+    ],
+    [
+      "nothing after a restart for one a pause ended",
+      ["xxx", pause, restart, "..."],
+      "xDxx  ...",
+      "xxxD  ...",
+    ],
+    [
+      "the recovered owed from before a short outage, a pause and a restart",
+      ["xxx.", pause, "x", restart, "..."],
+      "xDxx.R60 xD .R20..",
+      "xxxD. x ..R60.",
+    ],
+    [
+      "a down a tick later when its first write is lost",
+      [loseOneWrite, "xxxx.."],
+      " xDxxx.R80.",
+      " xxxDx..R80",
+    ],
+    [
+      "a down when the disk has no room for the checks",
+      [refuseChecks, "xxxx.."],
+      " xDxxx.R80.",
+      " xxxDx..R80",
+    ],
+  ];
+
+  for (const [title, steps, one, held, thresholds, reminderMs] of cases) {
+    test(title, async () => {
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      try {
+        expect(await play(steps, {}, reminderMs)).toBe(one);
+        await closeOpen();
+        expect(await play(steps, thresholds ?? threeTwo, reminderMs)).toBe(
+          held
+        );
+      } finally {
+        quiet.mockRestore();
+      }
+    });
+  }
+
+  test("the late down says what the check that let it go saw", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        failureThreshold: 2,
+        retries: 0,
+      })
+    );
+    const s = scheduler(h);
+    const now = { channel, h, id, s };
+    h.setMode("error");
+    await tick(now, 0);
+    await open?.server.stop(true);
+    await tick(now, 20_000);
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => payload)
+    ).toMatchObject([
+      { data: { reason: "connection_refused" }, type: "monitor.down" },
+    ]);
+    await s.stop();
+  });
+
+  test("a degraded period that turns into an outage of a trouble already told is told to have ended", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        degradedMs: 1,
+        retries: 0,
+        successThreshold: 2,
+      })
+    );
+    const now = { channel, h, id, s: scheduler(h) };
+    for (const mode of ["error", "slow", "error"] as const) {
+      h.setMode(mode);
+      // biome-ignore lint/performance/noAwaitInLoops: one check after another
+      await tick(now, 20_000);
+    }
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => payload.type)
+    ).toEqual([
+      "monitor.down",
+      "monitor.degraded_started",
+      "monitor.degraded_ended",
+    ]);
+    await now.s.stop();
+  });
+
+  test("a degraded period that turns into a held outage is told to have ended", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        ...threeTwo,
+        channels: [channel],
+        degradedMs: 1,
+        retries: 0,
+      })
+    );
+    const s = scheduler(h);
+    const now = { channel, h, id, s };
+    h.setMode("slow");
+    await tick(now, 0);
+    h.setMode("error");
+    await tick(now, 20_000);
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => payload.type)
+    ).toEqual(["monitor.degraded_started", "monitor.degraded_ended"]);
+    await s.stop();
+  });
+});
 
 describe("a channel saved for the monitors that have none, while the scheduler runs", () => {
   /** A monitor over a target of its own, which the test stops. */

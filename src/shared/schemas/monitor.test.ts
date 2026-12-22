@@ -610,6 +610,33 @@ describe("the fields the monitor form adds", () => {
     expect("credentials" in monitorFieldsSchema.parse(parsed)).toBe(false);
   });
 
+  test("a heartbeat or webhook monitor refuses a threshold, on the field named", () => {
+    const refused = (config: object, fields: object) =>
+      monitorInputSchema
+        .safeParse({ ...base, config, ...fields })
+        .error?.issues.map((issue) => issue.path.join("."));
+    const heartbeat = {
+      schedule: { everyMs: 60_000, kind: "every" },
+      type: "heartbeat",
+    };
+    const webhook = {
+      downValues: ["firing"],
+      statePath: "status",
+      type: "webhook",
+      upValues: ["resolved"],
+    };
+    expect(refused(heartbeat, { failureThreshold: 1 })).toBeUndefined();
+    // One refusal for a field that broke a rule of its own.
+    expect(refused(heartbeat, { failureThreshold: 11 })).toEqual([
+      "failureThreshold",
+    ]);
+    for (const config of [heartbeat, webhook]) {
+      expect(
+        refused(config, { failureThreshold: 2, successThreshold: 3 })
+      ).toEqual(["failureThreshold", "successThreshold"]);
+    }
+  });
+
   test("a DNS response code with an expected value is refused on the value, since such an answer holds none", () => {
     const refused = (config: object) =>
       monitorConfigSchema

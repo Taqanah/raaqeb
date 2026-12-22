@@ -6,6 +6,8 @@
 
 /** What holds a monitor's notifications now. */
 export interface Held {
+  /** Its latest checks in a row are fewer than its threshold asks: failing ones for a down notification, good ones for a recovered one. */
+  readonly counting?: boolean;
   /** A maintenance window in progress covers it. */
   readonly covered: boolean;
   /** When a monitor it depends on last stopped holding it, in this run; nothing when none has. */
@@ -20,7 +22,7 @@ export function downNeeds(
   held: Held,
   checkedAt: number
 ): "check" | "send" | undefined {
-  if (announced || held.covered || held.parentDown) {
+  if (announced || held.covered || held.parentDown || held.counting) {
     return;
   }
   return held.freedAt === undefined || checkedAt >= held.freedAt
@@ -29,9 +31,8 @@ export function downNeeds(
 }
 
 /**
- * Whether a notification other than a down one goes. A recovered one follows its outage's down
- * notification, and a degraded end always goes, even behind a down parent, so an on-call tool's
- * alert never stays open. A reminder repeats only a down notification that went.
+ * Whether a notification other than a down one goes. A degraded end goes even behind a down parent, so
+ * an on-call tool's alert never stays open.
  */
 export function goes(
   kind:
@@ -48,7 +49,7 @@ export function goes(
     return false;
   }
   if (kind === "recovered" || kind === "degraded_ended") {
-    return kind === "degraded_ended" || announced;
+    return kind === "degraded_ended" || (announced && !held.counting);
   }
   return !held.parentDown && (kind !== "reminder" || announced);
 }

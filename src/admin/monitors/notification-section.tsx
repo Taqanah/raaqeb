@@ -35,6 +35,7 @@ import {
 } from "@/shared/ui/native-select.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import {
+  type FieldErrors,
   isHttps,
   type MonitorDraft,
   registrationHostOf,
@@ -46,6 +47,7 @@ import {
   FlagField,
   intervalLabel,
   Section,
+  TextField,
 } from "./form-parts.tsx";
 
 /** Each monitor event's label, which the recent sends reuse. */
@@ -61,6 +63,7 @@ export const eventLabels: Readonly<Record<MonitorEventKind, MessageId>> = {
 export function NotificationsSection({
   channels,
   draft,
+  errors,
   footer,
   onChannel,
   onEvent,
@@ -69,6 +72,7 @@ export function NotificationsSection({
 }: {
   readonly channels: readonly ChannelChoice[];
   readonly draft: MonitorDraft;
+  readonly errors: FieldErrors;
   /** The form's save; this is its last section. */
   readonly footer: ReactNode;
   readonly onChannel: (id: string, on: boolean) => void;
@@ -112,6 +116,29 @@ export function NotificationsSection({
         )}
       </FieldGroup>
       <EventChoices draft={draft} onEvent={onEvent} />
+      {isCalled(draft.type) ? null : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            errors={errors}
+            hint={t("monitor_field_failure_threshold_hint")}
+            inputMode="numeric"
+            label={t("monitor_field_failure_threshold")}
+            name="failureThreshold"
+            onField={onField}
+            path="failureThreshold"
+            value={draft.failureThreshold}
+          />
+          <TextField
+            errors={errors}
+            inputMode="numeric"
+            label={t("monitor_field_success_threshold")}
+            name="successThreshold"
+            onField={onField}
+            path="successThreshold"
+            value={draft.successThreshold}
+          />
+        </div>
+      )}
       <ReminderChoice draft={draft} onField={onField} onFlag={onFlag} />
     </Section>
   );

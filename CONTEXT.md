@@ -124,6 +124,10 @@ A closed day of one monitor's checks packed into one row (ADR-0005). "Chunk" is 
 Arabic: معايير النجاح
 The assertions an HTTP check must all pass to be up. "Response time under N" is one of them and fails the check; the degraded threshold is a separate field and never does.
 
+**Trouble**:
+Arabic: فترة التعطّل
+What one down notification and one recovered notification speak for: an announced outage and every one that opens before enough good checks in a row, which hold its `announcedAt`. With thresholds of one it is a single outage.
+
 **Uptime**:
 Arabic: نسبة التوفّر
 One minus downtime over observed time, a percentage and never a length of time. A component's uptime also counts the time incidents held it down.

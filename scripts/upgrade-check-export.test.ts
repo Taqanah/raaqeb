@@ -344,6 +344,8 @@ describe("what an upgrade may change in the export", () => {
     checkType: "tcp",
     config: '{"host":"db.example.test","port":5432,"type":"tcp"}',
     confirmations: 1,
+    failureThreshold: 1,
+    successThreshold: 1,
     createdAt: Date.UTC(2026, 8, 1),
     credentials: null,
     degradedMs: null,
@@ -475,6 +477,8 @@ describe("what an upgrade may change in the export", () => {
     } = first.configuration;
     const {
       confirmations: _n,
+      failureThreshold: _ft,
+      successThreshold: _st,
       fromMain: _f,
       shareCredentials: _h,
       ...row
@@ -507,7 +511,7 @@ describe("what an upgrade may change in the export", () => {
     expect(upgradeDifferences(version1(), after)).toEqual({
       allowed: [
         "the header's version changed: what the new version reads into the old file",
-        "monitors m1 changed: confirmations, events, fromMain, shareCredentials: what the new version reads into the old file",
+        "monitors m1 changed: confirmations, events, failureThreshold, fromMain, shareCredentials, successThreshold: what the new version reads into the old file",
         "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt: what the new version reads into the old file",
         "operatorAccounts a1 appeared: the old file does not carry operatorAccounts",
         "auditEntries e1 appeared: the old file does not carry auditEntries",
@@ -538,7 +542,7 @@ describe("what an upgrade may change in the export", () => {
     ).toEqual({
       allowed: [
         "the header's version changed: what the new version reads into the old file",
-        "monitors m1 changed: confirmations, events, fromMain, shareCredentials: what the new version reads into the old file",
+        "monitors m1 changed: confirmations, events, failureThreshold, fromMain, shareCredentials, successThreshold: what the new version reads into the old file",
         "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt: what the new version reads into the old file",
       ],
       found: [

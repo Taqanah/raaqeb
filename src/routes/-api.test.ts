@@ -1638,6 +1638,11 @@ const breaches: Breaches = {
     body: heartbeat,
     operation: "testMonitor",
   },
+  check_type_without_thresholds: {
+    at: ["failureThreshold"],
+    body: { ...heartbeat, failureThreshold: 2 },
+    operation: "createMonitor",
+  },
   credentials_not_shared: monitorWith(
     {
       ...database("postgres"),

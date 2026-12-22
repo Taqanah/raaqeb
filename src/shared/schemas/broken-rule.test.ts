@@ -78,6 +78,7 @@ const released = [
   "secret_not_stored",
   "check_type_on_probe",
   "check_type_without_test",
+  "check_type_without_thresholds",
   "credentials_not_shared",
   "confirmations_over_locations",
   "slug",

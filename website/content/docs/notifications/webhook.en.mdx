@@ -60,8 +60,8 @@ The types and what they add to `data`:
 | `type` | Added to `data` |
 | --- | --- |
 | `monitor.down` | `reason`; `incidentUrl`, the admin page that opens an incident for this monitor, absent without a public address. |
-| `monitor.reminder` | `reason`, the one the outage opened with; `downForMs`, how long the monitor has been down. |
-| `monitor.recovered` | `downtimeMs`, how long the outage lasted. |
+| `monitor.reminder` | `reason`, the one the outage opened with; `downForMs`, how long ago the monitor went down. |
+| `monitor.recovered` | `downtimeMs`, how long the outage lasted. With [thresholds](/en/docs/monitors) above 1, both count from the first outage the down notification spoke for. |
 | `monitor.degraded_started` | `reason`. |
 | `monitor.degraded_ended` | Nothing. |
 | `monitor.certificate_expiring` | `certificate`: `daysLeft`, whole days left rounded down, and `notAfter`, the expiry instant. |

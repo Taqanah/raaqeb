@@ -841,7 +841,7 @@ describe("an import", () => {
     ).toEqual([{ ar: "ترقية", en: "Upgrade" }]);
   });
 
-  test("of a version 2 file, as 0.3.0 wrote it, imports its monitors as they were", async () => {
+  test("of a file written before thresholds gives each monitor one check either way", async () => {
     const from = await source();
     const into = await target();
     const lines = await exportLines(from, "configuration");
@@ -856,6 +856,10 @@ describe("an import", () => {
         ...monitor
       }: Record<string, unknown>) => monitor
     );
+    for (const monitor of header.configuration.monitors) {
+      monitor.failureThreshold = undefined;
+      monitor.successThreshold = undefined;
+    }
     expect(
       await importInstall(
         into.storage,
@@ -865,7 +869,11 @@ describe("an import", () => {
       )
     ).toMatchObject({ ok: true });
     expect(await into.storage.monitors.list()).toEqual(
-      await from.storage.monitors.list()
+      (await from.storage.monitors.list()).map((monitor) => ({
+        ...monitor,
+        failureThreshold: undefined,
+        successThreshold: undefined,
+      }))
     );
   });
 

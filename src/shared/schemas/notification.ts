@@ -138,7 +138,9 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
     downtimeMs: z
       .int()
       .min(0)
-      .describe("How long the outage lasted, in milliseconds."),
+      .describe(
+        "How long the outage lasted, in milliseconds. With a success threshold above 1, from the first outage the down notification spoke for to the end of the last."
+      ),
   }),
   event("monitor.degraded_started", {
     reason: reasonNameSchema.describe("Why the check is degraded."),
@@ -148,7 +150,9 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
     downForMs: z
       .int()
       .min(0)
-      .describe("How long the monitor has been down, in milliseconds."),
+      .describe(
+        "How long ago the monitor went down, in milliseconds. With a success threshold above 1, since the first outage the down notification spoke for."
+      ),
     reason: reasonNameSchema.describe("The reason the outage opened with."),
   }),
   event("monitor.certificate_expiring", {

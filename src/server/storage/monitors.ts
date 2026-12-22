@@ -108,6 +108,7 @@ interface MonitorRow {
   degraded_ms: number | null;
   description: string | null;
   events: string;
+  failure_threshold: number;
   from_main: number;
   group_name: string | null;
   id: string;
@@ -121,6 +122,7 @@ interface MonitorRow {
   retention_days: number | null;
   retries: number;
   share_credentials: number;
+  success_threshold: number;
   target: string | null;
   timeout_ms: number;
   updated_at: number;
@@ -154,7 +156,7 @@ export function monitorsRepository(
 
   const selectMonitors = (run: Executor, where: ReturnType<typeof sql>) =>
     run.rows<MonitorRow>(
-      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
+      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.failureThreshold} AS failure_threshold, ${monitors.successThreshold} AS success_threshold, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
     );
 
   /** The tags of these monitors, by monitor id, in code point order. */
@@ -513,7 +515,7 @@ export function monitorsRepository(
         const groupId = await groupIdFor(tx, input.group);
         const placed = placementOf(input);
         await tx.run(
-          sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${placed.share}, ${credentials ?? null}, ${isCalled(input.config.type) ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time})`
+          sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("failure_threshold")}, ${column("success_threshold")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${input.failureThreshold ?? 1}, ${input.successThreshold ?? 1}, ${placed.share}, ${credentials ?? null}, ${isCalled(input.config.type) ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time})`
         );
         await linkTags(tx, id, input.tags);
         await linkChannels(tx, id, input.channels);
@@ -657,7 +659,7 @@ export function monitorsRepository(
           options?.timeZone ?? "UTC"
         );
         await tx.run(
-          sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
+          sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("failure_threshold")} = ${input.failureThreshold ?? 1}, ${column("success_threshold")} = ${input.successThreshold ?? 1}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
         );
         await linkTags(tx, id, input.tags);
         await linkChannels(tx, id, input.channels);
@@ -754,6 +756,8 @@ function toMonitor(
     degradedMs: row.degraded_ms ?? undefined,
     description: row.description ?? undefined,
     events: events.data,
+    failureThreshold:
+      row.failure_threshold === 1 ? undefined : row.failure_threshold,
     group: row.group_name ?? undefined,
     id: row.id,
     intervalMs: row.interval_ms,
@@ -768,6 +772,8 @@ function toMonitor(
     retries: row.retries,
     channels: channelIds,
     shareCredentials: row.share_credentials === 0 ? undefined : true,
+    successThreshold:
+      row.success_threshold === 1 ? undefined : row.success_threshold,
     tags: tagNames,
     target: row.target ?? undefined,
     timeoutMs: row.timeout_ms,

@@ -1803,6 +1803,10 @@ msgid "rule_check_type_on_probe"
 msgstr "A probe does not run this check type."
 
 #. js-lingui-explicit-id
+msgid "rule_check_type_without_thresholds"
+msgstr "This check type has no failure or success threshold."
+
+#. js-lingui-explicit-id
 msgid "rule_check_type_without_test"
 msgstr "A monitor of this type cannot be tested: it waits to be called."
 
@@ -2113,6 +2117,18 @@ msgstr "Timeout"
 #. js-lingui-explicit-id
 msgid "monitor_field_retries"
 msgstr "Retries before down"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_failure_threshold"
+msgstr "Failing checks before the down notice"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_failure_threshold_hint"
+msgstr "Counted in a row, while the state and the outage follow every check."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_success_threshold"
+msgstr "Good checks before the recovered notice"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_degraded"

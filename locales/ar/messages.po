@@ -1803,6 +1803,10 @@ msgid "rule_check_type_on_probe"
 msgstr "لا يجري المسبار هذا النوع من الفحص."
 
 #. js-lingui-explicit-id
+msgid "rule_check_type_without_thresholds"
+msgstr "ليس لهذا النوع من الفحوص حد للتعطّل ولا للتعافي."
+
+#. js-lingui-explicit-id
 msgid "rule_check_type_without_test"
 msgstr "لا يمكن اختبار مراقبة من هذا النوع، فهي تنتظر من يستدعيها."
 
@@ -2113,6 +2117,18 @@ msgstr "مهلة الانتظار"
 #. js-lingui-explicit-id
 msgid "monitor_field_retries"
 msgstr "المحاولات قبل التعطّل"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_failure_threshold"
+msgstr "فحوص فاشلة قبل إشعار التعطّل"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_failure_threshold_hint"
+msgstr "تُعدّ متتالية، بينما تتبع الحالة والانقطاع كل فحص."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_success_threshold"
+msgstr "فحوص ناجحة قبل إشعار التعافي"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_degraded"

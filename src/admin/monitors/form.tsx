@@ -389,6 +389,7 @@ export function MonitorForm({
           <NotificationsSection
             channels={options.channels}
             draft={draft}
+            errors={errors}
             footer={footer}
             onChannel={onChannel}
             onEvent={onEvent}

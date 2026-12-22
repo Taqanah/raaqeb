@@ -68,6 +68,8 @@ const httpFields: MonitorFields = {
     url: "https://api.example.test/health",
   },
   degradedMs: 400,
+  failureThreshold: 3,
+  successThreshold: 2,
   description: "واجهة الدفع",
   group: "الإنتاج",
   intervalMs: 300_000,

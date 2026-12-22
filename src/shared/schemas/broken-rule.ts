@@ -75,6 +75,7 @@ export const ruleMessages = {
   secret_not_stored: "rule_secret_not_stored",
   check_type_on_probe: "rule_check_type_on_probe",
   check_type_without_test: "rule_check_type_without_test",
+  check_type_without_thresholds: "rule_check_type_without_thresholds",
   credentials_not_shared: "rule_credentials_not_shared",
   confirmations_over_locations: "rule_confirmations_over_locations",
   slug: "page_refused_slug",

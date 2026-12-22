@@ -98,6 +98,7 @@ export const intervalMaxMs = 86_400_000;
 export const timeoutMinMs = 1000;
 export const timeoutMaxMs = 60_000;
 export const retriesMax = 10;
+export const thresholdMax = 10;
 export const monitorDefaults = {
   intervalMs: 60_000,
   retries: 2,
@@ -830,6 +831,14 @@ export const monitorFieldsSchema = z.object({
       monitorEventKinds.filter((kind) => kinds.includes(kind))
     )
     .default([...monitorEventKinds]),
+  failureThreshold: z
+    .int()
+    .min(1)
+    .max(thresholdMax)
+    .optional()
+    .describe(
+      "How many checks in a row must be down before the down notification goes; absent is one. The state, outages and uptime follow every check. Refused for a heartbeat or webhook monitor."
+    ),
   group: label(groupNameMaxLength).optional(),
   intervalMs: z
     .int()
@@ -859,6 +868,14 @@ export const monitorFieldsSchema = z.object({
     ),
   /** Whether its sealed credentials travel to its probes; absent never. */
   shareCredentials: z.boolean().optional(),
+  successThreshold: z
+    .int()
+    .min(1)
+    .max(thresholdMax)
+    .optional()
+    .describe(
+      "How many checks in a row must succeed before the recovered notification goes, once a down one went; absent is one. Refused for a heartbeat or webhook monitor."
+    ),
   tags: z.array(label(tagMaxLength)).max(tagsMax).default([]),
   timeoutMs: z
     .int()
@@ -976,6 +993,7 @@ const monitorInput = monitorFieldsSchema
       refuse(context, "sign_in_needs_proxy", ["credentials", "proxyAuth"]);
     }
     refuseLocations(input, context, passed);
+    refuseThresholds(input, context, passed);
     if (config.type === "webhook") {
       refineWebhook(credentials, context, passed);
     }
@@ -1009,6 +1027,26 @@ export function locationsOf(
 /** Whether the monitor is checked from probes alone: the install reads their results and asks the target nothing. */
 export function probesOnly(monitor: Pick<MonitorFields, "locations">): boolean {
   return !locationsOf(monitor).includes(mainLocation);
+}
+
+/** A called monitor's state is what its caller says, which no threshold delays. */
+function refuseThresholds(
+  input: Pick<
+    MonitorFields,
+    "config" | "failureThreshold" | "successThreshold"
+  >,
+  context: z.core.$RefinementCtx,
+  passed: Passed
+): void {
+  for (const field of ["failureThreshold", "successThreshold"] as const) {
+    if (
+      isCalled(input.config.type) &&
+      passed(field) &&
+      (input[field] ?? 1) !== 1
+    ) {
+      refuse(context, "check_type_without_thresholds", [field]);
+    }
+  }
 }
 
 /** The locations' rules: a probe checks only the check types it can, a database monitor only with its credentials shared, and a monitor needs no more confirmations than it has locations. */

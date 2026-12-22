@@ -41,6 +41,8 @@ const monitor: Configuration["monitors"][number] = {
   checkType: "tcp",
   config: '{"host":"db.example.test","port":5432,"type":"tcp"}',
   confirmations: 1,
+  failureThreshold: 1,
+  successThreshold: 1,
   createdAt: Date.UTC(2026, 8, 1, 10, 30, 0, 125),
   credentials: null,
   degradedMs: null,
@@ -207,6 +209,8 @@ describe("the export file's format", () => {
     // Version 1 wrote a monitor before probes: none of the three columns they added.
     const {
       confirmations: _c,
+      failureThreshold: _ft,
+      successThreshold: _st,
       fromMain: _f,
       shareCredentials: _s,
       ...before
@@ -231,6 +235,8 @@ describe("the export file's format", () => {
     expect(read.configuration.monitors).toHaveLength(1);
     expect(read.configuration.monitors[0]).toMatchObject({
       confirmations: 1,
+      failureThreshold: 1,
+      successThreshold: 1,
       fromMain: 1,
       shareCredentials: 0,
     });

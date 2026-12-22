@@ -37,6 +37,8 @@ These fields are common to every check type:
 | **Notification channels** | The channels this monitor's notifications go to. | A new monitor starts with the channels set to **Apply to new monitors by default**. |
 | **Events that notify** | The monitor events that send a notification. | All five on. |
 | **Remind while down** | Repeats the down notification while the monitor stays down. | Off. **Repeat every** 5 minutes to 24 hours, 1 hour when switched on. Needs the down event on. |
+| **Failing checks before the down notice** | How many checks in a row must be down before the down notification goes. The state, the outage and uptime still follow every check. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
+| **Good checks before the recovered notice** | How many checks in a row must succeed before the recovered notification goes, once a down one went. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
 
 The schedule fields apply to every check type except heartbeat, which has its own schedule, and webhook, which has none:
 
@@ -58,6 +60,8 @@ The scheduler looks for due monitors every second. A monitor is due one interval
 - **Check now** on the monitor's page runs a check at the next tick, with retries, and records it like any other. The interval continues from it. A heartbeat monitor and one checked from [probes](/en/docs/monitors/locations) alone have no **Check now**, and a paused monitor's is disabled.
 
 One check is one or more attempts. An attempt that fails is followed, one second later, by another, until one succeeds or the retries are spent. The check takes the result, reason and response time of the attempt that ended it, and records how many attempts it took. Retries never produce checks of their own. The longest one check can take is every attempt at its timeout plus one second between attempts: with the defaults, 3 attempts of 10 seconds and 2 pauses, 32 seconds.
+
+With thresholds above 1 you are told later, not less. The down notification goes at that many failing checks in a row of an open outage, and the recovered one after that many good checks in a row. Until then, outages that open again are part of the same trouble: they send no second down, reminders go on, and the recovered notification gives the length from the first outage to the end of the last. An outage that ends before enough checks failed is recorded and never notified. After a pause, or a change to the monitor made while it is recovering, a new outage is counted and notified on its own. A change made while it is down does not end the trouble: an outage that opens before the recovered notification is still part of it. Reminders count from the down notification. A restart keeps the counts.
 
 The response time is the attempt's time, capped by the timeout. What it measures depends on the check type, and each check type's page says.
 

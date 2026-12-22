@@ -305,6 +305,27 @@ export interface Settlement {
   readonly previous: CheckResult | undefined;
 }
 
+/** What a down check says: its outage when it opened one, and what it saw. */
+export function downOf({
+  check,
+  failure,
+  locations,
+  opened,
+}: Settlement): Extract<MonitorEvent, { kind: "down" | "recovered" }> {
+  const { monitorId, reason, startedAt } = check;
+  return {
+    at: startedAt,
+    kind: "down",
+    monitorId,
+    outage: opened
+      ? { endedAt: undefined, monitorId, reason, startedAt }
+      : undefined,
+    reason,
+    ...(locations && { locations }),
+    ...(failure && { failure }),
+  };
+}
+
 /**
  * The events a settlement raises: down when an outage opened or the state
  * left up or degraded for down; recovered when an outage closed or the state
@@ -313,7 +334,7 @@ export interface Settlement {
  * degraded monitor going down.
  */
 export function eventsOf(settlement: Settlement): MonitorEvent[] {
-  const { check, closed, failure, opened, previous } = settlement;
+  const { check, closed, opened, previous } = settlement;
   const { result } = check;
   const base = {
     at: check.startedAt,
@@ -328,21 +349,7 @@ export function eventsOf(settlement: Settlement): MonitorEvent[] {
     events.push({ ...base, kind: "degraded_ended" });
   }
   if (opened || (previous !== "down" && result === "down")) {
-    const outage = opened
-      ? {
-          endedAt: undefined,
-          monitorId: check.monitorId,
-          reason: check.reason,
-          startedAt: check.startedAt,
-        }
-      : undefined;
-    events.push({
-      ...base,
-      kind: "down",
-      outage,
-      ...(settlement.locations && { locations: settlement.locations }),
-      ...(failure && { failure }),
-    });
+    events.push(downOf(settlement));
   }
   if (previous !== "degraded" && result === "degraded") {
     events.push({ ...base, kind: "degraded_started" });

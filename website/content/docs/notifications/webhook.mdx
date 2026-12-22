@@ -61,7 +61,7 @@ webhook-signature: v1,ZQq6cK+z7eUi6D9zZWTUyqr1MZ/7a41TG2GEWUF7CAs=
 | --- | --- |
 | `monitor.down` | `reason`؛ و`incidentUrl`، صفحة الإدارة التي تفتح حادثة لهذه المراقبة، ولا يوجد دون عنوان عام. |
 | `monitor.reminder` | `reason`، السبب الذي بدأ به الانقطاع؛ و`downForMs`، المدة التي قضتها المراقبة متعطّلة حتى الآن. |
-| `monitor.recovered` | `downtimeMs`، مدة الانقطاع. |
+| `monitor.recovered` | `downtimeMs`، مدة الانقطاع. وإذا زاد [الحدّان](/docs/monitors) على 1، حُسبت المدتان من أول انقطاع تكلّم عنه إشعار التعطّل. |
 | `monitor.degraded_started` | `reason`. |
 | `monitor.degraded_ended` | لا شيء. |
 | `monitor.certificate_expiring` | `certificate`: فيه `daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، و`notAfter`، لحظة انتهاء الصلاحية. |

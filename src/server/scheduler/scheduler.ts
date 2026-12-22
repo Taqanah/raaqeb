@@ -42,7 +42,11 @@ import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { holdingParents } from "@/shared/domain/dependencies.ts";
 import { hostTimeZone } from "@/shared/i18n/timezone.ts";
-import type { CheckOutcome, CheckResult } from "@/shared/schemas/check.ts";
+import type {
+  Check,
+  CheckOutcome,
+  CheckResult,
+} from "@/shared/schemas/check.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
 import type { CheckAsked } from "@/shared/schemas/detail.ts";
 import type {
@@ -86,6 +90,7 @@ import {
   afterCheck,
   arrivedWhileDown,
   bringForward,
+  downOf,
   dueMonitors,
   eventsOf,
   failedWhileUp,
@@ -291,11 +296,13 @@ export function createScheduler(
   /** The monitors "check now" asked for since the last tick; the tick brings them forward once. */
   const requested = new Set<string>();
   /** The settlements past their stop guard, whose writes stop waits for. */
-  const settling = new Set<Promise<void>>();
+  const settling = new Set<Promise<unknown>>();
   /** Each unpaused monitor's parents that may hold its notifications (CONTEXT.md "Dependency"), as last read with the monitors. */
   let parents: ReadonlyMap<string, readonly string[]> = new Map();
   /** When each monitor's latest settled check began, in this run: only such a check makes a parent's state known, and a parent checked since its dependent failed needs no other check. */
   const checkedAt = new Map<string, number>();
+  /** How many of each monitor's latest checks in a row say what the last one says, down or good; none before its first check in this run. */
+  const runs = new Map<string, number>();
   /** When a parent last stopped holding each dependent, in this run: only a check of the dependent begun since can announce it. */
   const freedAt = new Map<string, number>();
   /** Ends the wait for a parent's check when the scheduler stops. */
@@ -492,8 +499,54 @@ export function createScheduler(
     track(operator.stillDown(monitor, now, now));
   }
 
+  /** Whether fewer checks in a row than the monitor's threshold say what its state is: failing ones while it is down, good ones while it is not. */
+  function counting(monitorId: string): boolean {
+    const monitor = schedule?.get(monitorId)?.monitor;
+    const needed =
+      (states.get(monitorId) === "down"
+        ? monitor?.failureThreshold
+        : monitor?.successThreshold) ?? 1;
+    return needed > 1 && (runs.get(monitorId) ?? 0) < needed;
+  }
+
+  /** Counts a settled check in its run. Held here, so checks the disk has no room for count too; the first check after a restart reads what the checks before it said. */
+  async function countRun(
+    { failureThreshold = 1, id, successThreshold = 1 }: Monitor,
+    { check, opened, previous }: Settlement
+  ): Promise<void> {
+    const same = (check.result === "down") === (previous === "down");
+    const most = Math.max(failureThreshold, successThreshold) - 1;
+    runs.set(
+      id,
+      opened || !same ? 1 : (runs.get(id) ?? (await storedRun(check, most))) + 1
+    );
+  }
+
+  /** How many stored checks in a row, up to `most`, said before this one what it says; the ones of an outage that a pause closed are not of the one open now. Unread, the count starts here, which only tells later. */
+  async function storedRun(check: Check, most: number): Promise<number> {
+    if (most === 0) {
+      return 0;
+    }
+    try {
+      const failing = check.result === "down";
+      const [last] = await storage.outages.list(check.monitorId);
+      const from = failing ? (last?.startedAt ?? 0) : 0;
+      const recent = (
+        await storage.checks.recent(check.monitorId, most + 1)
+      ).filter(
+        ({ startedAt }) => startedAt >= from && startedAt < check.startedAt
+      );
+      const other = recent.findIndex(
+        ({ result }) => (result === "down") !== failing
+      );
+      return other === -1 ? recent.length : other;
+    } catch {
+      return 0;
+    }
+  }
+
   /** Work that stop and idle wait for, whether or not it succeeds. */
-  function track(work: Promise<void>): void {
+  function track(work: Promise<unknown>): void {
     const ended = work
       .catch(() => undefined)
       .finally(() => settling.delete(ended));
@@ -611,12 +664,14 @@ export function createScheduler(
   const operator = createOperatorNotifications(storage, queue, {
     confirm: parentsChecked,
     context: () => ({ publicAddress }),
+    counting,
     covers: (monitorId) => maintenance.covers(monitorId),
     isStopped,
     parents: (monitorId) => ({
       freedAt: freedAt.get(monitorId),
       parentDown: parentDown(monitorId),
     }),
+    recent: storage.checks.recent,
     recheck,
   });
 
@@ -705,18 +760,21 @@ export function createScheduler(
     if (movesCounter(settlement)) {
       await bump();
     }
+    const { check, opened, previous } = settlement;
+    let downWent = false;
     for (const event of eventsOf(settlement)) {
       options.onEvent?.(event);
       // biome-ignore lint/performance/noAwaitInLoops: a settlement raises at most two events, queued in order
-      await operator.raise(event, monitor, now, began);
+      const went = await operator.raise(event, monitor, now, began);
+      downWent ||= event.kind === "down" && went;
     }
     if (states.get(monitor.id) === "down") {
-      await operator.stillDown(monitor, began, now);
+      await operator.stillDown(monitor, began, now, downOf(settlement));
+    } else {
+      await operator.stillUp(monitor, check, now);
     }
-    const { check, opened, previous } = settlement;
-    const unsaid = parentDown(monitor.id) || states.get(monitor.id) === "up";
-    if (previous === "degraded" && opened && unsaid) {
-      // Its down notification, which would speak for the degraded period's end, is held, or it recovered before that could go: the end is said here.
+    if (previous === "degraded" && opened && !downWent) {
+      // Its down notification, which would speak for the degraded period's end, did not go with it: the end is said here.
       const ended = { at: check.startedAt, kind: "degraded_ended" } as const;
       const { monitorId, reason } = check;
       await operator.raise({ ...ended, monitorId, reason }, monitor, now);
@@ -771,6 +829,7 @@ export function createScheduler(
       opened,
       previous,
     };
+    await countRun(monitor, settlement);
     const began = beganAt(monitor, settled);
     const raised = raiseEvents(monitor, settlement, began, now);
     track(raised);
