@@ -55,6 +55,15 @@ import { createScheduler, type SchedulerOptions } from "./scheduler.ts";
 
 const byText = (a: string, b: string) => a.localeCompare(b);
 
+/** Resolves once this holds, however slow the database; what never comes ends at the test's own timeout. */
+async function until(holds: () => boolean | Promise<boolean>) {
+  do {
+    // Before the first look too, so what the last answer let run has run.
+    // biome-ignore lint/performance/noAwaitInLoops: looks again until it holds
+    await Bun.sleep(1);
+  } while (!(await holds()));
+}
+
 const key = await scratchInstallKey();
 
 /** How the local target answers: "slow" after a delay, "held" only once the test releases it. */
@@ -1021,9 +1030,10 @@ describe("the scheduler over three monitors and a local target", () => {
   test("a check that cannot be recorded logs the monitor and the reason, never the values of its capture", async () => {
     const h = await harness();
     const secret = "s3cret-header-value";
+    const dropped = Promise.withResolvers<undefined>();
     const target = Bun.serve({
       fetch: async () => {
-        await Bun.sleep(100);
+        await dropped.promise;
         return new Response("hello", { headers: { "x-trace": secret } });
       },
       hostname: "127.0.0.1",
@@ -1039,6 +1049,7 @@ describe("the scheduler over three monitors and a local target", () => {
       const s = scheduler(h);
       await s.tick();
       await runSql(h.location, "DROP TABLE captures");
+      dropped.resolve(undefined);
       await s.idle();
       const lines = stderr.mock.calls.map((call) => String(call[0]));
       const line = lines.find((text) => text.includes("could not be recorded"));
@@ -1071,21 +1082,20 @@ describe("the scheduler over three monitors and a local target", () => {
   test("start ticks at once and then every period; stop ends it", async () => {
     const h = await harness();
     const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
+    // Each tick reads the counter once.
+    const ticks = spyOn(h.storage, "changeCounter");
     const s = scheduler(h, { tickPeriodMs: 20, watchdogPeriodMs: 20 });
     s.start();
     expect(s.lastTickAt()).toBeDefined();
-    await s.idle();
-    await Bun.sleep(30);
+    await until(() => ticks.mock.calls.length >= 3);
     await s.idle();
     expect(await h.count(id)).toBe(1);
     h.advance(20_000);
-    await Bun.sleep(60);
-    await s.idle();
-    expect(await h.count(id)).toBe(2);
+    await until(async () => (await h.count(id)) === 2);
     await s.stop();
-    const ticked = s.lastTickAt();
+    const ticked = ticks.mock.calls.length;
     await Bun.sleep(50);
-    expect(s.lastTickAt()).toBe(ticked);
+    expect(ticks).toHaveBeenCalledTimes(ticked);
   });
 });
 
@@ -2646,6 +2656,8 @@ describe("a monitor that depends on another", () => {
     const dead = new Set<string>();
     /** A target whose answer waits until the test lets it go. */
     const slow = new Map<string, Promise<void>>();
+    /** The targets a check now waits on, among the slow ones. */
+    const waited = new Set<string>();
     /** A target whose answer takes this long on the test's clock. */
     const lag = new Map<string, number>();
     const fetchByName = (async (url: string) => {
@@ -2653,7 +2665,11 @@ describe("a monitor that depends on another", () => {
       // What the target was when the request left is what it answers.
       const status = dead.has(name) ? 500 : 200;
       h.advance(lag.get(name) ?? 0);
-      await slow.get(name);
+      if (slow.has(name)) {
+        waited.add(name);
+        await slow.get(name);
+        waited.delete(name);
+      }
       return new Response("", { status });
     }) as unknown as typeof fetch;
     const channel = await webhookChannel(h);
@@ -2674,32 +2690,38 @@ describe("a monitor that depends on another", () => {
           })
         )
       ).id;
-    let wake: () => void = () => undefined;
+    /** The checks of each monitor that settled: each opens or closes an outage last, if there is one to. */
+    const settledChecks = new Map<string, number>();
+    const settles =
+      <Rest extends unknown[], Answer>(
+        write: (monitorId: string, ...rest: Rest) => Promise<Answer>
+      ) =>
+      async (monitorId: string, ...rest: Rest) => {
+        const answer = await write(monitorId, ...rest);
+        settledChecks.set(monitorId, (settledChecks.get(monitorId) ?? 0) + 1);
+        return answer;
+      };
+    const { outages } = h.storage;
+    Object.assign(outages, {
+      close: settles(outages.close.bind(outages)),
+      open: settles(outages.open.bind(outages)),
+    });
     const start = () =>
       createScheduler(
         h.storage,
         { ...h.io, fetch: fetchByName },
         {
           installKey: key,
-          onEvent: (event) => {
-            h.events.push(event);
-            wake();
-          },
+          onEvent: (event) => h.events.push(event),
           refreshPeriodMs: Number.POSITIVE_INFINITY,
         }
       );
     const s = start();
     /** Resolves once an event of this kind was raised, for a test that cannot wait for every check in flight. */
-    const raised = async (kind: MonitorEvent["kind"]) => {
-      while (!h.events.some((event) => event.kind === kind)) {
-        // biome-ignore lint/performance/noAwaitInLoops: each wait ends at the next event
-        await new Promise<undefined>((resolve) => {
-          wake = () => {
-            resolve(undefined);
-          };
-        });
-      }
-    };
+    const raised = (kind: MonitorEvent["kind"]) =>
+      until(() => h.events.some((event) => event.kind === kind));
+    /** Resolves once a check waits on this slow target. */
+    const hangs = (name: string) => until(() => waited.has(name));
     const stepOf = (running: typeof s) => async (ms: number) => {
       h.advance(ms);
       await running.tick();
@@ -2746,16 +2768,9 @@ describe("a monitor that depends on another", () => {
       }
       return component;
     };
-    /** Resolves once the monitor has this many checks recorded, or after two seconds on a slow database. */
-    const counted = async (monitorId: string, wanted: number) => {
-      for (let waits = 0; waits < 400; waits += 1) {
-        // biome-ignore lint/performance/noAwaitInLoops: polls until the check is recorded
-        if ((await h.count(monitorId)) >= wanted) {
-          return;
-        }
-        await Bun.sleep(5);
-      }
-    };
+    /** Resolves once this many checks of the monitor, a dependent, have settled, so a tick can start the next. */
+    const counted = (monitorId: string, wanted: number) =>
+      until(() => (settledChecks.get(monitorId) ?? 0) >= wanted);
     /** Each monitor's first check has run. */
     const settled = async () => {
       await after(0);
@@ -2767,6 +2782,7 @@ describe("a monitor that depends on another", () => {
       channel,
       counted,
       dead,
+      hangs,
       lag,
       make,
       raised,
@@ -3265,7 +3281,7 @@ describe("a monitor that depends on another", () => {
 
   test("two monitors whose dependency is turned around mid-wait do not wait for each other", async () => {
     const h = await harness();
-    const { after, again, dead, make, s, sent, settled, slow } =
+    const { after, again, counted, dead, hangs, make, s, sent, settled, slow } =
       await service(h);
     const third = await make("third", [], 600_000);
     const second = await make("second", [third], 600_000);
@@ -3279,12 +3295,14 @@ describe("a monitor that depends on another", () => {
     const next = again();
     const answer = Promise.withResolvers<void>();
     slow.set("second", answer.promise);
+    const checks = await h.count(first);
     for (let passed = 0; passed <= spreadWindowMs; passed += 1000) {
       h.advance(1000);
-      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, each given time to start its checks
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
       await next.s.tick();
-      await Bun.sleep(2);
     }
+    await counted(first, checks + 1);
+    await hangs("second");
     const [one, two] = await Promise.all([
       h.storage.monitors.find(first),
       h.storage.monitors.find(second),
@@ -3297,12 +3315,8 @@ describe("a monitor that depends on another", () => {
     await h.storage.bump();
     await next.s.tick();
     answer.resolve();
-    expect(
-      await Promise.race([
-        next.s.idle().then(() => "idle"),
-        Bun.sleep(2000).then(() => "stuck"),
-      ])
-    ).toBe("idle");
+    // Two that waited for each other would end at the test's timeout.
+    await next.s.idle();
     // The second now stands behind the first, which is down: it is held, as any dependent of a down parent.
     expect((await sent()).toSorted(byText)).toEqual([
       "monitor.down first",
@@ -3368,7 +3382,8 @@ describe("a monitor that depends on another", () => {
 
   test("a dependent whose failing check was in flight as its parent recovered is checked again at once", async () => {
     const h = await harness();
-    const { after, dead, make, s, sent, settled, slow } = await service(h);
+    const { after, dead, make, raised, s, sent, settled, slow } =
+      await service(h);
     const database = await make("database", [], 20_000);
     const site = await make("site", [database], 3_600_000);
     await settled();
@@ -3384,7 +3399,7 @@ describe("a monitor that depends on another", () => {
     dead.delete("database");
     h.advance(20_000);
     await s.tick();
-    await Bun.sleep(5);
+    await raised("recovered");
     slow.delete("site");
     answer.resolve();
     await s.idle();
@@ -3434,8 +3449,18 @@ describe("a monitor that depends on another", () => {
 
   test("a window's end and a check settling at the same moment send one down for each monitor", async () => {
     const h = await harness();
-    const { after, dead, make, s, sent, settled, slow, windowOver } =
-      await service(h);
+    const {
+      after,
+      counted,
+      dead,
+      hangs,
+      make,
+      s,
+      sent,
+      settled,
+      slow,
+      windowOver,
+    } = await service(h);
     const first = await make("first", [], 20_000);
     const second = await make("second", [], 20_000);
     await settled();
@@ -3448,9 +3473,10 @@ describe("a monitor that depends on another", () => {
     }
     const answer = Promise.withResolvers<void>();
     slow.set("second", answer.promise);
+    const checks = await h.count(second);
     h.advance(19_000);
     await s.tick();
-    await Bun.sleep(5);
+    await hangs("second");
     // The second monitor's check settles while the window's end is writing the first one's announcement.
     const announce = h.storage.outages.announce.bind(h.storage.outages);
     let written = false;
@@ -3459,7 +3485,7 @@ describe("a monitor that depends on another", () => {
         if (!written) {
           written = true;
           answer.resolve();
-          await Bun.sleep(50);
+          await counted(second, checks + 1);
         }
         return await announce(...args);
       },
@@ -3557,7 +3583,7 @@ describe("a monitor that depends on another", () => {
 
   test("a parent's hanging check does not hold the tick that ends another monitor's window", async () => {
     const h = await harness();
-    const { after, dead, make, s, sent, settled, slow, windowOver } =
+    const { after, dead, hangs, make, s, sent, settled, slow, windowOver } =
       await service(h);
     const database = await make("database", [], 600_000);
     await make("site", [database], 20_000);
@@ -3573,17 +3599,12 @@ describe("a monitor that depends on another", () => {
     // The site fails, and its announcement waits for the database's check, which hangs.
     h.advance(19_000);
     await s.tick();
-    await Bun.sleep(20);
+    await hangs("database");
     h.advance(500);
     await s.tick();
-    await Bun.sleep(20);
     h.advance(500);
-    expect(
-      await Promise.race([
-        s.tick().then(() => "ticked"),
-        Bun.sleep(1000).then(() => "stuck"),
-      ])
-    ).toBe("ticked");
+    // A tick that waited for the check would end at the test's timeout.
+    await s.tick();
     answer.resolve();
     await s.idle();
     expect(await sent()).toEqual(["monitor.down site"]);
@@ -3591,7 +3612,8 @@ describe("a monitor that depends on another", () => {
 
   test("a parent's hanging check does not hold another monitor's reminders", async () => {
     const h = await harness();
-    const { after, dead, make, s, sent, settled, slow } = await service(h);
+    const { after, dead, hangs, make, s, sent, settled, slow } =
+      await service(h);
     const database = await make("database", [], 3_600_000);
     await make("site", [database], 20_000);
     await make("other", [], 20_000, { reminderMs: 300_000 });
@@ -3601,13 +3623,15 @@ describe("a monitor that depends on another", () => {
     const answer = Promise.withResolvers<void>();
     slow.set("database", answer.promise);
     dead.add("site");
+    h.advance(20_000);
+    await s.tick();
+    await hangs("database");
     for (let step = 0; step < 20; step += 1) {
       h.advance(20_000);
-      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, each given time to start its checks
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
       await s.tick();
-      await Bun.sleep(5);
     }
-    expect(await sent()).toContain("monitor.reminder other");
+    await until(async () => (await sent()).includes("monitor.reminder other"));
     answer.resolve();
     await s.idle();
   });
@@ -3661,12 +3685,12 @@ describe("a monitor that depends on another", () => {
     await after(86_400_000);
     dead.add("database");
     await after(20_000);
-    for (let step = 0; step < 400; step += 1) {
+    for (let step = 0; step < 40; step += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: one tick after another, until the heartbeat's window ends
       if ((await h.storage.outages.ongoing()).length === 2) {
         break;
       }
-      await after(60_000);
+      await after(600_000);
     }
     // The pause closes the outage in the database between two ticks, while the notifications still hold it.
     await pauseMonitors(h.storage, [nightly]);
@@ -3703,7 +3727,7 @@ describe("a monitor that depends on another", () => {
 
   test("every degraded alert an operator was told of is closed by a message they receive", async () => {
     const h = await harness();
-    const { after, counted, dead, lag, make, s, sent, settled, slow } =
+    const { after, counted, dead, lag, make, raised, s, sent, settled, slow } =
       await service(h);
     const database = await make("database", [], 600_000);
     const site = await make("site", [database], 20_000, { degradedMs: 100 });
@@ -3723,7 +3747,7 @@ describe("a monitor that depends on another", () => {
     h.advance(20_000);
     await s.tick();
     await counted(site, checks + 2);
-    await Bun.sleep(20);
+    await raised("recovered");
     slow.delete("database");
     answer.resolve();
     await s.idle();
@@ -3757,7 +3781,7 @@ describe("a monitor that depends on another", () => {
 
   test("a dependent keeps being checked while its parent's check is out, and its recovery is recorded", async () => {
     const h = await harness();
-    const { after, counted, dead, make, s, sent, settled, slow } =
+    const { after, counted, dead, hangs, make, s, sent, settled, slow } =
       await service(h);
     const database = await make("database", [], 600_000);
     const site = await make("site", [database], 20_000);
@@ -3767,7 +3791,7 @@ describe("a monitor that depends on another", () => {
     dead.add("site");
     h.advance(20_000);
     await s.tick();
-    await Bun.sleep(20);
+    await hangs("database");
     const checks = await h.count(site);
     dead.delete("site");
     for (let step = 1; step <= 6; step += 1) {
@@ -4332,10 +4356,7 @@ describe("maintenance windows on the scheduler", () => {
     const s = createScheduler(gated, h.io, { installKey: key });
     await schedule(h, web.id, h.io.now(), 60_000);
     const ticking = s.tick();
-    while (!advancing) {
-      // biome-ignore lint/performance/noAwaitInLoops: waits for the tick to reach the move
-      await Bun.sleep(1);
-    }
+    await until(() => advancing);
     let stopped = false;
     const stopping = s.stop().then(() => {
       stopped = true;
