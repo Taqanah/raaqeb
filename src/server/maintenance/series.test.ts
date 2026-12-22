@@ -7,6 +7,7 @@ import {
   scratchPages,
 } from "@/server/pages/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import {
   type MaintenanceSeriesSaveResult,
   type Recurrence,
@@ -37,8 +38,8 @@ const tuesday = d0 + 14 * hour;
 const thursday = d0 + 2 * day + 14 * hour;
 
 /** A refusal as invalid that names these parts of the input. */
-const refusedAt = (...paths: (string | number)[][]) => ({
-  issues: paths.map((path) => ({ message: expect.any(String), path })),
+const refusedAt = (code: RuleCode, ...paths: (string | number)[][]) => ({
+  issues: paths.map((path) => ({ code, path })),
   ok: false as const,
   reason: "invalid" as const,
 });
@@ -182,14 +183,14 @@ describe("creating a maintenance series", () => {
     const web = await component(storage, "الموقع");
     expect(
       await createSeries(storage, planned(["no-such-component"]), noon)
-    ).toEqual(refusedAt(["componentIds"]));
+    ).toEqual(refusedAt("no_component", ["componentIds"]));
     expect(
       await createSeries(
         storage,
         planned([web], { title: { en: "Server upkeep" } }),
         noon
       )
-    ).toEqual(refusedAt(["title", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["title", "ar"]));
     expect(await storage.maintenance.listSeries()).toEqual([]);
     expect(await storage.maintenance.list()).toEqual([]);
   });
@@ -534,7 +535,7 @@ describe("editing a series", () => {
     ).toEqual({ ok: false, reason: "not_found" });
     expect(
       await editSeries(storage, series.id, planned(["no-such-component"]), noon)
-    ).toEqual(refusedAt(["componentIds"]));
+    ).toEqual(refusedAt("no_component", ["componentIds"]));
     expect(await storage.maintenance.findSeries(series.id)).toEqual(series);
   });
 });

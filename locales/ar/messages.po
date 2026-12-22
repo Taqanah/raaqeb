@@ -1639,6 +1639,142 @@ msgid "monitor_error_invalid"
 msgstr "هذه القيمة غير صالحة."
 
 #. js-lingui-explicit-id
+msgid "rule_no_component"
+msgstr "اذكر مكوّنًا موجودًا واحدًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "rule_url_credentials"
+msgstr "يجب ألا يحوي العنوان اسم مستخدم ولا كلمة مرور."
+
+#. js-lingui-explicit-id
+msgid "rule_status_codes"
+msgstr "استخدم رمز حالة مثل ⁦200⁩، أو فئة مثل ⁦2xx⁩، أو نطاقًا مثل ⁦200-299⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_credentials_not_shared"
+msgstr "لا يفحص المسبار مراقبة قاعدة بيانات إلا إذا كانت تشارك بيانات المصادقة."
+
+#. js-lingui-explicit-id
+msgid "rule_custom_css"
+msgstr "يجب ألا يحوي CSS الرمزين ⁦</⁩، فقد يغلقان وسم style."
+
+#. js-lingui-explicit-id
+msgid "rule_too_many_bytes"
+msgstr "لا يتجاوز الحجم {max} بايت."
+
+#. js-lingui-explicit-id
+msgid "rule_wrong_type"
+msgstr "نوع هذه القيمة غير صحيح."
+
+#. js-lingui-explicit-id
+msgid "rule_too_small"
+msgstr "أدخل {min} أو أكثر."
+
+#. js-lingui-explicit-id
+msgid "rule_too_large"
+msgstr "أدخل {max} أو أقل."
+
+#. js-lingui-explicit-id
+msgid "rule_too_short"
+msgstr "لا يقل عدد الأحرف عن {min}."
+
+#. js-lingui-explicit-id
+msgid "rule_too_few"
+msgstr "الحد الأدنى {min}."
+
+#. js-lingui-explicit-id
+msgid "rule_duplicate"
+msgstr "هذه القيمة مكررة في القائمة."
+
+#. js-lingui-explicit-id
+msgid "rule_unknown_option"
+msgstr "استخدم إحدى هذه القيم: ⁦{options}⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_unknown_key"
+msgstr "مفاتيح غير معروفة: ⁦{keys}⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_install_language_text"
+msgstr "اكتب هذا النص بلغة التثبيت."
+
+#. js-lingui-explicit-id
+msgid "rule_page_language_text"
+msgstr "اكتب هذا النص بلغة الصفحة."
+
+#. js-lingui-explicit-id
+msgid "rule_time_zone"
+msgstr "أدخل اسم منطقة زمنية من IANA، مثل ⁦Asia/Riyadh⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_time_of_day"
+msgstr "أدخل الوقت بالساعات والدقائق، مثل ⁦02:30⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_date"
+msgstr "أدخل اليوم بالسنة ثم الشهر ثم اليوم، مثل ⁦2026-09-23⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_date_not_reached"
+msgstr "لم يحن هذا اليوم بعد. أدخل اليوم الحالي أو يومًا سابقًا."
+
+#. js-lingui-explicit-id
+msgid "rule_date_range"
+msgstr "أدخل اليوم الأول، أو يومًا بعده بما لا يتجاوز {days} يومًا."
+
+#. js-lingui-explicit-id
+msgid "rule_end_without_start"
+msgstr "ما دام وقت الصيانة مجدولًا، أرسل بدايته مع نهايته."
+
+#. js-lingui-explicit-id
+msgid "rule_component_left_out"
+msgstr "اذكر كل مكوّن متأثر بالحادثة."
+
+#. js-lingui-explicit-id
+msgid "rule_connection_url"
+msgstr "أدخل رابط اتصال كاملًا يقرؤه نوع الفحص هذا."
+
+#. js-lingui-explicit-id
+msgid "rule_schedule_never_fires"
+msgstr "لا يحين موعد هذا الجدول أبدًا في المنطقة الزمنية للتثبيت."
+
+#. js-lingui-explicit-id
+msgid "rule_key_needs_certificate"
+msgstr "يحتاج مفتاح العميل إلى شهادة العميل."
+
+#. js-lingui-explicit-id
+msgid "rule_sign_in_needs_proxy"
+msgstr "يحتاج اسم مستخدم الوكيل وكلمة مروره إلى عنوان الوكيل."
+
+#. js-lingui-explicit-id
+msgid "rule_secret_not_stored"
+msgstr "أرسل ما ينقص من بيانات المصادقة، فلا قيمة محفوظة له."
+
+#. js-lingui-explicit-id
+msgid "rule_headers_in_place_of_auth"
+msgstr "تتعرّف مراقبة Webhook على من يستدعيها بالترويسات المطلوبة: احذف بيانات المصادقة."
+
+#. js-lingui-explicit-id
+msgid "rule_check_type_on_probe"
+msgstr "لا يجري المسبار هذا النوع من الفحص."
+
+#. js-lingui-explicit-id
+msgid "rule_check_type_without_test"
+msgstr "لا يمكن اختبار مراقبة من هذا النوع، فهي تنتظر من يستدعيها."
+
+#. js-lingui-explicit-id
+msgid "rule_confirmations_over_locations"
+msgstr "لا يتجاوز عدد المواقع المؤكِّدة عدد مواقع الفحص."
+
+#. js-lingui-explicit-id
+msgid "rule_colour"
+msgstr "أدخل اللون بعلامة # ثم ستة أرقام ست عشرية، مثل ⁦#16a34a⁩."
+
+#. js-lingui-explicit-id
+msgid "rule_channel_type_change"
+msgstr "لا يتغيّر نوع القناة: أنشئ قناة جديدة."
+
+#. js-lingui-explicit-id
 msgid "monitor_new_title"
 msgstr "مراقبة جديدة"
 
@@ -4395,26 +4531,6 @@ msgstr "نشر الحادثة"
 #. js-lingui-explicit-id
 msgid "incident_creating"
 msgstr "جارٍ النشر…"
-
-#. js-lingui-explicit-id
-msgid "incident_refused_title"
-msgstr "اكتب عنوانًا لا يتجاوز 200 حرف."
-
-#. js-lingui-explicit-id
-msgid "incident_refused_message"
-msgstr "اكتب نصًا لا يتجاوز 5000 حرف."
-
-#. js-lingui-explicit-id
-msgid "incident_missing_title"
-msgstr "اكتب العنوان بلغة التثبيت."
-
-#. js-lingui-explicit-id
-msgid "incident_missing_message"
-msgstr "اكتب النص بلغة التثبيت."
-
-#. js-lingui-explicit-id
-msgid "incident_refused_components"
-msgstr "اختر مكوّنًا متأثرًا واحدًا على الأقل."
 
 #. js-lingui-explicit-id
 msgid "incident_refused_resolved"

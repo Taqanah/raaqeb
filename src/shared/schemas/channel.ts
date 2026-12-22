@@ -135,6 +135,14 @@ export const webhookDeclaration: ChannelDeclaration = {
   type: "webhook",
 };
 
+/** What the form and the API say of a value that does not fit the field. */
+export function channelRefusal(field: ChannelField): MessageId {
+  return (
+    field.refusal ??
+    (field.kind === "url" ? "channel_refused_url" : "channel_refused_text")
+  );
+}
+
 /** The fields of a declaration that apply to these values, in declared order. */
 export function fieldsFor(
   declaration: ChannelDeclaration,

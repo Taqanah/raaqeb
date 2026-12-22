@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isCronExpression } from "./cron.ts";
+import { cronVerdict, isCronExpression } from "./cron.ts";
 
 const accepted = [
   "* * * * *",
@@ -90,6 +90,13 @@ describe("a heartbeat monitor's cron expression", () => {
 
   test("refuses a wrong field count, a value outside its field, a reversed range, a zero step and a name Bun does not know", () => {
     expect(refused.filter((text) => isCronExpression(text))).toEqual([]);
+  });
+
+  test("tells an expression that reads and never fires from one that cannot be read", () => {
+    expect(cronVerdict("0 0 30 2 *")).toBe("never");
+    expect(cronVerdict("0 0 31 4 *")).toBe("never");
+    expect(cronVerdict("0 0 30 2")).toBe("unreadable");
+    expect(cronVerdict("0 0 32 2 *")).toBe("unreadable");
   });
 
   test("never accepts an expression Bun's parser refuses or that never fires, so the form's refusal is the server's", () => {

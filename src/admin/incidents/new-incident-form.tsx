@@ -20,6 +20,7 @@ import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { broken } from "@/shared/schemas/broken-rule.ts";
 import type { ContentDraft } from "@/shared/schemas/content.ts";
 import {
   type ImpactLevel,
@@ -168,7 +169,7 @@ export function NewIncidentForm({
       if (!result.ok) {
         if (result.reason === "invalid") {
           // None of the chosen components exists any more: read the list again.
-          refuse({ components: "incident_refused_components" });
+          refuse({ components: broken("no_component") });
           onStale();
         }
         report({ draft, kind: "failed", reason: result.reason });
@@ -222,7 +223,7 @@ export function NewIncidentForm({
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
             <ContentField
-              error={errors.title && t(errors.title)}
+              error={errors.title && t(errors.title.id, errors.title.values)}
               id="title"
               label={t("incident_field_title")}
               max={incidentTitleMaxLength}
@@ -242,7 +243,9 @@ export function NewIncidentForm({
             </Field>
             <ContentField
               description={t("incident_field_message_hint")}
-              error={errors.message && t(errors.message)}
+              error={
+                errors.message && t(errors.message.id, errors.message.values)
+              }
               id="message"
               label={t("incident_field_message")}
               max={incidentMessageMaxLength}
@@ -269,7 +272,9 @@ export function NewIncidentForm({
               statuses={draft.statuses}
             />
             {errors.components ? (
-              <FieldError>{t(errors.components)}</FieldError>
+              <FieldError>
+                {t(errors.components.id, errors.components.values)}
+              </FieldError>
             ) : null}
           </CardContent>
           <SaveFooter

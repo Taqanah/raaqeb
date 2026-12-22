@@ -14,6 +14,7 @@ import {
 } from "@/server/pages/fixture.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import {
   type MaintenanceInput,
   type MaintenanceSaveResult,
@@ -84,8 +85,8 @@ function saved(result: MaintenanceSaveResult) {
 }
 
 /** A refusal as invalid that names these parts of the input. */
-const refusedAt = (...paths: (string | number)[][]) => ({
-  issues: paths.map((path) => ({ message: expect.any(String), path })),
+const refusedAt = (code: RuleCode, ...paths: (string | number)[][]) => ({
+  issues: paths.map((path) => ({ code, path })),
   ok: false as const,
   reason: "invalid" as const,
 });
@@ -133,17 +134,17 @@ describe("scheduling a maintenance window", () => {
         planned([web], { startsAt: d0 + 11 * hour }),
         noon
       )
-    ).toEqual(refusedAt(["startsAt"]));
+    ).toEqual(refusedAt("start_past", ["startsAt"]));
     expect(
       await createWindow(
         storage,
         planned([web], { endsAt: d0 + 14 * hour }),
         noon
       )
-    ).toEqual(refusedAt(["endsAt"]));
+    ).toEqual(refusedAt("end_order", ["endsAt"]));
     expect(
       await createWindow(storage, planned(["no-such-component"]), noon)
-    ).toEqual(refusedAt(["componentIds"]));
+    ).toEqual(refusedAt("no_component", ["componentIds"]));
     expect(await storage.maintenance.list()).toEqual([]);
     expect(await storage.changeCounter()).toBe(before);
   });
@@ -385,7 +386,7 @@ describe("editing a window by its stage", () => {
         planned([api], { startsAt: d0 + 11 * hour }),
         noon
       )
-    ).toEqual(refusedAt(["startsAt"]));
+    ).toEqual(refusedAt("start_past", ["startsAt"]));
   });
 
   test("a window in progress takes its text and its end; an end in the current minute ends it now", async () => {
@@ -455,7 +456,7 @@ describe("editing a window by its stage", () => {
         },
         noon
       )
-    ).toEqual(refusedAt(["endsAt"]));
+    ).toEqual(refusedAt("end_past", ["endsAt"]));
     expect(
       await editWindow(
         storage,
@@ -717,7 +718,7 @@ describe("edges of the maintenance module", () => {
         },
         noon
       )
-    ).toEqual(refusedAt(["endsAt"]));
+    ).toEqual(refusedAt("end_without_start", ["endsAt"]));
   });
 
   test("ending a window whose end has already passed keeps its end", async () => {
@@ -741,7 +742,7 @@ describe("edges of the maintenance module", () => {
     const window = saved(await createWindow(storage, planned([web]), noon));
     expect(
       await editWindow(storage, window.id, planned(["no-such-component"]), noon)
-    ).toEqual(refusedAt(["componentIds"]));
+    ).toEqual(refusedAt("no_component", ["componentIds"]));
     expect((await storage.maintenance.find(window.id))?.componentIds).toEqual([
       web,
     ]);
@@ -870,7 +871,7 @@ describe("a window's subscriber events", () => {
         noon,
         announce
       )
-    ).toEqual(refusedAt(["startsAt"]));
+    ).toEqual(refusedAt("start_past", ["startsAt"]));
     expect(events).toHaveLength(2);
   });
 
@@ -1064,7 +1065,7 @@ describe("a window's content in each locale", () => {
         planned([web], { title: { en: "Upgrade" } }),
         noon
       )
-    ).toEqual(refusedAt(["title", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["title", "ar"]));
     expect(
       await editWindow(
         storage,
@@ -1072,7 +1073,7 @@ describe("a window's content in each locale", () => {
         planned([web], { message: { en: "We move the database." } }),
         noon
       )
-    ).toEqual(refusedAt(["message", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["message", "ar"]));
     expect(await storage.changeCounter()).toBe(before);
     expect(await storage.maintenance.find(window.id)).toEqual(window);
   });

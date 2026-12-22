@@ -9,15 +9,17 @@
 import type { RequestContext } from "@/handler.ts";
 import { matchOperation, pageOfList, refusal } from "@/server/api/answer.ts";
 import { callerOfRequest, permittedCaller } from "@/server/api/caller.ts";
+import { wordedIssues } from "@/server/api/issues.ts";
 import { probeGate } from "@/server/probes/api.ts";
 import { readProbes } from "@/server/probes/probes.ts";
 import {
   type ManagementOperationName,
   managementOperations,
 } from "@/shared/api/management.ts";
-import { type ApiError, pageQuerySchema } from "@/shared/api/records.ts";
+import { pageQuerySchema } from "@/shared/api/records.ts";
 import { probeStateOf } from "@/shared/domain/probes.ts";
-import { reportPeriod } from "@/shared/domain/report.ts";
+import { isDay, reportPeriod } from "@/shared/domain/report.ts";
+import { brokenRule, type RuleIssue } from "@/shared/schemas/broken-rule.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
 import { defaultUptimeTarget, reportMaxDays } from "@/shared/schemas/report.ts";
 import {
@@ -89,7 +91,7 @@ interface Input {
 /** An operation's answer: its record, a page of its list, or a refusal's reason. */
 type Outcome =
   | { readonly body?: unknown; readonly ok: true }
-  | { readonly ok: false; readonly error: ApiError };
+  | { readonly ok: false; readonly error: Omit<Refused, "ok"> };
 
 /** A server function's refusal, as every result type spells it; `invalid` may name the parts it refused. */
 interface Refused {
@@ -99,20 +101,21 @@ interface Refused {
   readonly reason: string;
 }
 
-function refused(result: Refused): Outcome {
-  return {
-    error: {
-      ...(result.id !== undefined && { id: result.id }),
-      ...(result.issues !== undefined && {
-        issues: result.issues.map(({ message, path }) => ({
-          message,
-          path: [...path],
-        })),
-      }),
-      reason: result.reason,
-    },
-    ok: false,
-  };
+function refused({ id, issues, reason }: Refused): Outcome {
+  return { error: { id, issues, reason }, ok: false };
+}
+
+/** The answer to a refusal, each refused part of the input with its code and its words. */
+async function refusedAnswer({
+  id,
+  issues,
+  reason,
+}: Omit<Refused, "ok">): Promise<Response> {
+  return refusal({
+    ...(id !== undefined && { id }),
+    ...(issues && { issues: await wordedIssues(issues) }),
+    reason,
+  });
 }
 
 function isDone<R extends { readonly ok: boolean }>(
@@ -191,6 +194,23 @@ const ids = (input: Input, name: string) => [param(input, name)];
 /** The request's query, handed to a server function whose validator parses it. */
 const queryOf = (input: Input) =>
   Object.fromEntries(new URL(input.request.url).searchParams);
+
+/** Why two days that were read make no range: one is no day of the calendar, the first is after today, or the last is before the first or too far after it. */
+function daysRefused(days: { from: string; to: string }): Issue[] {
+  const unreal = (["from", "to"] as const).filter((each) => !isDay(days[each]));
+  if (unreal.length > 0) {
+    return unreal.map((each) => ({ code: "date", path: [each] }));
+  }
+  return reportPeriod(days.from, days.from, Date.now()) === undefined
+    ? [{ code: "date_not_reached", path: ["from"] }]
+    : [
+        {
+          code: "date_range",
+          path: ["to"],
+          values: { days: reportMaxDays - 1 },
+        },
+      ];
+}
 
 /** One monitor as its read answers it: the record, the names of its stored credentials and, for a heartbeat monitor, its address. */
 async function monitorRead(id: string): Promise<Outcome> {
@@ -290,18 +310,8 @@ const calls: {
       },
     });
     if (!result.ok && result.reason === "invalid") {
-      // The days parsed but make no range: the first is no day up to today, or the last is no day from it to a year after.
-      const first =
-        reportPeriod(days.from, days.from, Date.now()) === undefined;
       return refused({
-        issues: [
-          first
-            ? { message: "not a day up to today", path: ["from"] }
-            : {
-                message: `not a day from \`from\` to ${reportMaxDays - 1} days after it`,
-                path: ["to"],
-              },
-        ],
+        issues: daysRefused(days),
         ok: false,
         reason: "invalid",
       });
@@ -582,15 +592,19 @@ const bodyAt: Partial<Record<ManagementOperationName, string>> = {
   testStoredMonitor: "input",
 };
 
-interface ThrownIssue {
-  readonly message: string;
-  readonly path: (string | number)[];
+/** A Zod issue read back from its JSON, whose path holds keys and indexes alone. */
+interface ThrownIssue extends RuleIssue {
+  readonly path: readonly (string | number)[];
 }
 
 function isIssue(value: unknown): value is ThrownIssue {
   const path = field(value, "path");
   return typeof field(value, "message") === "string" && Array.isArray(path);
 }
+
+/** The issues as the API answers them, each with the code of the rule the input broke. */
+const codedIssues = (issues: readonly ThrownIssue[], input: unknown): Issue[] =>
+  issues.map((issue) => ({ ...brokenRule(issue, input), path: issue.path }));
 
 /**
  * The issues a server function's validator refused its input with: Start
@@ -614,12 +628,13 @@ function issuesOf(
     return;
   }
   const at = bodyAt[name];
-  return parsed.map(({ message, path }) => {
+  return parsed.map((issue) => {
+    const { path } = issue;
     if (name === "addToGroup" && path[0] === "ids") {
-      return { message, path: ["monitorIds", ...path.slice(1)] };
+      return { ...issue, path: ["monitorIds", ...path.slice(1)] };
     }
     return {
-      message,
+      ...issue,
       path: at !== undefined && path[0] === at ? path.slice(1) : path,
     };
   });
@@ -659,7 +674,12 @@ async function called(
     }
     const issues = issuesOf(thrown, name);
     if (issues) {
-      return refusal({ issues, reason: "invalid" });
+      const sent =
+        "body" in managementOperations[name] ? input.body : queryOf(input);
+      return {
+        error: { issues: codedIssues(issues, sent), reason: "invalid" },
+        ok: false,
+      };
     }
     throw thrown;
   }
@@ -688,16 +708,16 @@ export async function answerApi(
     );
   }
   const operation = managementOperations[match.name];
+  const asked = Object.fromEntries(url.searchParams);
   const query =
-    "list" in operation
-      ? pageQuerySchema.safeParse(Object.fromEntries(url.searchParams))
-      : undefined;
+    "list" in operation ? pageQuerySchema.safeParse(asked) : undefined;
   if (query && !query.success) {
-    return refusal({
-      issues: query.error.issues.map(({ message, path }) => ({
-        message,
-        path: path.filter((part) => typeof part !== "symbol"),
-      })),
+    const issues = query.error.issues.map((issue) => ({
+      ...issue,
+      path: issue.path.filter((part) => typeof part !== "symbol"),
+    }));
+    return refusedAnswer({
+      issues: codedIssues(issues, asked),
       reason: "invalid",
     });
   }
@@ -715,7 +735,7 @@ export async function answerApi(
     return outcome;
   }
   if (!outcome.ok) {
-    return refusal(outcome.error);
+    return refusedAnswer(outcome.error);
   }
   if (operation.status === 204) {
     return new Response(null, { status: 204 });

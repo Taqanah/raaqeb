@@ -81,7 +81,7 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 A refusal answers its status with a reason that never changes:
 
 ```json
-{ "reason": "invalid", "issues": [{ "path": ["intervalMs"], "message": "Too small: expected number to be >=20000" }] }
+{ "reason": "invalid", "issues": [{ "code": "too_small", "message": "Enter 20000 or more.", "path": ["intervalMs"] }] }
 ```
 
 | Status | Reason |
@@ -92,10 +92,90 @@ A refusal answers its status with a reason that never changes:
 | `404` | `not_found`: no such record, or no such path. |
 | `405` | `method_not_allowed`: the path takes other methods, named in `Allow`. |
 | `409` | The record's state refuses it, such as `slug_taken`, `resolved` or `changed`. |
-| `422` | `invalid`: the input was refused; `issues` names each part. |
+| `422` | `invalid`: the input was refused; `issues` names each part, with a [rule code](#rule-codes). |
 | `429` | `rate_limited`: wait the seconds `Retry-After` names. |
 | `500` | `corrupt`: a stored record this version cannot read; `id` names it. |
 | `503` | `unavailable`: the database is not open or did not answer. |
+
+### Rule codes [#rule-codes]
+
+Each entry of `issues` names one part of the input that was refused:
+
+- `path` is where it is, as keys and indexes, in the body or the query.
+- `code` is the rule it broke. A code never changes for the same rule, so match on it in a script. A later release may add codes.
+- `message` says the rule in English, for a person to read. Its wording may change in any release, so do not match on it.
+
+| Code | What it means |
+|---|---|
+| `required` | The value is missing or empty. |
+| `wrong_type` | The value is of the wrong type. |
+| `whole_number` | The number is not whole. |
+| `too_small` | The number is below the least one allowed. |
+| `too_large` | The number is above the greatest one allowed. |
+| `too_short` | The text has too few characters. |
+| `too_long` | The text has too many characters, or custom CSS too many bytes. |
+| `too_few` | The list has too few items. |
+| `too_many` | The list has too many items. |
+| `duplicate` | The value is in the list twice. |
+| `unknown_option` | The value is not one of those offered. |
+| `unknown_key` | The object has a key that is not known. |
+| `other_rule` | The value breaks a rule with no code of its own. |
+| `install_language_text` | Write this in the install language. |
+| `page_language_text` | Write this in the page language. |
+| `time_zone` | Enter an IANA time zone name, such as Asia/Riyadh. |
+| `time_of_day` | Enter a time in hours and minutes, such as 02:30. |
+| `date` | The value is no day of the calendar, written as year, month and day, such as 2026-09-23. |
+| `date_not_reached` | The first day is after today. |
+| `date_range` | The last day is before the first, or more than 365 days after it. |
+| `start_past` | This start has passed. Choose now or a later time. |
+| `end_past` | This end has passed. Choose now or a later time. |
+| `end_order` | Put the end at least a minute after the start. |
+| `end_without_start` | While the window is scheduled, send its start with its end. |
+| `no_component` | No component is named, or none of those named exists. |
+| `component_left_out` | Name every component the incident affects. |
+| `http_url` | Enter a full address starting with http or https. |
+| `websocket_url` | Enter a full address starting with ws or wss, with no user name, password or # part. |
+| `url_credentials` | The address holds a user name or a password. Send them as credentials. |
+| `connection_url` | This check type cannot read the connection URL, the one sent or the one stored. |
+| `host` | Enter a host name or an IP address. |
+| `dns_name` | Enter a domain name of Latin letters, digits, dashes and underscores, such as example.com or `_dmarc.example.com`. |
+| `resolver_address` | Enter an IP address, with an optional port. |
+| `hex_bytes` | Enter pairs of hex digits, such as 1b 00. |
+| `grpc_service` | Enter a service name as its proto file writes it, such as shop.v1.Orders. |
+| `docker_endpoint` | Enter a path starting with /, or an http or https URL with no user name, password or query. |
+| `container_name` | Write the name as Docker does: a letter or digit, then letters, digits, _, . or -, with no leading slash. |
+| `mongodb_command` | Enter one JSON document whose first key is a read-only command, such as `{"dbStats": 1}`. |
+| `status_codes` | Use a status code such as 200, a class such as 2xx, or a range such as 200-299. |
+| `regular_expression` | This pattern is not a valid regular expression. |
+| `json_path` | This path is not valid: keys separated by dots, with indexes in square brackets, such as `data.items[0].status`. |
+| `cron_expression` | Cron cannot read this expression: five fields or a nickname such as @daily. |
+| `schedule_never_fires` | This schedule never comes due in the install's time zone. |
+| `header_name` | A header name is Latin letters, digits and dashes, with no spaces. |
+| `header_value` | A header value is one line of Latin characters. |
+| `header_duplicate` | This header is already set. |
+| `user_name_colon` | A user name cannot contain a colon (:). |
+| `bearer_token` | A token is one line of Latin characters. |
+| `headers_in_place_of_auth` | A webhook monitor knows its caller by the required headers: leave the authentication out. |
+| `state_in_both_lists` | A value cannot mean both open and closed. |
+| `pem_certificate` | Not a PEM certificate; the text must start with -----BEGIN CERTIFICATE-----. |
+| `pem_key` | Not a PEM private key; the text must start with -----BEGIN PRIVATE KEY----- or the like. |
+| `certificate_needs_https` | A client certificate needs an https address. |
+| `key_needs_certificate` | A client key needs its client certificate. |
+| `tls_through_https_proxy` | A custom CA or client certificate does not work through an https proxy; use an http proxy or none. |
+| `sign_in_needs_proxy` | A proxy user name and password need the proxy's address. |
+| `secret_not_stored` | A credential was left out, and none is stored to keep. |
+| `check_type_on_probe` | A probe does not run this check type. |
+| `check_type_without_test` | A monitor of this type cannot be tested: it waits to be called. |
+| `credentials_not_shared` | A probe checks a database monitor only when the monitor shares its credentials. |
+| `confirmations_over_locations` | Use no more confirmations than locations. |
+| `slug` | Lower-case Latin letters, digits and dashes, up to 63, with no dash at either end. |
+| `custom_domain` | A status page's custom domain is a domain name only, with no scheme, path or port. |
+| `link` | An https, http or mailto link. |
+| `colour` | Enter a colour as # and six hex digits, such as #16a34a. |
+| `custom_css` | The CSS holds `</`, which could close the style tag. |
+| `no_allowed_address` | The page lets visitors in by address, and no address is listed. |
+| `channel_value` | The value does not fit the channel's field. The message says what the field takes. |
+| `channel_type_change` | A channel's type cannot change: create a new channel. |
 
 ## Limits and cost
 

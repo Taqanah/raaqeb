@@ -1639,6 +1639,142 @@ msgid "monitor_error_invalid"
 msgstr "This value is not valid."
 
 #. js-lingui-explicit-id
+msgid "rule_no_component"
+msgstr "Name at least one component that exists."
+
+#. js-lingui-explicit-id
+msgid "rule_url_credentials"
+msgstr "The address must hold no user name or password."
+
+#. js-lingui-explicit-id
+msgid "rule_status_codes"
+msgstr "Use a status code such as 200, a class such as 2xx, or a range such as 200-299."
+
+#. js-lingui-explicit-id
+msgid "rule_credentials_not_shared"
+msgstr "A probe checks a database monitor only when the monitor shares its credentials."
+
+#. js-lingui-explicit-id
+msgid "rule_custom_css"
+msgstr "The CSS must hold no </, which could close the style tag."
+
+#. js-lingui-explicit-id
+msgid "rule_too_many_bytes"
+msgstr "Use at most {max} bytes."
+
+#. js-lingui-explicit-id
+msgid "rule_wrong_type"
+msgstr "This value is of the wrong type."
+
+#. js-lingui-explicit-id
+msgid "rule_too_small"
+msgstr "Enter {min} or more."
+
+#. js-lingui-explicit-id
+msgid "rule_too_large"
+msgstr "Enter {max} or less."
+
+#. js-lingui-explicit-id
+msgid "rule_too_short"
+msgstr "Use at least {min} characters."
+
+#. js-lingui-explicit-id
+msgid "rule_too_few"
+msgstr "At least {min}."
+
+#. js-lingui-explicit-id
+msgid "rule_duplicate"
+msgstr "This is already in the list."
+
+#. js-lingui-explicit-id
+msgid "rule_unknown_option"
+msgstr "Use one of: {options}."
+
+#. js-lingui-explicit-id
+msgid "rule_unknown_key"
+msgstr "These keys are not known: {keys}."
+
+#. js-lingui-explicit-id
+msgid "rule_install_language_text"
+msgstr "Write this in the install language."
+
+#. js-lingui-explicit-id
+msgid "rule_page_language_text"
+msgstr "Write this in the page language."
+
+#. js-lingui-explicit-id
+msgid "rule_time_zone"
+msgstr "Enter an IANA time zone name, such as Asia/Riyadh."
+
+#. js-lingui-explicit-id
+msgid "rule_time_of_day"
+msgstr "Enter a time in hours and minutes, such as 02:30."
+
+#. js-lingui-explicit-id
+msgid "rule_date"
+msgstr "Enter a day as year, month and day, such as 2026-09-23."
+
+#. js-lingui-explicit-id
+msgid "rule_date_not_reached"
+msgstr "This day has not come yet. Enter today or an earlier day."
+
+#. js-lingui-explicit-id
+msgid "rule_date_range"
+msgstr "Enter the first day, or a day at most {days} days after it."
+
+#. js-lingui-explicit-id
+msgid "rule_end_without_start"
+msgstr "While the window is scheduled, send its start with its end."
+
+#. js-lingui-explicit-id
+msgid "rule_component_left_out"
+msgstr "Name every component the incident affects."
+
+#. js-lingui-explicit-id
+msgid "rule_connection_url"
+msgstr "Enter a full connection URL that this check type reads."
+
+#. js-lingui-explicit-id
+msgid "rule_schedule_never_fires"
+msgstr "This schedule never comes due in the install's time zone."
+
+#. js-lingui-explicit-id
+msgid "rule_key_needs_certificate"
+msgstr "A client key needs its client certificate."
+
+#. js-lingui-explicit-id
+msgid "rule_sign_in_needs_proxy"
+msgstr "A proxy user name and password need the proxy's address."
+
+#. js-lingui-explicit-id
+msgid "rule_secret_not_stored"
+msgstr "Send the credential that was left out: no value is stored for it."
+
+#. js-lingui-explicit-id
+msgid "rule_headers_in_place_of_auth"
+msgstr "A webhook monitor knows its caller by the required headers: leave the authentication out."
+
+#. js-lingui-explicit-id
+msgid "rule_check_type_on_probe"
+msgstr "A probe does not run this check type."
+
+#. js-lingui-explicit-id
+msgid "rule_check_type_without_test"
+msgstr "A monitor of this type cannot be tested: it waits to be called."
+
+#. js-lingui-explicit-id
+msgid "rule_confirmations_over_locations"
+msgstr "Use no more confirmations than locations."
+
+#. js-lingui-explicit-id
+msgid "rule_colour"
+msgstr "Enter a colour as # and six hex digits, such as #16a34a."
+
+#. js-lingui-explicit-id
+msgid "rule_channel_type_change"
+msgstr "A channel's type cannot change: create a new channel."
+
+#. js-lingui-explicit-id
 msgid "monitor_new_title"
 msgstr "New monitor"
 
@@ -4395,26 +4531,6 @@ msgstr "Publish incident"
 #. js-lingui-explicit-id
 msgid "incident_creating"
 msgstr "Publishing…"
-
-#. js-lingui-explicit-id
-msgid "incident_refused_title"
-msgstr "Write a title of up to 200 characters."
-
-#. js-lingui-explicit-id
-msgid "incident_refused_message"
-msgstr "Write a text of up to 5,000 characters."
-
-#. js-lingui-explicit-id
-msgid "incident_missing_title"
-msgstr "Write the title in the install language."
-
-#. js-lingui-explicit-id
-msgid "incident_missing_message"
-msgstr "Write the text in the install language."
-
-#. js-lingui-explicit-id
-msgid "incident_refused_components"
-msgstr "Choose at least one affected component."
 
 #. js-lingui-explicit-id
 msgid "incident_refused_resolved"

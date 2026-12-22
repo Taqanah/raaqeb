@@ -24,6 +24,7 @@ import {
 } from "@/shared/api/management.ts";
 import { inlineSchemas, openApiDocument } from "@/shared/api/openapi.ts";
 import { keyCan, type Role, roles } from "@/shared/domain/roles.ts";
+import { type RuleCode, ruleCodes } from "@/shared/schemas/broken-rule.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
@@ -37,12 +38,18 @@ interface Call {
   readonly raw?: string;
 }
 
+/** A refused part of an input: its place and the code of the rule it broke. */
+interface Named {
+  readonly at: readonly (number | string)[];
+  readonly code: RuleCode;
+}
+
 /** One refusal of an operation's own: a 409 with its reason unless it says otherwise. */
 interface Refusal {
-  /** The part of the input it names, where it names one. */
-  readonly at?: readonly string[];
   readonly call: () => Promise<Call>;
   readonly differs?: Differences;
+  /** The part of the input it names, where it names one. */
+  readonly names?: Named;
   readonly reason: string;
   readonly status?: number;
 }
@@ -57,8 +64,8 @@ interface Row {
     Call & { readonly done?: () => Promise<boolean> }
   >;
   readonly differs?: Differences;
-  /** One fault in an accepted input, and the place the refusal names. */
-  readonly invalid?: Call & { readonly at: readonly (number | string)[] };
+  /** One fault in an accepted input, and the place and the rule the refusal names. */
+  readonly invalid?: Call & Named;
   /** An accepted call whose answer has parts the first one's lacks, by what it reads. */
   readonly more?: Readonly<
     Record<string, { call: () => Promise<Call>; differs?: Differences }>
@@ -89,12 +96,16 @@ let storage: Storage;
 let target: Bun.Server<undefined>;
 let cleanup: (() => Promise<void>) | undefined;
 
-const dist = `${import.meta.dir}/../../dist`;
+const root = `${import.meta.dir}/../..`;
+const dist = `${root}/dist`;
 // Thrown outside a test, so `bun run flip` answers no verdict where the build lacks the flip.
 const entryFile = Bun.file(`${dist}/server/server.js`);
 const built = (await entryFile.exists()) ? entryFile.lastModified : 0;
-for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan()) {
-  if (!file.includes(".test.") && Bun.file(file).lastModified > built) {
+for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan(root)) {
+  if (
+    !file.includes(".test.") &&
+    Bun.file(`${root}/${file}`).lastModified > built
+  ) {
     throw new Error(
       `dist/ is missing or older than ${file}: run \`bun run build\``
     );
@@ -283,7 +294,7 @@ async function refusal(
   operation: ManagementOperation,
   response: Response,
   differs: Differences = []
-): Promise<{ issues?: { path: unknown[] }[]; reason: string }> {
+): Promise<{ issues?: unknown[]; reason: string }> {
   const body = await response.json();
   const { refusals = [] } = operation;
   expect([
@@ -306,6 +317,12 @@ const channel = () => ({
   name: "Operations",
   type: "webhook",
   values: { url: address() },
+});
+const channelOf = (type: string) => ({
+  appliesToNew: false,
+  name: "Operations",
+  type,
+  values: {},
 });
 const monitor = () => ({
   config: { type: "http", url: address() },
@@ -423,6 +440,10 @@ const resolving = {
   message: { en: "Pages load as before." },
   stage: "resolved",
 };
+const text = {
+  message: { en: "The database moves to a new server." },
+  title: { en: "Database upgrade" },
+};
 const maintenance = (componentId: string) => ({
   componentIds: [componentId],
   endsAt: Date.now() + 2 * hour,
@@ -526,11 +547,15 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       await made("createMonitor", await fullMonitor());
       return { query: { limit: "100" } };
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createMonitor: {
     accepted: async () => ({ body: await fullMonitor() }),
-    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+    invalid: {
+      at: ["intervalMs"],
+      code: "too_small",
+      body: { ...heartbeat, intervalMs: 1 },
+    },
     refused: [
       {
         call: () =>
@@ -554,7 +579,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
   },
   testMonitor: {
     accepted: async () => ({ body: monitor() }),
-    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+    invalid: {
+      at: ["intervalMs"],
+      code: "too_small",
+      body: { ...heartbeat, intervalMs: 1 },
+    },
   },
   readMonitor: {
     accepted: async () => ({
@@ -578,7 +607,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: await fullMonitor(),
       params: { monitorId: await makeMonitor() },
     }),
-    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+    invalid: {
+      at: ["intervalMs"],
+      code: "too_small",
+      body: { ...heartbeat, intervalMs: 1 },
+    },
     more: {
       "OAuth 2.0 credentials": {
         call: async () => ({
@@ -617,7 +650,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: monitor(),
       params: { monitorId: await makeMonitor() },
     }),
-    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+    invalid: {
+      at: ["intervalMs"],
+      code: "too_small",
+      body: { ...heartbeat, intervalMs: 1 },
+    },
   },
   pauseMonitor: {
     accepted: async () => {
@@ -629,7 +666,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
         params: { monitorId },
       };
     },
-    invalid: { at: ["durationMs"], body: { durationMs: 1000 } },
+    invalid: {
+      at: ["durationMs"],
+      code: "too_small",
+      body: { durationMs: 1000 },
+    },
   },
   resumeMonitor: {
     accepted: async () => {
@@ -668,7 +709,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       await storage.outages.close(monitorId, startedAt + 2);
       return { query: { monitorId, state: "ended" } };
     },
-    invalid: { at: ["state"], query: { state: "closed" } },
+    invalid: {
+      at: ["state"],
+      code: "unknown_option",
+      query: { state: "closed" },
+    },
   },
   acknowledgeOutage: {
     unknown: { reason: "no_outage", status: 409 },
@@ -676,7 +721,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       const { monitorId, startedAt } = await outage();
       return { body: { startedAt }, params: { monitorId } };
     },
-    invalid: { at: ["startedAt"], body: {} },
+    invalid: { at: ["startedAt"], code: "required", body: {} },
     refused: [
       {
         call: async () => ({
@@ -704,14 +749,14 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       params: { monitorId: await makeMonitor() },
       query: { from: today(), to: today() },
     }),
-    invalid: { at: ["from"], query: { to: "2026-01-01" } },
+    invalid: { at: ["from"], code: "required", query: { to: "2026-01-01" } },
   },
   listGroups: {
     accepted: async () => {
       await made("createMonitor", { ...monitor(), group: "Website" });
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   addToGroup: {
     unknown: {
@@ -727,7 +772,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
         params: { groupName: "Core services" },
       };
     },
-    invalid: { at: ["monitorIds"], body: { monitorIds: [] } },
+    invalid: { at: ["monitorIds"], code: "too_few", body: { monitorIds: [] } },
   },
   deleteGroup: {
     unknown: { status: 204 },
@@ -747,12 +792,16 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       await made("createPage", page());
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createPage: {
     differs: [": unrecognized_keys access"],
     accepted: async () => ({ body: page() }),
-    invalid: { at: ["title"], body: { locale: "en", slug: "a", title: "" } },
+    invalid: {
+      at: ["title"],
+      code: "required",
+      body: { locale: "en", slug: "a", title: "" },
+    },
     refused: [
       {
         call: async () => {
@@ -789,7 +838,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: await fullPage(),
       params: { pageId: await made("createPage", page()) },
     }),
-    invalid: { at: ["customization"], body: { locale: "en" } },
+    invalid: {
+      at: ["customization"],
+      code: "required",
+      body: { locale: "en" },
+    },
     refused: [
       {
         call: async () => {
@@ -853,13 +906,17 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       await makeComponent();
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createComponent: {
     accepted: async () => ({
       body: { ...component, monitorIds: [await makeMonitor()] },
     }),
-    invalid: { at: ["status"], body: { ...component, status: "fine" } },
+    invalid: {
+      at: ["status"],
+      code: "unknown_option",
+      body: { ...component, status: "fine" },
+    },
   },
   readComponent: {
     accepted: async () => ({ params: { componentId: await makeComponent() } }),
@@ -869,7 +926,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: component,
       params: { componentId: await makeComponent() },
     }),
-    invalid: { at: ["status"], body: { ...component, status: "fine" } },
+    invalid: {
+      at: ["status"],
+      code: "unknown_option",
+      body: { ...component, status: "fine" },
+    },
   },
   deleteComponent: {
     unknown: { status: 204 },
@@ -886,16 +947,20 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       await resolvedIncident();
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createIncident: {
     neverGiven: ["changed"],
     accepted: async () => ({ body: incident(await makeComponent()) }),
-    invalid: { at: ["impact"], body: { ...incident("a"), impact: "huge" } },
+    invalid: {
+      at: ["impact"],
+      code: "unknown_option",
+      body: { ...incident("a"), impact: "huge" },
+    },
     refused: [
       {
         call: () => Promise.resolve({ body: incident("gone") }),
-        at: ["statuses"],
+        names: { at: ["statuses"], code: "no_component" },
         reason: "invalid",
         status: 422,
       },
@@ -911,7 +976,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: { impact: "major", title: { en: "No page loads" } },
       params: { incidentId: await makeIncident() },
     }),
-    invalid: { at: ["impact"], body: { ...incident("a"), impact: "huge" } },
+    invalid: {
+      at: ["impact"],
+      code: "unknown_option",
+      body: { ...incident("a"), impact: "huge" },
+    },
   },
   deleteIncident: {
     unknown: { status: 204 },
@@ -928,7 +997,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: resolving,
       params: { incidentId: await makeIncident() },
     }),
-    invalid: { at: [], body: { ...resolving, stage: "over" } },
+    invalid: {
+      at: ["stage"],
+      code: "unknown_option",
+      body: { ...resolving, stage: "over" },
+    },
     refused: [
       {
         call: async () => {
@@ -964,18 +1037,22 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
         params: { incidentId, updateId: read?.updates[0]?.id ?? "" },
       };
     },
-    invalid: { at: ["message"], body: {} },
+    invalid: { at: ["message"], code: "required", body: {} },
   },
   listMaintenance: {
     accepted: async () => {
       await makeSeries();
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createMaintenance: {
     accepted: async () => ({ body: maintenance(await makeComponent()) }),
-    invalid: { at: ["endsAt"], body: { ...maintenance("a"), endsAt: -1 } },
+    invalid: {
+      at: ["endsAt"],
+      code: "too_small",
+      body: { ...maintenance("a"), endsAt: -1 },
+    },
   },
   readMaintenance: {
     accepted: async () => ({ params: { windowId: await makeWindow() } }),
@@ -985,7 +1062,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: maintenance(await makeComponent()),
       params: { windowId: await makeWindow() },
     }),
-    invalid: { at: [], body: {} },
+    invalid: {
+      at: ["title"],
+      code: "required",
+      body: { ...maintenance("a"), title: undefined },
+    },
     refused: [
       {
         call: async () => ({
@@ -1026,11 +1107,15 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       await makeSeries();
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createSeries: {
     accepted: async () => ({ body: series(await makeComponent()) }),
-    invalid: { at: ["recurrence"], body: { ...series("a"), recurrence: 1 } },
+    invalid: {
+      at: ["recurrence"],
+      code: "wrong_type",
+      body: { ...series("a"), recurrence: 1 },
+    },
   },
   readSeries: {
     accepted: async () => ({ params: { seriesId: await makeSeries() } }),
@@ -1040,7 +1125,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: series(await makeComponent()),
       params: { seriesId: await makeSeries() },
     }),
-    invalid: { at: ["recurrence"], body: { ...series("a"), recurrence: 1 } },
+    invalid: {
+      at: ["recurrence"],
+      code: "wrong_type",
+      body: { ...series("a"), recurrence: 1 },
+    },
   },
   endSeries: {
     unknown: { status: 204 },
@@ -1061,18 +1150,22 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       });
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   listChannels: {
     accepted: async () => {
       await made("createChannel", channel());
       return {};
     },
-    invalid: { at: ["limit"], query: { limit: "0" } },
+    invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createChannel: {
     accepted: async () => ({ body: channel() }),
-    invalid: { at: ["type"], body: { ...heartbeat, type: "pigeon" } },
+    invalid: {
+      at: ["type"],
+      code: "unknown_option",
+      body: { ...heartbeat, type: "pigeon" },
+    },
   },
   readChannel: {
     accepted: async () => ({
@@ -1084,7 +1177,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       body: channel(),
       params: { channelId: await made("createChannel", channel()) },
     }),
-    invalid: { at: ["type"], body: { ...heartbeat, type: "pigeon" } },
+    invalid: {
+      at: ["type"],
+      code: "unknown_option",
+      body: { ...heartbeat, type: "pigeon" },
+    },
   },
   deleteChannel: {
     unknown: { status: 204 },
@@ -1101,6 +1198,319 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       params: { channelId: await made("createChannel", channel()) },
     }),
   },
+};
+
+/** A call that breaks one rule, and the place its answer names. */
+interface Breach extends Call {
+  readonly at: readonly (number | string)[];
+  readonly operation: ManagementOperationName;
+}
+type Breaches = Readonly<
+  Record<Exclude<RuleCode, "other_rule">, Breach | (() => Promise<Breach>)>
+>;
+
+const https = { type: "http", url: "https://example.com/" };
+const monitorWith = (fault: object, ...at: (number | string)[]): Breach => ({
+  at,
+  body: { ...heartbeat, config: https, ...fault },
+  operation: "createMonitor",
+});
+/** A monitor of the check type whose config breaks a rule. */
+const configWith = (config: object, ...at: (number | string)[]): Breach =>
+  monitorWith({ config }, "config", ...at);
+const httpWith = (fault: object, ...at: (number | string)[]): Breach =>
+  configWith({ ...https, ...fault }, ...at);
+const credentialsWith = (
+  credentials: object,
+  ...at: (number | string)[]
+): Breach => monitorWith({ credentials }, "credentials", ...at);
+const pageWith =
+  (fault: object, ...at: (number | string)[]) =>
+  async (): Promise<Breach> => ({
+    at,
+    body: { ...(await fullPage()), ...fault },
+    operation: "editPage",
+    params: { pageId: await made("createPage", page()) },
+  });
+const customizedWith = (fault: object, at: string) =>
+  pageWith(
+    { customization: { ...defaultCustomization, ...fault } },
+    "customization",
+    at
+  );
+const windowWith =
+  (fault: object, at: string) => async (): Promise<Breach> => ({
+    at: [at],
+    body: { ...maintenance(await makeComponent()), ...fault },
+    operation: "createMaintenance",
+  });
+const recurrenceWith = (fault: object, at: string): Breach => ({
+  at: ["recurrence", at],
+  body: {
+    ...series("a"),
+    recurrence: { ...series("a").recurrence, ...fault },
+  },
+  operation: "createSeries",
+});
+const uptimeOver = (from: string, to: string, at: string): Breach => ({
+  at: [at],
+  operation: "readUptime",
+  query: { from, to },
+});
+const pem = (what: string) => `-----BEGIN ${what}-----`;
+const database = (type: string) => ({ config: { type }, name: "Database" });
+const cron = (expression: string): Breach =>
+  configWith(
+    { schedule: { expression, kind: "cron" }, type: "heartbeat" },
+    "schedule",
+    "expression"
+  );
+const alerts = (fault: object, at: string): Breach =>
+  configWith({ ...webhook.config, ...fault }, at);
+
+/** A call that gets each code; none gets `other_rule`, which is there for a rule that forgot its own. */
+const breaches: Breaches = {
+  required: monitorWith({ name: undefined }, "name"),
+  wrong_type: monitorWith({ name: 1 }, "name"),
+  whole_number: monitorWith({ intervalMs: 60_000.5 }, "intervalMs"),
+  too_small: monitorWith({ intervalMs: 1 }, "intervalMs"),
+  too_large: monitorWith({ intervalMs: 86_400_001 }, "intervalMs"),
+  too_short: pageWith(
+    { access: { mode: "password", password: "short" } },
+    "access",
+    "password"
+  ),
+  too_long: monitorWith({ name: "a".repeat(121) }, "name"),
+  too_few: httpWith({ assertions: [] }, "assertions"),
+  too_many: monitorWith({ tags: new Array(21).fill("a") }, "tags"),
+  duplicate: monitorWith({ locations: ["main", "main"] }, "locations"),
+  unknown_option: httpWith({ method: "BREW" }, "method"),
+  unknown_key: {
+    at: ["name"],
+    body: { ...component, name: { en: "Website", fr: "Site" } },
+    operation: "createComponent",
+  },
+  install_language_text: {
+    at: ["name", "en"],
+    body: { ...component, name: { ar: "الموقع" } },
+    operation: "createComponent",
+  },
+  page_language_text: pageWith({ title: { ar: "الحالة" } }, "title"),
+  time_zone: recurrenceWith({ timeZone: "Mars/Base" }, "timeZone"),
+  time_of_day: recurrenceWith({ time: "25:00" }, "time"),
+  date: uptimeOver("2026-02-31", "2026-03-05", "from"),
+  date_not_reached: uptimeOver("2999-01-01", "2999-01-02", "from"),
+  date_range: uptimeOver("2026-03-05", "2026-03-04", "to"),
+  start_past: windowWith({ startsAt: 1 }, "startsAt"),
+  end_past: async () => ({
+    at: ["endsAt"],
+    body: { ...text, endsAt: 1 },
+    operation: "editMaintenance",
+    params: { windowId: await runningWindow() },
+  }),
+  end_order: windowWith({ endsAt: 1 }, "endsAt"),
+  end_without_start: async () => ({
+    at: ["endsAt"],
+    body: { ...text, endsAt: Date.now() + hour },
+    operation: "editMaintenance",
+    params: { windowId: await makeWindow() },
+  }),
+  no_component: windowWith({ componentIds: [] }, "componentIds"),
+  component_left_out: async () => {
+    const statuses = [
+      { componentId: await makeComponent(), status: "operational" },
+    ];
+    return {
+      at: ["statuses"],
+      body: { ...resolving, stage: "monitoring", statuses },
+      operation: "postUpdate",
+      params: { incidentId: await makeIncident() },
+    };
+  },
+  http_url: httpWith({ url: "ftp://example.com/" }, "url"),
+  websocket_url: configWith(
+    { type: "websocket", url: "http://a.test/" },
+    "url"
+  ),
+  url_credentials: httpWith({ url: "https://ops:pw@example.com/" }, "url"),
+  connection_url: monitorWith(
+    { ...database("postgres"), credentials: { url: "mysql://db.test/app" } },
+    "credentials",
+    "url"
+  ),
+  host: configWith({ host: "a b", port: 1, type: "tcp" }, "host"),
+  dns_name: configWith({ name: "a b", type: "dns" }, "name"),
+  resolver_address: configWith(
+    { name: "example.com", resolver: "ns.test", type: "dns" },
+    "resolver"
+  ),
+  hex_bytes: configWith(
+    { encoding: "hex", host: "a.test", payload: "xyz", port: 1, type: "udp" },
+    "payload"
+  ),
+  grpc_service: configWith(
+    { host: "a.test", port: 1, service: "a b", type: "grpc" },
+    "service"
+  ),
+  docker_endpoint: configWith(
+    { container: "web", endpoint: "tcp://a.test", type: "docker" },
+    "endpoint"
+  ),
+  container_name: configWith(
+    { container: "/web", endpoint: "/var/run/docker.sock", type: "docker" },
+    "container"
+  ),
+  mongodb_command: configWith(
+    { query: '{"drop": "a"}', type: "mongodb" },
+    "query"
+  ),
+  status_codes: httpWith(
+    { assertions: [{ codes: ["6xx"], kind: "status" }] },
+    "assertions",
+    0,
+    "codes",
+    0
+  ),
+  regular_expression: httpWith(
+    { assertions: [{ kind: "json_matches", path: "a", pattern: "(" }] },
+    "assertions",
+    0,
+    "pattern"
+  ),
+  json_path: httpWith(
+    { assertions: [{ kind: "json_exists", path: "a..b" }] },
+    "assertions",
+    0,
+    "path"
+  ),
+  cron_expression: cron("0 0 * *"),
+  schedule_never_fires: cron("0 0 30 2 *"),
+  header_name: credentialsWith(
+    { headers: [{ name: "a b", value: "x" }] },
+    "headers",
+    0,
+    "name"
+  ),
+  header_value: credentialsWith(
+    { headers: [{ name: "a", value: "x\ny" }] },
+    "headers",
+    0,
+    "value"
+  ),
+  header_duplicate: credentialsWith(
+    {
+      headers: [
+        { name: "a", value: "x" },
+        { name: "A", value: "y" },
+      ],
+    },
+    "headers",
+    1,
+    "name"
+  ),
+  user_name_colon: credentialsWith(
+    { auth: { kind: "basic", password: "pw", user: "a:b" } },
+    "auth",
+    "user"
+  ),
+  bearer_token: credentialsWith(
+    { auth: { kind: "bearer", token: "a\nb" } },
+    "auth",
+    "token"
+  ),
+  headers_in_place_of_auth: {
+    at: ["credentials", "auth"],
+    body: { ...webhook, credentials: { auth: { kind: "bearer", token: "a" } } },
+    operation: "createMonitor",
+  },
+  state_in_both_lists: alerts({ upValues: ["Firing"] }, "upValues"),
+  pem_certificate: httpWith({ caCertificates: "a" }, "caCertificates"),
+  pem_key: monitorWith(
+    {
+      config: { ...https, clientCertificate: pem("CERTIFICATE") },
+      credentials: { clientKey: { key: "a" } },
+    },
+    "credentials",
+    "clientKey",
+    "key"
+  ),
+  certificate_needs_https: configWith(
+    {
+      clientCertificate: pem("CERTIFICATE"),
+      type: "http",
+      url: "http://example.com/",
+    },
+    "clientCertificate"
+  ),
+  key_needs_certificate: monitorWith(
+    {
+      config: https,
+      credentials: { clientKey: { key: pem("PRIVATE KEY") } },
+    },
+    "credentials",
+    "clientKey"
+  ),
+  tls_through_https_proxy: httpWith(
+    { caCertificates: pem("CERTIFICATE"), proxy: "https://proxy.test/" },
+    "caCertificates"
+  ),
+  sign_in_needs_proxy: credentialsWith(
+    { proxyAuth: { password: "pw", user: "ops" } },
+    "proxyAuth"
+  ),
+  secret_not_stored: credentialsWith({ auth: { kind: "basic", user: "ops" } }),
+  check_type_on_probe: monitorWith(
+    {
+      config: { container: "web", endpoint: "/a.sock", type: "docker" },
+      locations: ["main", "a-probe"],
+    },
+    "locations"
+  ),
+  check_type_without_test: {
+    at: ["config", "type"],
+    body: heartbeat,
+    operation: "testMonitor",
+  },
+  credentials_not_shared: monitorWith(
+    {
+      ...database("postgres"),
+      credentials: { url: "postgres://db.test/app" },
+      locations: ["main", "a-probe"],
+    },
+    "shareCredentials"
+  ),
+  confirmations_over_locations: monitorWith(
+    { confirmations: 2 },
+    "confirmations"
+  ),
+  slug: {
+    at: ["slug"],
+    body: { ...page(), slug: "a b" },
+    operation: "createPage",
+  },
+  custom_domain: pageWith({ customDomain: "https://a.test/" }, "customDomain"),
+  link: customizedWith({ contactUrl: "ftp://a.test/" }, "contactUrl"),
+  colour: customizedWith({ brandColour: "green" }, "brandColour"),
+  custom_css: customizedWith({ customCss: "a{}</style>" }, "customCss"),
+  no_allowed_address: pageWith(
+    { access: { addresses: [], mode: "addresses" } },
+    "access",
+    "addresses"
+  ),
+  channel_value: {
+    at: ["values", "server"],
+    body: {
+      ...channelOf("ntfy"),
+      values: { server: "https://ntfy.test/path", topic: "alerts" },
+    },
+    operation: "createChannel",
+  },
+  channel_type_change: async () => ({
+    at: ["type"],
+    body: channelOf("slack"),
+    operation: "editChannel",
+    params: { channelId: await made("createChannel", channel()) },
+  }),
 };
 
 const isRow = (name: string): name is ManagementOperationName =>
@@ -1122,6 +1532,142 @@ test("every operation has a row here, with its refused input and each refusal it
     ].map((each) => `${name} ${each}`);
   });
   expect(untested).toEqual([]);
+});
+
+/** An issue as an answer carries it, whatever its words. */
+const issueOf = ({ at, code }: Named) => ({
+  code,
+  message: expect.any(String),
+  path: [...at],
+});
+
+describe("each rule code", () => {
+  test("has a call that gets it", () => {
+    expect(
+      ruleCodes.filter((code) => code !== "other_rule" && !(code in breaches)),
+      "add to `breaches` a call that breaks the rule"
+    ).toEqual([]);
+  });
+
+  test.each(Object.entries(breaches))(
+    "%s is answered at the part that broke it",
+    async (code, breach) => {
+      const found = typeof breach === "function" ? await breach() : breach;
+      const { at, operation, ...call } = found;
+      const response = await ask(
+        managementOperations[operation],
+        call,
+        "owner"
+      );
+      const { issues } = await refusal(
+        managementOperations[operation],
+        response
+      );
+      expect(issues).toEqual([
+        { code, message: expect.any(String), path: [...at] },
+      ]);
+    }
+  );
+});
+
+/** Two operations that take the same part, and what is wrong with it: one rule, so one code at one place. */
+const planned = () => maintenance("a");
+test.each<[string, object]>([
+  ["a title left out", { title: undefined }],
+  ["an empty title", { title: {} }],
+  ["a long title", { title: { en: "a".repeat(201) } }],
+  ["no component", { componentIds: [] }],
+  ["a start in words", { startsAt: "2026-01-01" }],
+  ["an end in words", { endsAt: "2026-01-01" }],
+])("%s is refused alike on a new window and on a change", async (_, fault) => {
+  const body = { ...planned(), ...fault };
+  const { createMaintenance, editMaintenance } = managementOperations;
+  const created = await ask(createMaintenance, { body }, "owner");
+  const changed = await ask(
+    editMaintenance,
+    { body, params: { windowId: await makeWindow() } },
+    "owner"
+  );
+  expect(created.status).toBe(422);
+  expect(await changed.json()).toEqual(await created.json());
+});
+
+/** A change that sends these parts of a window beside its title and message. */
+async function sentTo(windowId: string, parts: object) {
+  const { componentIds: _, endsAt: __, startsAt: ___, ...rest } = planned();
+  const operation = managementOperations.editMaintenance;
+  const call = { body: { ...rest, ...parts }, params: { windowId } };
+  const response = await ask(operation, call, "owner");
+  return { ...(await refusal(operation, response)), status: response.status };
+}
+
+test("a change to a scheduled window that sends some of its parts names the ones left out", async () => {
+  const windowId = await makeWindow();
+  const before = await storage.maintenance.find(windowId);
+  const { componentIds, endsAt, startsAt } = planned();
+  const required = (...parts: string[]) => ({
+    issues: parts.map((part) => issueOf({ at: [part], code: "required" })),
+    reason: "invalid",
+    status: 422,
+  });
+  expect(await sentTo(windowId, { endsAt, startsAt })).toEqual(
+    required("componentIds")
+  );
+  expect(await sentTo(windowId, { componentIds, endsAt })).toEqual(
+    required("startsAt")
+  );
+  expect(await sentTo(windowId, { componentIds, startsAt })).toEqual(
+    required("endsAt")
+  );
+  expect(await sentTo(windowId, { startsAt })).toEqual(
+    required("componentIds", "endsAt")
+  );
+  expect(await storage.maintenance.find(windowId)).toEqual(before);
+});
+
+test("a change to a window in progress that sends its start or components is refused as changed", async () => {
+  const windowId = await runningWindow();
+  const before = await storage.maintenance.find(windowId);
+  const { componentIds, endsAt, startsAt } = planned();
+  const refused = { reason: "changed", status: 409 };
+  expect(await sentTo(windowId, { endsAt, startsAt })).toEqual(refused);
+  expect(await sentTo(windowId, { componentIds, endsAt })).toEqual(refused);
+  expect(await sentTo(windowId, { startsAt })).toEqual(refused);
+  expect(await sentTo(windowId, { componentIds })).toEqual(refused);
+  expect(await storage.maintenance.find(windowId)).toEqual(before);
+});
+
+test("an update of an incident names the part it lacks", async () => {
+  const params = { incidentId: await makeIncident() };
+  const operation = managementOperations.postUpdate;
+  const open = { ...resolving, stage: "monitoring" };
+  const status = { componentId: "a", status: "fine" };
+  const updates: [object, Named][] = [
+    [
+      { ...resolving, message: undefined },
+      { at: ["message"], code: "required" },
+    ],
+    [
+      { ...resolving, keep: undefined },
+      { at: ["keep"], code: "required" },
+    ],
+    [
+      { ...resolving, stage: undefined },
+      { at: ["stage"], code: "required" },
+    ],
+    [open, { at: ["statuses"], code: "required" }],
+    [
+      { ...open, statuses: [status] },
+      { at: ["statuses", 0, "status"], code: "unknown_option" },
+    ],
+  ];
+  for (const [body, names] of updates) {
+    // biome-ignore lint/performance/noAwaitInLoops: each refusal is read alone
+    const response = await ask(operation, { body, params }, "owner");
+    expect((await refusal(operation, response)).issues).toEqual([
+      issueOf(names),
+    ]);
+  }
 });
 
 /** What a test's title says of an answer beside the document. */
@@ -1192,13 +1738,13 @@ for (const [name, operation] of operations) {
     }
 
     if (row.invalid) {
-      const { at, ...call } = row.invalid;
-      test("an input the schema refuses is invalid, with its place named", async () => {
+      const { at, code, ...call } = row.invalid;
+      test("an input the schema refuses is invalid, with its place and rule named", async () => {
         const response = await ask(operation, call, least);
         expect(response.status).toBe(422);
         const { issues, reason } = await refusal(operation, response);
         expect(reason).toBe("invalid");
-        expect(issues?.map((issue) => issue.path)).toContainEqual([...at]);
+        expect(issues).toContainEqual(issueOf({ at, code }));
       });
     }
 
@@ -1213,6 +1759,22 @@ for (const [name, operation] of operations) {
         }
         expect(response.status).toBe(400);
         expect((await refusal(operation, response)).reason).toBe("malformed");
+      });
+    }
+
+    if (operation.body && !operation.bodyOptional) {
+      test("a body left out is required, and no part of it is of a wrong type", async () => {
+        const { params } = await accepted();
+        const response = await ask(operation, { params }, least);
+        expect(response.status).toBe(422);
+        const { issues } = await refusal(operation, response);
+        expect(issues).toEqual([
+          {
+            code: "required",
+            message: expect.any(String),
+            path: expect.any(Array),
+          },
+        ]);
       });
     }
 
@@ -1234,13 +1796,13 @@ for (const [name, operation] of operations) {
     }
 
     for (const each of refused ?? []) {
-      const { at, call, differs: known = [], reason, status = 409 } = each;
+      const { call, differs: known = [], names, reason, status = 409 } = each;
       test(`a call the record's state refuses is ${reason}, and ${worded(known)}`, async () => {
         const response = await ask(operation, await call(), least);
         expect(response.status).toBe(status);
         const body = await refusal(operation, response, known);
         expect(body.reason).toBe(reason);
-        expect(body.issues?.map(({ path }) => path)).toEqual(at && [[...at]]);
+        expect(body.issues).toEqual(names && [issueOf(names)]);
       });
     }
 

@@ -13,6 +13,7 @@ import {
 import { installLanguage } from "@/server/settings/language.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import type {
   IncidentCreateInput,
   IncidentSaveResult,
@@ -44,8 +45,8 @@ async function opened(): Promise<PagesScratch> {
 const author = "owner@example.com";
 
 /** A refusal as invalid that names these parts of the input. */
-const refusedAt = (...paths: (string | number)[][]) => ({
-  issues: paths.map((path) => ({ message: expect.any(String), path })),
+const refusedAt = (code: RuleCode, ...paths: (string | number)[][]) => ({
+  issues: paths.map((path) => ({ code, path })),
   ok: false as const,
   reason: "invalid" as const,
 });
@@ -124,7 +125,7 @@ describe("opening an incident", () => {
         opening([{ componentId: "gone", status: "major_outage" }]),
         author
       )
-    ).toEqual(refusedAt(["statuses"]));
+    ).toEqual(refusedAt("no_component", ["statuses"]));
     expect(await storage.incidents.list()).toEqual([]);
     expect(await storage.changeCounter()).toBe(before);
   });
@@ -150,7 +151,7 @@ describe("a component deleted while the incident is written", () => {
         opening([{ componentId: web, status: "major_outage" }]),
         author
       )
-    ).toEqual(refusedAt(["statuses"]));
+    ).toEqual(refusedAt("no_component", ["statuses"]));
     expect(await storage.incidents.list()).toEqual([]);
   });
 });
@@ -513,7 +514,7 @@ describe("an update of an open incident", () => {
         },
         author
       )
-    ).toEqual(refusedAt(["statuses"]));
+    ).toEqual(refusedAt("component_left_out", ["statuses"]));
     expect((await storage.incidents.find(incident.id))?.updates).toHaveLength(
       1
     );
@@ -1398,7 +1399,7 @@ describe("an incident's content in each locale", () => {
         }),
         author
       )
-    ).toEqual(refusedAt(["title", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["title", "ar"]));
     expect(
       await createIncident(
         storage,
@@ -1407,7 +1408,7 @@ describe("an incident's content in each locale", () => {
         }),
         author
       )
-    ).toEqual(refusedAt(["message", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["message", "ar"]));
     expect(
       await postUpdate(
         storage,
@@ -1419,13 +1420,13 @@ describe("an incident's content in each locale", () => {
         },
         author
       )
-    ).toEqual(refusedAt(["message", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["message", "ar"]));
     expect(
       await editIncident(storage, incident.id, {
         impact: "minor",
         title: english,
       })
-    ).toEqual(refusedAt(["title", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["title", "ar"]));
     expect(
       await fixUpdate(
         storage,
@@ -1433,7 +1434,7 @@ describe("an incident's content in each locale", () => {
         incident.updates[0]?.id ?? "",
         english
       )
-    ).toEqual(refusedAt(["message", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["message", "ar"]));
     expect(await storage.changeCounter()).toBe(before);
     expect(await storage.incidents.find(incident.id)).toEqual(incident);
   });

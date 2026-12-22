@@ -15,6 +15,7 @@ import {
   type ChannelType,
   channelDeclarations,
   channelNameMaxLength,
+  channelRefusal,
   fieldsFor,
 } from "@/shared/schemas/channel.ts";
 
@@ -100,7 +101,7 @@ export function channelInputOf(
       continue;
     }
     if (!field.value.safeParse(typed).success) {
-      errors[field.name] = field.refusal ?? refusalOf(field);
+      errors[field.name] = channelRefusal(field);
       continue;
     }
     values[field.name] = typed;
@@ -116,11 +117,6 @@ export function channelInputOf(
     ...(draft.locale === "" ? {} : { locale: draft.locale }),
   };
   return { input, ok: true };
-}
-
-/** A value that does not fit a field of this kind. */
-function refusalOf(field: ChannelField): MessageId {
-  return field.kind === "url" ? "channel_refused_url" : "channel_refused_text";
 }
 
 /** The draft with the field an input names set to what was typed: `name`, `locale`, or a declared field. A name the form does not have changes nothing. */

@@ -65,21 +65,13 @@ const notFound = { ok: false, reason: "not_found" } as const;
 
 /** A window or series that names no component that exists. */
 export const noComponentNamed = invalidAt({
-  message: "name at least one component that exists",
+  code: "no_component",
   path: ["componentIds"],
 });
 
-const timesIssues: Readonly<
-  Record<TimesRefusal, { message: string; path: string[] }>
-> = {
-  end_order: { message: "an end not after the start", path: ["endsAt"] },
-  end_past: { message: "an end in the past", path: ["endsAt"] },
-  start_past: { message: "a start in the past", path: ["startsAt"] },
-};
-
 /** The refusal naming the time a window's times were refused for. */
-const invalidTimes = (refusal: TimesRefusal): Invalid =>
-  invalidAt(timesIssues[refusal]);
+const invalidTimes = (code: TimesRefusal): Invalid =>
+  invalidAt({ code, path: [code === "start_past" ? "startsAt" : "endsAt"] });
 const changed = { ok: false, reason: "changed" } as const;
 
 /** A failed read's result: the record this version cannot read, or unavailable. */
@@ -286,47 +278,54 @@ export async function createWindow(
   }
 }
 
-/** What an edit may write to a window at its stage: everything while scheduled, the text and the end while in progress, the text once completed; a field the stage has locked is refused as changed, since the page read an earlier stage. */
+/** What an edit may write to a window at its stage: everything while scheduled, the text and the end while in progress, the text once completed. Nothing sent is dropped: a part the stage has locked is refused as changed, since the page read an earlier stage, and a scheduled window's components, start and end are sent together. */
 function editOf(
   window: MaintenanceWindow,
   input: MaintenanceEditInput,
   now: number
 ): { readonly ok: true; readonly edit: WindowEdit } | typeof changed | Invalid {
   const text = { message: input.message, title: input.title };
-  const whole = "startsAt" in input;
-  const withEnd = "endsAt" in input;
-  if (window.stage === "scheduled") {
-    if (!whole) {
-      return withEnd
-        ? invalidAt({
-            message: "an end needs a start while the window is scheduled",
-            path: ["endsAt"],
-          })
-        : { edit: text, ok: true };
+  const { componentIds, endsAt, startsAt } = input;
+  const early = componentIds !== undefined || startsAt !== undefined;
+  if (window.stage !== "scheduled") {
+    if (early || (window.stage === "completed" && endsAt !== undefined)) {
+      return changed;
     }
-    const times = windowTimes(input.startsAt, input.endsAt, now);
-    return times.ok
-      ? {
-          edit: {
-            ...text,
-            componentIds: input.componentIds,
-            endsAt: times.endsAt,
-            startsAt: times.startsAt,
-          },
-          ok: true,
-        }
-      : invalidTimes(times.refusal);
+    if (endsAt === undefined) {
+      return { edit: text, ok: true };
+    }
+    const end = runningEnd(endsAt, now);
+    return end.ok
+      ? { edit: { ...text, endsAt: end.endsAt }, ok: true }
+      : invalidTimes(end.refusal);
   }
-  if (whole || (withEnd && window.stage === "completed")) {
-    return changed;
+  if (!early) {
+    return endsAt === undefined
+      ? { edit: text, ok: true }
+      : invalidAt({ code: "end_without_start", path: ["endsAt"] });
   }
-  if (!withEnd) {
-    return { edit: text, ok: true };
+  if (
+    componentIds === undefined ||
+    endsAt === undefined ||
+    startsAt === undefined
+  ) {
+    const missing = Object.entries({ componentIds, endsAt, startsAt })
+      .filter(([, value]) => value === undefined)
+      .map(([name]) => ({ code: "required", path: [name] }) as const);
+    return invalidAt(...missing);
   }
-  const end = runningEnd(input.endsAt, now);
-  return end.ok
-    ? { edit: { ...text, endsAt: end.endsAt }, ok: true }
-    : invalidTimes(end.refusal);
+  const times = windowTimes(startsAt, endsAt, now);
+  return times.ok
+    ? {
+        edit: {
+          ...text,
+          componentIds,
+          endsAt: times.endsAt,
+          startsAt: times.startsAt,
+        },
+        ok: true,
+      }
+    : invalidTimes(times.refusal);
 }
 
 /** Writes an edit guarded on the stage the window was read at, and moves the counter; a window that moved on meanwhile is changed, one that went is not found. */

@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { type Locale, localeSchema, locales } from "@/shared/i18n/locale.ts";
+import { rule } from "./rule.ts";
 
 /** One text per locale; a locale without text has no key. */
 export type Content = Readonly<Partial<Record<Locale, string>>>;
@@ -25,7 +26,10 @@ export const contentShapeSchema = z
 
 /** Content an operator writes: each locale's text trimmed and at most `max` characters, an empty one dropped; one locale at least holds text. */
 export function contentSchema(max: number) {
-  return typedSchema(max).refine((content) => hasAny(content));
+  return typedSchema(max).refine(
+    (content) => hasAny(content),
+    rule("required")
+  );
 }
 
 /** The same, where no text in any locale is no content. */

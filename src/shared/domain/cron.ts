@@ -138,25 +138,30 @@ function fires(
   );
 }
 
-/** Whether the text is five cron fields or a nickname as `Bun.cron.parse` reads them, and fires at least once: a day no month has (30 February) is refused. */
-export function isCronExpression(text: string): boolean {
+/** What the text is as `Bun.cron.parse` reads it: five cron fields or a nickname that fire, ones that never do since no month has their day (30 February), or neither. */
+export function cronVerdict(text: string): "fires" | "never" | "unreadable" {
   const trimmed = text.trim();
   if (nickname.test(trimmed)) {
-    return true;
+    return "fires";
   }
   const parts = trimmed.split(blanks);
-  if (parts.length !== fields.length) {
-    return false;
-  }
   const sets = parts.map((part, index) => {
     const field = fields[index];
     return field && fieldValues(part, field);
   });
   const [, , onDays, inMonths] = sets;
-  return (
-    sets.every((set) => set !== undefined) &&
-    onDays !== undefined &&
-    inMonths !== undefined &&
-    fires(onDays, inMonths, parts[4] ?? "")
-  );
+  if (
+    parts.length !== fields.length ||
+    sets.includes(undefined) ||
+    onDays === undefined ||
+    inMonths === undefined
+  ) {
+    return "unreadable";
+  }
+  return fires(onDays, inMonths, parts[4] ?? "") ? "fires" : "never";
+}
+
+/** Whether the schedule may be saved: it is a cron expression, and it fires. */
+export function isCronExpression(text: string): boolean {
+  return cronVerdict(text) === "fires";
 }

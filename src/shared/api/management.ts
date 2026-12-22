@@ -590,7 +590,7 @@ export const managementOperations = {
     answer: maintenanceWindowRecordSchema,
     body: maintenanceEditInputSchema,
     description:
-      "Changes what the window's stage allows: every field while scheduled, the text and the end while in progress, the text once completed. A body with no message removes the one the window had, and one with more than the stage allows is refused as `changed`.",
+      "Changes what the window's stage allows: every field while scheduled, the text and the end while in progress, the text once completed. A scheduled window's components, start and end are sent together, or none of them. A body with no message removes the one the window had, and one with more than the stage allows is refused as `changed`.",
     method: "put",
     path: "/api/v1/maintenance-windows/{windowId}",
     permission: "maintenance",

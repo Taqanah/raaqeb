@@ -17,6 +17,7 @@ import {
   optionalContentSchema,
   writtenIn,
 } from "./content.ts";
+import { refuse, refuseSize, rule } from "./rule.ts";
 import { type StatusLevel, statusLevelSchema } from "./status.ts";
 
 export const pageTitleMaxLength = 100;
@@ -43,7 +44,7 @@ export const pageSlugSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(pageSlugPattern);
+  .regex(pageSlugPattern, rule("slug"));
 
 const trailingDot = /\.$/;
 /** A scheme, a path, a port, a query, a user or an IPv6 address each need one of these. */
@@ -86,7 +87,7 @@ export function customDomainOf(text: string): string | undefined {
 export const customDomainSchema = z.string().transform((text, context) => {
   const domain = customDomainOf(text);
   if (domain === undefined) {
-    context.addIssue({ code: "custom", message: "a domain name" });
+    refuse(context, "custom_domain");
     return z.NEVER;
   }
   return domain;
@@ -97,7 +98,7 @@ export const colourSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^#[0-9a-f]{6}$/);
+  .regex(/^#[0-9a-f]{6}$/, rule("colour"));
 
 /** Where a visitor's link goes: an http or https URL, or a mailto address. */
 export function isVisitorLink(text: string): boolean {
@@ -115,7 +116,7 @@ export function isVisitorLink(text: string): boolean {
 export const visitorLinkSchema = z
   .string()
   .trim()
-  .refine((text) => isVisitorLink(text), "an https, http or mailto link");
+  .refine((text) => isVisitorLink(text), rule("link"));
 
 export const footerLinkSchema = z.object({
   label: contentSchema(footerLabelMaxLength),
@@ -126,12 +127,18 @@ export type FooterLink = z.infer<typeof footerLinkSchema>;
 /** The header a render sets when it drew a status page, whose custom CSS may load fonts, images and stylesheets over https; the entry reads it to choose the page's policy and never sends it on. */
 export const statusPageHeader = "x-raaqeb-status-page";
 
-/** True when the custom CSS fits its cap and cannot end the style element it is written into. */
+/** Custom CSS that fits its cap and cannot end the style element it is written into. */
+const customCssSchema = z
+  .string()
+  .superRefine((text, context) => {
+    if (new TextEncoder().encode(text).length > customCssMaxBytes) {
+      refuseSize(context, customCssMaxBytes);
+    }
+  })
+  .refine((text) => !text.includes("</"), rule("custom_css"));
+
 export function isCustomCss(text: string): boolean {
-  return (
-    new TextEncoder().encode(text).length <= customCssMaxBytes &&
-    !text.includes("</")
-  );
+  return customCssSchema.safeParse(text).success;
 }
 
 /** Everything a page customizes beyond its slug, title, language and domain. */
@@ -141,10 +148,7 @@ export const pageCustomizationSchema = z.object({
   bars: z.boolean().default(true),
   brandColour: colourSchema.optional(),
   contactUrl: visitorLinkSchema.optional(),
-  customCss: z
-    .string()
-    .refine((text) => isCustomCss(text))
-    .optional(),
+  customCss: customCssSchema.optional(),
   description: optionalContentSchema(pageDescriptionMaxLength),
   footerLinks: z.array(footerLinkSchema).max(footerLinksMax).default([]),
   /** A display label per status level in each locale; the machine value never changes. */
@@ -210,13 +214,10 @@ export const pageLayoutSchema = z
       }),
     ])
   )
-  .refine(
-    (layout) => {
-      const shown = componentsOf(layout);
-      return new Set(shown).size === shown.length;
-    },
-    { message: "a component appears once" }
-  );
+  .refine((layout) => {
+    const shown = componentsOf(layout);
+    return new Set(shown).size === shown.length;
+  }, rule("duplicate"));
 
 /** Who may see a published page (CONTEXT.md "Page access"): everyone, visitors who enter its password, the signed-in users of this install, or visitors from its allowed addresses. */
 export const pageAccessModes = [
@@ -274,11 +275,7 @@ export const pageAccessInputSchema = z
   })
   .superRefine((access, context) => {
     if (access.mode === "addresses" && access.addresses.length === 0) {
-      context.addIssue({
-        code: "custom",
-        message: "at least one address",
-        path: ["addresses"],
-      });
+      refuse(context, "no_allowed_address", ["addresses"]);
     }
   });
 export type PageAccessInput = z.infer<typeof pageAccessInputSchema>;
@@ -332,11 +329,7 @@ export const pageInputSchema = z
       content: Content | undefined
     ) => {
       if (!writtenIn(input.locale, content)) {
-        context.addIssue({
-          code: "custom",
-          message: "the page language's text",
-          path,
-        });
+        refuse(context, "page_language_text", path);
       }
     };
     const { customization } = input;

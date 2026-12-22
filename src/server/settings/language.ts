@@ -64,7 +64,7 @@ export async function languageRefusal(
   const issues = Object.entries(parts)
     .filter(([, content]) => !writtenIn(locale, content))
     .map(([name]) => ({
-      message: "text in the install language is required",
+      code: "install_language_text" as const,
       path: [name, locale],
     }));
   return issues.length > 0 ? invalidAt(...issues) : undefined;

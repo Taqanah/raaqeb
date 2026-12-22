@@ -35,7 +35,6 @@ import {
   latestStatuses,
 } from "@/shared/domain/incidents.ts";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
-import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type Content,
@@ -101,12 +100,6 @@ import {
 } from "./incident-words.tsx";
 import { ImpactChoice, NotifyChoice } from "./new-incident-form.tsx";
 import { StageSteps } from "./stage-steps.tsx";
-
-/** A fix's refusals: an invalid one is its text, the only field it has. */
-const fixRefusals: Readonly<Record<IncidentRefusal, MessageId>> = {
-  ...refusalWords,
-  invalid: "incident_refused_message",
-};
 
 /** A save's outcome from its answer: nothing when the session check redirected and the page is leaving. */
 function outcomeOf(
@@ -399,7 +392,9 @@ function UpdateEditor({
           </Field>
           <ContentField
             description={t("incident_field_message_hint")}
-            error={errors.message && t(errors.message)}
+            error={
+              errors.message && t(errors.message.id, errors.message.values)
+            }
             id="message"
             label={t("incident_field_message")}
             max={incidentMessageMaxLength}
@@ -440,7 +435,9 @@ function UpdateEditor({
                 statuses={draft.statuses}
               />
               {errors.components ? (
-                <FieldError>{t(errors.components)}</FieldError>
+                <FieldError>
+                  {t(errors.components.id, errors.components.values)}
+                </FieldError>
               ) : null}
             </Field>
           )}
@@ -637,14 +634,24 @@ function FixText({
   useEffect(() => {
     form.current?.querySelector("textarea")?.focus();
   }, []);
+  const judge = useCallback(
+    (current: ContentDraft): IncidentFieldErrors => {
+      const parsed = fixInputOf(current, language);
+      return parsed.ok ? {} : parsed.errors;
+    },
+    [language]
+  );
+  const { clear, errors, refuse } = useRefusedFields(form, message, judge);
   const onSave = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
       const parsed = fixInputOf(message, language);
       if (!parsed.ok) {
+        refuse(parsed.errors);
         report({ draft: message, kind: "failed", reason: "invalid" });
         return;
       }
+      clear();
       if (!report({ draft: message, kind: "pending" })) {
         return;
       }
@@ -657,7 +664,17 @@ function FixText({
         onChanged();
       }
     },
-    [fix, language, message, onChanged, onDone, report, update.id]
+    [
+      clear,
+      fix,
+      language,
+      message,
+      onChanged,
+      onDone,
+      refuse,
+      report,
+      update.id,
+    ]
   );
   return (
     <form
@@ -670,6 +687,7 @@ function FixText({
     >
       <ContentField
         description={t("incident_fix_hint")}
+        error={errors.message && t(errors.message.id, errors.message.values)}
         id={`fix-message-${update.id}`}
         label={t("incident_field_message")}
         max={incidentMessageMaxLength}
@@ -687,7 +705,7 @@ function FixText({
         <Button onClick={onDone} type="button" variant="outline">
           {t("app_cancel")}
         </Button>
-        <SaveLine line={saving.line} refusals={fixRefusals} />
+        <SaveLine line={saving.line} refusals={refusalWords} />
       </div>
     </form>
   );
@@ -767,7 +785,7 @@ function EditFields({
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           <ContentField
-            error={errors.title && t(errors.title)}
+            error={errors.title && t(errors.title.id, errors.title.values)}
             id="title"
             label={t("incident_field_title")}
             max={incidentTitleMaxLength}

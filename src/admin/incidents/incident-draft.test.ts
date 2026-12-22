@@ -20,6 +20,23 @@ const blank: NewIncident = { components: [], prefill: undefined };
 /** Nothing typed in any locale. */
 const none = { ar: "", en: "" };
 
+/** The rules a refused field names, each with its message. */
+const inInstallLanguage = {
+  code: "install_language_text",
+  id: "rule_install_language_text",
+} as const;
+const empty = { code: "required", id: "monitor_error_required" } as const;
+const noComponent = {
+  code: "no_component",
+  id: "rule_no_component",
+} as const;
+const longerThan = (max: number) =>
+  ({
+    code: "too_long",
+    id: "monitor_error_too_long",
+    values: { max },
+  }) as const;
+
 /** Text typed in Arabic alone. */
 const arabic = (text: string) => ({ ar: text, en: "" });
 
@@ -132,9 +149,9 @@ describe("the new incident's draft", () => {
   test("an empty title, an empty text and no affected component are each refused by name", () => {
     expect(newIncidentInputOf(newIncidentDraftOf(blank, "ar"), "ar")).toEqual({
       errors: {
-        components: "incident_refused_components",
-        message: "incident_missing_message",
-        title: "incident_missing_title",
+        components: noComponent,
+        message: empty,
+        title: empty,
       },
       ok: false,
     });
@@ -155,8 +172,8 @@ describe("the new incident's draft", () => {
       )
     ).toEqual({
       errors: {
-        message: "incident_missing_message",
-        title: "incident_missing_title",
+        message: inInstallLanguage,
+        title: inInstallLanguage,
       },
       ok: false,
     });
@@ -174,8 +191,8 @@ describe("the new incident's draft", () => {
     );
     expect(parsed).toEqual({
       errors: {
-        message: "incident_refused_message",
-        title: "incident_refused_title",
+        message: longerThan(5000),
+        title: longerThan(200),
       },
       ok: false,
     });
@@ -247,7 +264,7 @@ describe("an update's draft", () => {
 
   test("an update with no text, or none in the install language, is refused by name", () => {
     expect(updateInputOf(updateDraftOf(stored), "ar")).toEqual({
-      errors: { message: "incident_missing_message" },
+      errors: { message: empty },
       ok: false,
     });
     expect(
@@ -256,7 +273,7 @@ describe("an update's draft", () => {
         "en"
       )
     ).toEqual({
-      errors: { message: "incident_missing_message" },
+      errors: { message: inInstallLanguage },
       ok: false,
     });
   });
@@ -274,7 +291,7 @@ describe("an update's draft", () => {
         "ar"
       )
     ).toEqual({
-      errors: { components: "incident_refused_components" },
+      errors: { components: noComponent },
       ok: false,
     });
   });
@@ -296,13 +313,13 @@ describe("the title and impact edit", () => {
       ok: true,
     });
     expect(fieldsInputOf({ impact: "critical", title: none }, "ar")).toEqual({
-      errors: { title: "incident_missing_title" },
+      errors: { title: empty },
       ok: false,
     });
     expect(
       fieldsInputOf({ impact: "critical", title: arabic("توقف") }, "en")
     ).toEqual({
-      errors: { title: "incident_missing_title" },
+      errors: { title: inInstallLanguage },
       ok: false,
     });
   });
@@ -318,11 +335,11 @@ describe("the fix of an update's text", () => {
 
   test("a text without the install language's, or past 5000 characters, is refused by name", () => {
     expect(fixInputOf({ ar: "", en: "Fixed text" }, "ar")).toEqual({
-      errors: { message: "incident_missing_message" },
+      errors: { message: inInstallLanguage },
       ok: false,
     });
     expect(fixInputOf({ ar: "ن".repeat(5001), en: "" }, "ar")).toEqual({
-      errors: { message: "incident_refused_message" },
+      errors: { message: longerThan(5000) },
       ok: false,
     });
   });

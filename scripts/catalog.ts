@@ -27,6 +27,7 @@ export const areaPrefixes = [
   "public",
   "reason",
   "report",
+  "rule",
   "setting",
   "subscription",
   "team",

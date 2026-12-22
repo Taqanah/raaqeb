@@ -42,6 +42,7 @@ import {
   openStorage,
   type Storage,
 } from "@/server/storage/storage.ts";
+import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
 import {
   type HttpConfig,
@@ -71,8 +72,8 @@ import {
 } from "./monitors.ts";
 
 /** A refusal as invalid that names these parts of the input. */
-const refusedAt = (...paths: (string | number)[][]) => ({
-  issues: paths.map((path) => ({ message: expect.any(String), path })),
+const refusedAt = (code: RuleCode, ...paths: (string | number)[][]) => ({
+  issues: paths.map((path) => ({ code, path })),
   ok: false as const,
   reason: "invalid" as const,
 });
@@ -885,7 +886,7 @@ describe("a monitor's credentials through the module", () => {
         ...site,
         credentials: { auth: { kind: "bearer" }, headers: [] },
       })
-    ).toEqual(refusedAt(["credentials"]));
+    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
     expect(
       (await listMonitors(store, Date.now())).ok &&
         (await store.monitors.list())
@@ -899,7 +900,7 @@ describe("a monitor's credentials through the module", () => {
         credentials: { headers: [{ name: "X-Api-Key" }] },
         name: "renamed",
       })
-    ).toEqual(refusedAt(["credentials"]));
+    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
     expect((await store.monitors.find(id))?.name).toBe(site.name);
     expect(await store.changeCounter()).toBe(after);
   });
@@ -917,7 +918,7 @@ describe("a monitor's credentials through the module", () => {
         ...site,
         credentials: { auth: { kind: "basic", user: "ops" }, headers: [] },
       })
-    ).toEqual(refusedAt(["credentials"]));
+    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
     expect((await editMonitor(store, key, id, secured)).ok).toBe(true);
     expect((await storedCredentials(store, id))?.auth).toEqual({
       kind: "basic",
@@ -1283,7 +1284,7 @@ describe("test now", () => {
           },
           undefined
         )
-      ).toEqual(refusedAt(["credentials"]));
+      ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
       expect(local.seen).toHaveLength(0);
     } finally {
       local.stop();
@@ -1331,7 +1332,7 @@ describe("test now", () => {
         },
         undefined
       )
-    ).toEqual(refusedAt(["config", "type"]));
+    ).toEqual(refusedAt("check_type_without_test", ["config", "type"]));
   });
 
   test("a form that leaves no secret out runs without reading the database, and a left-out secret the database cannot answer for is unavailable", async () => {
@@ -1848,12 +1849,12 @@ describe("a heartbeat monitor in the form", () => {
       },
     };
     expect(await createMonitor(store, key, never)).toEqual(
-      refusedAt(["config", "schedule"])
+      refusedAt("schedule_never_fires", ["config", "schedule"])
     );
     expect(await store.monitors.list()).toEqual([]);
     const id = await createdId(store, backup);
     expect(await editMonitor(store, key, id, never)).toEqual(
-      refusedAt(["config", "schedule"])
+      refusedAt("schedule_never_fires", ["config", "schedule"])
     );
     expect((await store.monitors.find(id))?.config).toEqual(backup.config);
   });
@@ -2371,7 +2372,7 @@ describe("a database monitor through the module", () => {
     const store = await storage();
     const { credentials: _, ...bare } = database;
     expect(await createMonitor(store, key, bare)).toEqual(
-      refusedAt(["credentials", "url"])
+      refusedAt("required", ["credentials", "url"])
     );
     expect((await store.monitors.list()).length).toBe(0);
   });
@@ -2418,7 +2419,7 @@ describe("a database monitor through the module", () => {
         ...kept,
         config: { type: "mysql" },
       })
-    ).toEqual(refusedAt(["credentials", "url"]));
+    ).toEqual(refusedAt("connection_url", ["credentials", "url"]));
     expect((await store.monitors.find(id))?.config.type).toBe("postgres");
   });
 
@@ -2466,7 +2467,7 @@ describe("a database monitor through the module", () => {
     expect((await testMonitor(store, key, io, kept, id)).ok).toBe(true);
     expect(asked[0]?.url).toBe(url);
     expect(await testMonitor(store, key, io, kept, undefined)).toEqual(
-      refusedAt(["credentials", "url"])
+      refusedAt("required", ["credentials", "url"])
     );
   });
 
@@ -2788,7 +2789,7 @@ describe("an HTTP monitor's own proxy", () => {
         ...proxied,
         credentials: { headers: [], proxyAuth: { user: "ops" } },
       })
-    ).toEqual(refusedAt(["credentials"]));
+    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
   });
 
   test("is the proxy test now goes through, with its credentials, whatever the install's environment holds", async () => {
@@ -3137,7 +3138,7 @@ describe("an HTTP monitor's OAuth 2.0 client credentials", () => {
         ),
         credentials: { auth: postable, headers: [] },
       })
-    ).toEqual(refusedAt(["credentials"]));
+    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
   });
 
   test("is what test now uses: the token endpoint is asked, and the api gets the token", async () => {

@@ -9,6 +9,7 @@ import type { DisplayedUptime } from "@/shared/domain/uptime.ts";
 import type { Content } from "./content.ts";
 import type { CheckType } from "./monitor.ts";
 import type { ReasonCode } from "./reason.ts";
+import { rule } from "./rule.ts";
 
 export const reportSubjectKinds = [
   "monitor",
@@ -28,7 +29,9 @@ export const uptimeTargetMax = 99.999;
 export const targetDecimals = 3;
 
 /** A UTC day as the address writes it. */
-export const reportDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const reportDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, rule("date"));
 
 /** The longest range a report covers, in days: a leap year. */
 export const reportMaxDays = 366;

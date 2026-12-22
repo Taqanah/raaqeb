@@ -105,7 +105,7 @@ type MonitorStorage = Pick<
 
 const unavailable = { ok: false, reason: "unavailable" } as const;
 const neverFires = invalidAt({
-  message: "a schedule that never fires in the install's time zone",
+  code: "schedule_never_fires",
   path: ["config", "schedule"],
 });
 const nonePosted: CredentialsInput = { headers: [] };
@@ -142,15 +142,18 @@ function credentialsFor(
   );
 }
 
-/** The refusal for credentials `credentialsFor` found none for: the connection URL a database monitor needs, or the secret an HTTP monitor left out with none stored to keep. */
-function credentialsRefusal(type: CheckType): Invalid {
+/** The refusal for credentials `credentialsFor` found none for: the connection URL a database monitor left out, with none stored or another check type's, or the secret an HTTP monitor left out with none stored to keep. */
+function credentialsRefusal(
+  type: CheckType,
+  stored: Credentials | undefined
+): Invalid {
   return isDatabaseCheckType(type)
     ? invalidAt({
-        message: "a connection URL this check type can read is needed",
+        code: stored?.url === undefined ? "required" : "connection_url",
         path: ["credentials", "url"],
       })
     : invalidAt({
-        message: "a secret left out has none stored to keep",
+        code: "secret_not_stored",
         path: ["credentials"],
       });
 }
@@ -340,7 +343,7 @@ export async function createMonitor(
   // A new monitor has nothing stored, so a left-out secret cannot be kept.
   const credentials = credentialsFor(input, undefined);
   if (!credentials) {
-    return credentialsRefusal(input.config.type);
+    return credentialsRefusal(input.config.type, undefined);
   }
   const refused = tlsRefusal(input.config, credentials);
   if (refused) {
@@ -385,7 +388,7 @@ export async function editMonitor(
         : await openCredentials(key, sealedBefore);
     const credentials = credentialsFor(input, stored);
     if (!credentials) {
-      return credentialsRefusal(input.config.type);
+      return credentialsRefusal(input.config.type, stored);
     }
     const refused = tlsRefusal(input.config, credentials);
     if (refused) {
@@ -592,18 +595,17 @@ export async function testMonitor(
     keyLeftOut && id !== undefined
       ? undefined
       : credentialsFor(input, undefined);
+  let stored: Credentials | undefined;
   if (!credentials && id !== undefined) {
     try {
-      credentials = credentialsFor(
-        input,
-        await storedCredentials(storage, key, id)
-      );
+      stored = await storedCredentials(storage, key, id);
+      credentials = credentialsFor(input, stored);
     } catch {
       return unavailable;
     }
   }
   if (!credentials) {
-    return credentialsRefusal(input.config.type);
+    return credentialsRefusal(input.config.type, stored);
   }
   const refused = tlsRefusal(input.config, credentials);
   if (refused) {
@@ -663,7 +665,7 @@ export async function testMonitor(
   );
   if (!run) {
     return invalidAt({
-      message: "a heartbeat or webhook monitor has no check to run",
+      code: "check_type_without_test",
       path: ["config", "type"],
     });
   }

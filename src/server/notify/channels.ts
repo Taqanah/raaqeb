@@ -228,7 +228,7 @@ export async function editChannel(
     }
     if (existing.type !== input.type) {
       return invalidAt({
-        message: "a channel's type cannot change",
+        code: "channel_type_change",
         path: ["type"],
       });
     }

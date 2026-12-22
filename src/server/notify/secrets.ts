@@ -11,6 +11,7 @@ import {
   type Channel,
   type ChannelDeclaration,
   type ChannelField,
+  channelRefusal,
   fieldsFor,
 } from "@/shared/schemas/channel.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
@@ -40,11 +41,15 @@ export function valuesOrIssues(
     }
     const path = ["values", field.name];
     if (value === undefined) {
-      issues.push({ message: "a value is required", path });
+      issues.push({ code: "required", path });
     } else if (field.value.safeParse(value).success) {
       values[field.name] = value;
+    } else if (field.options) {
+      const offered = field.options.map((option) => option.value).join(", ");
+      const refused = { options: offered };
+      issues.push({ code: "unknown_option", path, values: refused });
     } else {
-      issues.push({ message: "a value this field cannot take", path });
+      issues.push({ code: "channel_value", id: channelRefusal(field), path });
     }
   }
   return issues.length > 0 ? invalidAt(...issues) : { ok: true, values };

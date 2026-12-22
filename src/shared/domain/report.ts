@@ -48,6 +48,9 @@ function dayStart(text: string): number | undefined {
     : ms;
 }
 
+/** Whether the text is a day of the calendar. */
+export const isDay = (text: string) => dayStart(text) !== undefined;
+
 /** The range of `from` to `to`, both inclusive; nothing for a date that is not a day, a last day before the first, a first day after today, or more than a year of days. */
 export function reportPeriod(
   from: string,

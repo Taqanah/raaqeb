@@ -8,6 +8,7 @@
  * value the form leaves out keeps the stored one.
  */
 import { z } from "zod";
+import { refuse, rule } from "./rule.ts";
 
 export const headersMax = 20;
 /** Room for a cloud provider's URL, and a bound on the ciphertext. */
@@ -25,17 +26,17 @@ const headerText = /^[\t\x20-\x7E\x80-\xFF]*$/;
 /** At least one character that is not a space. */
 const someText = /\S/;
 
-const headerName = z.string().regex(headerNamePattern);
+const headerName = z.string().regex(headerNamePattern, rule("header_name"));
 const headerValue = z
   .string()
   .max(headerValueMaxLength)
-  .refine((value) => headerText.test(value));
+  .refine((value) => headerText.test(value), rule("header_value"));
 // A colon ends the user name on the wire (RFC 7617).
 const user = z
   .string()
   .max(userMaxLength)
-  .regex(someText)
-  .refine((value) => !value.includes(":"));
+  .regex(someText, rule("required"))
+  .refine((value) => !value.includes(":"), rule("user_name_colon"));
 const secret = z.string().max(secretMaxLength);
 /** An OAuth 2.0 token endpoint's address. */
 export const tokenUrlMaxLength = 2048;
@@ -49,7 +50,7 @@ export type OAuthMethod = z.infer<typeof oauthMethodSchema>;
 
 /** The token endpoint: an http or https address with no user name or password in it. */
 const tokenUrl = z
-  .url({ protocol: /^https?$/ })
+  .url({ error: rule("http_url"), protocol: /^https?$/ })
   .max(tokenUrlMaxLength)
   .refine((url) => {
     if (!URL.canParse(url)) {
@@ -57,7 +58,7 @@ const tokenUrl = z
     }
     const { password, username } = new URL(url);
     return username === "" && password === "";
-  });
+  }, rule("url_credentials"));
 /** What of an OAuth 2.0 grant is not a secret. */
 const oauthFields = {
   audience: z.string().trim().min(1).max(oauthTextMaxLength).optional(),
@@ -68,10 +69,12 @@ const oauthFields = {
 };
 /** A private key in PEM, encrypted or not; the key's own parsing is the server's. */
 const privateKeyPattern = /^-----BEGIN [A-Z ]*PRIVATE KEY-----/;
-const privateKey = secret.regex(privateKeyPattern);
+const privateKey = secret.regex(privateKeyPattern, rule("pem_key"));
 const connectionUrl = z.string().trim().min(1).max(connectionUrlMaxLength);
 /** A bearer token travels as a header value. */
-const token = secret.min(1).refine((value) => headerText.test(value));
+const token = secret
+  .min(1)
+  .refine((value) => headerText.test(value), rule("bearer_token"));
 
 /** Each header name once, whatever its case, so a kept value is found by its name; the repeat is named where it was typed. */
 function namedOnce(
@@ -82,11 +85,7 @@ function namedOnce(
   for (const [index, header] of headers.entries()) {
     const name = header.name.toLowerCase();
     if (seen.has(name)) {
-      context.addIssue({
-        code: "custom",
-        message: "a header is named once",
-        path: [index, "name"],
-      });
+      refuse(context, "header_duplicate", [index, "name"]);
     }
     seen.add(name);
   }

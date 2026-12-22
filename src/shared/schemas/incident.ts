@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import { type Content, contentSchema } from "./content.ts";
+import { rule } from "./rule.ts";
 import {
   type HandSetLevel,
   handSetLevelSchema,
@@ -108,17 +109,23 @@ export const incidentCreateSchema = incidentFieldsSchema.extend({
   message: messageSchema,
   notify: notifySchema,
   stage: openStageSchema,
-  statuses: statusesSchema.refine((statuses) => statuses.length > 0),
+  statuses: statusesSchema.refine(
+    (statuses) => statuses.length > 0,
+    rule("no_component")
+  ),
 });
 export type IncidentCreateInput = z.infer<typeof incidentCreateSchema>;
 
 /** An update of an open incident: an open stage with every affected component's status, or the resolving one, which keeps the status the incident set on components set by hand or returns them to the status they had before. */
-export const incidentUpdateSchema = z.union([
+export const incidentUpdateSchema = z.discriminatedUnion("stage", [
   z.object({
     message: messageSchema,
     notify: notifySchema,
     stage: openStageSchema,
-    statuses: statusesSchema.refine((statuses) => statuses.length > 0),
+    statuses: statusesSchema.refine(
+      (statuses) => statuses.length > 0,
+      rule("no_component")
+    ),
   }),
   z.object({
     keep: z.boolean(),

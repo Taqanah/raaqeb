@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { timeZoneSchema } from "./clock.ts";
 import { type Content, contentOrNoneSchema, contentSchema } from "./content.ts";
+import { rule } from "./rule.ts";
 import type { StatusLevel } from "./status.ts";
 
 /** The lifecycle in order, Statuspage's machine values. */
@@ -112,7 +113,7 @@ export const occurrenceMaxMinutes = 7 * 24 * 60;
 export const recurrenceSchema = z.object({
   days: recurrenceDaysSchema,
   minutes: z.int().min(1).max(occurrenceMaxMinutes),
-  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, rule("time_of_day")),
   timeZone: timeZoneSchema,
 });
 export type Recurrence = z.output<typeof recurrenceSchema>;
@@ -141,7 +142,7 @@ const timeSchema = z.int().nonnegative();
 export const maintenanceInputSchema = z.object({
   componentIds: z
     .array(z.string().min(1))
-    .min(1)
+    .min(1, rule("no_component"))
     .transform((ids) => [...new Set(ids)]),
   endsAt: timeSchema,
   message: messageSchema,
@@ -165,12 +166,12 @@ export const textEditSchema = z.object({
 });
 export type TextEdit = z.infer<typeof textEditSchema>;
 
-/** An edit as the form posts it for the stage it read: everything, the text and the end, or the text. */
-export const maintenanceEditInputSchema = z.union([
-  maintenanceInputSchema,
-  runningEditSchema,
-  textEditSchema,
-]);
+/** An edit as the form posts it for the stage it read: everything, the text and the end, or the text. One shape, so a field is refused for the same rule as on a new window; the module judges which of them the stage takes. */
+export const maintenanceEditInputSchema = maintenanceInputSchema.partial({
+  componentIds: true,
+  endsAt: true,
+  startsAt: true,
+});
 export type MaintenanceEditInput = z.infer<typeof maintenanceEditInputSchema>;
 
 export const maintenanceEditSchema = z.object({

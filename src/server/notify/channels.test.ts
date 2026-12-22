@@ -12,10 +12,12 @@ import {
   openStorage,
   type Storage,
 } from "@/server/storage/storage.ts";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import {
   type ChannelInput,
   signingSecretShape,
 } from "@/shared/schemas/channel.ts";
+import type { Issue } from "@/shared/schemas/issue.ts";
 import type { DeliverIo } from "./channel.ts";
 import {
   channelFormFor,
@@ -104,10 +106,20 @@ async function secretsOf(store: Storage, id: string) {
 }
 
 /** A refusal as invalid that names these parts of the input. */
-const refusedAt = (...paths: (string | number)[][]) => ({
-  issues: paths.map((path) => ({ message: expect.any(String), path })),
+const refusedAt = (...issues: Issue[]) => ({
+  issues,
   ok: false as const,
   reason: "invalid" as const,
+});
+const missing = (field: string): Issue => ({
+  code: "required",
+  path: ["values", field],
+});
+/** A value refused in the words of its field. */
+const misfit = (field: string, id: MessageId): Issue => ({
+  code: "channel_value",
+  id,
+  path: ["values", field],
 });
 
 describe("a channel's credentials at rest", () => {
@@ -192,15 +204,15 @@ describe("the channels module", () => {
 
   test("a channel with a value missing or out of shape is refused and nothing is stored", async () => {
     const store = await storage();
-    const refused: Record<string, string>[] = [
-      {},
-      { url: "ftp://example.test/" },
-      { url: "" },
+    const refused: [Record<string, string>, Issue][] = [
+      [{}, missing("url")],
+      [{ url: "ftp://example.test/" }, misfit("url", "channel_refused_url")],
+      [{ url: "" }, missing("url")],
     ];
-    for (const values of refused) {
+    for (const [values, issue] of refused) {
       // biome-ignore lint/performance/noAwaitInLoops: each refusal is checked alone
       expect(await createChannel(store, key, { ...ops, values })).toEqual(
-        refusedAt(["values", "url"])
+        refusedAt(issue)
       );
     }
     expect(await store.channels.list()).toEqual([]);
@@ -214,15 +226,32 @@ describe("the channels module", () => {
         type: "ntfy",
         values: { server: "https://ntfy.example.test/path", topic: "alerts" },
       })
-    ).toEqual(refusedAt(["values", "server"]));
+    ).toEqual(refusedAt(misfit("server", "channel_refused_server")));
     expect(
       await createChannel(store, key, {
         ...ops,
         type: "pagerduty",
         values: { routingKey: "0123456789abcdef0123456789abcdef0" },
       })
-    ).toEqual(refusedAt(["values", "routingKey"]));
+    ).toEqual(refusedAt(misfit("routingKey", "channel_refused_routing_key")));
     expect(await store.channels.list()).toEqual([]);
+  });
+
+  test("a choice the field does not offer is refused with the ones it does", async () => {
+    const store = await storage();
+    expect(
+      await createChannel(store, key, {
+        ...ops,
+        type: "newrelic",
+        values: { licenseKey: "a-key", region: "moon" },
+      })
+    ).toEqual(
+      refusedAt({
+        code: "unknown_option",
+        path: ["values", "region"],
+        values: { options: "us, eu, jp" },
+      })
+    );
   });
 
   test("every field that is missing or out of shape is named, not the first alone", async () => {
@@ -233,7 +262,12 @@ describe("the channels module", () => {
         type: "ntfy",
         values: { server: "https://ntfy.example.test/path", topic: "a b" },
       })
-    ).toEqual(refusedAt(["values", "server"], ["values", "topic"]));
+    ).toEqual(
+      refusedAt(
+        misfit("server", "channel_refused_server"),
+        misfit("topic", "channel_refused_topic")
+      )
+    );
   });
 
   test("an edit that leaves the URL empty keeps it, a typed URL replaces it, and the signing secret stays", async () => {
@@ -286,7 +320,7 @@ describe("the channels module", () => {
     const channel = await created(store);
     const retyped: ChannelInput = { ...ops, type: "slack" };
     expect(await editChannel(store, key, channel.id, retyped)).toEqual(
-      refusedAt(["type"])
+      refusedAt({ code: "channel_type_change", path: ["type"] })
     );
     expect(await editChannel(store, key, "nope", ops)).toEqual({
       ok: false,
@@ -308,7 +342,7 @@ describe("the channels module", () => {
     );
     expect(
       await editChannel(store, key, channel.id, { ...ops, values: {} })
-    ).toEqual(refusedAt(["values", "url"]));
+    ).toEqual(refusedAt(missing("url")));
     const typed = await editChannel(store, key, channel.id, ops);
     expect(typed.ok).toBe(true);
     expect((await secretsOf(store, channel.id))?.url).toBe(url);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { openApiDocument } from "@/shared/api/openapi.ts";
+import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import { apiLabels } from "./labels.ts";
 import {
   operationMarkdown,
@@ -11,6 +12,8 @@ import {
 } from "./reference.ts";
 
 const doc = openApiDocument();
+// A row of the rule codes' table, by its code.
+const ruleRow = /^\| `(\w+)` \|/gm;
 const languageOfFile = /\.(\w+)\.mdx$/;
 // What the outline writes for a schema it cannot read; a reason named "unknown" is quoted.
 const bareUnknown = /(?<!")\bunknown\b(?!")/;
@@ -460,4 +463,18 @@ describe("an Arabic page's Markdown copy of the reference", () => {
     expect(text).toContain("المحتوى");
     expect(text).not.toContain("Body:");
   });
+});
+
+describe("the management API's page", () => {
+  test.each(["management.mdx", "management.en.mdx"])(
+    "%s lists every rule code once",
+    async (file) => {
+      const page = `${import.meta.dir}/../../content/docs/api/${file}`;
+      const text = await Bun.file(page).text();
+      const [, listed = ""] = text.split("[#rule-codes]\n");
+      const [table = ""] = listed.split("\n## ");
+      const codes = [...table.matchAll(ruleRow)].map(([, code]) => code);
+      expect(codes).toEqual(Object.keys(ruleMessages));
+    }
+  );
 });

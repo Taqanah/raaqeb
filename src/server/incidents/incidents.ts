@@ -59,7 +59,7 @@ export type IncidentStorage = Pick<
 const unavailable = { ok: false, reason: "unavailable" } as const;
 const notFound = { ok: false, reason: "not_found" } as const;
 const noComponentNamed = invalidAt({
-  message: "name at least one component that exists",
+  code: "no_component",
   path: ["statuses"],
 });
 const resolved = { ok: false, reason: "resolved" } as const;
@@ -303,7 +303,7 @@ async function writing(
   const named = new Set(input.statuses.map((each) => each.componentId));
   if (current.some((each) => !named.has(each.componentId))) {
     return invalidAt({
-      message: "name every component the incident affects",
+      code: "component_left_out",
       path: ["statuses"],
     });
   }

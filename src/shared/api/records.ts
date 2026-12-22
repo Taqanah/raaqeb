@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { probeStates } from "@/shared/domain/probes.ts";
 import { localeSchema } from "@/shared/i18n/locale.ts";
+import { ruleCodes } from "@/shared/schemas/broken-rule.ts";
 import { channelTypeSchema } from "@/shared/schemas/channel.ts";
 import { captureHeadersSchema, checkResults } from "@/shared/schemas/check.ts";
 import { contentShapeSchema } from "@/shared/schemas/content.ts";
@@ -427,7 +428,16 @@ export const apiErrorSchema = z.object({
   issues: z
     .array(
       z.object({
-        message: z.string(),
+        code: z
+          .enum(ruleCodes)
+          .describe(
+            "The rule that part broke: a machine word that never changes for the same rule. A later release may add one, so a client must accept a code that is not in this list: read it as a string, not as a closed type."
+          ),
+        message: z
+          .string()
+          .describe(
+            "The rule in English, for a person to read; its wording may change."
+          ),
         path: z
           .array(z.union([z.string(), z.int()]))
           .describe("Where in the body or the query, as keys and indexes."),

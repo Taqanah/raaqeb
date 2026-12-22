@@ -5,7 +5,7 @@
  * and impact edit; the fix of an update's text. Each text is written in each
  * locale, the install language's required. Each turns into what its
  * server function posts through
- * the shared schema, with one catalog message per refused field. An update
+ * the shared schema, with the rule each refused field broke. An update
  * names every component the incident affects and may add one; a component
  * added in the draft may be taken out again before posting. Pure: the forms hold one draft in state and call these.
  */
@@ -13,7 +13,11 @@ import type { z } from "zod";
 import { incidentStage, latestStatuses } from "@/shared/domain/incidents.ts";
 import { worstStatus } from "@/shared/domain/status.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
-import type { MessageId } from "@/shared/i18n/messages.ts";
+import {
+  type BrokenRule,
+  broken,
+  brokenRule,
+} from "@/shared/schemas/broken-rule.ts";
 import {
   type Content,
   type ContentDraft,
@@ -60,7 +64,7 @@ export interface UpdateDraft {
 
 /** The refusal of each field that did not fit. */
 export type IncidentFieldErrors = Readonly<
-  Partial<Record<"components" | "message" | "title", MessageId>>
+  Partial<Record<"components" | "message" | "title", BrokenRule>>
 >;
 
 export type DraftParse<Input> =
@@ -206,22 +210,19 @@ function parsed<Input>(
   draft: { readonly message?: ContentDraft; readonly title?: ContentDraft },
   language: Locale
 ): DraftParse<Input> {
-  const errors: Partial<Record<keyof IncidentFieldErrors, MessageId>> = {};
+  const errors: Partial<Record<keyof IncidentFieldErrors, BrokenRule>> = {};
   for (const issue of result.error?.issues ?? []) {
-    const [field] = issue.path;
-    if (field === "statuses") {
-      errors.components = "incident_refused_components";
-    } else if (field === "title") {
-      errors.title = "incident_refused_title";
-    } else if (field === "message") {
-      errors.message = "incident_refused_message";
+    const [part] = issue.path;
+    const field = part === "statuses" ? "components" : part;
+    if (field === "components" || field === "message" || field === "title") {
+      errors[field] ??= brokenRule(issue, draft);
     }
   }
   if (draft.title && !draftWrittenIn(draft.title, language, true)) {
-    errors.title = "incident_missing_title";
+    errors.title ??= broken("install_language_text");
   }
   if (draft.message && !draftWrittenIn(draft.message, language, true)) {
-    errors.message = "incident_missing_message";
+    errors.message ??= broken("install_language_text");
   }
   return result.success && Object.keys(errors).length === 0
     ? { input: result.data, ok: true }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { installLanguage } from "@/server/settings/language.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import {
@@ -41,8 +42,8 @@ const input = {
 };
 
 /** A refusal as invalid that names these parts of the input. */
-const refusedAt = (...paths: (string | number)[][]) => ({
-  issues: paths.map((path) => ({ message: expect.any(String), path })),
+const refusedAt = (code: RuleCode, ...paths: (string | number)[][]) => ({
+  issues: paths.map((path) => ({ code, path })),
   ok: false as const,
   reason: "invalid" as const,
 });
@@ -963,7 +964,7 @@ describe("a component's content in each locale", () => {
     await storage.settings.set(installLanguage, "en");
     const before = await storage.changeCounter();
     expect(await createComponent(storage, input)).toEqual(
-      refusedAt(["name", "en"])
+      refusedAt("install_language_text", ["name", "en"])
     );
     const created = await createComponent(storage, {
       ...input,
@@ -978,7 +979,7 @@ describe("a component's content in each locale", () => {
         description: { ar: "المتجر" },
         name: { en: "Website" },
       })
-    ).toEqual(refusedAt(["description", "en"]));
+    ).toEqual(refusedAt("install_language_text", ["description", "en"]));
     expect(await storage.changeCounter()).toBe(before + 1);
     expect((await storage.components.find(created.component.id))?.name).toEqual(
       { ar: "الموقع", en: "Website" }
@@ -992,14 +993,14 @@ describe("a component's content in each locale", () => {
         ...input,
         description: { en: "The shop" },
       })
-    ).toEqual(refusedAt(["description", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["description", "ar"]));
   });
 
   test("with no install language stored, Arabic is the one required", async () => {
     const { storage } = await opened();
     expect(
       await createComponent(storage, { ...input, name: { en: "Website" } })
-    ).toEqual(refusedAt(["name", "ar"]));
+    ).toEqual(refusedAt("install_language_text", ["name", "ar"]));
     expect((await createComponent(storage, input)).ok).toBe(true);
   });
 });

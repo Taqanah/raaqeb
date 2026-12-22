@@ -9,7 +9,7 @@
  * read back into a `Monitor`.
  */
 import { z } from "zod";
-import { isCronExpression } from "@/shared/domain/cron.ts";
+import { cronVerdict } from "@/shared/domain/cron.ts";
 import { parseJsonPath } from "@/shared/domain/jsonpath.ts";
 import {
   defaultMongoCommand,
@@ -32,6 +32,7 @@ import {
   type ReasonName,
   type ReasonParams,
 } from "./reason.ts";
+import { refuse, rule } from "./rule.ts";
 
 export const checkTypes = [
   "http",
@@ -148,7 +149,9 @@ export type Comparison = (typeof comparisons)[number];
 
 export const assertionSchema = z.discriminatedUnion("kind", [
   z.object({
-    codes: z.array(z.string().regex(statusSetEntry)).min(1),
+    codes: z
+      .array(z.string().regex(statusSetEntry, rule("status_codes")))
+      .min(1),
     kind: z.literal("status"),
   }),
   z.object({ kind: z.literal("body_contains"), text: z.string().min(1) }),
@@ -162,7 +165,7 @@ export const assertionSchema = z.discriminatedUnion("kind", [
     kind: z.literal("json_matches"),
     path: z.string().min(1),
     // A pattern that does not compile would fail every check.
-    pattern: z.string().min(1).refine(compiles),
+    pattern: z.string().min(1).refine(compiles, rule("regular_expression")),
   }),
   z.object({ kind: z.literal("json_exists"), path: z.string().min(1) }),
   z.object({
@@ -225,8 +228,7 @@ export const proxyUrlMaxLength = 2048;
 const certificatePattern = /^-----BEGIN CERTIFICATE-----/;
 
 /** Why a custom CA or a client certificate and an https proxy do not go together: Bun checks the proxy with the same CA and hands it the certificate. */
-export const tlsProxyMessage =
-  "a custom CA or client certificate cannot go through an https proxy";
+export const tlsProxyMessage = rule("tls_through_https_proxy");
 /** Room for a leaf and a few intermediates. */
 export const clientCertificateMaxLength = 16_384;
 /** Room for a private CA's chain, or a handful of them. */
@@ -242,14 +244,14 @@ export const httpConfigSchema = z.object({
   /** CA certificates in PEM, which the check trusts in place of the well-known ones; public, so kept in clear. */
   caCertificates: z
     .string()
-    .regex(certificatePattern)
+    .regex(certificatePattern, rule("pem_certificate"))
     .max(caBundleMaxLength)
     .optional(),
   captureMode: captureModeSchema.default("off"),
   /** The client certificate in PEM (the leaf, then any intermediates) the check presents; public, so kept in clear. Its private key is a sealed credential. */
   clientCertificate: z
     .string()
-    .regex(certificatePattern)
+    .regex(certificatePattern, rule("pem_certificate"))
     .max(clientCertificateMaxLength)
     .optional(),
   /** The domain expiry option: absent means on, the default; `false` switches it off. */
@@ -259,11 +261,12 @@ export const httpConfigSchema = z.object({
   method: z.enum(httpMethods).default("GET"),
   /** The monitor's own proxy, http or https, which overrides the install's environment (CONTEXT.md "Outbound proxy"); its user name and password are sealed in the credentials, never in this URL. */
   proxy: z
-    .url({ protocol: httpProtocol })
+    .url({ error: rule("http_url"), protocol: httpProtocol })
     .max(proxyUrlMaxLength)
-    .refine((url) => !(URL.canParse(url) && hasCredentials(new URL(url))), {
-      message: "a proxy URL with a user name or a password is refused",
-    })
+    .refine(
+      (url) => !(URL.canParse(url) && hasCredentials(new URL(url))),
+      rule("url_credentials")
+    )
     .optional(),
   /** Days before expiry that warn; absent means the option is off (default 14). */
   tlsExpiryDays: z.int().min(1).max(365).optional(),
@@ -272,10 +275,11 @@ export const httpConfigSchema = z.object({
   // Zod runs every check even after the format failed, so the parse is guarded.
   // Not `z.httpUrl()`: it wants a domain with a top-level label, which refuses an IP address and localhost.
   url: z
-    .url({ protocol: httpProtocol })
-    .refine((url) => !(URL.canParse(url) && hasCredentials(new URL(url))), {
-      message: "a URL with a user name or a password is refused",
-    }),
+    .url({ error: rule("http_url"), protocol: httpProtocol })
+    .refine(
+      (url) => !(URL.canParse(url) && hasCredentials(new URL(url))),
+      rule("url_credentials")
+    ),
 });
 export type HttpConfig = z.infer<typeof httpConfigSchema>;
 
@@ -290,14 +294,13 @@ export const websocketConfigSchema = z.object({
   type: z.literal("websocket"),
   // A user name or a password in the address would be a credential stored in clear.
   url: z
-    .url({ protocol: websocketProtocol })
-    .refine((url) => !(URL.canParse(url) && hasCredentials(new URL(url))), {
-      message: "a URL with a user name or a password is refused",
-    })
+    .url({ error: rule("websocket_url"), protocol: websocketProtocol })
+    .refine(
+      (url) => !(URL.canParse(url) && hasCredentials(new URL(url))),
+      rule("url_credentials")
+    )
     // A WebSocket address carries no fragment: the platform's client throws on one, even an empty one.
-    .refine((url) => !url.includes("#"), {
-      message: "a WebSocket address with a fragment is refused",
-    }),
+    .refine((url) => !url.includes("#"), rule("websocket_url")),
 });
 export type WebSocketConfig = z.infer<typeof websocketConfigSchema>;
 
@@ -312,7 +315,7 @@ export const tcpConfigSchema = z
     /** The domain expiry option: absent means on, the default; `false` switches it off. */
     domainExpiry: domainExpirySchema,
     /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-    host: z.union([z.hostname(), ipv6]),
+    host: z.union([z.hostname(), ipv6], rule("host")),
     port: z.int().min(1).max(65_535),
     /** A text the first KB of the reply must hold, read with the escapes of `send`; absent, an open connection is enough. */
     replyContains: z.string().min(1).max(tcpExchangeMaxBytes).optional(),
@@ -323,7 +326,7 @@ export const tcpConfigSchema = z
     type: z.literal("tcp"),
   })
   .refine((config) => !config.send || config.replyContains, {
-    message: "what is sent needs a reply to look for",
+    message: rule("required"),
     path: ["replyContains"],
   });
 export type TcpConfig = z.infer<typeof tcpConfigSchema>;
@@ -340,7 +343,7 @@ export type StartTlsProtocol = (typeof startTlsProtocols)[number];
  */
 export const tlsConfigSchema = z.object({
   /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-  host: z.union([z.hostname(), ipv6]),
+  host: z.union([z.hostname(), ipv6], rule("host")),
   port: z.int().min(1).max(65_535),
   /** The protocol asked to upgrade a plain connection; absent is TLS from the first byte. */
   startTls: z.enum(startTlsProtocols).optional(),
@@ -371,7 +374,7 @@ export const udpConfigSchema = z
     /** The reply must contain this, written as the payload is; absent accepts any reply. */
     expected: z.string().trim().min(1).max(observedMaxLength).optional(),
     /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-    host: z.union([z.hostname(), ipv6]),
+    host: z.union([z.hostname(), ipv6], rule("host")),
     payload: z.string().min(1).max(udpPayloadMaxLength),
     port: z.int().min(1).max(65_535),
     type: z.literal("udp"),
@@ -383,11 +386,7 @@ export const udpConfigSchema = z
     for (const field of ["payload", "expected"] as const) {
       const written = config[field];
       if (written !== undefined && !hexBytes.test(written)) {
-        context.addIssue({
-          code: "custom",
-          message: "pairs of hex digits",
-          path: [field],
-        });
+        refuse(context, "hex_bytes", [field]);
       }
     }
   });
@@ -405,13 +404,13 @@ export const grpcServiceMaxLength = 120;
  */
 export const grpcConfigSchema = z.object({
   /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-  host: z.union([z.hostname(), ipv6]),
+  host: z.union([z.hostname(), ipv6], rule("host")),
   port: z.int().min(1).max(65_535),
   /** The service the server is asked about; absent asks about the server as a whole. */
   service: z
     .string()
     .trim()
-    .regex(grpcServiceName)
+    .regex(grpcServiceName, rule("grpc_service"))
     .max(grpcServiceMaxLength)
     .optional(),
   /** Stored only when on: the connection is TLS, verified against the well-known CAs; absent is plain HTTP/2. */
@@ -458,10 +457,15 @@ export const dnsConfigSchema = z.object({
   /** The domain expiry option: absent means on, the default; `false` switches it off. */
   domainExpiry: domainExpirySchema,
   expected: z.string().trim().min(1).optional(),
-  name: z.string().regex(dnsName),
+  name: z.string().regex(dnsName, rule("dns_name")),
   recordType: z.enum(dnsRecordTypes).default("A"),
   /** A resolver address as `node:dns` takes it; absent means the system's resolver. */
-  resolver: z.string().trim().min(1).refine(isResolverAddress).optional(),
+  resolver: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(isResolverAddress, rule("resolver_address"))
+    .optional(),
   type: z.literal("dns"),
 });
 export type DnsConfig = z.infer<typeof dnsConfigSchema>;
@@ -482,7 +486,14 @@ export const heartbeatScheduleSchema = z.discriminatedUnion("kind", [
       .trim()
       .min(1)
       .max(cronMaxLength)
-      .refine(isCronExpression),
+      .refine(
+        (text) => cronVerdict(text) !== "unreadable",
+        rule("cron_expression")
+      )
+      .refine(
+        (text) => cronVerdict(text) !== "never",
+        rule("schedule_never_fires")
+      ),
     kind: z.literal("cron"),
   }),
 ]);
@@ -507,9 +518,7 @@ const bodyPath = z
   .trim()
   .min(1)
   .max(bodyPathMaxLength)
-  .refine((path) => parseJsonPath(path) !== undefined, {
-    message: "a JSON path the call's body cannot be read with",
-  });
+  .refine((path) => parseJsonPath(path) !== undefined, rule("json_path"));
 
 /** The values at the state path that mean one state, compared without regard to case. */
 const stateValues = z
@@ -539,7 +548,7 @@ export const webhookConfigSchema = z
       const down = new Set(downValues.map((value) => value.toLowerCase()));
       return upValues.every((value) => !down.has(value.toLowerCase()));
     },
-    { message: "a value means open or closed, never both", path: ["upValues"] }
+    { message: rule("state_in_both_lists"), path: ["upValues"] }
   );
 export type WebhookConfig = z.infer<typeof webhookConfigSchema>;
 
@@ -646,7 +655,7 @@ export const mongodbConfigSchema = z.object({
   ...databaseConfigShape,
   query: databaseConfigShape.query.refine(
     (query) => query === undefined || readOnlyCommandOf(query) !== undefined,
-    "a MongoDB command that only reads"
+    rule("mongodb_command")
   ),
   type: z.literal("mongodb"),
 });
@@ -692,7 +701,7 @@ const dockerEndpointSchema = z
   .trim()
   .min(1)
   .max(dockerEndpointMaxLength)
-  .refine(isDockerEndpoint);
+  .refine(isDockerEndpoint, rule("docker_endpoint"));
 
 /**
  * A Docker monitor's config (CONTEXT.md "Container monitor"): the
@@ -704,7 +713,7 @@ export const dockerConfigSchema = z.object({
     .string()
     .trim()
     .max(containerNameMaxLength)
-    .regex(containerNamePattern),
+    .regex(containerNamePattern, rule("container_name")),
   endpoint: dockerEndpointSchema,
   type: z.literal("docker"),
 });
@@ -794,7 +803,7 @@ export const monitorFieldsSchema = z.object({
     .array(z.string().min(1))
     .min(1)
     .max(locationsMax)
-    .refine((ids) => new Set(ids).size === ids.length)
+    .refine((ids) => new Set(ids).size === ids.length, rule("duplicate"))
     .optional(),
   /** How often a reminder repeats "still down" while the monitor stays down; absent means off. */
   reminderMs: z.int().min(reminderMinMs).max(reminderMaxMs).optional(),
@@ -838,8 +847,6 @@ function refineTls(
   context: z.RefinementCtx
 ): void {
   const { config, credentials } = input;
-  const refuse = (message: string, path: (string | number)[]) =>
-    context.addIssue({ code: "custom", message, path });
   if (
     config.type === "http" &&
     config.proxy !== undefined &&
@@ -848,7 +855,7 @@ function refineTls(
   ) {
     for (const field of ["caCertificates", "clientCertificate"] as const) {
       if (config[field] !== undefined) {
-        refuse(tlsProxyMessage, ["config", field]);
+        refuse(context, tlsProxyMessage, ["config", field]);
       }
     }
   }
@@ -856,10 +863,7 @@ function refineTls(
     credentials?.clientKey !== undefined &&
     !(config.type === "http" && config.clientCertificate !== undefined)
   ) {
-    refuse("a client key needs a client certificate", [
-      "credentials",
-      "clientKey",
-    ]);
+    refuse(context, "key_needs_certificate", ["credentials", "clientKey"]);
   }
   if (
     config.type === "http" &&
@@ -867,10 +871,7 @@ function refineTls(
     URL.canParse(config.url) &&
     new URL(config.url).protocol !== "https:"
   ) {
-    refuse("a client certificate needs an https URL", [
-      "config",
-      "clientCertificate",
-    ]);
+    refuse(context, "certificate_needs_https", ["config", "clientCertificate"]);
   }
 }
 
@@ -889,11 +890,7 @@ export const monitorInputSchema = monitorFieldsSchema
       typeof credentials?.url === "string" &&
       !connectionUrlFits(config.type, credentials.url)
     ) {
-      context.addIssue({
-        code: "custom",
-        message: "a connection URL this check type cannot read",
-        path: ["credentials", "url"],
-      });
+      refuse(context, "connection_url", ["credentials", "url"]);
     }
     refineTls(input, context);
     // A proxy's user name and password go with a proxy that is there to ask for them.
@@ -901,31 +898,23 @@ export const monitorInputSchema = monitorFieldsSchema
       credentials?.proxyAuth !== undefined &&
       !(config.type === "http" && config.proxy !== undefined)
     ) {
-      context.addIssue({
-        code: "custom",
-        message: "a proxy user name and password need a proxy",
-        path: ["credentials", "proxyAuth"],
-      });
+      refuse(context, "sign_in_needs_proxy", ["credentials", "proxyAuth"]);
     }
     refuseLocations(input, context);
     // A header a webhook monitor's call must carry needs a value: an empty one would ask for nothing.
     if (config.type === "webhook") {
       // Its only secret is the headers a call must carry: an auth saved and never asked for would read as a secret the caller needs.
       if (credentials?.auth !== undefined) {
-        context.addIssue({
-          code: "custom",
-          message:
-            "a webhook monitor checks its caller by required headers, not by an auth",
-          path: ["credentials", "auth"],
-        });
+        refuse(context, "headers_in_place_of_auth", ["credentials", "auth"]);
       }
       for (const [index, header] of (credentials?.headers ?? []).entries()) {
         if (header.value === "") {
-          context.addIssue({
-            code: "custom",
-            message: "a required header needs a value",
-            path: ["credentials", "headers", index, "value"],
-          });
+          refuse(context, "required", [
+            "credentials",
+            "headers",
+            index,
+            "value",
+          ]);
         }
       }
     }
@@ -942,11 +931,7 @@ export const monitorInputSchema = monitorFieldsSchema
         typeof assertion.path === "string" &&
         parseJsonPath(assertion.path) === undefined
       ) {
-        context.addIssue({
-          code: "custom",
-          message: "a JSON path the check cannot read",
-          path: ["config", "assertions", index, "path"],
-        });
+        refuse(context, "json_path", ["config", "assertions", index, "path"]);
       }
     }
   }, refuseBesideOtherFields);
@@ -970,29 +955,17 @@ function refuseLocations(
   const locations = input.locations ?? [mainLocation];
   const probes = locations.some((id) => id !== mainLocation);
   if (probes && !checkableByProbe(input.config.type)) {
-    context.addIssue({
-      code: "custom",
-      message: "a probe cannot check this check type",
-      path: ["locations"],
-    });
+    refuse(context, "check_type_on_probe", ["locations"]);
   }
   if (
     probes &&
     isDatabaseCheckType(input.config.type) &&
     !input.shareCredentials
   ) {
-    context.addIssue({
-      code: "custom",
-      message: "a probe checks a database monitor only with its credentials",
-      path: ["shareCredentials"],
-    });
+    refuse(context, "credentials_not_shared", ["shareCredentials"]);
   }
   if ((input.confirmations ?? 1) > locations.length) {
-    context.addIssue({
-      code: "custom",
-      message: "more confirmations than locations",
-      path: ["confirmations"],
-    });
+    refuse(context, "confirmations_over_locations", ["confirmations"]);
   }
 }
 

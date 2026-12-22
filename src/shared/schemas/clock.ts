@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { isTimeZone } from "@/shared/i18n/timezone.ts";
+import { rule } from "./rule.ts";
 
 export const clocks = ["12h", "24h"] as const;
 export const clockSchema = z.enum(clocks);
@@ -16,6 +17,4 @@ export const calendars = ["gregorian", "hijri", "hijri_gregorian"] as const;
 export const calendarSchema = z.enum(calendars);
 export type Calendar = z.infer<typeof calendarSchema>;
 
-export const timeZoneSchema = z
-  .string()
-  .refine(isTimeZone, "an IANA time zone name");
+export const timeZoneSchema = z.string().refine(isTimeZone, rule("time_zone"));
