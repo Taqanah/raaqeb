@@ -20,6 +20,7 @@ import {
 } from "@/shared/i18n/format.ts";
 import { directionOf } from "@/shared/i18n/locale.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { zoneHere } from "@/shared/i18n/timezone.ts";
 import type {
   ChartSpan,
   ResponseBucket,
@@ -289,7 +290,11 @@ export function ResponseChart({
           </div>
         </div>
       </div>
-      <Legend threshold={geometry.thresholdY !== undefined} />
+      <Legend
+        threshold={geometry.thresholdY !== undefined}
+        // The axis writes bare hours, so the legend names the zone where it is not the operator's.
+        utc={zoneHere(clock.timeZone) !== clock.timeZone}
+      />
     </div>
   );
 }
@@ -339,7 +344,13 @@ function RangeFigures({
 }
 
 /** What the threshold line, the amber dots and the red bands mean. */
-function Legend({ threshold }: { readonly threshold: boolean }): ReactNode {
+function Legend({
+  threshold,
+  utc,
+}: {
+  readonly threshold: boolean;
+  readonly utc: boolean;
+}): ReactNode {
   const { t } = useMessages();
   return (
     <div className="flex flex-wrap gap-x-5 gap-y-1 text-muted-foreground text-xs">
@@ -357,6 +368,7 @@ function Legend({ threshold }: { readonly threshold: boolean }): ReactNode {
         <span className="size-2.5 rounded-xs bg-status-down-soft ring-1 ring-status-down/40" />
         {t("monitor_chart_down")}
       </span>
+      {utc ? <span data-slot="chart-zone">UTC</span> : null}
     </div>
   );
 }

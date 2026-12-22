@@ -155,3 +155,19 @@ describe("the response-time chart's message when it has no response time", () =>
     expect(html).not.toContain("Every check in this range failed.");
   });
 });
+
+test("a chart whose hours are in UTC for want of its zone says so once", () => {
+  const legend = (timeZone: string) =>
+    renderToString(
+      <MessagesProvider i18n={createMessages("en", en)}>
+        <ResponseChart
+          clock={{ calendar: "gregorian", clock: "24h", timeZone }}
+          degradedMs={undefined}
+          series={series}
+        />
+      </MessagesProvider>
+    ).split('data-slot="chart-zone"');
+  expect(legend("Asia/Riyadh")).toHaveLength(1);
+  expect(legend("America/Unheard")).toHaveLength(2);
+  expect(legend("America/Unheard")[1]).toStartWith(">UTC<");
+});

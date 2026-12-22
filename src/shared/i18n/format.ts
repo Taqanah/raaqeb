@@ -10,6 +10,7 @@
  */
 import type { Calendar, Clock } from "@/shared/schemas/clock.ts";
 import type { Locale } from "./locale.ts";
+import { zonedFormat } from "./timezone.ts";
 
 export interface TimeOptions {
   /** The calendar a date is written in; a time alone reads the same in each. */
@@ -121,18 +122,16 @@ const dateParts: ReadonlySet<string> = new Set([
 function calendarFormat(
   locale: Locale,
   calendar: Calendar,
-  options: Intl.DateTimeFormatOptions
+  options: Intl.DateTimeFormatOptions,
+  inUtc?: Intl.DateTimeFormatOptions
 ): (from: number, to?: number) => string {
-  const format = new Intl.DateTimeFormat(
-    calendarLocale(locale, calendar),
-    options
-  );
+  const format = zonedFormat(calendarLocale(locale, calendar), options, inUtc);
   if (calendar !== "hijri_gregorian") {
     return (from, to) =>
       to === undefined ? format.format(from) : format.formatRange(from, to);
   }
   // The Gregorian date beside takes the Hijri date's own fields, so a form without the year has none beside it either.
-  const gregorian = new Intl.DateTimeFormat(intlLocale(locale), {
+  const gregorian = zonedFormat(intlLocale(locale), {
     day: options.day,
     month: options.month,
     timeZone: options.timeZone,
@@ -163,19 +162,36 @@ function calendarFormat(
   };
 }
 
+/** What a time with no zone label beside it adds when it is in UTC for want of its zone. */
+const saysUtc = { timeZoneName: "short" } as const;
+
+function dateTime(
+  locale: Locale,
+  ms: number,
+  options: TimeOptions,
+  inUtc?: Intl.DateTimeFormatOptions
+): string {
+  return calendarFormat(
+    locale,
+    options.calendar,
+    {
+      day: "numeric",
+      month: "short",
+      timeZone: options.timeZone,
+      year: "numeric",
+      ...clockParts(options.clock),
+    },
+    inUtc
+  )(ms);
+}
+
 /** The screen form: `11 سبتمبر 2026، 9:49 ص`, in the calendar. */
 export function formatDateTime(
   locale: Locale,
   ms: number,
   options: TimeOptions
 ): string {
-  return calendarFormat(locale, options.calendar, {
-    day: "numeric",
-    month: "short",
-    timeZone: options.timeZone,
-    year: "numeric",
-    ...clockParts(options.clock),
-  })(ms);
+  return dateTime(locale, ms, options, saysUtc);
 }
 
 /** A time of day (`14:30`) on the clock format: `2:30 م`, `14:30`. */
@@ -286,7 +302,7 @@ export function zoneLabel(
   timeZone: string
 ): string {
   return (
-    new Intl.DateTimeFormat(intlLocale(locale), {
+    zonedFormat(intlLocale(locale), {
       timeZone,
       timeZoneName: "short",
     })
@@ -301,7 +317,7 @@ export function formatDateTimeWithZone(
   ms: number,
   options: TimeOptions
 ): string {
-  return `${formatDateTime(locale, ms, options)} (${zoneLabel(locale, ms, options.timeZone)})`;
+  return `${dateTime(locale, ms, options)} (${zoneLabel(locale, ms, options.timeZone)})`;
 }
 
 /** A chart's time label: a minute (`2:10 م`, `14:10`), an hour on the clock format (`4 م`, `16:00`), or a day (`2 أكتوبر`, `21 ربيع الآخر`); an axis has no room for a second calendar, so Hijri with Gregorian writes the Hijri day alone. */
@@ -320,7 +336,7 @@ export function formatChartTick(
         : clockParts(options.clock),
     minute: clockParts(options.clock),
   };
-  return new Intl.DateTimeFormat(calendarLocale(locale, options.calendar), {
+  return zonedFormat(calendarLocale(locale, options.calendar), {
     timeZone: options.timeZone,
     ...parts[unit],
   }).format(ms);
@@ -350,15 +366,20 @@ export function formatSpanTime(
   span: { readonly from: number; readonly to: number },
   options: TimeOptions
 ): string {
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: options.timeZone });
+  const day = zonedFormat("en-CA", { timeZone: options.timeZone });
   // The span's last instant, so a span that ends at midnight stays on its day.
   const oneDay = day.format(span.from) === day.format(span.to - 1);
-  return calendarFormat(locale, options.calendar, {
-    ...(oneDay ? {} : { day: "numeric", month: "short", year: "numeric" }),
-    timeZone: options.timeZone,
-    ...clockParts(options.clock),
-    second: "2-digit",
-  })(ms);
+  return calendarFormat(
+    locale,
+    options.calendar,
+    {
+      ...(oneDay ? {} : { day: "numeric", month: "short", year: "numeric" }),
+      timeZone: options.timeZone,
+      ...clockParts(options.clock),
+      second: "2-digit",
+    },
+    saysUtc
+  )(ms);
 }
 
 /** The largest unit under a day that fits the distance, with its size in milliseconds. */

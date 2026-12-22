@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { matchesZone, zoneOption, zoneOptions } from "./zones.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { listedZones, matchesZone, zoneOption, zoneOptions } from "./zones.ts";
 
 // Mid-January, so the zones with summer time are on their winter offset.
 const winter = Date.UTC(2026, 0, 15);
@@ -56,6 +56,39 @@ describe("a time zone as the operator reads it", () => {
   });
 });
 
+describe("UTC where the browser names it by its offset alone", () => {
+  const { DateTimeFormat } = Intl;
+
+  /** As WebKit writes UTC's offset and its region: `GMT` for both. */
+  class OffsetAlone extends DateTimeFormat {
+    override formatToParts(at?: number | Date): Intl.DateTimeFormatPart[] {
+      return super
+        .formatToParts(at)
+        .map((part) =>
+          part.type === "timeZoneName" ? { ...part, value: "GMT" } : part
+        );
+    }
+  }
+
+  afterEach(() => {
+    Reflect.set(Intl, "DateTimeFormat", DateTimeFormat);
+  });
+
+  test("reads UTC, once", () => {
+    Reflect.set(Intl, "DateTimeFormat", OffsetAlone);
+    for (const locale of ["ar", "en"] as const) {
+      expect(zoneOption("UTC", locale, winter)).toEqual({
+        city: undefined,
+        label: "UTC",
+        offset: "",
+        offsetMinutes: 0,
+        region: "",
+        value: "UTC",
+      });
+    }
+  });
+});
+
 describe("a search for a time zone", () => {
   const riyadh = () => zoneOption("Asia/Riyadh", "ar", winter);
 
@@ -85,5 +118,25 @@ describe("a search for a time zone", () => {
   test("an empty search finds every zone, and a search for something else finds none", () => {
     expect(matchesZone(riyadh(), "  ")).toBe(true);
     expect(matchesZone(riyadh(), "Tokyo")).toBe(false);
+  });
+});
+
+describe("the zones the field lists", () => {
+  const known = ["Asia/Riyadh", "Etc/GMT+3", "Etc/GMT-3"];
+
+  test("are the ones given, without the bare offsets", () => {
+    expect(listedZones(known, "Asia/Riyadh")).toEqual(["Asia/Riyadh"]);
+    expect(listedZones(known, "")).toEqual(["Asia/Riyadh"]);
+  });
+
+  test("hold the stored one once, a bare offset or one the list lacks included", () => {
+    expect(listedZones(known, "Etc/GMT-3")).toEqual([
+      "Etc/GMT-3",
+      "Asia/Riyadh",
+    ]);
+    expect(listedZones(known, "America/Unheard")).toEqual([
+      "America/Unheard",
+      "Asia/Riyadh",
+    ]);
   });
 });

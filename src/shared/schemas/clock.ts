@@ -17,4 +17,10 @@ export const calendars = ["gregorian", "hijri", "hijri_gregorian"] as const;
 export const calendarSchema = z.enum(calendars);
 export type Calendar = z.infer<typeof calendarSchema>;
 
-export const timeZoneSchema = z.string().refine(isTimeZone, rule("time_zone"));
+/** The server judges a zone's name; a form in the browser passes on one the browser does not know. */
+export const timeZoneSchema = z
+  .string()
+  .refine(
+    (name) => typeof document !== "undefined" || isTimeZone(name),
+    rule("time_zone")
+  );

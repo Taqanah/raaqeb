@@ -1,8 +1,8 @@
 /**
  * A settings form's save: pending while the server function runs, then
  * saved or a refusal the form words through the catalog. A rejected call
- * reads as limited when the entry refused it past a rate rule, else as
- * unavailable (the server unreachable), so the form never throws into the
+ * reads as invalid when the server refused a value, as limited when the
+ * entry refused it past a rate rule, else as unavailable (the server unreachable), so the form never throws into the
  * router. `useDraftSave` runs it through the shared flow, so
  * Save rests until the form's values differ from what it loaded or last
  * saved; `useSave` is for a command, which has no values to compare
@@ -22,8 +22,16 @@ export type SaveCall<Input, Refusal extends string> = (
   { readonly ok: true } | { readonly ok: false; readonly reason: Refusal }
 >;
 
-/** Why a call that threw failed: refused past a rate rule, or the server unreachable. */
-export type Rejection = ReturnType<typeof rejectionOf>;
+/** Why a call that threw failed: a value the server's schema refused, whose issues reach the caller as its error's message in JSON, a rate rule, or the server unreachable. */
+export function thrownReason(
+  thrown: unknown
+): ReturnType<typeof rejectionOf> | "invalid" {
+  return thrown instanceof Error && thrown.message.startsWith("[")
+    ? "invalid"
+    : rejectionOf(thrown);
+}
+
+export type Rejection = ReturnType<typeof thrownReason>;
 
 export function useSave<Input, Refusal extends string>(
   save: SaveCall<Input, Refusal>,
@@ -52,7 +60,7 @@ export function useSave<Input, Refusal extends string>(
           }
         },
         (thrown: unknown) =>
-          setState({ kind: "failed", reason: rejectionOf(thrown) })
+          setState({ kind: "failed", reason: thrownReason(thrown) })
       );
     },
     [onSaved, save]
@@ -98,7 +106,7 @@ export function useDraftSave<Input, Refusal extends string, Draft>(
           }
         },
         (thrown: unknown) =>
-          report({ draft, kind: "failed", reason: rejectionOf(thrown) })
+          report({ draft, kind: "failed", reason: thrownReason(thrown) })
       );
     },
     [draft, emptied, onSaved, report, save]

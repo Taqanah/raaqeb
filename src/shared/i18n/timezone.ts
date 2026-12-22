@@ -32,13 +32,39 @@ export function isTimeZone(value: unknown): value is string {
   }
 }
 
+/**
+ * A date format in the zone its options name, or in UTC where this runtime
+ * does not know that zone: a browser's zone data can be older than the
+ * server's. `inUtc` is what the format adds to say so.
+ */
+export function zonedFormat(
+  tag: string,
+  options: Intl.DateTimeFormatOptions,
+  inUtc?: Intl.DateTimeFormatOptions
+): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat(tag, options);
+  } catch {
+    return new Intl.DateTimeFormat(tag, {
+      ...options,
+      ...inUtc,
+      timeZone: "UTC",
+    });
+  }
+}
+
+/** The zone a time is really written in here: the one asked for, or UTC where this runtime does not know it. */
+export function zoneHere(timeZone: string): string {
+  return isTimeZone(timeZone) ? timeZone : "UTC";
+}
+
 /** The zone's clock at a time, to the second, as the parts Intl names them. */
 function clockParts(
   ms: number,
   timeZone: string
 ): Partial<Record<Intl.DateTimeFormatPartTypes, string>> {
   const parts: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
-  for (const part of new Intl.DateTimeFormat("en-u-nu-latn-ca-gregory", {
+  for (const part of zonedFormat("en-u-nu-latn-ca-gregory", {
     day: "2-digit",
     hour: "2-digit",
     hourCycle: "h23",

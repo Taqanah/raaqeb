@@ -11,6 +11,7 @@ import { useMessages } from "@/shared/i18n/react.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import { CheckIcon, ChevronDownIcon } from "@/shared/ui/icons.tsx";
 import {
+  listedZones,
   matchesZone,
   type ZoneOption,
   zoneOption,
@@ -46,17 +47,11 @@ export function TimeZonePicker({
   const { locale, t } = useMessages();
   // Offsets are read once, when the field mounts; a clock change while it is open is not worth a re-read.
   const [now] = useState(() => Date.now());
-  // The bare offsets (Etc/GMT+3) are no place anyone lives; one is listed only while it is the saved choice.
+  // Kept from the mount: a form that hands its choice back as the default would drop the stored zone from the list.
+  const [stored] = useState(defaultValue);
   const all = useMemo(
-    () =>
-      zoneOptions(
-        zones.filter(
-          (zone) => !zone.startsWith("Etc/") || zone === defaultValue
-        ),
-        locale,
-        now
-      ),
-    [defaultValue, locale, now, zones]
+    () => zoneOptions(listedZones(zones, stored), locale, now),
+    [locale, now, stored, zones]
   );
   const followOption = useMemo<ZoneOption | undefined>(() => {
     if (!follow) {
@@ -81,7 +76,7 @@ export function TimeZonePicker({
     ];
   }, [all, followOption, suggested, t]);
   // The zone's name is kept, not its option, so its words follow the language the page is shown in.
-  const [chosenZone, setChosenZone] = useState(defaultValue);
+  const [chosenZone, setChosenZone] = useState(stored);
   const chosen =
     (chosenZone === "" ? followOption : undefined) ??
     all.find((option) => option.value === chosenZone);

@@ -104,3 +104,31 @@ test("a weekly series schedules its week as windows; one cancelled on its own le
   await expect(page.locator(`a[href="${series}"]`)).toHaveCount(0);
   await expect(page.locator(`a[href="${secondPath}"]`)).toHaveCount(0);
 });
+
+test("a series' zone that the browser's list lacks can be chosen again once another is picked", async ({
+  page,
+}) => {
+  await signIn(page);
+  const zone = page.locator("input[name=timeZone]");
+  const openForm = async () => {
+    await page.goto(`${englishOrigin}/admin/maintenance/new`);
+    await openAdvanced(page);
+    await page.click("[data-slot=repeat] [data-value=weekly]");
+    return zone.inputValue();
+  };
+  const own = await openForm();
+  // As a browser with older zone data lists them.
+  await page.addInitScript((lacked) => {
+    const every = Intl.supportedValuesOf.bind(Intl);
+    Intl.supportedValuesOf = (key) =>
+      every(key).filter((name) => name !== lacked);
+  }, own);
+  await openForm();
+  for (const name of ["Asia/Tokyo", own]) {
+    // biome-ignore lint/performance/noAwaitInLoops: one choice after another, as the operator makes them
+    await page.click("[data-slot=time-zone-picker]");
+    await page.fill("[data-slot=time-zone-search]", name);
+    await page.press("[data-slot=time-zone-search]", "Enter");
+    await expect(zone).toHaveValue(name);
+  }
+});

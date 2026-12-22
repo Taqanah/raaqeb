@@ -621,3 +621,38 @@ describe("a list of names an operator wrote", () => {
     expect(joinNames("ar", [])).toBe("");
   });
 });
+
+describe("a time in a zone the runtime does not know, as an older browser with the server's newest", () => {
+  const unheard = {
+    calendar: "gregorian",
+    clock: "24h",
+    timeZone: "America/Unheard",
+  } as const;
+
+  test("is written in UTC and names it, once", () => {
+    expect(formatDateTime("en", instant, unheard)).toBe(
+      "Sep 11, 2026, 06:49 UTC"
+    );
+    expect(formatDateTimeWithZone("en", instant, unheard)).toBe(
+      "Sep 11, 2026, 06:49 (UTC)"
+    );
+    expect(formatTimeSpan("en", instant, instant + 300_000, unheard)).toEndWith(
+      "(UTC)"
+    );
+    expect(
+      formatSpanTime(
+        "en",
+        instant,
+        { from: instant, to: instant + 1000 },
+        unheard
+      )
+    ).toBe("06:49:00 UTC");
+    expect(formatChartTick("en", instant, "minute", unheard)).toBe("06:49");
+  });
+
+  test("keeps the Gregorian date beside the Hijri one", () => {
+    expect(
+      formatDateTime("en", instant, { ...unheard, calendar: "hijri_gregorian" })
+    ).toBe("Rab. I 29, 1448 AH (Sep 11, 2026), 06:49 UTC");
+  });
+});

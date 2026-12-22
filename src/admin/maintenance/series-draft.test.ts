@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { nextOccurrenceStart } from "@/shared/domain/series.ts";
+import { fromWallTime } from "@/shared/i18n/timezone.ts";
 import type { MaintenanceSeries } from "@/shared/schemas/maintenance.ts";
 import {
   type RecurrenceDraft,
@@ -197,5 +199,58 @@ describe("what the series form posts", () => {
     expect(
       seriesInputOf(text, { ...weekly, hours: "0", minutes: 1 }, "ar").ok
     ).toBe(true);
+  });
+});
+
+describe("a zone the browser does not know", () => {
+  const unheard = "America/Unheard";
+
+  test("a new window made weekly keeps the instant typed, its day included", () => {
+    // The fields read it in UTC: Sunday 27 September, 00:30.
+    const late = {
+      ...window,
+      ends: "2026-09-27T02:00",
+      starts: "2026-09-27T00:30",
+    };
+    const typed = fromWallTime(late.starts, unheard) ?? 0;
+    const draft = recurrenceDraftOf(late, unheard);
+    const parsed = seriesInputOf(text, { ...draft, repeat: "weekly" }, "ar");
+    if (!parsed.ok) {
+      throw new Error("the series is refused");
+    }
+    const { recurrence } = parsed.input;
+    expect(recurrence).toEqual({
+      days: { repeat: "weekly", weekdays: [0] },
+      minutes: 90,
+      time: "00:30",
+      timeZone: "UTC",
+    });
+    expect(nextOccurrenceStart(recurrence, typed - 1000)).toBe(typed);
+  });
+
+  test("a stored series keeps its zone, its time and its days", () => {
+    const { recurrence } = seriesDraftOf({
+      componentIds: ["web"],
+      createdAt: 0,
+      id: "s",
+      message: {},
+      recurrence: {
+        days: { repeat: "weekly", weekdays: [1, 4] },
+        minutes: 60,
+        time: "02:30",
+        timeZone: unheard,
+      },
+      scheduledUntil: Date.UTC(2026, 8, 26),
+      title: { ar: "نسخ" },
+      updatedAt: 0,
+    });
+    expect(recurrence).toMatchObject({
+      hours: "1",
+      minutes: 0,
+      repeat: "weekly",
+      time: "02:30",
+      timeZone: unheard,
+      weekdays: [1, 4],
+    });
   });
 });

@@ -15,9 +15,8 @@ import { SendFailureText, SendStatus } from "@/admin/channels/send-parts.tsx";
 import { useContentIn } from "@/admin/shell/content.tsx";
 import { Page } from "@/admin/shell/page.tsx";
 import {
-  formatDateTime,
+  formatDateTimeWithZone,
   type TimeOptions,
-  zoneLabel,
 } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -229,14 +228,12 @@ function Stamp({
   readonly clock: TimeOptions;
 }): ReactNode {
   const { locale } = useMessages();
+  const text = formatDateTimeWithZone(locale, at, clock);
+  const zone = text.lastIndexOf("(");
   return (
     <span className="whitespace-normal">
-      <span className="whitespace-nowrap">
-        {formatDateTime(locale, at, clock)}
-      </span>{" "}
-      <span className="whitespace-nowrap">
-        ({zoneLabel(locale, at, clock.timeZone)})
-      </span>
+      <span className="whitespace-nowrap">{text.slice(0, zone).trim()}</span>{" "}
+      <span className="whitespace-nowrap">{text.slice(zone)}</span>
     </span>
   );
 }

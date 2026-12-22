@@ -22,6 +22,24 @@ describe("a time on a status page", () => {
     );
   });
 
+  test("is written in UTC, and says so, where the browser does not know the install's zone", () => {
+    const html = render(
+      "en",
+      <When
+        at="2026-09-11T06:49:00.000Z"
+        time={{
+          calendar: "gregorian",
+          clock: "24h",
+          timeZone: "America/Unheard",
+          visitor: undefined,
+        }}
+      />
+    );
+    expect(html.replaceAll("\u00A0", " ")).toContain(
+      ">Sep 11, 2026, 06:49 (UTC)<"
+    );
+  });
+
   test("holds its time and zone on one line, however narrow the screen", () => {
     const html = render(
       "ar",

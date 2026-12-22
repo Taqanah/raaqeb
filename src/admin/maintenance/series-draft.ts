@@ -11,7 +11,7 @@
 import { nextOccurrenceStart } from "@/shared/domain/series.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
-import { fromWallTime, wallTime } from "@/shared/i18n/timezone.ts";
+import { fromWallTime, wallTime, zoneHere } from "@/shared/i18n/timezone.ts";
 import { contentDraftOf } from "@/shared/schemas/content.ts";
 import {
   type MaintenanceSeries,
@@ -96,7 +96,8 @@ export function recurrenceDraftOf(
     window.starts.slice(0, 10),
     window.starts.slice(11, 16),
     length,
-    timeZone
+    // The zone the window's fields were read in, so the time typed there keeps its instant.
+    zoneHere(timeZone)
   );
 }
 

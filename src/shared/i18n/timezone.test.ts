@@ -99,3 +99,10 @@ describe("a zone's offset from UTC", () => {
     expect(zoneOffsetMs(winter, "America/New_York")).toBe(-5 * 3_600_000);
   });
 });
+
+test("a field's minute reads back as the same time where the runtime does not know its zone", () => {
+  const at = Date.UTC(2026, 8, 11, 6, 49);
+  const field = wallTime(at, "America/Unheard");
+  expect(field).toBe("2026-09-11T06:49");
+  expect(fromWallTime(field, "America/Unheard")).toBe(at);
+});

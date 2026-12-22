@@ -7,7 +7,7 @@
  */
 import { intlLocale } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
-import { zoneOffsetMs } from "@/shared/i18n/timezone.ts";
+import { isTimeZone, zoneOffsetMs } from "@/shared/i18n/timezone.ts";
 import { zoneCities } from "./zone-cities.ts";
 
 /** One zone as the picker lists it. */
@@ -16,8 +16,9 @@ export interface ZoneOption {
   readonly city: string | undefined;
   /** How the field shows it once chosen: the city, or the region, then the offset. */
   readonly label: string;
-  /** The offset from GMT in the locale's words: `غرينتش+3`, `GMT+3`. */
+  /** The offset from GMT in the locale's words, `غرينتش+3`, `GMT+3`; the IANA name for a zone the browser does not know; empty where the label says it all. */
   readonly offset: string;
+  /** Infinite for a zone the browser does not know, which puts it last. */
   readonly offsetMinutes: number;
   /** The region's name: `التوقيت العربي الرسمي`, `Arabian Time`. */
   readonly region: string;
@@ -39,12 +40,25 @@ export function zoneOption(
       zoneName(zone, locale, now, "longGeneric"),
       zoneName(zone, locale, now, "long"),
     ].find((name) => name !== undefined && !digits.test(name)) ?? "";
+  // WebKit names UTC by its offset alone, `GMT`; the times around the field say UTC.
+  if (region === offset) {
+    return {
+      city: undefined,
+      label: "UTC",
+      offset: "",
+      offsetMinutes: 0,
+      region: "",
+      value: zone,
+    };
+  }
   const named = city ?? region;
   return {
     city,
     label: named === "" ? offset : `${named} (${offset})`,
     offset,
-    offsetMinutes: Math.round(zoneOffsetMs(now, zone) / 60_000),
+    offsetMinutes: isTimeZone(zone)
+      ? Math.round(zoneOffsetMs(now, zone) / 60_000)
+      : Number.POSITIVE_INFINITY,
     region,
     value: zone,
   };
@@ -58,12 +72,26 @@ function zoneName(
   now: number,
   style: Intl.DateTimeFormatOptions["timeZoneName"]
 ): string | undefined {
+  if (!isTimeZone(zone)) {
+    return;
+  }
   return new Intl.DateTimeFormat(intlLocale(locale), {
     timeZone: zone,
     timeZoneName: style,
   })
     .formatToParts(now)
     .find((part) => part.type === "timeZoneName")?.value;
+}
+
+/** The names the zone field lists: the stored one, even one the zones lack, then theirs without the bare offsets (Etc/GMT+3), where no one lives. */
+export function listedZones(
+  zones: readonly string[],
+  stored: string
+): readonly string[] {
+  return [
+    ...(stored === "" ? [] : [stored]),
+    ...zones.filter((zone) => !zone.startsWith("Etc/") && zone !== stored),
+  ];
 }
 
 /** The zones from west to east, and by city within one offset. */
