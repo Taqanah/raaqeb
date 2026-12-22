@@ -21,6 +21,7 @@ import type { Storage } from "@/server/storage/storage.ts";
 import {
   cleanHeartbeatMessage,
   type HeartbeatFailure,
+  heartbeatDurationMaxMs,
   heartbeatExitCodeMax,
   heartbeatTokenSchema,
 } from "@/shared/schemas/heartbeat.ts";
@@ -33,6 +34,8 @@ export const heartbeatBodyReadBytes = 1024;
 
 /** What a call says of the job: nothing when it ran, its failure when it did not. */
 export interface HeartbeatCall {
+  /** How long the job ran, when the call said so. */
+  readonly durationMs?: number | undefined;
   readonly failure: HeartbeatFailure | undefined;
 }
 
@@ -41,6 +44,18 @@ const failedWords: ReadonlySet<string> = new Set(["down", "fail"]);
 
 /** ASCII digits only, so a number written in other digits is refused. */
 const exitCodePattern = /^\d{1,3}$/;
+
+/** Seconds, with decimals or without. */
+const secondsPattern = /^\d+(\.\d+)?$/;
+
+/** The `duration` of a call, in seconds, as whole milliseconds; without one the run is timed from its `/start`. */
+function durationOf(typed: string | null): number | undefined {
+  if (typed === null || !secondsPattern.test(typed)) {
+    return;
+  }
+  const ms = Math.round(Number(typed) * 1000);
+  return ms <= heartbeatDurationMaxMs ? ms : undefined;
+}
 
 /** At most `bytes` of the request's body, cut chunk by chunk so a chunk larger than the limit is never kept whole; the stream is cancelled there, or when `stop` fires, so the rest is never pulled. Nothing for a request with no body. */
 export async function readBodyHead(
@@ -100,14 +115,18 @@ export async function readHeartbeatCall(
     failAddress ||
     (status !== null && failedWords.has(status.toLowerCase())) ||
     (exitCode ?? 0) > 0;
+  const durationMs = durationOf(searchParams.get("duration"));
   if (!failed) {
-    return { failure: undefined };
+    return { durationMs, failure: undefined };
   }
   const text =
     searchParams.get("message") ??
     searchParams.get("msg") ??
     (request.method === "POST" ? await readMessageBody(request) : "");
-  return { failure: { exitCode, message: cleanHeartbeatMessage(text) } };
+  return {
+    durationMs,
+    failure: { exitCode, message: cleanHeartbeatMessage(text) },
+  };
 }
 
 /** Stores the heartbeat for the monitor with this token. Text that is not a token never reaches the database. */
@@ -116,7 +135,8 @@ export async function receiveHeartbeat(
   token: string,
   sourceIp: string | undefined,
   now: number,
-  failure?: HeartbeatFailure
+  failure?: HeartbeatFailure,
+  durationMs?: number
 ): Promise<HeartbeatReceipt> {
   if (!storage) {
     return "unavailable";
@@ -129,7 +149,8 @@ export async function receiveHeartbeat(
       token,
       now,
       sourceIp,
-      failure
+      failure,
+      durationMs
     );
     if (monitorId === undefined) {
       return "unknown";
@@ -139,6 +160,26 @@ export async function receiveHeartbeat(
       .prune(monitorId, heartbeatsKept)
       .catch(() => undefined);
     return "recorded";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Holds the start of the job of the monitor with this token, until its heartbeat ends it. Text that is not a token never reaches the database. */
+export async function receiveStart(
+  storage: Pick<Storage, "heartbeats"> | undefined,
+  token: string,
+  now: number
+): Promise<HeartbeatReceipt> {
+  if (!storage) {
+    return "unavailable";
+  }
+  if (!heartbeatTokenSchema.safeParse(token).success) {
+    return "unknown";
+  }
+  try {
+    const monitorId = await storage.heartbeats.start(token, now);
+    return monitorId === undefined ? "unknown" : "recorded";
   } catch {
     return "unavailable";
   }

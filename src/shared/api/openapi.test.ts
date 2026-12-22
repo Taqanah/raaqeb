@@ -137,6 +137,7 @@ describe("the OpenAPI document", () => {
         "/api/custom-domain",
         "/api/heartbeat/{token}",
         "/api/heartbeat/{token}/fail",
+        "/api/heartbeat/{token}/start",
         "/api/openapi.json",
         "/api/pages/{id}/history",
         "/api/pages/{id}/history/{month}",
@@ -193,6 +194,13 @@ describe("the OpenAPI document", () => {
             name: "exit",
             required: false,
             schema: { maximum: 255, minimum: 0, type: "integer" },
+          },
+          {
+            description: expect.any(String),
+            in: "query",
+            name: "duration",
+            required: false,
+            schema: { minimum: 0, type: "number" },
           },
           {
             description: expect.any(String),

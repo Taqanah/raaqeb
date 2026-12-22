@@ -39,14 +39,18 @@ import { askedCheckLanded } from "@/shared/domain/checks.ts";
 import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
-import type { HttpConfig, MonitorInput } from "@/shared/schemas/monitor.ts";
+import type {
+  HeartbeatConfig,
+  HttpConfig,
+  MonitorInput,
+} from "@/shared/schemas/monitor.ts";
 import { mainLocation, monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import {
   type ProbeResult,
   probeSilentAfterMs,
 } from "@/shared/schemas/probe.ts";
-import { reasons } from "@/shared/schemas/reason.ts";
+import { reasonName, reasons } from "@/shared/schemas/reason.ts";
 import { exitAfterMs } from "./health.ts";
 import {
   type MonitorEvent,
@@ -1202,8 +1206,15 @@ describe("heartbeat monitors", () => {
       id: monitor.id,
       fail: (failure: HeartbeatFailure, at = h.io.now()) =>
         h.storage.heartbeats.record(token, at, "203.0.113.7", failure),
-      send: (at = h.io.now()) =>
-        h.storage.heartbeats.record(token, at, "203.0.113.7"),
+      send: (at = h.io.now(), durationMs?: number) =>
+        h.storage.heartbeats.record(
+          token,
+          at,
+          "203.0.113.7",
+          undefined,
+          durationMs
+        ),
+      start: (at = h.io.now()) => h.storage.heartbeats.start(token, at),
     };
   }
 
@@ -1339,6 +1350,343 @@ describe("heartbeat monitors", () => {
     );
     expect(h.events.map((event) => event.kind)).toEqual(["down"]);
     expect(await h.storage.changeCounter()).toBeGreaterThan(c0);
+  });
+
+  describe("a job that says how long it runs", () => {
+    /** One tick, `ms` later. */
+    async function later(
+      h: Harness,
+      s: ReturnType<typeof scheduler>,
+      ms: number
+    ) {
+      h.advance(ms);
+      await s.tick();
+      await s.idle();
+    }
+
+    async function latest(h: Harness, id: string) {
+      const [check] = await h.storage.checks.recent(id, 1);
+      const detail =
+        check && (await h.storage.checks.detail(id, check.startedAt));
+      return { check, params: detail?.params };
+    }
+
+    test("a job's run is the check's time", async () => {
+      const h = await harness();
+      const b = await beat(h);
+      const s = scheduler(h);
+      await later(h, s, 0);
+      await b.start();
+      h.advance(20_000);
+      await b.send();
+      await later(h, s, window - 20_000);
+      expect((await latest(h, b.id)).check).toMatchObject({
+        responseMs: 20_000,
+        result: "up",
+      });
+    });
+
+    test("a job not ended within the grace period is down once, for a reason of its own, and up when it ends", async () => {
+      const h = await harness();
+      // An hour's period, and ten seconds to end once started.
+      const b = await beat(h, {
+        graceMs: 10_000,
+        schedule: { everyMs: 3_600_000, kind: "every" },
+        type: "heartbeat",
+      });
+      const s = scheduler(h);
+      await later(h, s, 0);
+      // A start in the boot's own millisecond is this boot's.
+      await b.start();
+      await later(h, s, 9999);
+      expect(await h.count(b.id)).toBe(0);
+      await later(h, s, 1);
+      const { check, params } = await latest(h, b.id);
+      expect(check).toMatchObject({
+        reason: reasons.heartbeat_overran,
+        result: "down",
+      });
+      expect(params).toEqual({ limitMs: 10_000, reason: "heartbeat_overran" });
+      expect(h.events.map((event) => event.kind)).toEqual(["down"]);
+      await later(h, s, 5000);
+      expect(await h.count(b.id)).toBe(1);
+      await b.send();
+      await later(h, s, 1000);
+      expect((await latest(h, b.id)).check).toMatchObject({
+        responseMs: 15_000,
+        result: "up",
+      });
+      expect(h.events.map((event) => event.kind)).toEqual([
+        "down",
+        "recovered",
+      ]);
+    });
+
+    test("a job past its longest run is down, running or ended, and a shorter run recovers it", async () => {
+      const h = await harness();
+      const b = await beat(h, { ...everyMinute, maxRunMs: 30_000 });
+      const s = scheduler(h);
+      await later(h, s, 0);
+      h.advance(1000);
+      await b.start();
+      // The longest run is the limit, not the twelve seconds of grace.
+      await later(h, s, 20_000);
+      expect(await h.count(b.id)).toBe(0);
+      await later(h, s, 10_000);
+      expect((await latest(h, b.id)).params).toEqual({
+        limitMs: 30_000,
+        reason: "heartbeat_overran",
+      });
+      h.advance(1000);
+      await b.send();
+      // Too long a run is no recovery: it waits for the window's end.
+      await later(h, s, 1000);
+      expect(await h.count(b.id)).toBe(1);
+      await later(h, s, window);
+      expect(await latest(h, b.id)).toMatchObject({
+        check: { responseMs: 31_000, result: "down" },
+        params: {
+          limitMs: 30_000,
+          observedMs: 31_000,
+          reason: "heartbeat_overran",
+        },
+      });
+      await b.send(h.io.now(), 30_000);
+      await later(h, s, 1000);
+      expect((await latest(h, b.id)).check).toMatchObject({
+        responseMs: 30_000,
+        result: "up",
+      });
+    });
+
+    test("a job still within its longest run at the window's end is not late, and is judged when it ends", async () => {
+      const h = await harness();
+      const b = await beat(h, { ...everyMinute, maxRunMs: 5 * 60_000 });
+      const s = scheduler(h);
+      await later(h, s, 0);
+      h.advance(50_000);
+      await b.start();
+      await later(h, s, window);
+      expect(await h.count(b.id)).toBe(0);
+      h.advance(128_000);
+      await b.send();
+      await later(h, s, 1000);
+      expect((await latest(h, b.id)).check).toMatchObject({
+        responseMs: 200_000,
+        result: "up",
+      });
+      expect(h.events).toEqual([]);
+    });
+
+    test("a run that ended past its longest run downs a monitor that is up at once", async () => {
+      const h = await harness();
+      const b = await beat(h, { ...everyMinute, maxRunMs: 30_000 });
+      const s = scheduler(h);
+      await later(h, s, 0);
+      await b.send(h.io.now() + 500, 40_000);
+      await later(h, s, 1000);
+      expect(await latest(h, b.id)).toMatchObject({
+        check: { responseMs: 40_000, result: "down" },
+        params: {
+          limitMs: 30_000,
+          observedMs: 40_000,
+          reason: "heartbeat_overran",
+        },
+      });
+      expect(h.events.map((event) => event.kind)).toEqual(["down"]);
+      // The window that follows does not judge that run again.
+      await later(h, s, window);
+      expect((await latest(h, b.id)).check?.reason).toBe(
+        reasons.heartbeat_late
+      );
+    });
+
+    test("one that hangs while the monitor is already down adds no check before the window's end", async () => {
+      const h = await harness();
+      const b = await beat(h);
+      const s = scheduler(h);
+      await later(h, s, 0);
+      await b.fail({ exitCode: 1, message: undefined });
+      await later(h, s, 1000);
+      expect(await h.count(b.id)).toBe(1);
+      await b.start();
+      // Past the twelve seconds of grace, short of the window's end.
+      await later(h, s, 30_000);
+      expect(await h.count(b.id)).toBe(1);
+    });
+
+    const minute = 60_000;
+    const hour = 60 * minute;
+    /** A job that starts at each multiple of `everyMs` and ends `runMs` later, or never when there is none; `loops` runs it again at once. */
+    interface Job {
+      everyMs: number;
+      /** Its first run is the first the monitor hears of. */
+      fresh?: boolean;
+      loops?: boolean;
+      offsetMs?: number;
+      runMs?: number;
+    }
+    type JobConfig = Partial<HeartbeatConfig> &
+      Pick<HeartbeatConfig, "schedule">;
+
+    /** Runs the job for `periods` after one heartbeat; answers why the monitor first went down, and how long after the job's first start. */
+    async function firstDown(
+      config: JobConfig,
+      { everyMs, fresh, loops, offsetMs = 0, runMs }: Job,
+      periods: number,
+      saysStart = true
+    ) {
+      const h = await harness();
+      await h.storage.settings.set(timeZone, "UTC");
+      const step = 5 * minute;
+      // To the job's next start, less one step.
+      h.advance(everyMs - ((h.io.now() - offsetMs) % everyMs) - step);
+      const b = await beat(h, { type: "heartbeat", ...config });
+      const s = scheduler(h);
+      await later(h, s, 0);
+      await (fresh || b.send());
+      const firstAt = h.io.now() + step;
+      const ends: number[] = [];
+      for (let at = firstAt; at < firstAt + periods * everyMs; at += step) {
+        h.advance(step);
+        if (ends[0] === at) {
+          ends.shift();
+          // biome-ignore lint/performance/noAwaitInLoops: the job's own order
+          await b.send();
+        }
+        if ((at - firstAt) % everyMs === 0) {
+          await (saysStart && b.start(loops ? at + 1 : at));
+          if (runMs !== undefined) {
+            ends.push(at + runMs);
+          }
+        }
+        await later(h, s, 0);
+      }
+      await s.stop();
+      await closeOpen();
+      for (const event of h.events) {
+        if (event.kind === "down") {
+          return [reasonName(event.reason), event.at - firstAt];
+        }
+      }
+    }
+
+    const minutes = (everyMs: number) =>
+      ({ everyMs: everyMs * minute, kind: "every" }) as const;
+    const cron = (expression: string) =>
+      ({ expression, kind: "cron" }) as const;
+    const graceMs = 10 * minute;
+
+    test.each<[title: string, JobConfig, Job, periods: number]>([
+      [
+        "a nightly two-hour job with ten minutes of grace",
+        { graceMs, maxRunMs: 3 * hour, schedule: cron("30 2 * * *") },
+        {
+          everyMs: 24 * hour,
+          fresh: true,
+          offsetMs: 2.5 * hour,
+          runMs: 2 * hour,
+        },
+        4,
+      ],
+      [
+        "an hourly job that runs into the next one",
+        { graceMs, maxRunMs: 2 * hour, schedule: cron("0 * * * *") },
+        { everyMs: hour, runMs: 90 * minute },
+        12,
+      ],
+      [
+        "a job that runs again as soon as it ends",
+        { graceMs, maxRunMs: 30 * minute, schedule: minutes(5) },
+        { everyMs: 25 * minute, loops: true, runMs: 25 * minute },
+        12,
+      ],
+    ])("%s is never late", async (_title, config, job, periods) => {
+      expect(await firstDown(config, job, periods)).toBeUndefined();
+    });
+
+    test.each<
+      [
+        title: string,
+        JobConfig,
+        everyMs: number,
+        silentMs: number,
+        reason: keyof typeof reasons,
+        downMs: number,
+      ]
+    >([
+      [
+        "every 5 minutes with 10 of grace",
+        { graceMs, schedule: minutes(5) },
+        5 * minute,
+        25 * minute,
+        "heartbeat_late",
+        25 * minute,
+      ],
+      [
+        "hourly with a longest run of 2 hours",
+        { graceMs, maxRunMs: 2 * hour, schedule: cron("0 * * * *") },
+        hour,
+        70 * minute,
+        "heartbeat_late",
+        2 * hour,
+      ],
+      [
+        "every 30 minutes with a longest run of 20",
+        { graceMs, maxRunMs: 20 * minute, schedule: minutes(30) },
+        30 * minute,
+        75 * minute,
+        "heartbeat_overran",
+        20 * minute,
+      ],
+    ])(
+      "a job that starts and never ends, %s, is down by a silent one's time or its first run's",
+      async (_title, config, everyMs, silentMs, reason, downMs) => {
+        expect(await firstDown(config, { everyMs }, 12, false)).toEqual([
+          "heartbeat_late",
+          silentMs,
+        ]);
+        expect(await firstDown(config, { everyMs }, 12)).toEqual([
+          reason,
+          downMs,
+        ]);
+        expect(downMs).toBeLessThanOrEqual(
+          Math.max(silentMs, config.maxRunMs ?? graceMs)
+        );
+      }
+    );
+
+    test("a job is not called late while its start cannot be read", async () => {
+      const h = await harness();
+      const b = await beat(h, { ...everyMinute, maxRunMs: 5 * minute });
+      const s = scheduler(h);
+      await later(h, s, 0);
+      h.advance(50_000);
+      await b.start();
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      const read = spyOn(h.storage.heartbeats, "started").mockRejectedValue(
+        new Error("connection lost")
+      );
+      await later(h, s, window);
+      read.mockRestore();
+      await later(h, s, 1000);
+      quiet.mockRestore();
+      expect(h.events).toEqual([]);
+      await s.stop();
+    });
+
+    test("a start from before a restart is not judged: its end may have come while Raaqeb was stopped", async () => {
+      const h = await harness();
+      const b = await beat(h);
+      await b.start();
+      h.advance(1000);
+      const s = scheduler(h);
+      await later(h, s, 0);
+      await later(h, s, 30_000);
+      expect(await h.count(b.id)).toBe(0);
+    });
   });
 
   test("the failing heartbeat is not the next window's, so the monitor is not judged on it twice", async () => {

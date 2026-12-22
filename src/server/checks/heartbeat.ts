@@ -17,7 +17,7 @@ import type {
   HeartbeatSchedule,
   Monitor,
 } from "@/shared/schemas/monitor.ts";
-import { type ReasonCode, reasons } from "@/shared/schemas/reason.ts";
+import { type ReasonParams, reasons } from "@/shared/schemas/reason.ts";
 
 /** A monitor without its own grace period waits this fraction of the period. */
 export const defaultGraceFraction = 0.2;
@@ -150,44 +150,70 @@ export interface HeartbeatEvaluation {
   readonly graceMs: number;
   /** The latest heartbeat's arrival, or nothing when the monitor has none. */
   readonly lastArrivedAt: number | undefined;
+  /** How long the latest heartbeat's job ran, when it is known. */
+  readonly lastDurationMs?: number | undefined;
   /** What the latest heartbeat reported when it said the job failed; nothing for one that said it ran. */
   readonly lastFailure?: HeartbeatFailure;
+  /** The longest a run may take, when the monitor sets one. */
+  readonly maxRunMs?: number | undefined;
   readonly monitorId: string;
   readonly now: number;
+  /** Set when a started job did not end within this long: the check is down whatever else was heard. */
+  readonly overranMs?: number | undefined;
   /** When the window opened: the last evaluation, or when the monitor was created, edited or resumed, or the boot. */
   readonly since: number;
 }
 
-/** The one check of a window: up when a heartbeat arrived from its opening to the evaluation, down with "heartbeat failed", the job's exit code and its message as the failure detail's error when the latest one said the job failed, otherwise down with "heartbeat late", its grace period and no response time. */
+/**
+ * The one check of a window, timed by the job's run when known: up when a heartbeat arrived in it;
+ * down when the latest said the job failed, when a run took too long, or when none came in time.
+ */
 export function evaluateHeartbeat({
   graceMs,
   lastArrivedAt,
+  lastDurationMs,
   lastFailure,
+  maxRunMs,
   monitorId,
   now,
+  overranMs,
   since,
 }: HeartbeatEvaluation): CheckOutcome {
   // A window is half-open: a heartbeat at its opening counts for it, one at the evaluation for the next.
   const heard =
+    overranMs === undefined &&
     lastArrivedAt !== undefined &&
     lastArrivedAt >= since &&
     lastArrivedAt < now;
-  const failed = heard && lastFailure !== undefined;
-  const up = heard && !failed;
-  let reason: ReasonCode = reasons.heartbeat_late;
-  if (up) {
-    reason = reasons.ok;
-  } else if (failed) {
-    reason = reasons.heartbeat_failed;
+  const failure = heard ? lastFailure : undefined;
+  let params: ReasonParams;
+  if (overranMs !== undefined) {
+    params = { limitMs: overranMs, reason: "heartbeat_overran" };
+  } else if (!heard) {
+    params = { graceMs, reason: "heartbeat_late" };
+  } else if (failure) {
+    params = {
+      ...(failure.exitCode !== undefined && { exitCode: failure.exitCode }),
+      reason: "heartbeat_failed",
+    };
+  } else if (maxRunMs !== undefined && (lastDurationMs ?? 0) > maxRunMs) {
+    params = {
+      limitMs: maxRunMs,
+      observedMs: lastDurationMs,
+      reason: "heartbeat_overran",
+    };
+  } else {
+    params = { reason: "ok" };
   }
+  const up = params.reason === "ok";
   return {
     capture: undefined,
     check: {
       attempts: 1,
       bytes: 0,
       monitorId,
-      reason,
-      responseMs: undefined,
+      reason: reasons[params.reason],
+      responseMs: heard ? lastDurationMs : undefined,
       result: up ? "up" : "down",
       startedAt: now,
       statusCode: undefined,
@@ -196,16 +222,9 @@ export function evaluateHeartbeat({
       ? undefined
       : {
           assertion: undefined,
-          error: failed ? lastFailure.message : undefined,
+          error: failure?.message,
           monitorId,
-          params: failed
-            ? {
-                ...(lastFailure.exitCode !== undefined && {
-                  exitCode: lastFailure.exitCode,
-                }),
-                reason: "heartbeat_failed",
-              }
-            : { graceMs, reason: "heartbeat_late" },
+          params,
           startedAt: now,
         },
   };

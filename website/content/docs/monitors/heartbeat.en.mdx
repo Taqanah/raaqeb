@@ -15,10 +15,11 @@ Select **Add monitor** and choose **Heartbeat** as the **Check type**. A heartbe
 | **One heartbeat every** and **Unit** | The period, in seconds, minutes, hours or days. | 1 hour. 20 seconds to 30 days, a whole number of the unit. |
 | **Cron expression** | When the job runs: five fields, or a nickname such as `@daily`, `@hourly` or `@weekly`. Read in the install time zone. | Up to 120 characters. An expression that never fires, such as one for 30 February, is refused. |
 | **Grace period** and **Unit** | Extra time after the expected time before a missing heartbeat counts as late. | Empty, which is a fifth of the period. Above zero and up to 30 days. |
+| **Longest run** and **Unit** | The longest the job may take. A longer run is down with "The job ran too long". | Empty, which sets no limit. Above zero and up to 7 days. |
 
 For a schedule longer than 30 days, use a cron expression.
 
-The **Heartbeat URL** panel shows the URL once the monitor is saved, with a ready `curl` line for success and one for failure, and the **Latest heartbeats**: for each, when it arrived, whether it **Succeeded** or **Failed**, a failure's **Exit code** and message, and the source address. To retire a URL that leaked, switch on **A new URL on save** and select **Save**: the old URL stops working at once.
+The **Heartbeat URL** panel shows the URL once the monitor is saved, with a ready `curl` line for success, one for failure and one for the job's start, and the **Latest heartbeats**: for each, when it arrived, whether it **Succeeded** or **Failed**, how long the job ran when that is known, a failure's **Exit code** and message, and the source address. To retire a URL that leaked, switch on **A new URL on save** and select **Save**: the old URL stops working at once.
 
 ## Send heartbeats
 
@@ -38,7 +39,7 @@ The token is 22 characters of letters, digits, `-` and `_`. It is the only key: 
 | A call carrying a body, past its monitor's [rate rule](/en/docs/operate/reverse-proxy#rate-rules): 30 at once, then one every 2 seconds, counted by the token wherever the calls come from | `429` with `Retry-After`. Nothing is stored. `curl --retry` waits as it says and tries again. |
 | A call whose body has not arrived whole within 2 seconds | `408`, and the connection is closed. Nothing is stored. |
 
-A `HEAD` answer has no body, and no answer is cached. Raaqeb keeps each heartbeat's arrival time and source address, and for a failure its exit code and message; never any other part of the request. The source address is the caller's address behind your [trusted proxies](/en/docs/operate/reverse-proxy). Each monitor keeps its latest 100 heartbeats. A paused monitor still stores them.
+A `HEAD` answer has no body, and no answer is cached. Raaqeb keeps each heartbeat's arrival time, source address and duration, and for a failure its exit code and message; never any other part of the request. The source address is the caller's address behind your [trusted proxies](/en/docs/operate/reverse-proxy). Each monitor keeps its latest 100 heartbeats. A paused monitor still stores them.
 
 Call the URL at the end of the job, only when it succeeded. The line the panel shows fails on an error status, stays quiet otherwise, retries three times and gives up after 10 seconds:
 
@@ -99,13 +100,31 @@ out=$(/usr/local/bin/backup.sh 2>&1) && curl -fsS -m 10 --retry 3 -o /dev/null h
 
 About a second after a failure arrives, the monitor is down with the reason "The job reported a failure", the exit code, and the message in the check's details, and the down notification goes out with the exit code and the message. It does not wait for the period to end, and a failure that a heartbeat saying the job ran followed a moment later still opens the outage, which that heartbeat then closes. The next heartbeat that says the job ran recovers it, again at once. While the monitor is already down, further failures are judged at the end of each window, so a job that keeps failing adds one check a window, not one a call.
 
+## Time a run
+
+Call the URL with `/start` after the token when the job starts, and the usual URL when it ends. The next heartbeat, success or failure, carries the time between the two:
+
+```text
+30 2 * * * curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/heartbeat/<token>/start; /usr/local/bin/backup.sh; curl -fsS -m 10 --retry 3 -o /dev/null "https://status.example.com/api/heartbeat/<token>?exit=$?"
+```
+
+A job that times itself needs no start: add `duration` to its heartbeat, in seconds, with decimals or without, such as `?duration=$SECONDS`. It wins over the time since a start. A value that is not a number of seconds, or a run longer than 7 days, is not kept.
+
+- The monitor's page charts the run time, and each check shows it.
+- A job that started and did not end within the **Longest run**, or within the grace period when none is set, takes the monitor down at once with "The job ran too long". Its next heartbeat recovers the monitor, unless that run was longer than the longest one.
+- A job still within that time when its window is due is not late: the window waits for the run to end. The time counts from the first start since the last heartbeat, so a job that starts again and again and never ends is still reported.
+- A run that ended but took longer than the **Longest run** takes the monitor down at once with the same reason.
+
+A start is not a heartbeat: it does not count as one for the schedule. A second start replaces the first, so two runs that overlap on one monitor are not told apart: give each job its own monitor. A start from before a restart of Raaqeb, or before a change to the monitor, still times the run but takes nothing down. A job that never calls `/start` is judged by its heartbeats alone.
+
 ## Up and down
 
 Raaqeb judges a heartbeat monitor in windows. A window opens when you save the monitor, when you resume it, when Raaqeb starts, and each time the previous window is judged. Raaqeb judges a window once, at the next expected time plus the grace period, and records one check:
 
 - **Up**: a heartbeat arrived since the window opened. Early heartbeats count.
-- **Down**: none arrived. The reason is "Heartbeat late", with the grace period, and the check has no response time.
+- **Down**: none arrived. The reason is "Heartbeat late", with the grace period, and the check has no run time.
 - **Down**: the latest one said the job failed. The reason is "The job reported a failure".
+- **Down**: the job ran longer than its longest run. The reason is "The job ran too long".
 
 The next window opens at that moment. With a fixed period, judgements therefore fall one period plus grace period apart. With a cron expression, the expected time is the expression's next fire after the window opened, in the install time zone.
 

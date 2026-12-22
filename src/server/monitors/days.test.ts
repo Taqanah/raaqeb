@@ -71,6 +71,23 @@ describe("a monitor's own days for the list's bar", () => {
     ]);
   });
 
+  test("a heartbeat monitor's run times are no response time on its bar", async () => {
+    scratch = await scratchPages(today);
+    const { storage } = scratch;
+    const monitor = await storage.monitors.create({
+      ...site,
+      config: { schedule: { everyMs: hour, kind: "every" }, type: "heartbeat" },
+    });
+    await checksEveryMinute(storage, monitor, today, noon, "up");
+    const days = await readMonitorDays(storage, [monitor], {
+      days: 1,
+      now: noon,
+    });
+    expect(days.get(monitor.id)?.map((each) => each.responseMs)).toEqual([
+      undefined,
+    ]);
+  });
+
   test("a window that covered the monitor is neither observed time nor downtime, and is named on its day", async () => {
     scratch = await scratchPages(today);
     const { at, storage } = scratch;

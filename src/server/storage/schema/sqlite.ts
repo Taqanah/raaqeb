@@ -222,6 +222,8 @@ export const monitors = sqliteTable(
     credentials: text(),
     /** A heartbeat monitor's token, in its unique URL; null for every other check type. */
     heartbeatToken: text("heartbeat_token"),
+    /** When the job said it started, until it says it ended. */
+    heartbeatStartedAt: integer("heartbeat_started_at"),
     /** The monitor events that notify its channels, as a JSON array of their names; the monitors there were got all five, and domain expiring after them when it came. */
     events: text()
       .notNull()
@@ -394,6 +396,8 @@ export const heartbeats = sqliteTable(
     failed: integer("failed").notNull().default(0),
     exitCode: integer("exit_code"),
     message: text("message"),
+    /** How long the job ran, in milliseconds, when the call said or its start is known. */
+    durationMs: integer("duration_ms"),
   },
   (table) => [primaryKey({ columns: [table.monitorId, table.arrivedAt] })]
 );

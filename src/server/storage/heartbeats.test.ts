@@ -209,6 +209,73 @@ describe("the heartbeats repository", () => {
   });
 });
 
+describe("how long a job ran", () => {
+  async function timed() {
+    const { heartbeats, monitors } = await repositories();
+    const { id } = await monitors.create(beat);
+    return { heartbeats, id };
+  }
+
+  test("the time since the start held counts, and the heartbeat ends the start, so the next has none", async () => {
+    const { heartbeats, id } = await timed();
+    await heartbeats.start(tokenNumber(1), t0);
+    await heartbeats.record(tokenNumber(1), t0 + 90_000, undefined);
+    await heartbeats.record(tokenNumber(1), t0 + 95_000, undefined);
+    expect(
+      (await heartbeats.recent(id, 2)).map((each) => each.durationMs)
+    ).toEqual([undefined, 90_000]);
+    expect((await heartbeats.started([id])).size).toBe(0);
+  });
+
+  test("never starts on a webhook monitor's token", async () => {
+    const { heartbeats, monitors } = await repositories();
+    const { id } = await monitors.create({
+      ...beat,
+      config: {
+        downValues: ["firing"],
+        messagePaths: [],
+        statePath: "status",
+        type: "webhook",
+        upValues: ["resolved"],
+      },
+    });
+    expect(await heartbeats.start(tokenNumber(1), t0)).toBeUndefined();
+    expect((await heartbeats.started([id])).size).toBe(0);
+  });
+
+  test("the call's own duration wins over the time since the start", async () => {
+    const { heartbeats, id } = await timed();
+    await heartbeats.start(tokenNumber(1), t0);
+    await heartbeats.record(
+      tokenNumber(1),
+      t0 + 90_000,
+      undefined,
+      undefined,
+      5000
+    );
+    expect((await heartbeats.latest([id])).get(id)?.durationMs).toBe(5000);
+    expect((await heartbeats.started([id])).size).toBe(0);
+  });
+
+  test("counts from the latest start, for a failure too, and not from one longer than a week ago", async () => {
+    const { heartbeats, id } = await timed();
+    await heartbeats.start(tokenNumber(1), t0);
+    await heartbeats.start(tokenNumber(1), t0 + 1000);
+    await heartbeats.record(tokenNumber(1), t0 + 3000, undefined, {
+      exitCode: 1,
+      message: undefined,
+    });
+    expect((await heartbeats.latest([id])).get(id)?.durationMs).toBe(2000);
+    await heartbeats.start(tokenNumber(1), t0 + 4000);
+    await heartbeats.record(
+      tokenNumber(1),
+      t0 + 4001 + 7 * 86_400_000,
+      undefined
+    );
+    expect((await heartbeats.latest([id])).get(id)?.durationMs).toBeUndefined();
+  });
+});
+
 describe("a heartbeat that reports failure", () => {
   test("keeps its exit code and message, and the latest and the recent list answer them", async () => {
     const { heartbeats, monitors } = await repositories();

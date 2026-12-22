@@ -115,6 +115,7 @@ export async function receiveAlertCall(
       call.state === "open"
         ? { exitCode: undefined, message: call.message }
         : undefined,
+      undefined,
       "webhook"
     );
     await storage.heartbeats

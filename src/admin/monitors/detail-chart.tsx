@@ -39,9 +39,13 @@ import {
 import { formatResponseTime, Pair, resultWords } from "./check-parts.tsx";
 import { useChartPointer } from "./use-chart-pointer.ts";
 
+type TimeFormat = typeof formatResponseTime;
+
 export interface ResponseChartProps {
   readonly clock: TimeOptions;
   readonly degradedMs: number | undefined;
+  /** Writes a time; a heartbeat monitor's is its job's run. */
+  readonly formatTime?: TimeFormat;
   /** Zooms into a selected span; without it the chart selects nothing. */
   readonly onZoom?: (span: ChartSpan) => void;
   readonly onZoomOut?: () => void;
@@ -58,6 +62,7 @@ function percent(value: number, of: number): string {
 export function ResponseChart({
   clock,
   degradedMs,
+  formatTime = formatResponseTime,
   onZoom,
   onZoomOut,
   series,
@@ -74,10 +79,12 @@ export function ResponseChart({
   });
   // An axis tick at zero is zero; a response time under 1 ms is not.
   const ms = (value: number) =>
-    formatUnit(locale, Math.round(value), "millisecond");
+    value === 0
+      ? formatUnit(locale, 0, "millisecond")
+      : formatTime(locale, Math.round(value));
   // Under 1 ms is judged before rounding, so 0.5 ms never reads 1 ms.
   const responseTime = (value: number) =>
-    formatResponseTime(locale, value < 1 ? value : Math.round(value));
+    formatTime(locale, value < 1 ? value : Math.round(value));
   const bucket =
     active === undefined ? undefined : series.buckets[active.index];
   const point = bucket
@@ -90,9 +97,16 @@ export function ResponseChart({
   return (
     <div className="flex flex-col gap-4" data-slot="response-chart">
       {bucket && active?.touch ? (
-        <BucketFigures bucket={bucket} clock={clock} series={series} />
+        <BucketFigures
+          bucket={bucket}
+          clock={clock}
+          formatTime={formatTime}
+          series={series}
+        />
       ) : null}
-      {active?.touch ? null : <RangeFigures series={series} />}
+      {active?.touch ? null : (
+        <RangeFigures formatTime={formatTime} series={series} />
+      )}
       <div className="flex gap-3">
         <div className="flex h-48 shrink-0 flex-col justify-between text-end text-muted-foreground text-xs tabular-nums">
           {geometry.ticks.toReversed().map((tick) => (
@@ -272,6 +286,7 @@ export function ResponseChart({
               <BucketCard
                 bucket={bucket}
                 clock={clock}
+                formatTime={formatTime}
                 middle={middle}
                 series={series}
               />
@@ -301,15 +316,17 @@ export function ResponseChart({
 
 /** The range's average, lowest and highest, or why it has none. */
 function RangeFigures({
+  formatTime,
   series,
 }: {
+  readonly formatTime: TimeFormat;
   readonly series: ResponseSeries;
 }): ReactNode {
   const { locale, t } = useMessages();
   const summary = summaryOf(series);
   // Under 1 ms is judged before rounding, so 0.5 ms never reads 1 ms.
   const responseTime = (value: number) =>
-    formatResponseTime(locale, value < 1 ? value : Math.round(value));
+    formatTime(locale, value < 1 ? value : Math.round(value));
   return (
     <>
       {summary ? (
@@ -377,11 +394,13 @@ function Legend({
 function BucketCard({
   bucket,
   clock,
+  formatTime,
   middle,
   series,
 }: {
   readonly bucket: ResponseBucket;
   readonly clock: TimeOptions;
+  readonly formatTime: TimeFormat;
   readonly middle: number;
   readonly series: ResponseSeries;
 }): ReactNode {
@@ -397,7 +416,12 @@ function BucketCard({
       data-slot="chart-bucket-card"
       style={side}
     >
-      <BucketFigures bucket={bucket} clock={clock} series={series} />
+      <BucketFigures
+        bucket={bucket}
+        clock={clock}
+        formatTime={formatTime}
+        series={series}
+      />
     </div>
   );
 }
@@ -406,15 +430,17 @@ function BucketCard({
 function BucketFigures({
   bucket,
   clock,
+  formatTime,
   series,
 }: {
   readonly bucket: ResponseBucket;
   readonly clock: TimeOptions;
+  readonly formatTime: TimeFormat;
   readonly series: ResponseSeries;
 }): ReactNode {
   const { locale, t } = useMessages();
   const time = (value: number) =>
-    formatResponseTime(locale, value < 1 ? value : Math.round(value));
+    formatTime(locale, value < 1 ? value : Math.round(value));
   const up = bucket.checks - bucket.down - bucket.degraded;
   return (
     <div

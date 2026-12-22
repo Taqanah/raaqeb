@@ -119,6 +119,18 @@ describe("the samples a scrape reads", () => {
     });
   });
 
+  test("a heartbeat monitor's run time is no response time", async () => {
+    const { storage } = await install();
+    const monitor = await storage.monitors.create({
+      ...site,
+      config: { schedule: { everyMs: hour, kind: "every" }, type: "heartbeat" },
+    });
+    await checksEveryMinute(storage, monitor, noon - 3 * 60_000, noon, "up");
+    const [sample] = await readSamples(storage, noon);
+    expect(sample).toMatchObject({ checkType: "heartbeat", state: "up" });
+    expect(sample?.responseMs).toBeUndefined();
+  });
+
   test("a paused monitor and a monitor with no check are read as such", async () => {
     const { storage } = await install();
     const fresh = await storage.monitors.create({ ...site, name: "Fresh" });

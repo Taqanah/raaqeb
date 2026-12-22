@@ -36,6 +36,7 @@ import {
   type TimeOptions,
 } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
 import { tlsExpiryDefaultDays } from "@/shared/schemas/certificate.ts";
@@ -53,6 +54,7 @@ import {
 import {
   type CaptureMode,
   type CheckType,
+  isCalled,
   type Monitor,
   probesOnly,
 } from "@/shared/schemas/monitor.ts";
@@ -90,6 +92,7 @@ import {
   checkTypeLabels,
   FailureDetail,
   formatResponseTime,
+  formatRunTime,
   Pair,
   resultWords,
 } from "./check-parts.tsx";
@@ -127,6 +130,11 @@ export interface MonitorDetailViewProps {
   readonly zoom?: ChartSpan;
 }
 
+/** What a check's time is called: a heartbeat monitor's is its job's run. */
+function timeLabel(type: CheckType): MessageId {
+  return type === "heartbeat" ? "monitor_run_time" : "monitor_response_time";
+}
+
 export function MonitorDetailView({
   clock,
   detail,
@@ -139,6 +147,7 @@ export function MonitorDetailView({
 }: MonitorDetailViewProps): ReactNode {
   const { locale, t } = useMessages();
   const { monitor } = detail;
+  const heartbeat = monitor.config.type === "heartbeat";
   // The address's span counts only where the read zoomed into it; a span too narrow or too old reads the range.
   const zoomed =
     zoom && detail.chart && zoomedChart(zoom, detail.now) ? zoom : undefined;
@@ -167,7 +176,7 @@ export function MonitorDetailView({
       {detail.chart ? (
         <Card data-slot="chart-card">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-            <CardTitle>{t("monitor_response_time")}</CardTitle>
+            <CardTitle>{t(timeLabel(monitor.config.type))}</CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               {zoomed ? (
                 <Button
@@ -204,6 +213,7 @@ export function MonitorDetailView({
             <ResponseChart
               clock={clock}
               degradedMs={monitor.degradedMs}
+              formatTime={heartbeat ? formatRunTime : formatResponseTime}
               onZoom={onZoom}
               onZoomOut={onZoomOut}
               series={detail.chart}
@@ -211,13 +221,14 @@ export function MonitorDetailView({
             />
           </CardContent>
         </Card>
-      ) : (
+      ) : null}
+      {isCalled(monitor.config.type) ? (
         <HeartbeatPanel
           clock={clock}
           heartbeat={detail.heartbeat}
           kind={monitor.config.type === "webhook" ? "webhook" : "heartbeat"}
         />
-      )}
+      ) : null}
       <RecentChecks
         clock={clock}
         detail={detail}
@@ -707,7 +718,9 @@ function RecentChecks({
                 <TableHead>{t("monitor_check_time")}</TableHead>
                 <TableHead>{t("monitor_check_result")}</TableHead>
                 <TableHead>{t("monitor_check_reason")}</TableHead>
-                <TableHead>{t("monitor_response_time")}</TableHead>
+                <TableHead>
+                  {t(timeLabel(detail.monitor.config.type))}
+                </TableHead>
                 <TableHead>{t("monitor_check_attempts")}</TableHead>
                 <TableHead />
               </TableRow>
@@ -885,7 +898,10 @@ function CheckRow({
         <TableCell className="whitespace-nowrap tabular-nums">
           {check.responseMs === undefined
             ? null
-            : formatResponseTime(locale, check.responseMs)}
+            : (checkType === "heartbeat" ? formatRunTime : formatResponseTime)(
+                locale,
+                check.responseMs
+              )}
         </TableCell>
         {/* A stacked row has no header, so a phone names the count. */}
         <TableCell className="tabular-nums">

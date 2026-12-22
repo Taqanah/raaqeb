@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from "react";
 import { addressOf } from "@/shared/domain/monitors.ts";
-import { formatUnit } from "@/shared/i18n/format.ts";
+import { formatDuration, formatUnit } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -44,6 +44,13 @@ export function formatResponseTime(locale: Locale, ms: number): string {
   return ms < 1
     ? `< ${formatUnit(locale, 1, "millisecond")}`
     : formatUnit(locale, ms, "millisecond");
+}
+
+/** How long a job ran: a second or more in the units a person reads. */
+export function formatRunTime(locale: Locale, ms: number): string {
+  return ms < 1000
+    ? formatResponseTime(locale, ms)
+    : formatDuration(locale, ms);
 }
 
 export function Pair({
@@ -178,6 +185,18 @@ function detailOf(
         : { observed: <Token>{String(params.status)}</Token> };
     case "container_restarting":
       return { observed: <Token>{`restarting (${params.exitCode})`}</Token> };
+    case "heartbeat_overran":
+      return {
+        expected: (
+          <>
+            {"≤ "}
+            {formatRunTime(locale, params.limitMs)}
+          </>
+        ),
+        ...(params.observedMs !== undefined && {
+          observed: formatRunTime(locale, params.observedMs),
+        }),
+      };
     case "slow":
       return {
         expected: (

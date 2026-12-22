@@ -87,7 +87,7 @@ const families: readonly Family[] = [
     samples: (monitor) => (monitor.paused ? "1" : "0"),
   },
   {
-    help: "The latest check's response time in seconds. Absent while paused, or when the check had none.",
+    help: "The latest check's response time in seconds. Absent while paused, for a heartbeat monitor, or when the check had none.",
     name: "raaqeb_monitor_response_seconds",
     samples: (monitor) =>
       monitor.paused || monitor.responseMs === undefined

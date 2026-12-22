@@ -13,6 +13,7 @@ import {
   readBodyHead,
   readHeartbeatCall,
   receiveHeartbeat,
+  receiveStart,
 } from "./heartbeat.ts";
 
 let open:
@@ -123,6 +124,11 @@ describe("a call to a heartbeat monitor's URL", () => {
           asked = true;
           return Promise.resolve(undefined);
         },
+        start: () => {
+          asked = true;
+          return Promise.resolve(undefined);
+        },
+        started: () => Promise.resolve(new Map()),
       },
     };
     expect(
@@ -141,6 +147,18 @@ describe("a call to a heartbeat monitor's URL", () => {
       "recorded"
     );
     expect(await heartbeatRows(location)).toHaveLength(1);
+  });
+
+  test("a start is held for a known token, stores no heartbeat, and is refused as a heartbeat is", async () => {
+    const { storage: store } = await storage();
+    const { id } = await store.monitors.create(beat);
+    const token = (await store.monitors.heartbeatTokenOf(id)) ?? "";
+    expect(await receiveStart(store, token, t0)).toBe("recorded");
+    expect((await store.heartbeats.latest([id])).size).toBe(0);
+    expect(await store.heartbeats.started([id])).toEqual(new Map([[id, t0]]));
+    expect(await receiveStart(store, "A".repeat(22), t0)).toBe("unknown");
+    expect(await receiveStart(store, "nope", t0)).toBe("unknown");
+    expect(await receiveStart(undefined, token, t0)).toBe("unavailable");
   });
 
   test("no open database answers unavailable, as does one that fails", async () => {
@@ -286,6 +304,24 @@ describe("what a call says of the job", () => {
       expect(await readHeartbeatCall(call(`?exit=${exit}`), true)).toEqual({
         failure: { exitCode: undefined, message: undefined },
       });
+    }
+  });
+
+  test("a duration is a number of seconds kept as milliseconds, and anything else or over a week is ignored", async () => {
+    const of = async (query: string) =>
+      (
+        await readHeartbeatCall(
+          new Request(`https://raaqeb.test/api/heartbeat/x?${query}`),
+          false
+        )
+      ).durationMs;
+    expect(await of("duration=12.3456")).toBe(12_346);
+    expect(await of("duration=0")).toBe(0);
+    expect(await of("duration=604800")).toBe(604_800_000);
+    expect(await of("exit=2&duration=90")).toBe(90_000);
+    for (const wrong of ["604801", "-5", "10s", "1e9", "", "abc"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one case after another
+      expect(await of(`duration=${wrong}`)).toBeUndefined();
     }
   });
 

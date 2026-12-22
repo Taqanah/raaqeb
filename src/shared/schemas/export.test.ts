@@ -42,6 +42,7 @@ const monitor: Configuration["monitors"][number] = {
   config: '{"host":"db.example.test","port":5432,"type":"tcp"}',
   confirmations: 1,
   failureThreshold: 1,
+  heartbeatStartedAt: null,
   successThreshold: 1,
   createdAt: Date.UTC(2026, 8, 1, 10, 30, 0, 125),
   credentials: null,
@@ -236,6 +237,7 @@ describe("the export file's format", () => {
     expect(read.configuration.monitors[0]).toMatchObject({
       confirmations: 1,
       failureThreshold: 1,
+      heartbeatStartedAt: null,
       successThreshold: 1,
       fromMain: 1,
       shareCredentials: 0,

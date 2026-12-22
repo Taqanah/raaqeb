@@ -1499,6 +1499,10 @@ msgid "reason_heartbeat_failed"
 msgstr "أبلغت المهمة عن فشلها"
 
 #. js-lingui-explicit-id
+msgid "reason_heartbeat_overran"
+msgstr "طالت مدة تشغيل المهمة"
+
+#. js-lingui-explicit-id
 msgid "reason_client_certificate_expired"
 msgstr "انتهت صلاحية شهادة العميل أو لم تبدأ بعد"
 
@@ -1549,6 +1553,10 @@ msgstr "أدخل مدة من 20 ثانية إلى 30 يومًا."
 #. js-lingui-explicit-id
 msgid "monitor_error_grace"
 msgstr "أدخل مدة أكبر من صفر ولا تتجاوز 30 يومًا."
+
+#. js-lingui-explicit-id
+msgid "monitor_error_max_run"
+msgstr "أدخل مدة أكبر من صفر ولا تتجاوز 7 أيام."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_cron"
@@ -2579,6 +2587,14 @@ msgid "monitor_field_grace_hint"
 msgstr "إذا تُركت فارغة فهي خُمس المدة."
 
 #. js-lingui-explicit-id
+msgid "monitor_field_max_run"
+msgstr "أطول مدة تشغيل"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_max_run_hint"
+msgstr "إن تُرك فارغًا فلا حد، وللمهمة التي تستدعي ⁦/start⁩ فترة السماح لتنتهي."
+
+#. js-lingui-explicit-id
 msgid "monitor_heartbeat_title"
 msgstr "رابط النبض"
 
@@ -2597,6 +2613,14 @@ msgstr "مثلًا في آخر المهمة:"
 #. js-lingui-explicit-id
 msgid "monitor_heartbeat_fail_command"
 msgstr "وإذا فشلت، فتستدعي رابط الفشل:"
+
+#. js-lingui-explicit-id
+msgid "monitor_heartbeat_start_command"
+msgstr "عند بدء المهمة، لقياس مدة تشغيلها. وإن لم تُحدَّد أطول مدة تشغيل فلها فترة السماح لتنتهي:"
+
+#. js-lingui-explicit-id
+msgid "monitor_heartbeat_ran_for"
+msgstr "مدة التشغيل {duration}"
 
 #. js-lingui-explicit-id
 msgid "monitor_heartbeat_none"
@@ -2777,6 +2801,10 @@ msgstr "عرض على الرسم البياني"
 #. js-lingui-explicit-id
 msgid "monitor_response_time"
 msgstr "مدة الاستجابة"
+
+#. js-lingui-explicit-id
+msgid "monitor_run_time"
+msgstr "مدة التشغيل"
 
 #. js-lingui-explicit-id
 msgid "monitor_chart_range"

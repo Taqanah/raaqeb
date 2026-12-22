@@ -1499,6 +1499,10 @@ msgid "reason_heartbeat_failed"
 msgstr "The job reported a failure"
 
 #. js-lingui-explicit-id
+msgid "reason_heartbeat_overran"
+msgstr "The job ran too long"
+
+#. js-lingui-explicit-id
 msgid "reason_client_certificate_expired"
 msgstr "The client certificate has expired or is not yet valid"
 
@@ -1549,6 +1553,10 @@ msgstr "Enter a period from 20 seconds to 30 days."
 #. js-lingui-explicit-id
 msgid "monitor_error_grace"
 msgstr "Enter a period above zero and no longer than 30 days."
+
+#. js-lingui-explicit-id
+msgid "monitor_error_max_run"
+msgstr "Enter a duration above zero and up to 7 days."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_cron"
@@ -2579,6 +2587,14 @@ msgid "monitor_field_grace_hint"
 msgstr "Left empty, it is a fifth of the period."
 
 #. js-lingui-explicit-id
+msgid "monitor_field_max_run"
+msgstr "Longest run"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_max_run_hint"
+msgstr "Empty sets no limit; a job that calls /start then has the grace period to end."
+
+#. js-lingui-explicit-id
 msgid "monitor_heartbeat_title"
 msgstr "Heartbeat URL"
 
@@ -2597,6 +2613,14 @@ msgstr "For example, at the end of the job:"
 #. js-lingui-explicit-id
 msgid "monitor_heartbeat_fail_command"
 msgstr "And when it fails, the fail address:"
+
+#. js-lingui-explicit-id
+msgid "monitor_heartbeat_start_command"
+msgstr "When the job starts, to time its run. With no longest run set, it has the grace period to end:"
+
+#. js-lingui-explicit-id
+msgid "monitor_heartbeat_ran_for"
+msgstr "ran for {duration}"
 
 #. js-lingui-explicit-id
 msgid "monitor_heartbeat_none"
@@ -2777,6 +2801,10 @@ msgstr "Show on the chart"
 #. js-lingui-explicit-id
 msgid "monitor_response_time"
 msgstr "Response time"
+
+#. js-lingui-explicit-id
+msgid "monitor_run_time"
+msgstr "Run time"
 
 #. js-lingui-explicit-id
 msgid "monitor_chart_range"

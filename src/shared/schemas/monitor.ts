@@ -26,7 +26,7 @@ import {
   connectionUrlMaxLength,
   credentialsInputSchema,
 } from "./credentials.ts";
-import type { HeartbeatView } from "./heartbeat.ts";
+import { type HeartbeatView, heartbeatDurationMaxMs } from "./heartbeat.ts";
 import type { Issue } from "./issue.ts";
 import type { OverviewDay } from "./overview.ts";
 import {
@@ -534,6 +534,8 @@ export type HeartbeatSchedule = z.infer<typeof heartbeatScheduleSchema>;
 export const heartbeatConfigSchema = z.object({
   /** Absent means a fifth of the period (CONTEXT.md "Grace period"). */
   graceMs: z.int().positive().max(heartbeatPeriodMaxMs).optional(),
+  /** The longest a run may take; absent sets no limit on one that ended, and a started one has the grace period. */
+  maxRunMs: z.int().positive().max(heartbeatDurationMaxMs).optional(),
   schedule: heartbeatScheduleSchema,
   type: z.literal("heartbeat"),
 });

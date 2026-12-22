@@ -3,6 +3,7 @@ import {
   heartbeatResponse,
   readHeartbeatCall,
   receiveHeartbeat,
+  receiveStart,
 } from "@/server/monitors/heartbeat.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 
@@ -26,7 +27,20 @@ export async function ingest(
     token,
     request.headers.get(clientAddressHeader) ?? undefined,
     arrivedAt,
-    call.failure
+    call.failure,
+    call.durationMs
   );
   return heartbeatResponse(receipt, request.method);
+}
+
+/** A call to the address that says the job started; its body and query say nothing. */
+export async function ingestStart(
+  storage: Pick<Storage, "heartbeats"> | undefined,
+  token: string,
+  request: Request
+): Promise<Response> {
+  return heartbeatResponse(
+    await receiveStart(storage, token, Date.now()),
+    request.method
+  );
 }

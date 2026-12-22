@@ -1,14 +1,13 @@
 /**
- * The heartbeats repository (CONTEXT.md "Heartbeat"): one row per
- * incoming call to a heartbeat monitor's unique URL, keyed by monitor and
- * arrival time, with the source address. Each monitor keeps its latest
- * hundred; the scheduler's evaluation prunes the rest.
+ * The heartbeats repository (CONTEXT.md "Heartbeat"): one row per call to a monitor's unique URL,
+ * keyed by monitor and arrival, the latest hundred kept, and a running job's start on its monitor.
  * Rows never leave this file.
  */
 import { inArray, sql } from "drizzle-orm";
-import type {
-  Heartbeat,
-  HeartbeatFailure,
+import {
+  type Heartbeat,
+  type HeartbeatFailure,
+  heartbeatDurationMaxMs,
 } from "@/shared/schemas/heartbeat.ts";
 import type { Executor } from "./connection.ts";
 
@@ -29,19 +28,31 @@ export interface HeartbeatsRepository {
   prune: (monitorId: string, keep: number) => Promise<void>;
   /** The monitor's newest `limit` heartbeats, newest first. */
   recent: (monitorId: string, limit: number) => Promise<readonly Heartbeat[]>;
-  /** Stores a call for the monitor of this check type and token and answers its id, or nothing when no such monitor has it. `failure` marks a failed job or an opened alert. A second call in the same millisecond is the same row. */
+  /**
+   * Stores a call for the monitor of this check type and token and answers its id, or nothing when
+   * no such monitor has it. `failure` marks a failed job or an opened alert. A heartbeat's duration
+   * is the one given, or the time since its job's start, which it ends. One millisecond, one row.
+   */
   record: (
     token: string,
     arrivedAt: number,
     sourceIp: string | undefined,
     failure?: HeartbeatFailure,
+    durationMs?: number,
     checkType?: "heartbeat" | "webhook"
   ) => Promise<string | undefined>;
+  /** Holds the job's start for the heartbeat monitor with this token, in place of an earlier one, and answers its id, or nothing when no heartbeat monitor has the token. */
+  start: (token: string, at: number) => Promise<string | undefined>;
+  /** The start held for each of these monitors whose job has not ended since, by monitor id. */
+  started: (
+    monitorIds: readonly string[]
+  ) => Promise<ReadonlyMap<string, number>>;
 }
 
 /** A heartbeat row as the driver answers it. */
 interface HeartbeatRow {
   arrived_at: number | string;
+  duration_ms: number | string | null;
   exit_code: number | string | null;
   failed: number | string;
   message: string | null;
@@ -52,6 +63,7 @@ interface HeartbeatRow {
 function heartbeatOf(row: HeartbeatRow): Heartbeat {
   return {
     arrivedAt: Number(row.arrived_at),
+    durationMs: row.duration_ms === null ? undefined : Number(row.duration_ms),
     failure:
       Number(row.failed) === 1
         ? {
@@ -68,7 +80,7 @@ export function heartbeatsRepository(executor: Executor): HeartbeatsRepository {
   const { heartbeats, monitors } = executor.tables;
   const column = (name: string) => sql.identifier(name);
   /** The columns a row is read with, under the names `HeartbeatRow` has. */
-  const fields = sql`${heartbeats.monitorId} AS monitor_id, ${heartbeats.arrivedAt} AS arrived_at, ${heartbeats.sourceIp} AS source_ip, ${heartbeats.failed} AS failed, ${heartbeats.exitCode} AS exit_code, ${heartbeats.message} AS message`;
+  const fields = sql`${heartbeats.monitorId} AS monitor_id, ${heartbeats.arrivedAt} AS arrived_at, ${heartbeats.sourceIp} AS source_ip, ${heartbeats.failed} AS failed, ${heartbeats.exitCode} AS exit_code, ${heartbeats.message} AS message, ${heartbeats.durationMs} AS duration_ms`;
 
   return {
     knows: async (token) =>
@@ -117,18 +129,45 @@ export function heartbeatsRepository(executor: Executor): HeartbeatsRepository {
       );
       return rows.map(heartbeatOf);
     },
-    record: async (
+    record: (
       token,
       arrivedAt,
       sourceIp,
       failure,
+      durationMs,
       checkType = "heartbeat"
-    ) => {
-      // One statement: the token names a monitor of this check type or nothing is written; a second call in the same millisecond updates the one row, so it still answers the monitor.
-      const rows = await executor.rows<{ monitor_id: string }>(
-        sql`INSERT INTO ${heartbeats} (${column("monitor_id")}, ${column("arrived_at")}, ${column("source_ip")}, ${column("failed")}, ${column("exit_code")}, ${column("message")}) SELECT ${monitors.id}, ${arrivedAt}, ${sourceIp ?? null}, ${failure ? 1 : 0}, ${failure?.exitCode ?? null}, ${failure?.message ?? null} FROM ${monitors} WHERE ${monitors.heartbeatToken} = ${token} AND ${monitors.checkType} = ${checkType} ON CONFLICT (${column("monitor_id")}, ${column("arrived_at")}) DO UPDATE SET ${column("source_ip")} = excluded.${column("source_ip")}, ${column("failed")} = excluded.${column("failed")}, ${column("exit_code")} = excluded.${column("exit_code")}, ${column("message")} = excluded.${column("message")} RETURNING ${column("monitor_id")} AS monitor_id`
+    ) =>
+      executor.transaction(async (tx) => {
+        const started = sql`${arrivedAt} - ${monitors.heartbeatStartedAt}`;
+        const duration =
+          durationMs === undefined
+            ? sql`CASE WHEN ${started} BETWEEN 0 AND ${heartbeatDurationMaxMs} THEN ${started} END`
+            : sql`${durationMs}`;
+        // One statement: the token names a monitor of this check type or nothing is written; a second call in the same millisecond updates the one row, so it still answers the monitor.
+        const rows = await tx.rows<{ monitor_id: string }>(
+          sql`INSERT INTO ${heartbeats} (${column("monitor_id")}, ${column("arrived_at")}, ${column("source_ip")}, ${column("failed")}, ${column("exit_code")}, ${column("message")}, ${column("duration_ms")}) SELECT ${monitors.id}, ${arrivedAt}, ${sourceIp ?? null}, ${failure ? 1 : 0}, ${failure?.exitCode ?? null}, ${failure?.message ?? null}, ${duration} FROM ${monitors} WHERE ${monitors.heartbeatToken} = ${token} AND ${monitors.checkType} = ${checkType} ON CONFLICT (${column("monitor_id")}, ${column("arrived_at")}) DO UPDATE SET ${column("source_ip")} = excluded.${column("source_ip")}, ${column("failed")} = excluded.${column("failed")}, ${column("exit_code")} = excluded.${column("exit_code")}, ${column("message")} = excluded.${column("message")}, ${column("duration_ms")} = excluded.${column("duration_ms")} RETURNING ${column("monitor_id")} AS monitor_id`
+        );
+        // The job ended, so no start is held; most monitors hold none and no row changes.
+        await tx.run(
+          sql`UPDATE ${monitors} SET ${column("heartbeat_started_at")} = NULL WHERE ${monitors.heartbeatToken} = ${token} AND ${monitors.heartbeatStartedAt} IS NOT NULL`
+        );
+        return rows[0]?.monitor_id;
+      }),
+    start: async (token, at) => {
+      // A webhook monitor's token is no job's to start.
+      const rows = await executor.rows<{ id: string }>(
+        sql`UPDATE ${monitors} SET ${column("heartbeat_started_at")} = ${at} WHERE ${monitors.heartbeatToken} = ${token} AND ${monitors.checkType} = ${"heartbeat"} RETURNING ${monitors.id} AS id`
       );
-      return rows[0]?.monitor_id;
+      return rows[0]?.id;
+    },
+    started: async (monitorIds) => {
+      if (monitorIds.length === 0) {
+        return new Map();
+      }
+      const rows = await executor.rows<{ at: number | string; id: string }>(
+        sql`SELECT ${monitors.id} AS id, ${monitors.heartbeatStartedAt} AS at FROM ${monitors} WHERE ${monitors.heartbeatStartedAt} IS NOT NULL AND ${inArray(monitors.id, [...monitorIds])}`
+      );
+      return new Map(rows.map((row) => [row.id, Number(row.at)]));
     },
   };
 }

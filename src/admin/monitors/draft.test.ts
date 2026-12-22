@@ -1550,6 +1550,7 @@ describe("a monitor's own retention in the draft", () => {
 const heartbeatFields: MonitorFields = {
   config: {
     graceMs: 900_000,
+    maxRunMs: 2_700_000,
     schedule: { everyMs: 7_200_000, kind: "every" },
     type: "heartbeat",
   },

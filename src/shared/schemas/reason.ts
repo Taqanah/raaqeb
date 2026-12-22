@@ -45,6 +45,7 @@ export const reasons = {
   tls_proxy_unsupported: 29,
   proxy_failed: 30,
   alert_open: 31,
+  heartbeat_overran: 32,
   value_too_long: 33,
   pattern_unsupported: 34,
 } as const;
@@ -177,6 +178,12 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
   z.object({
     reason: z.literal("proxy_failed"),
     status: z.int().min(100).max(599).optional(),
+  }),
+  /** The heartbeat monitor's job ran past its limit: `observedMs` is how long it took, nothing while it has not ended. */
+  z.object({
+    limitMs: z.int().positive(),
+    observedMs: z.int().min(0).optional(),
+    reason: z.literal("heartbeat_overran"),
   }),
   /** An outside alerting tool told a webhook monitor that an alert opened and has not closed it. The tool's own words are the failure detail's error. */
   z.object({ reason: z.literal("alert_open") }),

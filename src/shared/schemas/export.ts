@@ -181,6 +181,8 @@ export const configurationSchema = z.object({
       retentionDays: monitorFields.retentionDays.unwrap().nullable(),
       credentials: jsonTextCodec(credentialsSchema).nullable(),
       heartbeatToken: plain.nullable(),
+      // A file written before timed runs holds no start.
+      heartbeatStartedAt: timeCodec.nullable().default(null),
       events: jsonTextCodec(z.array(z.enum(monitorEventKinds))),
       reminderMs: monitorFields.reminderMs.unwrap().nullable(),
       fromMain: flagCodec,

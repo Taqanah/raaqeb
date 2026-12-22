@@ -36,13 +36,15 @@ const failed: Heartbeat = {
 };
 
 describe("the heartbeat panel", () => {
-  test("the URL, the line a job runs and the line it runs when it fails each come with a button that copies them", () => {
+  test("the URL and the lines a job runs to end, fail and start each come with a copy button", () => {
     const html = panel();
-    expect(html.match(/data-slot="copy"/g)?.length).toBe(3);
+    expect(html.match(/data-slot="copy"/g)?.length).toBe(4);
     expect(html).toContain('data-copy="heartbeat-url"');
     expect(html).toContain('data-copy="heartbeat-command"');
     expect(html).toContain('data-copy="heartbeat-fail-command"');
     expect(html).toContain(`${url}/fail`);
+    expect(html).toContain('data-copy="heartbeat-start-command"');
+    expect(html).toContain(`${url}/start`);
   });
 
   test("says no heartbeat has arrived while the list is empty", () => {

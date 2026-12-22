@@ -158,6 +158,29 @@ interface Settled {
   readonly outcome: CheckOutcome;
 }
 
+/** What brought a heartbeat monitor's evaluation forward, neither at the window's end. */
+interface Early {
+  /** A heartbeat that said the job failed, or that it ran longer than the monitor allows. */
+  readonly cause?: Heartbeat | undefined;
+  /** A started job did not end within this long. */
+  readonly overranMs?: number;
+}
+
+/** The longest a heartbeat monitor lets its job run, when it sets one. */
+function maxRunOf(monitor: Monitor | undefined): number | undefined {
+  return monitor?.config.type === "heartbeat"
+    ? monitor.config.maxRunMs
+    : undefined;
+}
+
+/** Whether the heartbeat's job ran longer than the monitor allows. */
+function ranTooLong(heartbeat: Heartbeat, monitor: Monitor | undefined) {
+  return (
+    (heartbeat.durationMs ?? 0) >
+    (maxRunOf(monitor) ?? Number.POSITIVE_INFINITY)
+  );
+}
+
 /** A check the reserve refuses is logged at most this often. */
 const refusedLogPeriodMs = 60_000;
 
@@ -295,6 +318,8 @@ export function createScheduler(
   const flightStarts = new Map<string, number>();
   /** The monitors "check now" asked for since the last tick; the tick brings them forward once. */
   const requested = new Set<string>();
+  /** The first start of each heartbeat monitor's job since its last heartbeat, as this run saw it. */
+  const firstStarts = new Map<string, number>();
   /** The settlements past their stop guard, whose writes stop waits for. */
   const settling = new Set<Promise<unknown>>();
   /** Each unpaused monitor's parents that may hold its notifications (CONTEXT.md "Dependency"), as last read with the monitors. */
@@ -839,16 +864,16 @@ export function createScheduler(
     }
   }
 
-  /** A heartbeat monitor's run: its window's one check from the latest heartbeat, or from the failing heartbeat that brought the evaluation forward, then the heartbeats past the latest hundred go. */
+  /** A heartbeat monitor's run: its window's one check from the latest heartbeat, or from what brought the evaluation forward, a failing heartbeat or a started job that did not end in time, then the heartbeats past the latest hundred go. */
   async function evaluateWindow(
     entry: ScheduleEntry,
     now: number,
-    failed?: Heartbeat
+    { cause, overranMs }: Early
   ): Promise<CheckOutcome> {
     const { id } = entry.monitor;
     // Only what arrived before this evaluation's time: a heartbeat landing while it reads belongs to the next window.
-    const latest = failed
-      ? new Map([[id, failed]])
+    const latest = cause
+      ? new Map([[id, cause]])
       : await storage.heartbeats.latest([id], now);
     await storage.heartbeats
       .prune(id, heartbeatsKept)
@@ -860,9 +885,12 @@ export function createScheduler(
     return evaluateHeartbeat({
       graceMs: entry.graceMs,
       lastArrivedAt: latest.get(id)?.arrivedAt,
+      lastDurationMs: latest.get(id)?.durationMs,
       lastFailure: latest.get(id)?.failure,
+      maxRunMs: maxRunOf(entry.monitor),
       monitorId: id,
       now,
+      overranMs,
       since: entry.since,
     });
   }
@@ -870,13 +898,13 @@ export function createScheduler(
   function runOf(
     monitor: Monitor,
     now: number,
-    failed?: Heartbeat
+    early: Early
   ): Promise<Settled | undefined> | undefined {
     if (monitor.config.type === "heartbeat") {
       const entry = schedule?.get(monitor.id);
       return (
         entry &&
-        evaluateWindow(entry, now, failed).then((outcome) => ({ outcome }))
+        evaluateWindow(entry, now, early).then((outcome) => ({ outcome }))
       );
     }
     if (monitor.config.type === "webhook") {
@@ -1094,9 +1122,9 @@ export function createScheduler(
     });
   }
 
-  function start(monitor: Monitor, now: number, failed?: Heartbeat): void {
+  function start(monitor: Monitor, now: number, early: Early = {}): void {
     // The run takes the window as it stands before afterCheck opens the next one.
-    const run = runOf(monitor, now, failed);
+    const run = runOf(monitor, now, early);
     if (!(run && schedule)) {
       return;
     }
@@ -1105,7 +1133,7 @@ export function createScheduler(
       monitor.id,
       now,
       timeZone,
-      failed && failed.arrivedAt + 1
+      early.cause && early.cause.arrivedAt + 1
     );
     const flight = run
       .then((settled) => {
@@ -1129,20 +1157,25 @@ export function createScheduler(
     flightStarts.set(monitor.id, now);
   }
 
-  /** Evaluates now each heartbeat monitor whose heartbeats since its window opened say what its state does not: a down monitor whose latest heartbeat says the job ran, and a monitor that is not down that heard any failure, even one a heartbeat that says the job ran followed. Reads only what each kind needs: the latest heartbeats of the down ones, the latest failures of the others. */
-  async function startHeard(now: number): Promise<void> {
+  /**
+   * Evaluates now each heartbeat monitor whose heartbeats since its window opened say what its state
+   * does not: a down one whose job ran in its time, one not down that heard a failure, even one
+   * followed by a run, or whose latest run took longer than it allows. Answers their latest heartbeats.
+   */
+  async function startHeard(
+    now: number
+  ): Promise<ReadonlyMap<string, Heartbeat>> {
     const heartbeatMonitors = [...(schedule?.values() ?? [])]
       .map(({ monitor }) => monitor)
       .filter((monitor) => monitor.config.type === "heartbeat")
       .map((monitor) => monitor.id);
-    const down = heartbeatMonitors.filter((id) => states.get(id) === "down");
     const notDown = heartbeatMonitors.filter((id) => states.get(id) !== "down");
     let latest: ReadonlyMap<string, Heartbeat>;
     let failures: ReadonlyMap<string, Heartbeat>;
     try {
       [latest, failures] = await Promise.all([
-        down.length > 0
-          ? storage.heartbeats.latest(down, now)
+        heartbeatMonitors.length > 0
+          ? storage.heartbeats.latest(heartbeatMonitors, now)
           : new Map<string, Heartbeat>(),
         notDown.length > 0
           ? storage.heartbeats.lastFailures(notDown, now)
@@ -1152,34 +1185,131 @@ export function createScheduler(
       logError(
         `the scheduler could not read the heartbeats: ${reasonOf(error)}`
       );
-      return;
+      return new Map();
     }
     if (stopped || !schedule) {
-      return;
+      return latest;
     }
-    // A down monitor recovers on a heartbeat that says the job ran; a failure while down waits for the window's end.
+    const monitorOf = (id: string) => schedule?.get(id)?.monitor;
     const ran = new Map(
       [...latest]
-        .filter(([, heartbeat]) => !heartbeat.failure)
+        .filter(
+          ([id, heartbeat]) =>
+            states.get(id) === "down" &&
+            !(heartbeat.failure || ranTooLong(heartbeat, monitorOf(id)))
+        )
         .map(([id, heartbeat]) => [id, heartbeat.arrivedAt])
     );
+    // A failure in the window is judged as itself, before a later run that took too long.
+    const causes = new Map(
+      [...failures].filter(
+        ([id, heartbeat]) =>
+          heartbeat.arrivedAt >= (schedule?.get(id)?.since ?? now)
+      )
+    );
+    for (const id of notDown) {
+      const heartbeat = latest.get(id);
+      if (
+        heartbeat &&
+        !causes.has(id) &&
+        ranTooLong(heartbeat, monitorOf(id))
+      ) {
+        causes.set(id, heartbeat);
+      }
+    }
     const flying = new Set(inFlight.keys());
     // Both lists are read before any evaluation starts, which moves the schedule.
     const recovered = arrivedWhileDown(schedule, states, ran, flying);
-    const failed = failedWhileUp(
+    const judged = failedWhileUp(
       schedule,
       states,
-      new Map(
-        [...failures].map(([id, heartbeat]) => [id, heartbeat.arrivedAt])
-      ),
+      new Map([...causes].map(([id, heartbeat]) => [id, heartbeat.arrivedAt])),
       flying
     );
     for (const monitor of recovered) {
       start(monitor, now);
     }
-    for (const monitor of failed) {
-      start(monitor, now, failures.get(monitor.id));
+    for (const monitor of judged) {
+      start(monitor, now, { cause: causes.get(monitor.id) });
     }
+    return latest;
+  }
+
+  /** How long a started job of the monitor has to end. */
+  const limitOf = ({ graceMs, monitor }: ScheduleEntry): number =>
+    maxRunOf(monitor) ?? graceMs;
+
+  /**
+   * Whether a window that heard nothing waits for the job: for its limit from the first start since the
+   * last heartbeat, so a job that starts again and again without ending adds no time. A start that is
+   * gone was ended by a heartbeat this tick does not count yet, and holds it the same.
+   */
+  function waitsForJob(
+    entry: ScheduleEntry,
+    startedAt: number | undefined,
+    heardAt: number,
+    now: number
+  ): boolean {
+    const { id } = entry.monitor;
+    const seen = firstStarts.get(id);
+    const first = seen !== undefined && seen > heardAt ? seen : startedAt;
+    if (first === undefined) {
+      firstStarts.delete(id);
+      return false;
+    }
+    firstStarts.set(id, first);
+    return heardAt < entry.since && now - first < limitOf(entry);
+  }
+
+  /**
+   * Evaluates now each heartbeat monitor not down whose job started and did not end within its
+   * longest run, or its grace period without one. Answers the ones whose window waits for a run.
+   */
+  async function startOverran(
+    now: number,
+    latest: ReadonlyMap<string, Heartbeat>
+  ): Promise<ReadonlySet<string>> {
+    const running = new Set<string>();
+    const entries = [...(schedule?.values() ?? [])].filter(
+      ({ monitor }) =>
+        monitor.config.type === "heartbeat" && states.get(monitor.id) !== "down"
+    );
+    if (entries.length === 0) {
+      return running;
+    }
+    let starts: ReadonlyMap<string, number>;
+    try {
+      starts = await storage.heartbeats.started(
+        entries.map(({ monitor }) => monitor.id)
+      );
+    } catch (error) {
+      logError(
+        `the scheduler could not read the jobs' starts: ${reasonOf(error)}`
+      );
+      // Which jobs run is not known, so none is called late: the next tick asks again.
+      return new Set(entries.map(({ monitor }) => monitor.id));
+    }
+    if (stopped) {
+      return running;
+    }
+    for (const entry of entries) {
+      const { monitor } = entry;
+      const startedAt = starts.get(monitor.id);
+      const heardAt =
+        latest.get(monitor.id)?.arrivedAt ?? Number.NEGATIVE_INFINITY;
+      if (waitsForJob(entry, startedAt, heardAt, now)) {
+        running.add(monitor.id);
+      } else if (
+        startedAt !== undefined &&
+        now - startedAt >= limitOf(entry) &&
+        // A start from before the monitor last changed, or this boot, may have ended unheard.
+        startedAt >= Math.max(monitor.updatedAt, bootAt ?? now) &&
+        !inFlight.has(monitor.id)
+      ) {
+        start(monitor, now, { overranMs: limitOf(entry) });
+      }
+    }
+    return running;
   }
 
   /** The tick's reads: the counter, the monitors when the operator moved it, the states once. Answers whether checks may start. */
@@ -1246,11 +1376,13 @@ export function createScheduler(
       requested.clear();
     }
     // Before the due windows, so a failure heard inside one is evaluated as itself, with its message, and not lost to a later heartbeat that says the job ran; what it starts is in flight, and the due loop leaves it.
-    await startHeard(now);
+    const latest = await startHeard(now);
+    // A job still in its time keeps its window open: it is not late while it runs.
+    const running = await startOverran(now, latest);
     // The schedule as startHeard left it: its evaluations opened their next windows.
     for (const monitor of dueMonitors(
       schedule,
-      new Set(inFlight.keys()),
+      new Set([...inFlight.keys(), ...running]),
       now
     )) {
       start(monitor, now);

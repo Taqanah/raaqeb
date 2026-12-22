@@ -89,7 +89,9 @@ export async function readSamples(
       monitor: monitor.name,
       monitorId: monitor.id,
       paused: monitor.paused,
-      responseMs: check?.responseMs,
+      // A heartbeat's time is its job's run, not a response.
+      responseMs:
+        monitor.config.type === "heartbeat" ? undefined : check?.responseMs,
       state: check?.result,
       uptime: observed > 0 ? 1 - downtime / observed : undefined,
     };

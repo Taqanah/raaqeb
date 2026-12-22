@@ -86,7 +86,7 @@ A folder of monitors in the admin area. A component group (مجموعة المك
 
 **Heartbeat**:
 Arabic: نبضة
-One incoming call from the operator's job to a heartbeat monitor's URL. Raaqeb's own outgoing run is a check, never a ping or a beat.
+One incoming call from the operator's job to a heartbeat monitor's URL. Raaqeb's own outgoing run is a check, never a ping or a beat. The call that says the job started is not one.
 
 **Location**:
 Arabic: موقع الفحص (الجمع: مواقع الفحص); موقع in a list of them

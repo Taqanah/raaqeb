@@ -124,7 +124,9 @@ export async function readMonitorHistories(
       degraded: daily.degraded,
       history: { covered: excluded, observed, outages: outagesOf },
       outages: outagesOf,
-      response: daily.response,
+      // A heartbeat's time is its job's run, not a response.
+      response:
+        monitor.config.type === "heartbeat" ? new Map() : daily.response,
     });
   }
   return read;

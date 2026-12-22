@@ -17,6 +17,12 @@ export const heartbeatTokenSchema = z.string().regex(/^[\w-]{22}$/);
 /** The path segment after the token that says the job failed. */
 export const heartbeatFailSuffix = "/fail";
 
+/** The path segment after the token that says the job started. */
+export const heartbeatStartSuffix = "/start";
+
+/** The longest run that is timed: it fits every column that keeps a check's time. */
+export const heartbeatDurationMaxMs = 7 * 86_400_000;
+
 /** The unique URL of a heartbeat monitor at this origin. */
 export function heartbeatUrl(origin: string, token: string): string {
   return `${origin.replace(trailingSlash, "")}${heartbeatPathPrefix}${token}`;
@@ -54,6 +60,8 @@ const formatText = /\p{Cf}/gu;
 
 export interface Heartbeat {
   readonly arrivedAt: number;
+  /** How long the job ran, as the call said or measured from its start; none when neither is known. */
+  readonly durationMs?: number | undefined;
   /** What the call reported when it said the job failed; nothing for a heartbeat that says it ran. */
   readonly failure: HeartbeatFailure | undefined;
   /** The caller's address behind the trusted proxies; none when the entry could not tell. */

@@ -345,6 +345,7 @@ describe("what an upgrade may change in the export", () => {
     config: '{"host":"db.example.test","port":5432,"type":"tcp"}',
     confirmations: 1,
     failureThreshold: 1,
+    heartbeatStartedAt: null,
     successThreshold: 1,
     createdAt: Date.UTC(2026, 8, 1),
     credentials: null,

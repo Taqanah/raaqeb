@@ -362,6 +362,11 @@ const heartbeatQuery = [
     { maximum: heartbeatExitCodeMax, minimum: 0, type: "integer" }
   ),
   queryParameter(
+    "duration",
+    "How long the job ran, in seconds, with decimals or without, up to a week. Without it the run is timed from the call to `/start`, when there was one; a value that is not one is ignored.",
+    { minimum: 0, type: "number" }
+  ),
+  queryParameter(
     "message",
     `A short message for a failure, shown with it: control characters and runs of whitespace become one space and it is cut to ${heartbeatMessageMaxLength} characters. A POST may carry it as its body instead, of which the first kilobyte is read. \`msg\` is the same, for Uptime Kuma's push URLs. A call that says the job ran drops it.`,
     { type: "string" }
@@ -406,6 +411,18 @@ const ingestFailure = {
   ],
   responses: ingestResponses,
   summary: "Record a failed heartbeat",
+};
+
+/** The call at the address that says the job started: no heartbeat, only the start its next one is timed from. */
+const ingestStart = {
+  description:
+    'Says the job of the heartbeat monitor with this token started. Its next heartbeat ends the run and carries how long it took. A run that does not end within the monitor\'s longest run, or its grace period when it sets none, takes the monitor down with the reason "The job ran too long".',
+  parameters: [pathParameter("token", schemaOf(heartbeatTokenSchema))],
+  responses: {
+    ...ingestResponses,
+    200: plainText("OK", "The start was recorded. A HEAD gets no body."),
+  },
+  summary: "Record a job's start",
 };
 
 /** An alerting tool's call to a webhook monitor: the body says, by the monitor's own paths, which alert opened or closed. */
@@ -1454,6 +1471,11 @@ export function openApiDocument(): OpenApiDocument {
           post: { ...ingestFailure, requestBody: messageBody },
         }
       ),
+      "/api/heartbeat/{token}/start": pathItem("HeartbeatStart", "Heartbeats", {
+        get: ingestStart,
+        head: ingestStart,
+        post: ingestStart,
+      }),
       "/api/webhook/{token}": pathItem("AlertCall", "Webhook monitors", {
         post: alertCall,
       }),

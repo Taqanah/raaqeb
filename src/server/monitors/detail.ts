@@ -48,6 +48,7 @@ import {
   type MonitorDetailResult,
   monitorBarDays,
   outagesShown,
+  type ResponseSeries,
   recentChecksShown,
   type SpanChecks,
   type SpanChecksPage,
@@ -145,8 +146,6 @@ export async function readMonitorDetail(
         ? now - chartRangeMs[range]
         : Math.floor((now - chartRangeMs[range]) / bucketMs) * bucketMs);
     const chartTo = zoom?.to ?? now;
-    // No check of a heartbeat or webhook monitor has a response time to chart.
-    const heartbeat = isCalled(monitor.config.type);
     const rawFrom = rawChecksFrom(storage, monitor, now);
     const [
       coverage,
@@ -174,9 +173,7 @@ export async function readMonitorDetail(
       storage.outages.list(id, since),
       // One check past the page says whether older ones remain.
       storage.checks.recent(id, recentChecksShown + 1),
-      heartbeat
-        ? undefined
-        : storage.checks.series(id, chartFrom, chartTo, bucketMs, tier),
+      storage.checks.series(id, chartFrom, chartTo, bucketMs, tier),
       storage.certificates.find(id),
       storage.registrations.find(id),
       heartbeatView(storage, monitor, requestOrigin),
@@ -185,11 +182,19 @@ export async function readMonitorDetail(
       readMonitorDays(storage, [monitor], { days: monitorBarDays, now }),
       rawFrom,
       // The list follows the chart: zoomed only where the chart zoomed.
-      span === undefined || zoom === undefined || heartbeat
+      span === undefined || zoom === undefined
         ? undefined
         : firstSpanPage(storage, id, span, rawFrom),
     ]);
     const recent = newest.slice(0, recentChecksShown);
+    const chart = chartOf(monitor, newest, {
+      bucketMs,
+      buckets,
+      from: chartFrom,
+      gapLimits,
+      range,
+      to: chartTo,
+    });
     const stale = noRecentResult(monitor, newest[0]?.startedAt, now);
     // A check before the raw window waits only for the nightly purge; the list never shows it.
     const kept = newest.filter((each) => each.startedAt >= rawStartsAt);
@@ -203,14 +208,7 @@ export async function readMonitorDetail(
           ...dayView(each),
           outages: ranOn(outages, each.day),
         })),
-        chart: buckets && {
-          bucketMs,
-          buckets,
-          from: chartFrom,
-          gapLimits,
-          range,
-          to: chartTo,
-        },
+        chart,
         heartbeat: beats,
         locations: locations?.(id),
         monitor,
@@ -219,7 +217,7 @@ export async function readMonitorDetail(
         outagesTotal: outages.length,
         recent,
         // Unzoomed, the list is the span from the raw checks' window to now.
-        spanChecks: zoomedChecks ?? {
+        spanChecks: (chart && zoomedChecks) ?? {
           checks: kept.slice(0, recentChecksShown),
           from: rawStartsAt,
           kept: true,
@@ -245,6 +243,19 @@ export async function readMonitorDetail(
       ? unavailable
       : { id: corrupt, ok: false, reason: "corrupt" };
   }
+}
+
+/** The chart of a monitor's checks; a called monitor has one once a recent job said how long it ran, whatever the range, so the range stays switchable. */
+function chartOf(
+  monitor: Monitor,
+  recent: readonly { readonly responseMs?: number | undefined }[],
+  series: ResponseSeries
+): ResponseSeries | undefined {
+  return !isCalled(monitor.config.type) ||
+    recent.some((check) => check.responseMs !== undefined) ||
+    series.buckets.some((bucket) => bucket.averageMs !== undefined)
+    ? series
+    : undefined;
 }
 
 /** One page of a span's checks; one check past the page says whether older ones remain. */

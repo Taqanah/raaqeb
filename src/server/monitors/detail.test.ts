@@ -806,6 +806,22 @@ describe("the monitor detail's read", () => {
     });
   });
 
+  test("a heartbeat monitor keeps its run time chart over a range its runs fall outside", async () => {
+    const store = await storage();
+    const monitor = await store.monitors.create(beat);
+    const ranAt = monitor.updatedAt + 1000;
+    await store.checks.record(check(monitor.id, ranAt, "up", 30_000));
+    const now = ranAt + 2 * day;
+    const result = await readMonitorDetail(store, monitor.id, options(now));
+    if (!result.ok) {
+      throw new Error(result.reason);
+    }
+    expect(result.detail.chart).toMatchObject({
+      from: now - day,
+      range: "24h",
+    });
+  });
+
   test("an HTTPS monitor's certificate record is read with it", async () => {
     const store = await storage();
     const monitor = await store.monitors.create(site);

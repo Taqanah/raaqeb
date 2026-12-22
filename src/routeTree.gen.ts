@@ -81,6 +81,7 @@ import { Route as AdminPagesIdIndexRouteImport } from "./routes/admin/pages/$id/
 import { Route as AdminPagesIdSubscribersRouteImport } from "./routes/admin/pages/$id/subscribers.tsx";
 import { Route as ApiHeartbeatTokenIndexRouteImport } from "./routes/api/heartbeat/$token/index.ts";
 import { Route as ApiHeartbeatTokenFailRouteImport } from "./routes/api/heartbeat/$token/fail.ts";
+import { Route as ApiHeartbeatTokenStartRouteImport } from "./routes/api/heartbeat/$token/start.ts";
 import { Route as ApiPagesIdKindRouteImport } from "./routes/api/pages/$id/$kind.ts";
 import { Route as ApiPagesIdOverviewRouteImport } from "./routes/api/pages/$id/overview.ts";
 import { Route as ApiProbeV1AssignmentsRouteImport } from "./routes/api/probe/v1/assignments.ts";
@@ -471,6 +472,11 @@ const ApiHeartbeatTokenFailRoute = ApiHeartbeatTokenFailRouteImport.update({
   path: "/api/heartbeat/$token/fail",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ApiHeartbeatTokenStartRoute = ApiHeartbeatTokenStartRouteImport.update({
+  id: "/api/heartbeat/$token/start",
+  path: "/api/heartbeat/$token/start",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const ApiPagesIdKindRoute = ApiPagesIdKindRouteImport.update({
   id: "/api/pages/$id/$kind",
   path: "/api/pages/$id/$kind",
@@ -632,6 +638,7 @@ export interface FileRoutesByFullPath {
   "/admin/monitors/$id/history.jsonl.zst": typeof AdminMonitorsIdHistoryDotjsonlDotzstRoute;
   "/admin/pages/$id/subscribers": typeof AdminPagesIdSubscribersRoute;
   "/api/heartbeat/$token/fail": typeof ApiHeartbeatTokenFailRoute;
+  "/api/heartbeat/$token/start": typeof ApiHeartbeatTokenStartRoute;
   "/api/pages/$id/$kind": typeof ApiPagesIdKindRoute;
   "/api/pages/$id/overview": typeof ApiPagesIdOverviewRoute;
   "/api/probe/v1/assignments": typeof ApiProbeV1AssignmentsRoute;
@@ -719,6 +726,7 @@ export interface FileRoutesByTo {
   "/admin/monitors/$id/history.jsonl.zst": typeof AdminMonitorsIdHistoryDotjsonlDotzstRoute;
   "/admin/pages/$id/subscribers": typeof AdminPagesIdSubscribersRoute;
   "/api/heartbeat/$token/fail": typeof ApiHeartbeatTokenFailRoute;
+  "/api/heartbeat/$token/start": typeof ApiHeartbeatTokenStartRoute;
   "/api/pages/$id/$kind": typeof ApiPagesIdKindRoute;
   "/api/pages/$id/overview": typeof ApiPagesIdOverviewRoute;
   "/api/probe/v1/assignments": typeof ApiProbeV1AssignmentsRoute;
@@ -810,6 +818,7 @@ export interface FileRoutesById {
   "/admin/monitors/$id/history.jsonl.zst": typeof AdminMonitorsIdHistoryDotjsonlDotzstRoute;
   "/admin/pages/$id/subscribers": typeof AdminPagesIdSubscribersRoute;
   "/api/heartbeat/$token/fail": typeof ApiHeartbeatTokenFailRoute;
+  "/api/heartbeat/$token/start": typeof ApiHeartbeatTokenStartRoute;
   "/api/pages/$id/$kind": typeof ApiPagesIdKindRoute;
   "/api/pages/$id/overview": typeof ApiPagesIdOverviewRoute;
   "/api/probe/v1/assignments": typeof ApiProbeV1AssignmentsRoute;
@@ -902,6 +911,7 @@ export interface FileRouteTypes {
     | "/admin/monitors/$id/history.jsonl.zst"
     | "/admin/pages/$id/subscribers"
     | "/api/heartbeat/$token/fail"
+    | "/api/heartbeat/$token/start"
     | "/api/pages/$id/$kind"
     | "/api/pages/$id/overview"
     | "/api/probe/v1/assignments"
@@ -989,6 +999,7 @@ export interface FileRouteTypes {
     | "/admin/monitors/$id/history.jsonl.zst"
     | "/admin/pages/$id/subscribers"
     | "/api/heartbeat/$token/fail"
+    | "/api/heartbeat/$token/start"
     | "/api/pages/$id/$kind"
     | "/api/pages/$id/overview"
     | "/api/probe/v1/assignments"
@@ -1079,6 +1090,7 @@ export interface FileRouteTypes {
     | "/admin/monitors/$id/history.jsonl.zst"
     | "/admin/pages/$id/subscribers"
     | "/api/heartbeat/$token/fail"
+    | "/api/heartbeat/$token/start"
     | "/api/pages/$id/$kind"
     | "/api/pages/$id/overview"
     | "/api/probe/v1/assignments"
@@ -1128,6 +1140,7 @@ export interface RootRouteChildren {
   SubscriptionsTokenIndexRoute: typeof SubscriptionsTokenIndexRoute;
   Char123LocaleChar125HistoryIndexRoute: typeof Char123LocaleChar125HistoryIndexRoute;
   ApiHeartbeatTokenFailRoute: typeof ApiHeartbeatTokenFailRoute;
+  ApiHeartbeatTokenStartRoute: typeof ApiHeartbeatTokenStartRoute;
   ApiPagesIdKindRoute: typeof ApiPagesIdKindRoute;
   ApiPagesIdOverviewRoute: typeof ApiPagesIdOverviewRoute;
   ApiProbeV1AssignmentsRoute: typeof ApiProbeV1AssignmentsRoute;
@@ -1653,6 +1666,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ApiHeartbeatTokenFailRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/api/heartbeat/$token/start": {
+      id: "/api/heartbeat/$token/start";
+      path: "/api/heartbeat/$token/start";
+      fullPath: "/api/heartbeat/$token/start";
+      preLoaderRoute: typeof ApiHeartbeatTokenStartRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/api/pages/$id/$kind": {
       id: "/api/pages/$id/$kind";
       path: "/api/pages/$id/$kind";
@@ -1914,6 +1934,7 @@ const rootRouteChildren: RootRouteChildren = {
   SubscriptionsTokenIndexRoute: SubscriptionsTokenIndexRoute,
   Char123LocaleChar125HistoryIndexRoute: Char123LocaleChar125HistoryIndexRoute,
   ApiHeartbeatTokenFailRoute: ApiHeartbeatTokenFailRoute,
+  ApiHeartbeatTokenStartRoute: ApiHeartbeatTokenStartRoute,
   ApiPagesIdKindRoute: ApiPagesIdKindRoute,
   ApiPagesIdOverviewRoute: ApiPagesIdOverviewRoute,
   ApiProbeV1AssignmentsRoute: ApiProbeV1AssignmentsRoute,

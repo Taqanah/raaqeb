@@ -577,6 +577,7 @@ async function called(
     Date.now(),
     "192.0.2.1",
     failure,
+    undefined,
     type
   );
   return { params: { monitorId } };

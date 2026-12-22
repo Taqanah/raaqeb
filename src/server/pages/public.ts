@@ -331,7 +331,7 @@ export type Unresolved = "api" | "page" | "route";
 const apiRoutes: readonly RegExp[] = [
   /^\/api\/auth\/./,
   /^\/api\/(custom-domain|openapi\.json|v2\/summary\.json)$/,
-  /^\/api\/heartbeat\/[^/]+(\/fail)?$/,
+  /^\/api\/heartbeat\/[^/]+(\/(fail|start))?$/,
   /^\/api\/webhook\/[^/]+$/,
   /^\/api\/probe\/v1\/(assignments|results)$/,
   // The management API answers its own not-found under its prefix.

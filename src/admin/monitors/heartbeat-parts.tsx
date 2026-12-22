@@ -18,6 +18,7 @@ import {
   type Heartbeat,
   type HeartbeatView,
   heartbeatFailSuffix,
+  heartbeatStartSuffix,
 } from "@/shared/schemas/heartbeat.ts";
 import { Badge } from "@/shared/ui/badge.tsx";
 import {
@@ -32,6 +33,7 @@ import { CopyButton } from "@/shared/ui/copy-button.tsx";
 import { Field, FieldLabel } from "@/shared/ui/field.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { formatRunTime } from "./check-parts.tsx";
 import { curlLine, type DurationUnit, durationUnits } from "./draft.ts";
 import {
   ChoiceField,
@@ -64,7 +66,7 @@ function DurationField({
   readonly amount: string;
   readonly hint?: string;
   readonly label: string;
-  readonly name: "every" | "grace";
+  readonly name: "every" | "grace" | "maxRun";
   readonly path: string;
   readonly unit: DurationUnit;
 }): ReactNode {
@@ -168,6 +170,17 @@ export function HeartbeatSection({
         path="config.graceMs"
         unit={draft.graceUnit}
       />
+      <DurationField
+        amount={draft.maxRun}
+        errors={errors}
+        hint={t("monitor_field_max_run_hint")}
+        label={t("monitor_field_max_run")}
+        name="maxRun"
+        onChoice={onChoice}
+        onField={onField}
+        path="config.maxRunMs"
+        unit={draft.maxRunUnit}
+      />
     </Section>
   );
 }
@@ -195,7 +208,7 @@ const panelWords = {
 } as const satisfies Record<string, Record<string, MessageId>>;
 type PanelKind = keyof typeof panelWords;
 
-/** One call of the list: when it arrived, whether the job succeeded or failed (or the alert closed or opened), and for a failure its exit code and message; the source address under them. */
+/** One call of the list: when it arrived, whether the job succeeded or failed (or the alert closed or opened), how long a job ran when that is known, and for a failure its exit code and message; the source address under them. */
 function HeartbeatRow({
   clock,
   heartbeat,
@@ -222,6 +235,16 @@ function HeartbeatRow({
         <Badge variant={failure ? "down" : "up"}>
           {t(panelWords[kind][failure ? "failed" : "ok"])}
         </Badge>
+        {heartbeat.durationMs === undefined ? null : (
+          <span
+            className="text-muted-foreground"
+            data-slot="heartbeat-duration"
+          >
+            {t("monitor_heartbeat_ran_for", {
+              duration: formatRunTime(locale, heartbeat.durationMs),
+            })}
+          </span>
+        )}
         {failure?.exitCode === undefined ? null : (
           <span className="flex items-center gap-1 text-muted-foreground">
             {t("monitor_heartbeat_exit_code")}
@@ -301,6 +324,15 @@ export function HeartbeatPanel({
                         copy="heartbeat-fail-command"
                         text={curlLine(
                           `${heartbeat.url}${heartbeatFailSuffix}`
+                        )}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5 text-muted-foreground text-sm">
+                      <span>{t("monitor_heartbeat_start_command")}</span>
+                      <Copyable
+                        copy="heartbeat-start-command"
+                        text={curlLine(
+                          `${heartbeat.url}${heartbeatStartSuffix}`
                         )}
                       />
                     </div>

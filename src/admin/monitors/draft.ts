@@ -250,6 +250,9 @@ export interface MonitorDraft {
   readonly keyPath: string;
   /** Where it is checked from, `main` and probe ids; kept while a check type no probe runs is chosen. */
   readonly locations: readonly string[];
+  /** The longest a heartbeat monitor's job may run, as typed in `maxRunUnit`; empty sets no limit. */
+  readonly maxRun: string;
+  readonly maxRunUnit: DurationUnit;
   /** A webhook monitor's paths of the outage's message, separated by commas. */
   readonly messagePaths: string;
   readonly method: HttpMethod;
@@ -432,16 +435,20 @@ function heartbeatDraft(config: HeartbeatConfig | undefined) {
     schedule?.kind === "every"
       ? durationDraft(schedule.everyMs)
       : newHeartbeatPeriod;
-  const grace =
-    config?.graceMs === undefined
+  const optional = (ms: number | undefined) =>
+    ms === undefined
       ? { amount: "", unit: "minutes" as const }
-      : durationDraft(config.graceMs);
+      : durationDraft(ms);
+  const grace = optional(config?.graceMs);
+  const maxRun = optional(config?.maxRunMs);
   return {
     cron: schedule?.kind === "cron" ? schedule.expression : "",
     every: every.amount,
     everyUnit: every.unit,
     grace: grace.amount,
     graceUnit: grace.unit,
+    maxRun: maxRun.amount,
+    maxRunUnit: maxRun.unit,
     renewHeartbeatUrl: false,
     scheduleKind: schedule?.kind ?? "every",
   };
@@ -945,12 +952,13 @@ function scheduleOf(draft: MonitorDraft, refusals: Refusals) {
 
 /** A heartbeat monitor's schedule and grace period, in milliseconds from their units. */
 function heartbeatConfigOf(draft: MonitorDraft, refusals: Refusals): unknown {
-  const graceMs =
-    draft.grace.trim() === ""
-      ? undefined
-      : refusals.duration("config.graceMs", draft.grace, draft.graceUnit);
+  const optional = (path: string, typed: string, unit: DurationUnit) =>
+    typed.trim() === "" ? undefined : refusals.duration(path, typed, unit);
+  const graceMs = optional("config.graceMs", draft.grace, draft.graceUnit);
+  const maxRunMs = optional("config.maxRunMs", draft.maxRun, draft.maxRunUnit);
   return {
     ...(graceMs !== undefined && { graceMs }),
+    ...(maxRunMs !== undefined && { maxRunMs }),
     schedule:
       draft.scheduleKind === "cron"
         ? {
@@ -1469,6 +1477,16 @@ const addressRefusals: Readonly<
   },
 };
 
+/** The fields refused with one message whatever the issue. */
+const wholeFieldRefusals: Readonly<Partial<Record<string, MessageId>>> = {
+  "config.graceMs": "monitor_error_grace",
+  "config.host": "monitor_error_host",
+  "config.maxRunMs": "monitor_error_max_run",
+  "config.name": "monitor_error_dns_name",
+  "config.resolver": "monitor_error_resolver",
+  "config.schedule.everyMs": "monitor_error_period",
+};
+
 /** The message for an issue on a field; the path decides what a custom or format refusal means. */
 function wordingOf(issue: z.core.$ZodIssue, path: string): FieldError {
   const leaf = path.split(".").at(-1) ?? "";
@@ -1476,23 +1494,12 @@ function wordingOf(issue: z.core.$ZodIssue, path: string): FieldError {
   if (address) {
     return { id: issue.code === "custom" ? address.credentials : address.url };
   }
-  if (path === "config.host") {
-    return { id: "monitor_error_host" };
+  const whole = wholeFieldRefusals[path];
+  if (whole) {
+    return { id: whole };
   }
   if (path === "config.service" && issue.code === "invalid_format") {
     return { id: "monitor_error_grpc_service" };
-  }
-  if (path === "config.name") {
-    return { id: "monitor_error_dns_name" };
-  }
-  if (path === "config.resolver") {
-    return { id: "monitor_error_resolver" };
-  }
-  if (path === "config.schedule.everyMs") {
-    return { id: "monitor_error_period" };
-  }
-  if (path === "config.graceMs") {
-    return { id: "monitor_error_grace" };
   }
   if (path === "config.schedule.expression" && issue.code === "custom") {
     return { id: "monitor_error_cron" };
@@ -1624,6 +1631,7 @@ const textFields = [
   "grpcService",
   "host",
   "keyPath",
+  "maxRun",
   "messagePaths",
   "name",
   "oauthAudience",
@@ -1739,6 +1747,8 @@ function withChoice(
       return set("everyUnit", oneOf(durationUnits, value));
     case "graceUnit":
       return set("graceUnit", oneOf(durationUnits, value));
+    case "maxRunUnit":
+      return set("maxRunUnit", oneOf(durationUnits, value));
     case "scheduleKind":
       return set("scheduleKind", oneOf(scheduleKinds, value));
     case "webhookTool": {

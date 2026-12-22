@@ -128,6 +128,10 @@ export const credentialsViewSchema = z
 /** One call to a heartbeat or webhook monitor. */
 const monitorCallSchema = z.object({
   arrivedAt: time("When it arrived"),
+  durationMs: z
+    .int()
+    .optional()
+    .describe("How long the job ran, when it is known."),
   failure: z
     .object({
       exitCode: z.int().optional().describe("The job's exit code."),
