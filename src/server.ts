@@ -1222,6 +1222,11 @@ export function serve(
         // Answered: the connection's idle timer is Bun's own again, so a kept-alive socket closes as any other does.
         server.timeout(request, idleSeconds);
       }
+      // A proxy that stops reading while its own client catches up, as Caddy does, leaves a download
+      // nothing to write for longer than Bun's timer allows.
+      if (response.headers.has("content-disposition")) {
+        server.timeout(request, 255);
+      }
       if (logging) {
         logRequest(
           arrived,

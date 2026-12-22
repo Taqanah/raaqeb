@@ -3526,6 +3526,73 @@ describe("the raaqeb command", () => {
     }
   }, 10_000);
 
+  test("a download whose reader stops outlives Bun's idle timer, which closes any other answer beside it", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    // More than the sockets between the two hold, so the server cannot write while nobody reads.
+    const size = 64 * 1024 * 1024;
+    const dir = await serverBuild({
+      "server/handler.js": `const cut = Promise.withResolvers();
+        export default { fetch: async (r, o) => {
+          const { pathname } = new URL(r.url);
+          if (pathname === "/api/heartbeat/cut") {
+            o.context.holdOpen(30);
+            return new Response(await Promise.race([cut.promise, Bun.sleep(15000).then(() => "the idle timer never fired")]));
+          }
+          let left = ${size};
+          const body = new ReadableStream({
+            pull: (c) => { if (left === 0) { c.close(); return; } c.enqueue(new Uint8Array(65536)); left -= 65536; },
+            cancel: () => cut.resolve(pathname),
+          });
+          return new Response(body, { headers: pathname === "/api/heartbeat/file" ? { "content-disposition": "attachment" } : {} });
+        } };`,
+    });
+    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
+      idleTimeoutSeconds: 1,
+    });
+    if (typeof result === "number") {
+      throw new Error(`expected a server, got exit code ${result}`);
+    }
+    const { port = 0 } = result.server;
+    /** The bytes that came, the reader stopped at the first of them until `resume`. */
+    const received = async (path: string, resume: Promise<unknown>) => {
+      const ended = Promise.withResolvers<number>();
+      let bytes = 0;
+      const socket = await Bun.connect({
+        hostname: "127.0.0.1",
+        port,
+        socket: {
+          close: () => ended.resolve(bytes),
+          data: (own, data) => {
+            if (bytes === 0) {
+              own.pause();
+            }
+            bytes += data.length;
+          },
+          error: () => undefined,
+        },
+      });
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nhost: raaqeb.test\r\nconnection: close\r\n\r\n`
+      );
+      await resume;
+      socket.resume();
+      return ended.promise;
+    };
+    try {
+      const held = Promise.withResolvers<undefined>();
+      const file = received("/api/heartbeat/file", held.promise);
+      const other = received("/api/heartbeat/other", held.promise);
+      const cut = await fetch(`http://127.0.0.1:${port}/api/heartbeat/cut`);
+      const first = await cut.text();
+      held.resolve(undefined);
+      expect(first).toBe("/api/heartbeat/other");
+      expect(await other).toBeLessThan(size);
+      expect(await file).toBeGreaterThan(size);
+    } finally {
+      await result.stop();
+    }
+  }, 20_000);
+
   test("a database the onboarding database screen opens through the entry's opener serves every later request", async () => {
     const dataDir = await clientBuild({});
     const dir = await serverBuild({
