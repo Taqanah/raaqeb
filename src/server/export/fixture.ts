@@ -219,6 +219,7 @@ export async function sourceInstall(): Promise<Install & { ids: SourceIds }> {
     channels: [],
     config: { name: "example.test", recordType: "A", type: "dns" },
     confirmations: 2,
+    dependsOn: [api.id],
     failureThreshold: 3,
     successThreshold: 2,
     locations: [mainLocation, frankfurt.id],

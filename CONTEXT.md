@@ -96,6 +96,10 @@ One incoming call from the operator's job to a heartbeat monitor's URL. Raaqeb's
 Arabic: موقع الفحص (الجمع: مواقع الفحص); موقع in a list of them
 A place a monitor is checked from: the main location (الرئيسي), which is the install itself, or a probe. Never a web site.
 
+**Managed monitor**:
+Arabic: مراقبة يديرها ملف
+A monitor that a file of monitors holds, changed only by applying the file until an operator releases it. A setting fixed by an environment variable is a boot setting instead.
+
 **Monitor**:
 Arabic: مراقبة (الجمع: مراقبات)
 One thing Raaqeb watches, as configured. Its runs are checks, and what a status page shows for it is a component.

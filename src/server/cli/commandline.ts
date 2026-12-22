@@ -18,6 +18,11 @@ export const clientCommands = {
     most: 2,
     usage: "raaqeb api <method> <path> [--input <file>]",
   },
+  apply: {
+    flags: { "--delete": "switch", "--dry-run": "switch", "--json": "switch" },
+    most: 1,
+    usage: "raaqeb apply <file> [--dry-run] [--delete] [--json]",
+  },
   outage: {
     flags: { "--body": "switch", "--json": "switch" },
     most: 1,
@@ -59,6 +64,13 @@ export type ClientLine =
       readonly input?: string;
       readonly method: string;
       readonly path: string;
+    }
+  | {
+      readonly command: "apply";
+      readonly delete: boolean;
+      readonly dryRun: boolean;
+      readonly file: string;
+      readonly json: boolean;
     }
   | { readonly command: "help" }
   | {
@@ -141,6 +153,17 @@ export function parseClientLine(
       method,
       path: second,
     });
+  }
+  if (command === "apply") {
+    return first === undefined
+      ? refuse("apply needs a file")
+      : accept({
+          command,
+          delete: flags.has("--delete"),
+          dryRun: flags.has("--dry-run"),
+          file: first,
+          json,
+        });
   }
   if (command === "outage") {
     return first === undefined

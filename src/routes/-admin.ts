@@ -65,6 +65,7 @@ export function permitted(permission: Permission) {
           apiKey: operator.apiKey,
           input: withTested(data, result),
           now: Date.now(),
+          result,
         });
       }
       return done;

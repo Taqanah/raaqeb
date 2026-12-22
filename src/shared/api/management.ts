@@ -30,6 +30,12 @@ import {
   monitorInputSchema,
   monitorPauseSchema,
 } from "@/shared/schemas/monitor.ts";
+import {
+  applyOptionsSchema,
+  applyRecordSchema,
+  monitorsFileMax,
+  monitorsFileSchema,
+} from "@/shared/schemas/monitors-file.ts";
 import { pageCreateSchema, pageInputSchema } from "@/shared/schemas/page.ts";
 import {
   channelDetailSchema,
@@ -98,6 +104,8 @@ export interface ManagementOperation {
   readonly answer?: z.ZodType;
   /** What the request body holds; nothing for an operation that takes none. */
   readonly body?: z.ZodType;
+  /** The most entries its body's lists and objects hold together, where a full one holds more than any other operation's. */
+  readonly bodyItems?: number;
   /** A call may leave the body out. */
   readonly bodyOptional?: true;
   readonly description: string;
@@ -184,6 +192,26 @@ export const managementOperations = {
     summary: "Create a monitor",
     tag: "Monitors",
   },
+  applyMonitors: {
+    agent: "allowed",
+    answer: applyRecordSchema,
+    body: monitorsFileSchema,
+    // A monitor with every field holds about sixty.
+    bodyItems: monitorsFileMax * 100,
+    description: `Makes the monitors of one source match the body, all of them or none, and answers what changed, field by field; a stored credential reads only as the same, changed or removed. Each monitor is what creating one takes, with a \`key\` of the file's own, its channels and locations by name, and every credential it sends: none is kept from the store. It touches the monitors of its own source, and one made by hand only by naming its \`id\`. A body holds ${monitorsFileMax} monitors and ${monitorsFileMax * 100} values at most: a longer one is split, each part with a \`source\` of its own. A field it misspells is refused.`,
+    example: {
+      monitors: [{ ...monitorExample, key: "website" }],
+      source: "checkout-service",
+    },
+    method: "post",
+    path: "/api/v1/monitors/apply",
+    permission: "monitors",
+    query: applyOptionsSchema,
+    refusals: ["deletes", "changed"],
+    status: 200,
+    summary: "Apply a file of monitors",
+    tag: "Monitors",
+  },
   testMonitor: {
     agent: "allowed",
     answer: monitorTestRecordSchema,
@@ -220,7 +248,7 @@ export const managementOperations = {
     method: "put",
     path: "/api/v1/monitors/{monitorId}",
     permission: "monitors",
-    refusals: certificateRefusals,
+    refusals: ["managed", ...certificateRefusals],
     status: 200,
     summary: "Change a monitor",
     tag: "Monitors",
@@ -232,6 +260,7 @@ export const managementOperations = {
     method: "delete",
     path: "/api/v1/monitors/{monitorId}",
     permission: "monitors",
+    refusals: ["managed"],
     status: 204,
     summary: "Delete a monitor",
     tag: "Monitors",
@@ -365,6 +394,7 @@ export const managementOperations = {
     method: "post",
     path: "/api/v1/groups/{groupName}/monitors",
     permission: "monitors",
+    refusals: ["managed"],
     status: 204,
     summary: "Move monitors into a group",
     tag: "Groups",
@@ -376,6 +406,7 @@ export const managementOperations = {
     method: "delete",
     path: "/api/v1/groups/{groupName}",
     permission: "monitors",
+    refusals: ["managed"],
     status: 204,
     summary: "Ungroup a group's monitors",
     tag: "Groups",

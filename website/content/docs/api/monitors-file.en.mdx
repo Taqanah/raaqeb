@@ -1,0 +1,64 @@
+---
+title: Monitors in a file
+description: Keep a service's monitors in a file beside its code, see what a change would do, and apply it from CI with raaqeb apply.
+---
+
+A file names a source, such as `checkout-service`, and lists its monitors. `raaqeb apply` makes the install's monitors match the file, all of them or none. It needs the same binary, address and key as the [other commands](/en/docs/api/agents), Raaqeb 0.4 or later, and a key whose role edits monitors.
+
+```yaml
+# monitors.yaml
+source: checkout-service
+monitors:
+  - key: shop
+    name: Shop
+    group: Checkout
+    channels: [Pager]
+    config:
+      type: http
+      url: https://shop.example.com/health
+    credentials:
+      auth: { kind: bearer, token: "${HEALTH_TOKEN}" }
+    intervalMs: 60000
+    timeoutMs: 10000
+    retries: 1
+```
+
+```sh
+raaqeb apply monitors.yaml --dry-run
+raaqeb apply monitors.yaml
+```
+
+A dry run lists each monitor it would add (`+`), change (`~`) or delete (`-`), with the old and the new value of every field. A credential shows only as changed or removed.
+
+## What the file holds
+
+- **`key`** is what the file calls the monitor. Keep it: a new key is a new monitor. To give a monitor another key and keep its history, name its `id` beside the new key.
+- **The rest** is the body that [creates a monitor](/en/docs/api/management), but for `channels` and `locations`, which go by name (`main` is the install itself), and `dependsOn`, which holds the keys of other monitors in the file. A field left out takes its default, so a monitor with no `channels` tells nobody. A misspelt field is refused.
+- **`${NAME}`** in a text is filled from the environment, after the file is read. Whatever the environment gave is printed as `${NAME}`, and a field that holds one shows neither its old nor its new value. That covers a variable you took out of the file while the environment still sets it. Put secrets in `credentials`: any other field can be read back.
+- **Credentials are sent each time,** never kept from the install. One left out of `credentials` is refused. With no `credentials` at all the monitor has none: the plan says `removed` for those the install holds.
+- A file holds at most 500 monitors, and may be JSON. One too large for a call is refused: split it into files, each with a `source` of its own.
+
+## What it touches
+
+- **Its own source's monitors alone.** The same key in another source is another monitor.
+- **A monitor made by hand** only when the file names its `id`, which takes it over with its history. A monitor of the same name is left as it is, and the dry run tells you its id. When another source manages it, the dry run names that source, since a mistyped `source` would add every monitor a second time.
+- **Deleting is asked for.** When the file no longer holds a monitor of its source, it is refused until you add `--delete`, since the monitor's history goes with it, and the dry run says so. A key you renamed reads as one monitor deleted and another added: add the `id` the dry run prints to keep the history.
+
+A monitor the file manages shows its source in the list and on its page. It is read-only in the admin area and over the management API (`409`, `managed`). Pausing it, checking it now and acknowledging its outage still work. **Release** in its form hands it back to the admin area: take it out of the file too, or the next apply adds a second one.
+
+## In CI
+
+| Exit code | Meaning |
+|---|---|
+| 0 | No change, or applied. |
+| 2 | A dry run found changes. |
+| 1 | An error: nothing was written. |
+
+```sh
+raaqeb apply monitors.yaml --dry-run || [ $? -eq 2 ]   # on a pull request
+raaqeb apply monitors.yaml                             # on the main branch
+```
+
+A change that takes a monitor out needs `--delete` on both lines.
+
+Two applies at the same moment never mix: one is written whole, and the other is refused as `changed` when it would write over it. Run it again.

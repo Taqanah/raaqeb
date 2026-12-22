@@ -16,6 +16,7 @@ import {
 import { can, type Permission, type Role } from "@/shared/domain/roles.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
+import { LockedFields } from "@/shared/ui/locked-fields.tsx";
 import { PageNotice } from "./page.tsx";
 import { formPermissionOf } from "./role-gate.ts";
 import { roleWords } from "./role-words.ts";
@@ -65,8 +66,7 @@ export function useCan(permission: Permission): boolean {
 
 /**
  * A page whose record the operator's role cannot change, shown read-only:
- * the reason above it and every field and button of it disabled, the
- * browser's own `fieldset disabled` doing the disabling. Any other page as
+ * the reason above it and every field and button of it disabled. Any other page as
  * it is.
  */
 export function FormGate({
@@ -95,9 +95,9 @@ export function FormGate({
         </Alert>
       }
     >
-      <fieldset className="contents" disabled>
+      <LockedFields className="contents" locked>
         {children}
-      </fieldset>
+      </LockedFields>
     </PageNotice.Provider>
   );
 }

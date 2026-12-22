@@ -1,5 +1,6 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 import { cn } from "./cn.ts";
+import { useLocked } from "./locked-fields.tsx";
 
 // The thumb slides along the reading direction: the rtl: variants negate the
 // translate, which is the mirror shadcn-ui/ui#10274 asked for; the CLI's RTL
@@ -11,6 +12,7 @@ function Switch({
 }: SwitchPrimitive.Root.Props & {
   size?: "sm" | "default";
 }) {
+  const locked = useLocked();
   return (
     <SwitchPrimitive.Root
       className={cn(
@@ -20,6 +22,7 @@ function Switch({
       data-size={size}
       data-slot="switch"
       {...props}
+      disabled={locked || props.disabled}
     >
       <SwitchPrimitive.Thumb
         className="pointer-events-none block rounded-full bg-background shadow-xs transition-transform duration-150 ease-out-quart data-checked:bg-action-foreground group-data-[size=default]/switch:size-switch-thumb group-data-[size=sm]/switch:size-switch-sm-thumb group-data-[size=default]/switch:data-checked:translate-x-[calc(100%+1px)] group-data-[size=default]/switch:data-unchecked:translate-x-px group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%+1px)] group-data-[size=sm]/switch:data-unchecked:translate-x-px rtl:group-data-[size=default]/switch:data-checked:-translate-x-[calc(100%+1px)] rtl:group-data-[size=default]/switch:data-unchecked:-translate-x-px rtl:group-data-[size=sm]/switch:data-checked:-translate-x-[calc(100%+1px)] rtl:group-data-[size=sm]/switch:data-unchecked:-translate-x-px"

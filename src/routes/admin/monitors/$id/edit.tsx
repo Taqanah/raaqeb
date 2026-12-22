@@ -10,6 +10,7 @@ import {
   listContainersFn,
   readMonitorFormFn,
   readOperatorClockFn,
+  releaseMonitorFn,
   testMonitorFn,
 } from "@/routes/-monitors.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -58,6 +59,15 @@ function EditMonitorPage() {
     (input: MonitorInput) => testFn({ data: { id, input } }),
     [id, testFn]
   );
+  const releaseFn = useServerFn(releaseMonitorFn);
+  const release = useCallback(async () => {
+    const result = await releaseFn({ data: { id } });
+    if (result?.ok) {
+      toast(t("monitor_released"));
+      await router.invalidate();
+    }
+    return result;
+  }, [id, releaseFn, router, t, toast]);
   const saved = useCallback(() => {
     toast(t("monitor_saved"));
     router
@@ -82,6 +92,7 @@ function EditMonitorPage() {
       onStale={reread}
       options={form.options}
       original={undefined}
+      release={release}
       save={save}
       test={test}
     />

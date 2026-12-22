@@ -200,6 +200,9 @@ export const configurationSchema = z.object({
       pausedAt: timeCodec.nullable(),
       // A file written before a pause could end has none.
       resumeAt: timeCodec.nullable().default(null),
+      // Nor one written before a file could manage a monitor.
+      source: plain.nullable().default(null),
+      sourceKey: plain.nullable().default(null),
       // A file written before Raaqeb kept them has none: its checks are judged by the monitor's present interval.
       pastGapLimits: jsonTextCodec(
         z.array(gapLimitSchema).max(pastGapLimitsKept)
@@ -211,6 +214,10 @@ export const configurationSchema = z.object({
   ),
   monitorTags: z.array(z.object({ monitorId: id, tagId: id })),
   monitorChannels: z.array(z.object({ monitorId: id, channelId: id })),
+  // A file written before the export carried them has none, though its monitors may have depended on each other.
+  monitorDependencies: z
+    .array(z.object({ monitorId: id, dependsOnId: id }))
+    .default([]),
   monitorProbes: z.array(z.object({ monitorId: id, probeId: id })),
   components: z.array(
     z.object({

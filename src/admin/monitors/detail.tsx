@@ -97,7 +97,12 @@ import {
 import { ResponseChart } from "./detail-chart.tsx";
 import { HeartbeatPanel } from "./heartbeat-parts.tsx";
 import { LocationsCard } from "./location-card.tsx";
-import { MaintenanceBadge, StateBadge, windowNotice } from "./monitor-item.tsx";
+import {
+  MaintenanceBadge,
+  SourceBadge,
+  StateBadge,
+  windowNotice,
+} from "./monitor-item.tsx";
 import { ProblemCard } from "./problem-card.tsx";
 
 /** Each range's length in words, from Intl: `24 ساعة`, `7 days`. */
@@ -487,6 +492,7 @@ function Summary({
           {monitor.group}
         </Badge>
       ) : null}
+      <SourceBadge monitor={monitor} />
       {monitor.tags.map((tag) => (
         <Badge key={tag} variant="secondary">
           {tag}
@@ -509,7 +515,7 @@ function Summary({
         >
           <TriangleAlertIcon className="size-3.5 shrink-0 text-status-degraded-text" />
           {t("monitor_tells_no_one")}
-          {changes ? (
+          {changes && !monitor.managed ? (
             <Link
               className="font-medium text-foreground underline underline-offset-4"
               hash="section-notifications"

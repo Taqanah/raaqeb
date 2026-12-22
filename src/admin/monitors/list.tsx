@@ -45,7 +45,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table.tsx";
-import { BulkChange } from "./bulk-change.tsx";
+import { BulkChange, managedRefusal } from "./bulk-change.tsx";
+import type { FieldError as Refusal } from "./draft.ts";
 import {
   type MonitorItemProps,
   MonitorTableRow,
@@ -100,6 +101,8 @@ interface PendingDelete {
   /** Set when the delete came from one item's menu, so the dialog names it. */
   readonly name?: string;
 }
+
+const unavailable: Refusal = { id: "monitor_unavailable" };
 const noSelection: ReadonlySet<string> = new Set();
 
 export function MonitorList({
@@ -122,7 +125,7 @@ export function MonitorList({
   const [pendingDelete, setPendingDelete] = useState<
     PendingDelete | undefined
   >();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<Refusal | undefined>();
   const shown = useMemo(
     () => arrangeMonitors(monitors, search, locale, states),
     [locale, monitors, search, states]
@@ -161,13 +164,28 @@ export function MonitorList({
     [shown]
   );
   // A rejected call (the server unreachable, or a refusal thrown before the handler) reads as unavailable; the page never throws into the router.
-  const run = useCallback(async (call: BulkCall, ids: readonly string[]) => {
-    const result = await call(ids).catch(() => ({ ok: false as const }));
-    setFailed(!result.ok);
-    if (result.ok) {
-      setSelected(noSelection);
-    }
-  }, []);
+  const run = useCallback(
+    async (call: BulkCall, ids: readonly string[]) => {
+      const result = await call(ids).catch(
+        () => ({ ok: false, reason: "unavailable" }) as const
+      );
+      if (result.ok) {
+        setFailed(undefined);
+        setSelected(noSelection);
+        return;
+      }
+      setFailed(
+        result.reason === "managed"
+          ? managedRefusal(
+              locale,
+              monitors.filter((each) => ids.includes(each.id)),
+              result.id
+            )
+          : unavailable
+      );
+    },
+    [locale, monitors]
+  );
   const pauseOne = useCallback(
     (id: string, durationMs: number | undefined) =>
       run((ids) => actions.pause(ids, durationMs), [id]),
@@ -182,7 +200,7 @@ export function MonitorList({
       const result = await actions
         .acknowledge(id, startedAt)
         .catch(() => ({ ok: false }));
-      setFailed(!result.ok);
+      setFailed(result.ok ? undefined : unavailable);
     },
     [actions]
   );
@@ -208,7 +226,7 @@ export function MonitorList({
     async (change: MonitorChange) => {
       const result = await actions.change(selectedIds, change);
       if (result.ok) {
-        setFailed(false);
+        setFailed(undefined);
         setSelected(noSelection);
       }
       return result;
@@ -326,7 +344,7 @@ export function MonitorList({
       />
       {failed ? (
         <Alert variant="destructive">
-          <AlertDescription>{t("monitor_unavailable")}</AlertDescription>
+          <AlertDescription>{t(failed.id, failed.values)}</AlertDescription>
         </Alert>
       ) : null}
       {selectedIds.length > 0 && changes ? (

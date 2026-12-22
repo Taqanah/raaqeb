@@ -87,7 +87,7 @@ export async function readChannelOffer(
   try {
     const [channels, monitors] = await Promise.all([
       storage.channels.list(),
-      storage.monitors.tellingNoOne(),
+      storage.monitors.tellingNoOne(true),
     ]);
     return { first: channels.length === 0, monitors: monitors.length };
   } catch {

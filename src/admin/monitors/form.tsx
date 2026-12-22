@@ -40,12 +40,28 @@ import {
   type MonitorSaveResult,
   type MonitorTestResult,
 } from "@/shared/schemas/monitor.ts";
+import type { SaveResult } from "@/shared/schemas/settings.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/ui/alert-dialog.tsx";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
 import { Card, CardContent } from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
-import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/shared/ui/field.tsx";
 import { TriangleAlertIcon } from "@/shared/ui/icons.tsx";
+import { LockedFields } from "@/shared/ui/locked-fields.tsx";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -134,6 +150,8 @@ export interface MonitorFormProps {
   readonly options: MonitorFormOptions;
   /** The monitor a new one duplicates, whose fields the draft starts from. */
   readonly original: MonitorOriginal | undefined;
+  /** Lets a monitor go from the file that manages it. */
+  readonly release?: () => Promise<SaveResult | undefined>;
   /** Answers nothing when the session check redirected and the page is leaving. */
   readonly save: (
     input: MonitorInput,
@@ -148,6 +166,7 @@ const saveRefusals: Readonly<Record<MonitorSaveRefusal, MessageId>> = {
   ca_certificates: "app_form_invalid",
   client_certificate: "app_form_invalid",
   invalid: "app_form_invalid",
+  managed: "monitor_save_managed",
   not_found: "monitor_save_not_found",
   unavailable: "monitor_unavailable",
 };
@@ -200,6 +219,7 @@ export function MonitorForm({
   onStale,
   options,
   original,
+  release,
   save,
   test,
 }: MonitorFormProps): ReactNode {
@@ -381,6 +401,9 @@ export function MonitorForm({
       }
       title={t(monitor ? "monitor_edit_title" : "monitor_new_title")}
     >
+      {monitor?.managed && release ? (
+        <ManagedNote release={release} source={monitor.managed.source} />
+      ) : null}
       {original?.hadCredentials ? (
         <Alert data-slot="credentials-not-copied" variant="warning">
           <TriangleAlertIcon />
@@ -402,7 +425,10 @@ export function MonitorForm({
         onSubmit={onSubmit}
         ref={form}
       >
-        <div className="flex min-w-0 flex-col gap-6">
+        <LockedFields
+          className="flex min-w-0 flex-col gap-6"
+          locked={monitor?.managed !== undefined}
+        >
           <FirstScreen
             {...sections}
             listContainers={listContainers}
@@ -442,12 +468,13 @@ export function MonitorForm({
               />
             ))}
           </Advanced>
-        </div>
+        </LockedFields>
         {isCalled(draft.type) ? (
           <HeartbeatPanel
             clock={clock}
             heartbeat={heartbeat}
             kind={draft.type}
+            locked={monitor?.managed !== undefined}
             onFlag={onFlag}
             renew={draft.renewHeartbeatUrl}
           />
@@ -456,6 +483,66 @@ export function MonitorForm({
         )}
       </form>
     </Page>
+  );
+}
+
+/** Says which file manages the monitor, in place of a save, and lets it go. */
+function ManagedNote({
+  release,
+  source,
+}: {
+  readonly release: () => Promise<SaveResult | undefined>;
+  readonly source: string;
+}): ReactNode {
+  const { t } = useMessages();
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<"failed" | "idle" | "pending">("idle");
+  const ask = useCallback(() => setOpen(true), []);
+  const confirm = useCallback(async () => {
+    setState("pending");
+    const result = await release().catch(() => undefined);
+    // Released, the page reads the monitor again and this note goes with it.
+    setState(result?.ok ? "idle" : "failed");
+  }, [release]);
+  return (
+    <Alert data-slot="monitor-managed">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+        <span>{t("monitor_managed", { source })}</span>
+        <Button
+          data-slot="release-monitor"
+          onClick={ask}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {t("monitor_release")}
+        </Button>
+      </AlertDescription>
+      <AlertDialog onOpenChange={setOpen} open={open}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("monitor_release_title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("monitor_release_description")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {state === "failed" ? (
+            <FieldError>{t("monitor_unavailable")}</FieldError>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("app_cancel")}</AlertDialogCancel>
+            <Button
+              data-slot="release-monitor-confirm"
+              disabled={state === "pending"}
+              onClick={confirm}
+              type="button"
+            >
+              {t("monitor_release")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Alert>
   );
 }
 

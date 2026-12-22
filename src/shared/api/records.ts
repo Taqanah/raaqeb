@@ -68,6 +68,12 @@ const named = z.object({ id: z.string(), name: contentShapeSchema });
 export const monitorRecordSchema = monitorFieldsSchema.extend({
   createdAt,
   id,
+  managed: z
+    .object({ key: z.string(), source: z.string() })
+    .optional()
+    .describe(
+      "The source whose file manages it and its key there: it changes in that file, or once released in the admin area. Absent for one made by hand."
+    ),
   paused: z.boolean().describe("No checks run while it is paused."),
   pausedAt: time("When it was paused").optional(),
   resumeAt: time(
@@ -505,7 +511,7 @@ export const apiErrorSchema = z.object({
     .string()
     .optional()
     .describe(
-      "With `corrupt`: the stored record this version of Raaqeb cannot read."
+      "With `corrupt`: the stored record this version of Raaqeb cannot read. With `managed`: the monitor a file manages."
     ),
   issues: z
     .array(

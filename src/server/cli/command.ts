@@ -3,12 +3,14 @@ import { z } from "zod";
 import { helpText } from "@/server/boot/commandline.ts";
 import { error as logError, plain } from "@/server/log.ts";
 import { currentVersion } from "@/server/release/version.ts";
+import { apply } from "./apply.ts";
 import {
   type Ask,
   answered,
   clientOf,
   type ExitCode,
   type Monitor,
+  print,
   refusalOf,
   Stop,
   select,
@@ -32,10 +34,6 @@ const exitOf = {
   unknown: 4,
 } as const satisfies Record<Verdict, ExitCode>;
 
-/** Written whole before the process ends, which a pipe's reader waits for; a reader that left, as `head` does, wants no more. */
-const print = (text: string) =>
-  Bun.write(Bun.stdout, `${text}\n`).catch(() => undefined);
-
 /** Runs one client command and answers its exit code. */
 export async function clientCommand(
   command: ClientCommand,
@@ -45,7 +43,7 @@ export async function clientCommand(
   const parsed = parseClientLine(command, args);
   if (!parsed.ok) {
     logError(parsed.message);
-    return 2;
+    return command === "apply" ? 1 : 2;
   }
   const { line } = parsed;
   if (line.command === "help") {
@@ -53,30 +51,28 @@ export async function clientCommand(
     return 0;
   }
   try {
-    return await run(
-      line,
-      clientOf(
-        env,
-        line.command === "api" ? "api" : "read",
-        line.command === "wait"
-          ? AbortSignal.timeout(line.timeoutMs)
-          : undefined
-      )
-    );
+    const long = line.command === "api" || line.command === "apply";
+    const deadline =
+      line.command === "wait" ? AbortSignal.timeout(line.timeoutMs) : undefined;
+    return await run(line, clientOf(env, long ? "api" : "read", deadline), env);
   } catch (error) {
     if (error instanceof Stop) {
       logError(error.message);
-      return error.code;
+      // A dry run's 2 says it found changes, so whatever stops an apply is 1.
+      return command === "apply" ? 1 : error.code;
     }
     throw error;
   }
 }
 
-function run(
+async function run(
   line: Exclude<ClientLine, { command: "help" }>,
-  ask: Ask
+  ask: Ask,
+  env: Readonly<Record<string, string | undefined>>
 ): Promise<ExitCode> {
   switch (line.command) {
+    case "apply":
+      return await apply(ask, line, await textOf(line.file), env);
     case "api":
       return api(ask, line);
     case "outage":
@@ -229,7 +225,11 @@ async function api(
   ask: Ask,
   { input, method, path }: LineOf<"api">
 ): Promise<ExitCode> {
-  const answer = await ask(method, path, await inputOf(input));
+  const answer = await ask(
+    method,
+    path,
+    input === undefined ? undefined : await textOf(input)
+  );
   // A sign-in page or a proxy's own answers a 200 too.
   const strange = answer.text !== "" && answer.body === undefined;
   if (answer.text !== "" && !strange) {
@@ -241,10 +241,8 @@ async function api(
   return 0;
 }
 
-async function inputOf(from: string | undefined): Promise<string | undefined> {
-  if (from === undefined) {
-    return;
-  }
+/** A file's text, or standard input's for `-`. */
+async function textOf(from: string): Promise<string> {
   const text = await (from === "-" ? Bun.stdin : Bun.file(from))
     .text()
     .catch(() => undefined);

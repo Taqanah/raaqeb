@@ -271,6 +271,125 @@ test("a refused call ends with its exit code and one line that says what to do",
   }
 }, 30_000);
 
+describe("a file of monitors", () => {
+  const file = (interval: number, names: readonly string[]) =>
+    `source: files
+monitors:
+${names
+  .map(
+    (key) => `  - key: ${key}
+    name: ${key}
+    config: { type: http, url: "${target.url.href}" }
+    credentials: { auth: { kind: bearer, token: "\${TOKEN}" } }
+    intervalMs: ${interval}
+    timeoutMs: 1000
+    retries: 0`
+  )
+  .join("\n")}
+`;
+  const apply = (text: string, ...flags: string[]) =>
+    run(["apply", "-", ...flags], {
+      env: { TOKEN: "a-secret-of-the-job" },
+      input: text,
+    });
+
+  test("a file planned, applied and applied again: an exit code each, and no secret shown", async () => {
+    const text = file(60_000, ["one", "two"]);
+    const byHand = await add("one");
+    const dry = await apply(text, "--dry-run");
+    expect(dry.code).toBe(2);
+    expect(dry.out).toContain("+ one");
+    expect(dry.out).toContain(`id: ${byHand}`);
+    const applied = await apply(text);
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain("2 added");
+    expect((await apply(text, "--dry-run")).code).toBe(0);
+
+    const rotated = await run(["apply", "-", "--dry-run"], {
+      env: { TOKEN: "another-secret" },
+      input: text,
+    });
+    expect(rotated.code).toBe(2);
+    expect(rotated.out).toContain("credentials: changed");
+    expect(rotated.out).not.toContain("another-secret");
+
+    const changed = await apply(file(30_000, ["one"]), "--dry-run");
+    expect(changed.code).toBe(2);
+    expect(changed.out).toContain("intervalMs: 60000 -> 30000");
+    expect(changed.out).toContain("- two");
+    const refused = await apply(file(30_000, ["one"]));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("--delete");
+    expect((await apply(file(30_000, ["one"]), "--delete")).code).toBe(0);
+    for (const { err, out } of [dry, applied, changed, refused]) {
+      expect(out + err).not.toContain("a-secret");
+    }
+  });
+
+  test("a dry run of a monitor taken out or renamed: it says what the real run needs", async () => {
+    const files = (...names: string[]) =>
+      file(60_000, names).replace("source: files", "source: moving");
+    expect((await apply(files("old", "stays"))).code).toBe(0);
+    const [old] = (await install.storage.monitors.list()).filter(
+      ({ managed }) => managed?.source === "moving"
+    );
+    const text = files("new", "stays").replace("name: new", "name: old");
+    const plan = await apply(text, "--dry-run");
+    expect(plan.code).toBe(2);
+    expect(plan.out).toContain("refused without --delete");
+    expect(plan.out).toContain(`id: ${old?.id}`);
+    const told = await apply(text, "--dry-run", "--delete");
+    expect(told.out).not.toContain("refused without");
+    const kept = text.replace("- key: new", `- id: ${old?.id}\n    key: new`);
+    expect((await apply(kept)).code).toBe(0);
+    expect(await install.storage.monitors.find(old?.id ?? "")).toMatchObject({
+      managed: { key: "new" },
+    });
+  }, 30_000);
+
+  test("a rotated value outside the credentials: neither the old nor the new one is shown", async () => {
+    const text = (address: string) => `source: hooks
+monitors:
+  - key: hook
+    name: Hook
+    description: \${WORD}
+    config: { type: http, url: "${address}" }
+    intervalMs: 60000
+    timeoutMs: 1000
+    retries: 0
+`;
+    const url = `${target.url.href}?token=\${HOOK_TOKEN}`;
+    const as = (token: string, ...flags: string[]) =>
+      run(["apply", "-", ...flags], {
+        // A value that is a word of the plan itself hides nothing but itself.
+        env: { HOOK_TOKEN: token, WORD: "create" },
+        input: text(url),
+      });
+    expect((await as("first-token")).code).toBe(0);
+    for (const flags of [["--dry-run"], ["--dry-run", "--json"]]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one run after another
+      const { code, err, out } = await as("second-token", ...flags);
+      expect(err).toBe("");
+      expect(code).toBe(2);
+      expect(out).toContain("config.url");
+      expect(out).toContain("HOOK_TOKEN");
+      expect(out).not.toContain("first-token");
+      expect(out).not.toContain("second-token");
+    }
+  }, 30_000);
+
+  test("a file that is wrong: the error names the monitor's key, and nothing is written", async () => {
+    const { code, err } = await apply(file(1, ["bad"]));
+    expect(code).toBe(1);
+    expect(err).toContain("bad.intervalMs");
+    const missing = await run(["apply", "-"], { input: file(60_000, ["x"]) });
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain("TOKEN");
+    expect((await run(["apply"])).code).toBe(1);
+    expect((await run(["outage", "bad"])).err).toContain("no monitor has");
+  });
+});
+
 test("an install that never answers: the wait ends at its timeout, whatever it was asking", async () => {
   const mute = Bun.serve({
     fetch: () => new Promise<Response>(() => undefined),

@@ -15,6 +15,7 @@ import {
   type GapLimit,
   gapLimitSchema,
   isCalled,
+  type ManagedBy,
   type Monitor,
   type MonitorChoice,
   type MonitorConfig,
@@ -25,10 +26,56 @@ import {
   pastGapLimitsKept,
   tagsMax,
 } from "@/shared/schemas/monitor.ts";
+import { alertsRepository } from "./alerts.ts";
+import { certificatesRepository } from "./certificates.ts";
 import type { Executor } from "./connection.ts";
 import { endedFrom } from "./outages.ts";
+import { registrationsRepository } from "./registrations.ts";
 import { tellsNoOne } from "./told.ts";
 
+/** What a file writes: its monitors to add, to change and to delete, each changed or deleted one as it was read. */
+export interface ManagedChanges {
+  /** Each with the id it will have, which others of the file may name in `dependsOn`. */
+  readonly create: readonly (ManagedWrite & Pick<Monitor, "id">)[];
+  readonly remove: readonly SeenMonitor[];
+  /** The zone a heartbeat's schedule is read in, for the gap limit a change ends. */
+  readonly timeZone: string;
+  readonly update: readonly (ManagedWrite & SeenMonitor)[];
+}
+interface SeenMonitor {
+  readonly id: string;
+  /** Its `updatedAt` as the plan read it: one changed since is not written over. */
+  readonly seenAt: number;
+}
+/** What was read of a monitor as it was, which a save drops when it says nothing of it as it will be. */
+export type Stale = "alerts" | "certificate" | "registration";
+interface ManagedWrite {
+  readonly credentials: string | undefined;
+  readonly fields: MonitorFields;
+  readonly managed: ManagedBy;
+  readonly stale?: readonly Stale[];
+}
+
+/** Thrown by a change by hand to a monitor a file manages, with nothing written; the id names the first. */
+export class ManagedMonitorError extends Error {
+  readonly monitorId: string;
+  constructor(id: string) {
+    super(`a file manages the monitor ${id}`);
+    this.name = "ManagedMonitorError";
+    this.monitorId = id;
+  }
+}
+
+/** Thrown inside a file's transaction, which it rolls back, when a monitor it planned on changed since. */
+class ChangedSince extends Error {}
+
+interface SaveOptions {
+  readonly renewHeartbeatToken?: boolean;
+  readonly stale?: readonly Stale[];
+  readonly timeZone?: string;
+}
+
+/** A change to stored monitors but a pause, a resume and a file's throws `ManagedMonitorError` for one a file manages. */
 export interface MonitorsRepository {
   /** Selects the channel for those of these monitors that lack it; answers how many gained it, or nothing when no channel has that id. Unknown monitor ids are skipped. */
   addChannel: (
@@ -37,6 +84,8 @@ export interface MonitorsRepository {
   ) => Promise<number | undefined>;
   /** Attaches the tag to those of these monitors that lack it, creating it on first use; answers how many gained it, or nothing, with nothing written, when one of them already carries as many tags as a monitor may. */
   addTag: (ids: readonly string[], name: string) => Promise<number | undefined>;
+  /** Writes a file's changes as one transaction; false, with nothing written, when a monitor changed since it was read or its key was taken. */
+  applyManaged: (changes: ManagedChanges) => Promise<boolean>;
   /** Every monitor's id, name and target, in creation order: one query with no join, for the command palette. */
   choices: () => Promise<MonitorChoice[]>;
   /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat or webhook monitor, a new token; answers it with its id. */
@@ -70,6 +119,8 @@ export interface MonitorsRepository {
   pause: (ids: readonly string[], durationMs?: number) => Promise<number>;
   /** Dates each change later than now to now, since no outage opens for a monitor changed after its check started: a clock set back would keep them shut until it caught up. Answers how many. */
   pullBack: () => Promise<number>;
+  /** Lets go of the file that manages it, so it is changed by hand; false when none does. */
+  release: (id: string) => Promise<boolean>;
   /** Deletes these monitors and answers how many existed. Unknown ids are skipped. */
   remove: (ids: readonly string[]) => Promise<number>;
   /** Drops the channel from those of these monitors that select it; answers how many did. */
@@ -86,8 +137,8 @@ export interface MonitorsRepository {
     name: string | undefined,
     existing?: boolean
   ) => Promise<number | undefined>;
-  /** The ids of the monitors that tell no one when they go down: none of their channels takes Down. */
-  tellingNoOne: () => Promise<string[]>;
+  /** The ids of the monitors that tell no one when they go down: none of their channels takes Down. With `unmanagedOnly`, only those no file manages, which may be given a channel. */
+  tellingNoOne: (unmanagedOnly?: boolean) => Promise<string[]>;
   /**
    * Replaces every field but the paused state; credentials left out are cleared. A changed gap limit
    * is kept, read in `timeZone`.
@@ -96,10 +147,7 @@ export interface MonitorsRepository {
     id: string,
     input: MonitorFields,
     credentials?: string,
-    options?: {
-      readonly renewHeartbeatToken?: boolean;
-      readonly timeZone?: string;
-    }
+    options?: SaveOptions
   ) => Promise<Monitor | undefined>;
 }
 
@@ -140,6 +188,8 @@ interface MonitorRow {
   retention_days: number | null;
   retries: number;
   share_credentials: number;
+  source: string | null;
+  source_key: string | null;
   success_threshold: number;
   target: string | null;
   timeout_ms: number;
@@ -178,7 +228,7 @@ export function monitorsRepository(
     sealed = false
   ) =>
     run.rows<MonitorRow>(
-      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.failureThreshold} AS failure_threshold, ${monitors.successThreshold} AS success_threshold, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name${sealed ? sql`, ${monitors.credentials} AS credentials` : sql``} FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
+      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.failureThreshold} AS failure_threshold, ${monitors.successThreshold} AS success_threshold, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.source} AS source, ${monitors.sourceKey} AS source_key, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name${sealed ? sql`, ${monitors.credentials} AS credentials` : sql``} FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
     );
 
   /** The tags of these monitors, by monitor id, in code point order. */
@@ -423,6 +473,182 @@ export function monitorsRepository(
     );
   };
 
+  /** Writes one new monitor inside a transaction. */
+  const insertOne = async (
+    tx: Executor,
+    input: MonitorFields,
+    credentials: string | undefined,
+    id = newId(),
+    managed?: ManagedBy
+  ): Promise<Monitor> => {
+    const time = now();
+    const groupId = await groupIdFor(tx, input.group);
+    const placed = placementOf(input);
+    const written = await tx.run(
+      sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("failure_threshold")}, ${column("success_threshold")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}, ${column("source")}, ${column("source_key")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${input.failureThreshold ?? 1}, ${input.successThreshold ?? 1}, ${placed.share}, ${credentials ?? null}, ${isCalled(input.config.type) ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time}, ${managed?.source ?? null}, ${managed?.key ?? null}) ON CONFLICT (${column("source")}, ${column("source_key")}) DO NOTHING`
+    );
+    // Another apply of the file added the key first.
+    if (written === 0) {
+      throw new ChangedSince();
+    }
+    await linkTags(tx, id, input.tags);
+    await linkChannels(tx, id, input.channels);
+    await linkProbes(tx, id, input.locations);
+    await linkDependencies(tx, id, input.dependsOn);
+    const created = await findOne(tx, id);
+    if (!created) {
+      throw new Error(`the monitor ${id} was not stored`);
+    }
+    return created;
+  };
+
+  const drops: Readonly<
+    Record<Stale, (tx: Executor, id: string) => Promise<void>>
+  > = {
+    alerts: (tx, id) => alertsRepository(tx).close(id),
+    certificate: (tx, id) => certificatesRepository(tx).remove(id),
+    registration: (tx, id) => registrationsRepository(tx).remove(id),
+  };
+
+  /** A write that changes nothing, which counts the monitors that exist and holds them until the transaction ends. */
+  const hold = (tx: Executor, ids: readonly string[]) =>
+    tx.run(
+      sql`UPDATE ${monitors} SET ${column("updated_at")} = ${monitors.updatedAt} WHERE ${inArray(monitors.id, [...ids])}`
+    );
+
+  /** Runs a change by hand once none of the monitors is a file's, held so that no file takes one meanwhile. */
+  const byHand = <T>(
+    ids: readonly string[],
+    change: (tx: Executor, held: number) => Promise<T>
+  ): Promise<T> =>
+    executor.transaction(async (tx) => {
+      const held = await hold(tx, ids);
+      const [managed] = await tx.rows<{ id: string }>(
+        sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} AND ${monitors.source} IS NOT NULL LIMIT 1`
+      );
+      if (managed) {
+        throw new ManagedMonitorError(managed.id);
+      }
+      return await change(tx, held);
+    });
+
+  /** Writes one monitor's fields inside a transaction; nothing when there is no such monitor. */
+  const updateOne = async (
+    tx: Executor,
+    id: string,
+    input: MonitorFields,
+    credentials: string | undefined,
+    options: SaveOptions = {}
+  ): Promise<Monitor | undefined> => {
+    const [existing] = await tx.rows<
+      Pick<MonitorRow, "config" | "interval_ms" | "past_gap_limits"> & {
+        token: string | null;
+      }
+    >(
+      sql`SELECT ${monitors.heartbeatToken} AS token, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.pastGapLimits} AS past_gap_limits FROM ${monitors} WHERE ${monitors.id} = ${id}`
+    );
+    if (!existing) {
+      return;
+    }
+    // A heartbeat or webhook monitor keeps its URL unless asked to renew it; any other check type has none.
+    let token: string | null = null;
+    if (isCalled(input.config.type)) {
+      token =
+        existing.token === null || options.renewHeartbeatToken
+          ? newToken()
+          : existing.token;
+    }
+    const groupId = await groupIdFor(tx, input.group);
+    const placed = placementOf(input);
+    const time = now();
+    const past = pastGapLimitsAfter(
+      existing,
+      input,
+      time,
+      options.timeZone ?? "UTC"
+    );
+    await tx.run(
+      sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("failure_threshold")} = ${input.failureThreshold ?? 1}, ${column("success_threshold")} = ${input.successThreshold ?? 1}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
+    );
+    for (const each of options.stale ?? []) {
+      // biome-ignore lint/performance/noAwaitInLoops: one statement after another on the transaction's connection
+      await drops[each](tx, id);
+    }
+    await linkTags(tx, id, input.tags);
+    await linkChannels(tx, id, input.channels);
+    await linkProbes(tx, id, input.locations);
+    await linkDependencies(tx, id, input.dependsOn);
+    await pruneEmpty(tx);
+    return findOne(tx, id);
+  };
+
+  /** Holds a monitor a file changes as it was read, and marks it the file's; throws when it changed since. */
+  const claim = async (
+    tx: Executor,
+    { id, seenAt }: SeenMonitor,
+    { key, source }: ManagedBy
+  ) => {
+    const claimed = await tx.run(
+      sql`UPDATE ${monitors} SET ${column("source")} = ${source}, ${column("source_key")} = ${key} WHERE ${monitors.id} = ${id} AND ${monitors.updatedAt} = ${seenAt} AND NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.source} = ${source} AND ${monitors.sourceKey} = ${key} AND ${monitors.id} <> ${id})`
+    );
+    if (claimed === 0) {
+      throw new ChangedSince();
+    }
+  };
+
+  const applyManaged = async ({
+    create,
+    remove,
+    timeZone,
+    update,
+  }: ManagedChanges) => {
+    try {
+      await executor.transaction(async (tx) => {
+        for (const { id, seenAt } of remove) {
+          // biome-ignore lint/performance/noAwaitInLoops: one statement after another on the transaction's connection
+          const gone = await tx.run(
+            sql`DELETE FROM ${monitors} WHERE ${monitors.id} = ${id} AND ${monitors.updatedAt} = ${seenAt}`
+          );
+          if (gone === 0) {
+            throw new ChangedSince();
+          }
+        }
+        for (const each of update) {
+          // biome-ignore lint/performance/noAwaitInLoops: as above
+          await claim(tx, each, each.managed);
+          await updateOne(tx, each.id, each.fields, each.credentials, {
+            stale: each.stale,
+            timeZone,
+          });
+        }
+        for (const each of create) {
+          // biome-ignore lint/performance/noAwaitInLoops: as above
+          await insertOne(
+            tx,
+            each.fields,
+            each.credentials,
+            each.id,
+            each.managed
+          );
+        }
+        // Once all of them are there: one may depend on another written after it.
+        for (const { fields, id } of [...update, ...create]) {
+          if (fields.dependsOn) {
+            // biome-ignore lint/performance/noAwaitInLoops: as above
+            await linkDependencies(tx, id, fields.dependsOn);
+          }
+        }
+        await pruneEmpty(tx);
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof ChangedSince) {
+        return false;
+      }
+      throw error;
+    }
+  };
+
   /** Pauses the named monitors, or gives those already paused their new end, and ends their open outages; answers how many changed. */
   const pause = (ids: readonly string[], durationMs?: number) =>
     executor.transaction(async (tx) => {
@@ -472,7 +698,7 @@ export function monitorsRepository(
 
   return {
     addChannel: (ids, channelId) =>
-      executor.transaction(async (tx) => {
+      byHand(ids, async (tx) => {
         const [channel] = await tx.rows<{ id: string }>(
           sql`SELECT ${channels.id} AS id FROM ${channels} WHERE ${channels.id} = ${channelId}`
         );
@@ -487,7 +713,7 @@ export function monitorsRepository(
         return count;
       }),
     addTag: (ids, name) =>
-      executor.transaction(async (tx) => {
+      byHand(ids, async (tx) => {
         const lacks = sql`NOT EXISTS (SELECT 1 FROM ${monitorTags} JOIN ${tags} ON ${tags.id} = ${monitorTags.tagId} WHERE ${monitorTags.monitorId} = ${monitors.id} AND ${tags.name} = ${name})`;
         const [full] = await tx.rows<{ id: string }>(
           sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} AND ${lacks} AND (SELECT COUNT(*) FROM ${monitorTags} WHERE ${monitorTags.monitorId} = ${monitors.id}) >= ${tagsMax}`
@@ -508,10 +734,11 @@ export function monitorsRepository(
         );
         return count;
       }),
-    tellingNoOne: async () =>
+    applyManaged,
+    tellingNoOne: async (unmanagedOnly = false) =>
       (
         await executor.rows<{ id: string }>(
-          sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${await tellsNoOne(executor)}`
+          sql`SELECT ${monitors.id} AS id FROM ${monitors} WHERE ${await tellsNoOne(executor)}${unmanagedOnly ? sql` AND ${monitors.source} IS NULL` : sql``}`
         )
       ).map(({ id }) => id),
     choices: async () => {
@@ -529,24 +756,7 @@ export function monitorsRepository(
       }));
     },
     create: (input, credentials) =>
-      executor.transaction(async (tx) => {
-        const id = newId();
-        const time = now();
-        const groupId = await groupIdFor(tx, input.group);
-        const placed = placementOf(input);
-        await tx.run(
-          sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("failure_threshold")}, ${column("success_threshold")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${input.failureThreshold ?? 1}, ${input.successThreshold ?? 1}, ${placed.share}, ${credentials ?? null}, ${isCalled(input.config.type) ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time})`
-        );
-        await linkTags(tx, id, input.tags);
-        await linkChannels(tx, id, input.channels);
-        await linkProbes(tx, id, input.locations);
-        await linkDependencies(tx, id, input.dependsOn);
-        const created = await findOne(tx, id);
-        if (!created) {
-          throw new Error(`the monitor ${id} was not stored`);
-        }
-        return created;
-      }),
+      executor.transaction((tx) => insertOne(tx, input, credentials)),
     credentialsOf: async (id) => {
       const [row] = await executor.rows<{ credentials: string | null }>(
         sql`SELECT ${monitors.credentials} AS credentials FROM ${monitors} WHERE ${monitors.id} = ${id}`
@@ -606,8 +816,12 @@ export function monitorsRepository(
       return { groups: names(groupRows), tags: names(tagRows) };
     },
     pause,
+    release: async (id) =>
+      (await executor.run(
+        sql`UPDATE ${monitors} SET ${column("source")} = NULL, ${column("source_key")} = NULL, ${column("updated_at")} = ${now()} WHERE ${monitors.id} = ${id} AND ${monitors.source} IS NOT NULL`
+      )) > 0,
     remove: (ids) =>
-      executor.transaction(async (tx) => {
+      byHand(ids, async (tx) => {
         if (ids.length === 0) {
           return 0;
         }
@@ -627,7 +841,7 @@ export function monitorsRepository(
         return existing.length;
       }),
     removeChannel: (ids, channelId) =>
-      executor.transaction(async (tx) => {
+      byHand(ids, async (tx) => {
         const count = await touch(tx, ids, selects(channelId));
         await tx.run(
           sql`DELETE FROM ${monitorChannels} WHERE ${monitorChannels.channelId} = ${channelId} AND ${inArray(monitorChannels.monitorId, [...ids])}`
@@ -635,7 +849,7 @@ export function monitorsRepository(
         return count;
       }),
     removeTag: (ids, name) =>
-      executor.transaction(async (tx) => {
+      byHand(ids, async (tx) => {
         const tagId = await tagIdOf(tx, name);
         if (tagId === undefined) {
           return 0;
@@ -659,15 +873,9 @@ export function monitorsRepository(
     },
     resumeDue: () => resume(sql`${monitors.resumeAt} <= ${now()}`),
     setGroup: (ids, name, existing = false) =>
-      executor.transaction(async (tx) => {
-        if (existing) {
-          // A write that changes nothing counts the rows and holds them, so none is deleted before the group is set.
-          const held = await tx.run(
-            sql`UPDATE ${monitors} SET ${column("updated_at")} = ${monitors.updatedAt} WHERE ${inArray(monitors.id, [...ids])}`
-          );
-          if (held < new Set(ids).size) {
-            return;
-          }
+      byHand(ids, async (tx, held) => {
+        if (existing && held < new Set(ids).size) {
+          return;
         }
         const groupId = await groupIdFor(tx, name);
         const elsewhere =
@@ -681,44 +889,7 @@ export function monitorsRepository(
         return count;
       }),
     update: (id, input, credentials, options) =>
-      executor.transaction(async (tx) => {
-        const [existing] = await tx.rows<
-          Pick<MonitorRow, "config" | "interval_ms" | "past_gap_limits"> & {
-            token: string | null;
-          }
-        >(
-          sql`SELECT ${monitors.heartbeatToken} AS token, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.pastGapLimits} AS past_gap_limits FROM ${monitors} WHERE ${monitors.id} = ${id}`
-        );
-        if (!existing) {
-          return;
-        }
-        // A heartbeat or webhook monitor keeps its URL unless asked to renew it; any other check type has none.
-        let token: string | null = null;
-        if (isCalled(input.config.type)) {
-          token =
-            existing.token === null || options?.renewHeartbeatToken
-              ? newToken()
-              : existing.token;
-        }
-        const groupId = await groupIdFor(tx, input.group);
-        const placed = placementOf(input);
-        const time = now();
-        const past = pastGapLimitsAfter(
-          existing,
-          input,
-          time,
-          options?.timeZone ?? "UTC"
-        );
-        await tx.run(
-          sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("failure_threshold")} = ${input.failureThreshold ?? 1}, ${column("success_threshold")} = ${input.successThreshold ?? 1}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
-        );
-        await linkTags(tx, id, input.tags);
-        await linkChannels(tx, id, input.channels);
-        await linkProbes(tx, id, input.locations);
-        await linkDependencies(tx, id, input.dependsOn);
-        await pruneEmpty(tx);
-        return findOne(tx, id);
-      }),
+      byHand([id], (tx) => updateOne(tx, id, input, credentials, options)),
   };
 }
 
@@ -812,6 +983,10 @@ function toMonitor(
     group: row.group_name ?? undefined,
     id: row.id,
     intervalMs: row.interval_ms,
+    managed:
+      row.source === null || row.source_key === null
+        ? undefined
+        : { key: row.source_key, source: row.source },
     locations: locationsFrom(row.from_main !== 0, probeIds),
     name: row.name,
     pastGapLimits: pastGapLimits.length === 0 ? undefined : pastGapLimits,

@@ -19,6 +19,7 @@ import {
 import { draftFragment } from "@/shared/schemas/incident-link.ts";
 import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
 import { type Monitor, monitorInputSchema } from "@/shared/schemas/monitor.ts";
+import { monitorsFileSchema } from "@/shared/schemas/monitors-file.ts";
 import { codedIssues } from "./issues.ts";
 import { sentMonitor } from "./sent.ts";
 
@@ -36,6 +37,7 @@ export type AgentRefusal =
   | Invalid;
 
 const personRequired = { reason: "person_required" } as const;
+const tooManyNewMonitors = { reason: "too_many_new_monitors" } as const;
 
 export interface AgentCall {
   readonly body: unknown;
@@ -44,6 +46,7 @@ export interface AgentCall {
   /** The address the client used, for the link when no public address is stored. */
   readonly origin: string;
   readonly params: Readonly<Record<string, string>>;
+  readonly query: URLSearchParams;
   readonly storage: Storage;
 }
 
@@ -64,15 +67,12 @@ async function judged(call: AgentCall): Promise<AgentRefusal | undefined> {
     return await personsCall(call);
   }
   switch (name) {
-    case "createMonitor": {
-      const since = Date.now() - dayMs;
-      const added = (await storage.monitors.list()).filter(
-        ({ createdAt }) => createdAt > since
-      );
-      return added.length >= agentNewMonitorsMax
-        ? { reason: "too_many_new_monitors" }
-        : undefined;
-    }
+    case "createMonitor":
+      return hasRoomFor(await storage.monitors.list(), 1)
+        ? undefined
+        : tooManyNewMonitors;
+    case "applyMonitors":
+      return await fileRefusal(call);
     case "editMonitor":
     case "testStoredMonitor": {
       const input = monitorInputSchema.safeParse(sentMonitor(body));
@@ -80,8 +80,9 @@ async function judged(call: AgentCall): Promise<AgentRefusal | undefined> {
         return;
       }
       const id = param(call, "monitorId");
+      const monitor = await storage.monitors.find(id);
       const refused =
-        (name === "editMonitor" && (await silences(storage, id, input.data))) ||
+        (name === "editMonitor" && monitor && silences(monitor, input.data)) ||
         (await movesKeptSecret(storage, call.installKey, id, input.data));
       return refused ? personRequired : undefined;
     }
@@ -99,21 +100,64 @@ async function judged(call: AgentCall): Promise<AgentRefusal | undefined> {
   }
 }
 
+/** Whether the install may gain this many more monitors from an agent. */
+function hasRoomFor(monitors: readonly Monitor[], more: number): boolean {
+  const since = Date.now() - dayMs;
+  const added = monitors.filter(({ createdAt }) => createdAt > since).length;
+  return added + more <= agentNewMonitorsMax;
+}
+
+/** A file of monitors an agent applies: it may add and change, within the same cap, and never delete or silence a monitor. */
+async function fileRefusal({
+  body,
+  query,
+  storage,
+}: AgentCall): Promise<AgentRefusal | undefined> {
+  if (query.has("delete")) {
+    return personRequired;
+  }
+  const file = monitorsFileSchema.safeParse(body).data;
+  if (!file) {
+    // The operation refuses it with each part named, by this same schema.
+    return;
+  }
+  const [monitors, channels] = await Promise.all([
+    storage.monitors.list(),
+    storage.channels.list(),
+  ]);
+  const names = new Map(channels.map(({ id, name }) => [id, name]));
+  let more = 0;
+  for (const entry of file.monitors) {
+    const now = monitors.find(
+      ({ id, managed }) =>
+        id === entry.id ||
+        (managed?.source === file.source && managed.key === entry.key)
+    );
+    if (!now) {
+      more += 1;
+    } else if (
+      silences(now, {
+        channels: now.channels.filter((id) =>
+          entry.channels.includes(names.get(id) ?? "")
+        ),
+        events: entry.events,
+      })
+    ) {
+      return personRequired;
+    }
+  }
+  return hasRoomFor(monitors, more) ? undefined : tooManyNewMonitors;
+}
+
 const param = ({ params }: AgentCall, name: string) => params[name] ?? "";
 
-/** Whether the edit takes a channel or an event off the monitor, either of which would silence an alert. */
-async function silences(
-  storage: Storage,
-  id: string,
+/** Whether a change takes a channel or an event off the monitor, either of which would silence an alert. */
+const silences = (
+  monitor: Monitor,
   { channels, events }: Pick<Monitor, "channels" | "events">
-): Promise<boolean> {
-  const monitor = await storage.monitors.find(id);
-  return (
-    monitor !== undefined &&
-    (monitor.channels.some((each) => !channels.includes(each)) ||
-      monitor.events.some((each) => !events.includes(each)))
-  );
-}
+): boolean =>
+  monitor.channels.some((each) => !channels.includes(each)) ||
+  monitor.events.some((each) => !events.includes(each));
 
 /** A pause that would not end by itself soon: an agent that was taken over could leave production unwatched. */
 function pauseRefusal(body: unknown): Invalid | undefined {

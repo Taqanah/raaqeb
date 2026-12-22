@@ -34,7 +34,8 @@ async function install() {
     ask: (
       name: ManagementOperationName,
       body?: unknown,
-      params: Record<string, string> = {}
+      params: Record<string, string> = {},
+      query = ""
     ) =>
       agentRefusal({
         body,
@@ -42,6 +43,7 @@ async function install() {
         name,
         origin: "https://raaqeb.test",
         params,
+        query: new URLSearchParams(query),
         storage,
       }),
     location,
@@ -120,6 +122,35 @@ describe("a new monitor", () => {
       [86_400_000]
     );
     expect(await ask("createMonitor", site)).toBeUndefined();
+  });
+});
+
+describe("a file of monitors", () => {
+  const file = (count: number) => ({
+    monitors: Array.from({ length: count }, (_, index) => ({
+      ...site,
+      key: `site-${index}`,
+    })),
+    source: "shop",
+  });
+
+  test("adds as many as a day allows and no more, and never deletes", async () => {
+    const { ask, make } = await install();
+    await make(site);
+    expect(await ask("applyMonitors", file(49))).toBeUndefined();
+    expect(await ask("applyMonitors", file(50))).toEqual(spent);
+    // One it takes over is not one more.
+    const { monitors, source } = file(50);
+    const [first, ...rest] = monitors;
+    const id = await make({ ...site, name: "By hand" });
+    const taken = {
+      monitors: [{ ...first, id }, ...rest.slice(0, 48)],
+      source,
+    };
+    expect(await ask("applyMonitors", taken)).toBeUndefined();
+    expect(await ask("applyMonitors", file(1), {}, "delete=true")).toEqual(
+      person
+    );
   });
 });
 
@@ -423,6 +454,29 @@ test("a channel taken off a monitor: a person's to take, and adding one goes on"
   expect(await edit([mail?.id, chat?.id])).toBeUndefined();
   expect(await edit([chat?.id])).toEqual(person);
   expect(await edit()).toEqual(person);
+});
+
+test("a channel or an event a file leaves out of a monitor it changes: a person's to take", async () => {
+  const { ask, make, storage } = await install();
+  const mail = await storage.channels.create(
+    {
+      appliesToNew: false,
+      config: { url: "https://hooks.test/" },
+      locale: undefined,
+      name: "Mail",
+      type: "webhook",
+    },
+    undefined
+  );
+  const id = await make({ ...site, channels: [mail.id] });
+  const apply = (channels?: string[], events?: string[]) =>
+    ask("applyMonitors", {
+      monitors: [{ ...site, channels, events, id, key: "shop" }],
+      source: "shop",
+    });
+  expect(await apply(["Mail"])).toBeUndefined();
+  expect(await apply()).toEqual(person);
+  expect(await apply(["Mail"], [])).toEqual(person);
 });
 
 test("an event dropped from a monitor: a person's to drop, and adding one goes on", async () => {

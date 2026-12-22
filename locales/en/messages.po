@@ -1843,6 +1843,14 @@ msgid "rule_unknown_key"
 msgstr "These keys are not known: {keys}."
 
 #. js-lingui-explicit-id
+msgid "rule_unknown_name"
+msgstr "Nothing has this name or id, or more than one has."
+
+#. js-lingui-explicit-id
+msgid "rule_already_managed"
+msgstr "This monitor or this key is managed already, by another file or as another monitor."
+
+#. js-lingui-explicit-id
 msgid "rule_unstorable_text"
 msgstr "The text holds a NUL or a broken character, which cannot be stored."
 
@@ -1957,6 +1965,34 @@ msgstr "The form cannot open: this monitor's stored settings do not fit this ver
 #. js-lingui-explicit-id
 msgid "monitor_save_not_found"
 msgstr "This monitor no longer exists."
+
+#. js-lingui-explicit-id
+msgid "monitor_managed"
+msgstr "A file manages this monitor: ⁨{source}⁩. Change it in the file, or release it to change it here."
+
+#. js-lingui-explicit-id
+msgid "monitor_release"
+msgstr "Release"
+
+#. js-lingui-explicit-id
+msgid "monitor_release_title"
+msgstr "Release this monitor from its file?"
+
+#. js-lingui-explicit-id
+msgid "monitor_release_description"
+msgstr "It keeps its history and is changed here from now on. Take it out of the file too: applied again, the file would add a second one."
+
+#. js-lingui-explicit-id
+msgid "monitor_released"
+msgstr "Monitor released."
+
+#. js-lingui-explicit-id
+msgid "monitor_save_managed"
+msgstr "A file manages this monitor. Change it in the file, or release it first."
+
+#. js-lingui-explicit-id
+msgid "monitor_bulk_managed"
+msgstr "Files manage these monitors: ⁨{names}⁩. Release them first, or leave them out."
 
 #. js-lingui-explicit-id
 msgid "monitor_save_client_certificate"

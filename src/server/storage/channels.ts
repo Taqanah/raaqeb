@@ -20,7 +20,7 @@ import { bumpChangeCounter } from "./counter.ts";
 import { eventsTaken, tellsNoOne } from "./told.ts";
 
 export interface ChannelsRepository {
-  /** Stores a new channel with its sealed secrets, selected in the same write by every monitor that tells no one when it goes down, when asked and when it takes Down; answers it with its id. */
+  /** Stores a new channel with its sealed secrets, selected in the same write by every monitor that tells no one when it goes down and that no file manages, when asked and when it takes Down; answers it with its id. */
   create: (
     fields: ChannelFields,
     credentials?: string,
@@ -106,7 +106,7 @@ export function channelsRepository(
         );
         if (told) {
           await tx.run(
-            sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitors.id}, ${id} FROM ${monitors} WHERE ${await tellsNoOne(tx)}`
+            sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitors.id}, ${id} FROM ${monitors} WHERE ${monitors.source} IS NULL AND ${await tellsNoOne(tx)}`
           );
           await tx.run(
             sql`UPDATE ${monitors} SET ${column("updated_at")} = ${time} WHERE EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id} AND ${monitorChannels.channelId} = ${id})`

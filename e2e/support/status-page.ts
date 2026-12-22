@@ -159,3 +159,30 @@ export async function timeOf(
       .getAttribute("data-value")) ?? ""
   );
 }
+
+/** Every control of the page's form that can be used, by its slot, name or label: a closed section's too. */
+export function usableControls(page: Page): Promise<string[]> {
+  return page
+    .locator("form")
+    .evaluate((form) =>
+      [
+        ...form.querySelectorAll(
+          "input, select, textarea, button, [role=radio], [role=switch], [role=checkbox]"
+        ),
+      ]
+        .filter(
+          (each) =>
+            !(
+              each.matches(":disabled, [type=hidden]") ||
+              each.getAttribute("aria-disabled") === "true"
+            )
+        )
+        .map(
+          (each) =>
+            each.getAttribute("data-slot") ??
+            each.getAttribute("name") ??
+            each.getAttribute("aria-label") ??
+            each.outerHTML.slice(0, 80)
+        )
+    );
+}

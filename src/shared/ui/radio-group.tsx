@@ -1,13 +1,16 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cn } from "./cn.ts";
+import { useLocked } from "./locked-fields.tsx";
 
 function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
+  const locked = useLocked();
   return (
     <RadioGroupPrimitive
       className={cn("grid w-full gap-2", className)}
       data-slot="radio-group"
       {...props}
+      disabled={locked || props.disabled}
     />
   );
 }

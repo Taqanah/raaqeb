@@ -1843,6 +1843,14 @@ msgid "rule_unknown_key"
 msgstr "مفاتيح غير معروفة: ⁦{keys}⁩."
 
 #. js-lingui-explicit-id
+msgid "rule_unknown_name"
+msgstr "لا شيء بهذا الاسم أو المعرّف، أو يحمله أكثر من واحد."
+
+#. js-lingui-explicit-id
+msgid "rule_already_managed"
+msgstr "هذه المراقبة أو هذا المفتاح يديره ملف آخر، أو يخصّ مراقبة أخرى."
+
+#. js-lingui-explicit-id
 msgid "rule_unstorable_text"
 msgstr "في النص حرف NUL أو حرف مكسور، ولا يمكن حفظه."
 
@@ -1957,6 +1965,34 @@ msgstr "تعذّر فتح النموذج: إعدادات هذه المراقبة
 #. js-lingui-explicit-id
 msgid "monitor_save_not_found"
 msgstr "لم تعد هذه المراقبة موجودة."
+
+#. js-lingui-explicit-id
+msgid "monitor_managed"
+msgstr "يدير ملفٌ هذه المراقبة: ⁨{source}⁩. غيّرها في الملف، أو افصلها عنه لتغيّرها هنا."
+
+#. js-lingui-explicit-id
+msgid "monitor_release"
+msgstr "افصلها عن الملف"
+
+#. js-lingui-explicit-id
+msgid "monitor_release_title"
+msgstr "أتفصل هذه المراقبة عن ملفها؟"
+
+#. js-lingui-explicit-id
+msgid "monitor_release_description"
+msgstr "يبقى سجلّها، وتغيّرها من هنا بعد ذلك. واحذفها من الملف أيضًا، وإلا أضاف مراقبة ثانية حين يُطبَّق من جديد."
+
+#. js-lingui-explicit-id
+msgid "monitor_released"
+msgstr "فُصلت المراقبة عن الملف."
+
+#. js-lingui-explicit-id
+msgid "monitor_save_managed"
+msgstr "يدير ملفٌ هذه المراقبة. غيّرها في الملف، أو افصلها عنه أولًا."
+
+#. js-lingui-explicit-id
+msgid "monitor_bulk_managed"
+msgstr "تدير ملفاتٌ هذه المراقبات: ⁨{names}⁩. افصلها عنها أولًا، أو أخرجها من التحديد."
 
 #. js-lingui-explicit-id
 msgid "monitor_save_client_certificate"

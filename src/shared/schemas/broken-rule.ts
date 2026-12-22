@@ -89,6 +89,8 @@ export const ruleMessages = {
   no_allowed_address: "page_refused_access_addresses_missing",
   channel_value: "channel_refused_text",
   channel_type_change: "rule_channel_type_change",
+  unknown_name: "rule_unknown_name",
+  already_managed: "rule_already_managed",
 } as const satisfies Readonly<Record<string, MessageId>>;
 export type RuleCode = keyof typeof ruleMessages;
 

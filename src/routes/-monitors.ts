@@ -9,6 +9,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
+import { z } from "zod";
 import { listsOf, missingFrom } from "@/server/api/missing.ts";
 import { requestOriginHeader } from "@/server/boot/proxies.ts";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/server/checks/docker.ts";
 import { requestDocker } from "@/server/checks/docker-io.ts";
 import { liveIo } from "@/server/checks/io.ts";
+import { type ApplyResult, applyMonitors } from "@/server/monitors/apply.ts";
 import {
   acknowledgeOutage,
   checkNow,
@@ -36,6 +38,7 @@ import {
   pauseMonitors,
   readMonitorForm,
   readMonitorStates,
+  releaseMonitor,
   resumeMonitors,
   testMonitor,
   ungroupMonitors,
@@ -85,6 +88,7 @@ import {
   monitorTestSchema,
   timeoutMaxMs,
 } from "@/shared/schemas/monitor.ts";
+import { monitorsFileSchema } from "@/shared/schemas/monitors-file.ts";
 import type { SaveResult } from "@/shared/schemas/settings.ts";
 import { permitted } from "./-admin.ts";
 
@@ -181,6 +185,39 @@ export const deleteMonitorsFn = createServerFn({ method: "POST" })
   .handler(
     ({ context, data }): Promise<MonitorBulkResult> =>
       deleteMonitors(context.storage, data.ids)
+  );
+
+/** What applying a file of monitors would change; it writes nothing, so it leaves no audit entry. */
+export const planMonitorsFn = createServerFn({ method: "POST" })
+  .middleware([permitted("monitors")])
+  .validator(monitorsFileSchema)
+  .handler(
+    ({ context, data }): Promise<ApplyResult> =>
+      applyMonitors(context.storage, context.boot.installKey, data, {
+        delete: false,
+        dryRun: true,
+      })
+  );
+
+/** Applies a file of monitors whole, or nothing of it. */
+export const applyMonitorsFn = createServerFn({ method: "POST" })
+  .middleware([permitted("monitors")])
+  .validator(monitorsFileSchema.extend({ delete: z.boolean() }))
+  .handler(
+    ({ context, data: { delete: deletes, ...file } }): Promise<ApplyResult> =>
+      applyMonitors(context.storage, context.boot.installKey, file, {
+        delete: deletes,
+        dryRun: false,
+      })
+  );
+
+/** Lets a monitor go from the file that manages it, to be changed by hand. */
+export const releaseMonitorFn = createServerFn({ method: "POST" })
+  .middleware([permitted("monitors")])
+  .validator(checkNowSchema)
+  .handler(
+    ({ context, data }): Promise<SaveResult> =>
+      releaseMonitor(context.storage, data.id)
   );
 
 export const readMonitorFormFn = createServerFn({ method: "GET" })

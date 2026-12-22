@@ -898,6 +898,80 @@ describe("an import", () => {
     );
   });
 
+  test("keeps a monitor its file's, and what a monitor depends on", async () => {
+    const from = await source();
+    const into = await target();
+    const [monitor] = await from.storage.monitors.list();
+    const managed = { key: "shop", source: "checkout" };
+    if (!monitor) {
+      throw new Error("the source has no monitor");
+    }
+    await from.storage.monitors.applyManaged({
+      create: [],
+      remove: [],
+      timeZone: "UTC",
+      update: [
+        {
+          credentials: await from.storage.monitors.credentialsOf(monitor.id),
+          fields: monitor,
+          id: monitor.id,
+          managed,
+          seenAt: monitor.updatedAt,
+        },
+      ],
+    });
+    await importInstall(
+      into.storage,
+      into.key,
+      fileOf(await exportLines(from)),
+      now
+    );
+    expect(await into.storage.monitors.find(monitor.id)).toMatchObject({
+      managed,
+      name: monitor.name,
+    });
+    const dependent = (await into.storage.monitors.list()).find(
+      ({ name }) => name === "DNS"
+    );
+    expect(dependent?.dependsOn).toEqual([monitor.id]);
+  });
+
+  test.each([
+    // Version 2 wrote no pause end and no past gap limits, and neither it nor 3 what manages a monitor or what it depends on.
+    [2, ["pastGapLimits", "resumeAt", "source", "sourceKey"]],
+    [3, ["source", "sourceKey"]],
+  ])(
+    "of a version %i file imports its monitors as they were",
+    async (version, later) => {
+      const from = await source();
+      const into = await target();
+      const lines = await exportLines(from, "configuration");
+      const header = JSON.parse(lines[0] ?? "{}");
+      header.version = version;
+      const { monitorDependencies: _none, ...older } = header.configuration;
+      header.configuration = older;
+      for (const monitor of header.configuration.monitors) {
+        for (const field of later) {
+          expect(monitor).toHaveProperty(field);
+          delete monitor[field];
+        }
+      }
+      expect(
+        await importInstall(
+          into.storage,
+          into.key,
+          fileOf([JSON.stringify(header)]),
+          now
+        )
+      ).toMatchObject({ ok: true });
+      expect(await into.storage.monitors.list()).toEqual(
+        (await from.storage.monitors.list()).map(
+          ({ dependsOn: _, ...monitor }) => monitor
+        )
+      );
+    }
+  );
+
   test("a file written before a channel could choose: its channels take every event", async () => {
     const from = await source();
     const into = await target();

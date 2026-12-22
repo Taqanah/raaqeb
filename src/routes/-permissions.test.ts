@@ -83,6 +83,9 @@ const expected: Readonly<Record<string, string>> = {
   // Deleting a window cancels it while scheduled: scheduling work.
   "-maintenance.ts deleteMaintenanceFn": "OAER.",
   // An editor's: monitors, status pages, components, subscribers, deleting an incident.
+  "-monitors.ts applyMonitorsFn": "OAE..",
+  "-monitors.ts planMonitorsFn": "OAE..",
+  "-monitors.ts releaseMonitorFn": "OAE..",
   "-monitors.ts createMonitorFn": "OAE..",
   "-monitors.ts editMonitorFn": "OAE..",
   "-monitors.ts pauseMonitorsFn": "OAE..",

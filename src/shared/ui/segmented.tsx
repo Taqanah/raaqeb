@@ -11,8 +11,10 @@ import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import type { ReactNode } from "react";
 import { cn } from "./cn.ts";
+import { useLocked } from "./locked-fields.tsx";
 
 function Segmented({ className, ...props }: RadioGroupPrimitive.Props) {
+  const locked = useLocked();
   return (
     <RadioGroupPrimitive
       className={cn(
@@ -21,6 +23,7 @@ function Segmented({ className, ...props }: RadioGroupPrimitive.Props) {
       )}
       data-slot="segmented"
       {...props}
+      disabled={locked || props.disabled}
     />
   );
 }

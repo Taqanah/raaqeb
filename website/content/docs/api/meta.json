@@ -3,6 +3,7 @@
   "pages": [
     "management",
     "agents",
+    "monitors-file",
     "heartbeats",
     "webhook-monitors",
     "status-pages",

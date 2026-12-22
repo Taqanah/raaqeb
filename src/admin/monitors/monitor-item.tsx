@@ -29,6 +29,7 @@ import {
   CheckIcon,
   CopyIcon,
   EllipsisIcon,
+  FileIcon,
   FolderIcon,
   PauseIcon,
   PencilIcon,
@@ -222,6 +223,7 @@ function Organization({ monitor }: { readonly monitor: Monitor }): ReactNode {
           </span>
         </Badge>
       ) : null}
+      <SourceBadge monitor={monitor} />
       {monitor.tags.map((tag, index) => (
         <Badge
           // Under 68rem only the first tag shows; the rest stay for a screen reader, the count standing in for them on screen.
@@ -364,6 +366,28 @@ export function StateBadge({
   );
 }
 
+/** The source whose file manages the monitor, in the list and on its page; nothing for one made by hand. */
+export function SourceBadge({
+  monitor: { managed },
+}: {
+  readonly monitor: Pick<Monitor, "managed">;
+}): ReactNode {
+  const { t } = useMessages();
+  return managed ? (
+    <Badge
+      className="min-w-0 shrink [&>svg]:shrink-0"
+      data-slot="monitor-source"
+      title={t("monitor_managed", { source: managed.source })}
+      variant="secondary"
+    >
+      <FileIcon />
+      <span className="truncate" dir="auto">
+        {managed.source}
+      </span>
+    </Badge>
+  ) : null;
+}
+
 /** A maintenance window in progress covers the monitor: its checks run, it notifies nothing, and its time is not observed. */
 export function MaintenanceBadge(): ReactNode {
   const { t } = useMessages();
@@ -451,7 +475,8 @@ function ItemMenu({
             {t("monitor_acknowledge")}
           </DropdownMenuItem>
         ) : null}
-        {changes ? (
+        {/* A file's monitor is deleted in the file, or once released. */}
+        {changes && !monitor.managed ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onDelete} variant="destructive">

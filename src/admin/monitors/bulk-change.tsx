@@ -13,6 +13,8 @@ import {
   useMemo,
   useState,
 } from "react";
+import { joinNames } from "@/shared/i18n/format.ts";
+import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
@@ -115,13 +117,36 @@ export function removable(
 
 /** The refusal a server answer words in the dialog. */
 const refusals: Readonly<
-  Record<Extract<MonitorBulkResult, { ok: false }>["reason"], Refusal>
+  Record<
+    Exclude<Extract<MonitorBulkResult, { ok: false }>["reason"], "managed">,
+    Refusal
+  >
 > = {
   invalid: { id: "monitor_error_invalid" },
   not_found: { id: "monitor_bulk_channel_gone" },
   tags_full: { id: "monitor_bulk_tags_full", values: { max: tagsMax } },
   unavailable: { id: "monitor_unavailable" },
 };
+
+/** The most monitors a refusal names; a selection may hold hundreds. */
+const namedMax = 3;
+
+/** Which of these monitors a file manages, or the one the server names when this page was read before a file took it. */
+export function managedRefusal(
+  locale: Locale,
+  monitors: readonly Monitor[],
+  id: string | undefined
+): Refusal {
+  const names = monitors
+    .filter((each) => each.managed || each.id === id)
+    .map(({ name }) => name);
+  return {
+    id: "monitor_bulk_managed",
+    values: {
+      names: `${joinNames(locale, names.slice(0, namedMax))}${names.length > namedMax ? "…" : ""}`,
+    },
+  };
+}
 
 export function BulkChange({
   channels,
@@ -137,7 +162,7 @@ export function BulkChange({
   readonly selected: readonly Monitor[];
   readonly tags: readonly string[];
 }): ReactNode {
-  const { t } = useMessages();
+  const { locale, t } = useMessages();
   const [kind, setKind] = useState<ChangeKind | undefined>();
   const [value, setValue] = useState("");
   const [refusal, setRefusal] = useState<Refusal | undefined>();
@@ -198,10 +223,14 @@ export function BulkChange({
       if (result.ok) {
         setKind(undefined);
       } else {
-        setRefusal(refusals[result.reason]);
+        setRefusal(
+          result.reason === "managed"
+            ? managedRefusal(locale, selected, result.id)
+            : refusals[result.reason]
+        );
       }
     },
-    [kind, onChange, value]
+    [kind, locale, onChange, selected, value]
   );
 
   const channelName = (id: string) =>

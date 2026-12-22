@@ -84,12 +84,11 @@ describe("the configuration export and import carry", () => {
       if (name === "operatorAccounts") {
         continue;
       }
-      // The audit log is carried whole, its default for a file written before it unwrapped.
-      const carried = Object.keys(
-        name === "auditEntries"
-          ? configurationSchema.shape.auditEntries.unwrap().element.shape
-          : configurationSchema.shape[name as ConfigurationTable].element.shape
-      ).sort(byName);
+      const list =
+        configurationSchema.shape[name as ConfigurationTable | "auditEntries"];
+      // A list that older files lack has a default around it.
+      const { shape } = ("element" in list ? list : list.unwrap()).element;
+      const carried = Object.keys(shape).sort(byName);
       for (const dialect of [tables.sqlite, tables.postgres]) {
         const table = dialect[name as keyof typeof dialect];
         expect(Object.keys(getTableColumns(table)).sort(byName)).toEqual(

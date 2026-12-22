@@ -7,7 +7,13 @@
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { readRetentionDays } from "@/server/settings/retention.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { auditSpan, detailOf, targetOf } from "@/shared/domain/audit.ts";
+import {
+  auditSpan,
+  deletedBy,
+  detailOf,
+  targetOf,
+  targetOfAll,
+} from "@/shared/domain/audit.ts";
 import {
   type AuditFilter,
   type AuditView,
@@ -33,6 +39,8 @@ export interface AuditEvent {
   /** What was asked, reduced to its secret-free scalar fields, and the record it names. */
   readonly input: unknown;
   readonly now: number;
+  /** What the change answered, for one whose input does not name what it deleted. */
+  readonly result?: unknown;
 }
 
 /** Writes the entry; a failed write is logged, never thrown. */
@@ -40,6 +48,7 @@ export async function record(
   storage: AuditStorage,
   event: AuditEvent
 ): Promise<void> {
+  const deleted = deletedBy(event.result);
   try {
     await storage.audit.append({
       action: event.action,
@@ -49,11 +58,12 @@ export async function record(
       at: event.now,
       detail: {
         ...detailOf(event.input),
+        ...(deleted.length > 0 && { deleted: deleted.length }),
         ...(event.apiKey && { via: event.apiKey.name }),
         ...(event.apiKey?.agent && { agent: true }),
       },
       id: Bun.randomUUIDv7(),
-      targetId: targetOf(event.input),
+      targetId: targetOf(event.input) ?? targetOfAll(deleted),
     });
   } catch (error) {
     logError(

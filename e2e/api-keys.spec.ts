@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+import { usableControls } from "./support/status-page.ts";
 
 let install: Install;
 
@@ -211,4 +212,72 @@ test("an agent's key: its link opens the incident's form filled in, and a person
     );
     await expect(page.locator("input[name=title-en]")).toHaveValue("");
   }
+});
+
+test("a monitor its file manages is read-only in its form until it is released", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`${install.origin}/admin/settings/api-keys`);
+  await page.fill("[data-slot=api-key-form] input[name=name]", "CI");
+  await page.selectOption("[data-slot=api-key-form] select[name=role]", {
+    value: "editor",
+  });
+  await page.click("[data-slot=api-key-create]");
+  const secret =
+    (await page.locator("[data-slot=api-key-secret]").textContent()) ?? "";
+  const applied = await fetch(`${install.origin}/api/v1/monitors/apply`, {
+    body: JSON.stringify({
+      monitors: [
+        {
+          config: { type: "http", url: "http://127.0.0.1:1/" },
+          intervalMs: 60_000,
+          key: "shop",
+          name: "Shop",
+          retries: 0,
+          timeoutMs: 1000,
+        },
+      ],
+      source: "checkout-service",
+    }),
+    headers: { authorization: `Bearer ${secret}` },
+    method: "POST",
+  });
+  const { items } = await (await list(secret)).json();
+  expect(applied.status).toBe(200);
+  const [{ id }] = items;
+
+  // Its menu offers no delete, and pausing still works.
+  await page.goto(`${install.origin}/admin/monitors`);
+  const row = page.locator(`[data-monitor="${id}"]`);
+  await expect(row.locator("[data-slot=monitor-source]")).toHaveText(
+    "checkout-service"
+  );
+  await page.click(`[data-monitor="${id}"] [data-slot=monitor-menu]`);
+  await expect(page.locator("[data-action=duplicate]")).toBeVisible();
+  await expect(
+    page.locator("[role=menuitem][data-variant=destructive]")
+  ).toHaveCount(0);
+
+  await page.goto(`${install.origin}/admin/monitors/${id}`);
+  await expect(page.locator("[data-slot=monitor-source]")).toHaveText(
+    "checkout-service"
+  );
+  await page.goto(`${install.origin}/admin/monitors/${id}/edit`);
+  const note = page.locator("[data-slot=monitor-managed]");
+  await expect(note).toContainText("checkout-service");
+  // Every field is locked, those under Advanced too: only a test of the monitor as it is stays.
+  await expect(page.locator("[data-slot=save-monitor]")).toBeDisabled();
+  expect(await usableControls(page)).toEqual(["test-now"]);
+  await expect(
+    page.locator("[data-slot=advanced] [role=switch]").first()
+  ).toBeDisabled();
+  await page.click("[data-slot=release-monitor]");
+  await page.click("[data-slot=release-monitor-confirm]");
+  await expect(note).toHaveCount(0);
+  await page.fill("input[name=name]", "Store");
+  await page.click("[data-slot=save-monitor]");
+  await expectPath(page, `/admin/monitors/${id}`);
+  await page.goto(`${install.origin}/admin/monitors`);
+  await expect(page.locator(`[data-monitor="${id}"]`)).toContainText("Store");
 });

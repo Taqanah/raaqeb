@@ -15,6 +15,7 @@ import {
   seedAccountWithApp,
   spawnInstall,
 } from "./support/spawn.ts";
+import { usableControls } from "./support/status-page.ts";
 
 const reader = {
   email: "reader@example.com",
@@ -43,12 +44,22 @@ async function signIn(
 test.describe("a team", () => {
   test.describe.configure({ mode: "serial" });
   let install: Install | undefined;
+  let channelId = "";
   let link = "";
   test.beforeAll(async () => {
     install = await spawnInstall({
       account: true,
       language: "en",
-      records: (storage) => seedAccount(storage, reader),
+      records: async (storage) => {
+        await seedAccount(storage, reader);
+        ({ id: channelId } = await storage.channels.create({
+          appliesToNew: false,
+          config: { url: "https://hooks.test/" },
+          locale: undefined,
+          name: "Chat",
+          type: "webhook",
+        }));
+      },
     });
   });
   test.afterAll(async () => {
@@ -121,6 +132,19 @@ test.describe("a team", () => {
     await page.goto(`${origin}/admin/channels/new`);
     await expect(page.locator("[data-slot=read-only]")).toBeVisible();
     await expect(page.locator("form button[data-save]")).toBeDisabled();
+    await expect(page.locator("form [data-slot$=-picker]")).toBeDisabled();
+    // Under Advanced too, a webhook channel's events and headers and a monitor's every option.
+    for (const [path, count] of [
+      [`channels/${channelId}`, 6],
+      ["monitors/new", 8],
+    ] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: one form after another in one tab
+      await page.goto(`${origin}/admin/${path}`);
+      const switches = page.locator("[data-slot=advanced] [role=switch]");
+      await expect(switches.first()).toBeAttached();
+      expect(await switches.count()).toBeGreaterThanOrEqual(count);
+      expect(await usableControls(page)).toEqual([]);
+    }
   });
 
   test("the owner makes the viewer a responder, and deactivates the editor, whose sign-in is then refused as deactivated", async ({

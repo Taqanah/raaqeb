@@ -57,15 +57,18 @@ from anywhere, on the install at RAAQEB_SERVER with the API key in RAAQEB_KEY:
   outage <monitor>        why it last went down; --body adds what the target answered
   api <method> <path>     any call of the management API; --input <file> sends a body,
                           --input - reads it from standard input
+  apply <file>            make the monitors of a file's source match it; --dry-run
+                          lists the changes, --delete allows deleting
 
   <monitor>               an id or an exact name
   --group <name>          every monitor of a group, for status and wait
   --for 2m                wait until healthy for that long
   --timeout 5m            how long to wait at most; 5m by default
-  --json                  the answer as JSON, for status, wait and outage
+  --json                  the answer as JSON, except for api
 
   exit code: 0 healthy or done, 1 down, 2 usage or nothing matched,
              3 the key was refused, 4 could not tell
+  exit code of apply: 0 no change or applied, 2 a dry run found changes, 1 an error
 
 flags:
   --version               print the version

@@ -143,6 +143,8 @@ function broken(store: Storage): Storage {
     ...store,
     monitors: {
       addChannel: failing,
+      applyManaged: failing,
+      release: failing,
       addTag: failing,
       choices: failing,
       tellingNoOne: failing,
@@ -359,7 +361,7 @@ describe("the monitors module", () => {
       expect(await store.certificates.find(id)).toEqual(record(id));
     });
 
-    test("the record is dropped before the monitor is written, so a write that fails leaves a re-read, never a stale record", async () => {
+    test("an edit to another host that the database refuses: the record stays with the monitor as it was", async () => {
       const store = await storage();
       const id = await withRecord(store);
       const failing: Storage = {
@@ -375,7 +377,7 @@ describe("the monitors module", () => {
           config: { ...secureConfig, url: "https://other.example.test/" },
         })
       ).toEqual({ ok: false, reason: "unavailable" });
-      expect(await store.certificates.find(id)).toBeUndefined();
+      expect(await store.certificates.find(id)).toBeDefined();
     });
 
     test("deleting a monitor takes its record with it", async () => {

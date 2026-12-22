@@ -33,6 +33,7 @@ import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import { incidentCreateSchema } from "@/shared/schemas/incident.ts";
 import { draftOfFragment } from "@/shared/schemas/incident-link.ts";
 import type { CheckType } from "@/shared/schemas/monitor.ts";
+import { monitorsFileMax } from "@/shared/schemas/monitors-file.ts";
 import {
   defaultCustomization,
   type PageAccessMode,
@@ -81,6 +82,8 @@ interface Row {
   readonly more?: Readonly<
     Record<string, { call: () => Promise<Call>; differs?: Differences }>
   >;
+  /** Reasons that only two calls at the same moment get, which the module's own test shows. */
+  readonly raced?: readonly string[];
   readonly refused?: readonly Refusal[];
   /** The call that names a record that does not exist, where that takes more than a made-up path. */
   readonly unknown?: Call;
@@ -441,6 +444,42 @@ const series = (componentId: string) => ({
   title: { en: "Weekly maintenance" },
 });
 
+/** A file of two monitors, with a channel and a probe by name and a secret, for a source no other test uses. */
+const monitorsFile = async () => {
+  const run = crypto.randomUUID();
+  const channelName = `Operations ${run}`;
+  await made("createChannel", { ...channel(), name: channelName });
+  const { channels: _, locations: __, ...full } = await fullMonitor();
+  return {
+    monitors: [
+      { ...full, channels: [channelName], confirmations: 1, key: "site" },
+      { ...heartbeat, key: "backup" },
+    ],
+    source: `shop-${run}`,
+  };
+};
+
+/** Such a file, applied. */
+async function applied() {
+  const file = await monitorsFile();
+  const response = await ask(
+    managementOperations.applyMonitors,
+    { body: file },
+    "owner"
+  );
+  expect(response.status).toBe(200);
+  return file;
+}
+
+/** A monitor a file manages, by its id. */
+async function managedMonitor(): Promise<string> {
+  const { source } = await applied();
+  const found = (await storage.monitors.list()).find(
+    ({ managed }) => managed?.source === source
+  );
+  return found?.id ?? "";
+}
+
 const makeMonitor = () => made("createMonitor", monitor());
 /** A monitor that keeps the gap limit of the interval it had. */
 const monitorWithNewInterval = async () => {
@@ -640,6 +679,44 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
     refused: uncertified(noParams),
   },
+  applyMonitors: {
+    accepted: async () => ({ body: await monitorsFile() }),
+    invalid: {
+      at: ["monitors", 0, "key"],
+      code: "required",
+      body: { monitors: [{ ...heartbeat }], source: "shop" },
+    },
+    more: {
+      "a dry run of a file that changes one, adds one and deletes one": {
+        call: async () => {
+          const {
+            monitors: [first, second],
+            source,
+          } = await applied();
+          return {
+            body: {
+              monitors: [
+                { ...first, intervalMs: 30_000 },
+                { ...second, key: "new" },
+              ],
+              source,
+            },
+            query: { dryRun: "true" },
+          };
+        },
+      },
+    },
+    refused: [
+      {
+        call: async () => {
+          const { source } = await applied();
+          return { body: { monitors: [], source } };
+        },
+        reason: "deletes",
+      },
+    ],
+    raced: ["changed"],
+  },
   testMonitor: {
     accepted: async () => ({ body: monitor() }),
     invalid: {
@@ -692,6 +769,16 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   editMonitor: {
+    refused: [
+      {
+        call: async () => ({
+          body: monitor(),
+          params: { monitorId: await managedMonitor() },
+        }),
+        reason: "managed",
+      },
+      ...uncertified(async () => ({ monitorId: await makeMonitor() })),
+    ],
     accepted: async () => ({
       body: await fullMonitor(),
       params: { monitorId: await makeMonitor() },
@@ -701,7 +788,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       code: "too_small",
       body: { ...heartbeat, intervalMs: 1 },
     },
-    refused: uncertified(async () => ({ monitorId: await makeMonitor() })),
     more: {
       "OAuth 2.0 credentials": {
         call: async () => ({
@@ -724,6 +810,12 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   deleteMonitor: {
+    refused: [
+      {
+        call: async () => ({ params: { monitorId: await managedMonitor() } }),
+        reason: "managed",
+      },
+    ],
     accepted: async () => {
       const monitorId = await makeMonitor();
       return {
@@ -885,6 +977,15 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   addToGroup: {
+    refused: [
+      {
+        call: async () => ({
+          body: { monitorIds: [await managedMonitor()] },
+          params: { groupName: "Shop" },
+        }),
+        reason: "managed",
+      },
+    ],
     unknown: { body: { monitorIds: ["made-up"] } },
     accepted: async () => {
       const monitorId = await makeMonitor();
@@ -899,6 +1000,16 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["monitorIds"], code: "too_few", body: { monitorIds: [] } },
   },
   deleteGroup: {
+    refused: [
+      {
+        call: async () => {
+          await managedMonitor();
+          // The group every such file's first monitor is in.
+          return { params: { groupName: "Website" } };
+        },
+        reason: "managed",
+      },
+    ],
     accepted: async () => {
       const group = "Old services";
       const monitorId = await made("createMonitor", { ...monitor(), group });
@@ -1701,6 +1812,22 @@ const breaches: Breaches = {
     "access",
     "addresses"
   ),
+  unknown_name: {
+    at: ["monitors", 0, "channels", 0],
+    body: {
+      monitors: [{ ...heartbeat, channels: ["Nobody"], key: "backup" }],
+      source: "shop",
+    },
+    operation: "applyMonitors",
+  },
+  already_managed: async () => ({
+    at: ["monitors", 0, "id"],
+    body: {
+      monitors: [{ ...heartbeat, id: await managedMonitor(), key: "backup" }],
+      source: "another",
+    },
+    operation: "applyMonitors",
+  }),
   header_reserved: async () => ({
     at: ["headers", 0, "name"],
     body: { ...channel(), headers: [{ name: "Host", value: "a.test" }] },
@@ -1917,8 +2044,8 @@ test("every operation has a row here, with its refused input and each refusal it
     if (!isRow(name)) {
       return [name];
     }
-    const { invalid, refused = [] } = rows[name];
-    const known = refused.map(({ reason }) => reason);
+    const { invalid, raced = [], refused = [] } = rows[name];
+    const known = [...raced, ...refused.map(({ reason }) => reason)];
     return [
       ...(takesInput(operation) && !invalid ? ["invalid"] : []),
       ...(operation.refusals ?? []).filter((each) => !known.includes(each)),
@@ -2680,6 +2807,27 @@ test("an answer of an install that was busy: its date is the second it answered 
   }
 }, 20_000);
 
+test("a file of the most monitors, each with every field: read whole and planned", async () => {
+  const { monitors, source } = await monitorsFile();
+  const [full] = monitors;
+  const response = await ask(
+    managementOperations.applyMonitors,
+    {
+      body: {
+        monitors: Array.from({ length: monitorsFileMax }, (_, index) => ({
+          ...full,
+          key: `m${index}`,
+        })),
+        source,
+      },
+      query: { dryRun: "true" },
+    },
+    "editor"
+  );
+  expect(response.status).toBe(200);
+  expect((await response.json()).changes).toHaveLength(monitorsFileMax);
+}, 20_000);
+
 describe("a monitor's state", () => {
   test("a probe's result: the state says when the probe measured it, on the list and on its own read", async () => {
     const token = crypto.randomUUID();
@@ -3213,8 +3361,9 @@ test.each(sentBack)(
 
 test("a monitor as the list answers it is accepted whole by a change", async () => {
   const { editMonitor, listMonitors } = managementOperations;
-  const monitorId = await makeMonitor();
-  const listed = await ask(listMonitors, { query: { limit: "100" } }, "owner");
+  const name = "Answered by the list";
+  const monitorId = await made("createMonitor", { ...monitor(), name });
+  const listed = await ask(listMonitors, { query: { name } }, "owner");
   const { items } = await listed.json();
   const body = items.find((each: { id: string }) => each.id === monitorId);
   expect(body).toHaveProperty("state");

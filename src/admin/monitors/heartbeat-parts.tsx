@@ -32,6 +32,7 @@ import {
 import { cn } from "@/shared/ui/cn.ts";
 import { CopyButton } from "@/shared/ui/copy-button.tsx";
 import { Field, FieldLabel } from "@/shared/ui/field.tsx";
+import { LockedFields } from "@/shared/ui/locked-fields.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { curlLine, type DurationUnit, durationUnits } from "./draft.ts";
@@ -276,12 +277,15 @@ export function HeartbeatPanel({
   clock,
   heartbeat,
   kind = "heartbeat",
+  locked = false,
   onFlag,
   renew,
 }: {
   readonly clock: TimeOptions | undefined;
   readonly heartbeat: HeartbeatView | undefined;
   readonly kind?: PanelKind;
+  /** A file manages the monitor: its URL is read here and renewed once released. */
+  readonly locked?: boolean;
   /** The form's switch for a new URL; the detail page has none. */
   readonly onFlag?: FlagChange;
   readonly renew?: boolean;
@@ -365,14 +369,16 @@ export function HeartbeatPanel({
               <p className="text-muted-foreground text-sm">{t(words.none)}</p>
             )}
             {onFlag ? (
-              <FlagField
-                checked={renew ?? false}
-                hint={t("monitor_heartbeat_renew_hint")}
-                label={t("monitor_heartbeat_renew")}
-                name="renewHeartbeatUrl"
-                onFlag={onFlag}
-                slot="renew-heartbeat-url"
-              />
+              <LockedFields className="contents" locked={locked}>
+                <FlagField
+                  checked={renew ?? false}
+                  hint={t("monitor_heartbeat_renew_hint")}
+                  label={t("monitor_heartbeat_renew")}
+                  name="renewHeartbeatUrl"
+                  onFlag={onFlag}
+                  slot="renew-heartbeat-url"
+                />
+              </LockedFields>
             ) : null}
           </>
         ) : (

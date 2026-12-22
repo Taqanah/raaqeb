@@ -25,6 +25,7 @@ const empty: Configuration = {
   maintenanceSeriesComponents: [],
   maintenanceWindows: [],
   monitorChannels: [],
+  monitorDependencies: [],
   monitorProbes: [],
   monitorTags: [],
   monitors: [],
@@ -39,6 +40,8 @@ const empty: Configuration = {
 };
 
 const monitor: Configuration["monitors"][number] = {
+  source: null,
+  sourceKey: null,
   checkType: "tcp",
   config: '{"host":"db.example.test","port":5432,"type":"tcp"}',
   confirmations: 1,
@@ -190,10 +193,11 @@ describe("the export file's format", () => {
       ...empty,
       monitors: [monitor],
     });
-    // Version 1 wrote none of these four lists.
+    // Version 1 wrote none of these five lists.
     const {
       maintenanceSeries: _,
       maintenanceSeriesComponents: __,
+      monitorDependencies: _____,
       monitorProbes: ___,
       probes: ____,
       ...older
@@ -234,6 +238,7 @@ describe("the export file's format", () => {
     expect(read.configuration.maintenanceWindows[0]?.seriesId).toBeNull();
     expect(read.configuration.probes).toEqual([]);
     expect(read.configuration.monitorProbes).toEqual([]);
+    expect(read.configuration.monitorDependencies).toEqual([]);
     expect(read.configuration.monitors).toHaveLength(1);
     expect(read.configuration.monitors[0]).toMatchObject({
       confirmations: 1,

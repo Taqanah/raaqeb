@@ -102,6 +102,48 @@ describe("an audit entry", () => {
     ]);
   });
 
+  test("a file's apply: the entry names what it deleted", async () => {
+    const s = await scratch();
+    await record(s.storage, {
+      action: "monitor.change",
+      actor: owner,
+      address: undefined,
+      input: { delete: true, source: "checkout" },
+      now,
+      result: {
+        ok: true,
+        plan: {
+          changes: [
+            { action: "create", key: "a", name: "A" },
+            { action: "delete", id: "m1", key: "b", name: "B" },
+            { action: "delete", id: "m2", key: "c", name: "C" },
+          ],
+        },
+      },
+    });
+    const view = await readAuditLog(s.storage, {}, "UTC");
+    expect(view?.entries[0]?.targetId).toBe("m1,m2");
+  });
+
+  test("a file that deletes more than an entry can name: the entry says how many", async () => {
+    const s = await scratch();
+    const changes = Array.from({ length: 60 }, (_, index) => ({
+      action: "delete",
+      id: `m${index}`,
+    }));
+    await record(s.storage, {
+      action: "monitor.change",
+      actor: owner,
+      address: undefined,
+      input: { delete: true, source: "checkout" },
+      now,
+      result: { ok: true, plan: { changes } },
+    });
+    const view = await readAuditLog(s.storage, {}, "UTC");
+    expect(view?.entries[0]?.targetId?.split(",")).toHaveLength(54);
+    expect(view?.entries[0]?.detail).toMatchObject({ deleted: 60 });
+  });
+
   test("is filtered by account and by kind, and paged back from a time", async () => {
     const s = await scratch();
     for (let index = 0; index < auditPageSize + 5; index += 1) {

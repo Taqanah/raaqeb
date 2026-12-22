@@ -35,7 +35,11 @@ import { ChannelShapeError } from "@/server/storage/channels.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { ComponentShapeError } from "@/server/storage/components.ts";
 import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
-import { MonitorShapeError } from "@/server/storage/monitors.ts";
+import {
+  ManagedMonitorError,
+  MonitorShapeError,
+  type Stale,
+} from "@/server/storage/monitors.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { connectionAddress, targetOf } from "@/shared/domain/monitors.ts";
@@ -83,6 +87,7 @@ import {
   mainLocation,
 } from "@/shared/schemas/monitor.ts";
 import { observedMaxLength, reasonName } from "@/shared/schemas/reason.ts";
+import type { SaveResult } from "@/shared/schemas/settings.ts";
 import { webhookUrl } from "@/shared/schemas/webhook.ts";
 import {
   allKept,
@@ -95,7 +100,7 @@ import {
 } from "./credentials.ts";
 import { dayView, readMonitorDays } from "./days.ts";
 
-type MonitorStorage = Pick<
+export type MonitorStorage = Pick<
   Storage,
   | "alerts"
   | "bump"
@@ -135,7 +140,7 @@ function keptFor(
 }
 
 /** The credentials the input's check type stores, or a refusal naming each secret that has to be sent. */
-function credentialsFor(
+export function credentialsFor(
   input: MonitorInput,
   stored?: Credentials,
   before?: MonitorConfig
@@ -176,7 +181,7 @@ function credentialsFor(
 }
 
 /** The fields to store: a database monitor's address is written from its connection URL, whatever the form posted. */
-function storedFields(
+export function storedFields(
   input: MonitorInput,
   credentials: Credentials
 ): MonitorFields {
@@ -390,7 +395,7 @@ function noneUnreadable(error: unknown): never[] {
 }
 
 /** What of an HTTP monitor's TLS material the server cannot use: a CA bundle that is not certificates, or a client certificate whose key is missing, does not open or is not its own. Nothing for any other monitor. */
-function tlsRefusal(
+export function tlsRefusal(
   config: MonitorConfig,
   credentials: Credentials
 ): "ca_certificates" | "client_certificate" | undefined {
@@ -410,7 +415,7 @@ function tlsRefusal(
     : "client_certificate";
 }
 
-function patternRefusal(config: MonitorConfig): Invalid | undefined {
+export function patternRefusal(config: MonitorConfig): Invalid | undefined {
   if (config.type !== "http") {
     return;
   }
@@ -513,27 +518,13 @@ export async function editMonitor(
       ? sealedBefore
       : await sealCredentials(key, credentials);
     const { timeZone } = await readClock(storage);
-    // A new host, port or scheme, or the expiry option switched off, makes the record stale; without one the reader is due at once. Dropped before the write, so a write that fails costs a re-read, never a stale record.
-    if (
-      before &&
-      certificateHost({ config: before }) !== certificateHost(input)
-    ) {
-      await storage.certificates.remove(id);
-    }
-    // A webhook monitor's open alerts were read by the paths and values it had: where no call could close them any more, the save does.
-    if (before?.type === "webhook" && strandsAlerts(before, input.config)) {
-      await storage.alerts.close(id);
-    }
-    // So does a new host for the registration, or its option switched off.
-    if (before && registrationHost(before) !== registrationHost(input.config)) {
-      await storage.registrations.remove(id);
-    }
     const monitor = await storage.monitors.update(
       id,
       storedFields(input, credentials),
       sealed,
       {
         renewHeartbeatToken: options.renewHeartbeatUrl,
+        stale: before && staleAfter({ config: before }, input),
         timeZone,
       }
     );
@@ -542,9 +533,36 @@ export async function editMonitor(
     }
     await storage.bump();
     return { monitor, ok: true };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    return refusedSave(error);
   }
+}
+
+/** Why a change by hand failed: a file manages the monitor, or the database did not take it. */
+const refusedSave = (error: unknown) =>
+  error instanceof ManagedMonitorError
+    ? ({ id: error.monitorId, ok: false, reason: "managed" } as const)
+    : unavailable;
+
+/** What was read of a monitor as it was and says nothing of it as it will be. */
+export function staleAfter(
+  before: Pick<MonitorFields, "config">,
+  input: Pick<MonitorFields, "config">
+): Stale[] {
+  return [
+    // A new host, port or scheme, or the expiry option switched off; without a record the reader is due at once.
+    ...(certificateHost(before) === certificateHost(input)
+      ? []
+      : ["certificate" as const]),
+    // Open alerts were read by the paths and values it had: where no call could close them any more, the save does.
+    ...(before.config.type === "webhook" &&
+    strandsAlerts(before.config, input.config)
+      ? ["alerts" as const]
+      : []),
+    ...(registrationHost(before.config) === registrationHost(input.config)
+      ? []
+      : ["registration" as const]),
+  ];
 }
 
 /** Whether a heartbeat monitor's schedule fires in the install time zone; a cron expression for 30 February passes the grammar and never does. Any other check type fires. */
@@ -969,6 +987,21 @@ export function deleteMonitors(
   return bulk(storage, (monitors) => monitors.remove(ids));
 }
 
+/** Lets a monitor go from the file that manages it, to be changed by hand. One no file manages is as asked already. */
+export async function releaseMonitor(
+  storage: Pick<Storage, "bump" | "monitors">,
+  id: string
+): Promise<SaveResult> {
+  try {
+    if (await storage.monitors.release(id)) {
+      await storage.bump();
+    }
+    return { ok: true };
+  } catch {
+    return unavailable;
+  }
+}
+
 /** One write over many monitors: the count it answers moves the change counter once; a refusal wrote nothing and moves nothing, and with `onlyWhenChanged` neither does a write that changed no monitor. */
 async function bulk(
   storage: MonitorStorage,
@@ -986,7 +1019,7 @@ async function bulk(
       await storage.bump();
     }
     return { count, ok: true };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    return refusedSave(error);
   }
 }

@@ -341,6 +341,8 @@ describe("what an export holds", () => {
 describe("what an upgrade may change in the export", () => {
   const exportedAt = Date.UTC(2026, 8, 28, 12);
   const monitor: Configuration["monitors"][number] = {
+    source: null,
+    sourceKey: null,
     checkType: "tcp",
     config: '{"host":"db.example.test","port":5432,"type":"tcp"}',
     confirmations: 1,
@@ -385,6 +387,7 @@ describe("what an upgrade may change in the export", () => {
     maintenanceSeriesComponents: [],
     maintenanceWindows: [],
     monitorChannels: [],
+    monitorDependencies: [],
     monitorProbes: [],
     monitorTags: [],
     monitors: [monitor],
@@ -471,6 +474,7 @@ describe("what an upgrade may change in the export", () => {
       auditEntries: _a,
       maintenanceSeries: _s,
       maintenanceSeriesComponents: _c,
+      monitorDependencies: _d,
       monitorProbes: _m,
       operatorAccounts: _o,
       probes: _p,

@@ -1093,7 +1093,11 @@ function refuseLocations(
   }
 }
 
-/** A monitor as the list and the detail read it. */
+/** The source whose file manages a monitor, and the monitor's key in it. */
+export interface ManagedBy {
+  readonly key: string;
+  readonly source: string;
+}
 /** The longest silence between two checks that is still observed time, and until when it held for the monitor. */
 export const gapLimitSchema = z.object({
   limitMs: z.number().int().positive(),
@@ -1104,9 +1108,12 @@ export type GapLimit = z.infer<typeof gapLimitSchema>;
 /** A monitor keeps this many of its past gap limits: 50 days of an interval changed twice a day, and at most 5 KB. Checks older than the oldest kept are judged by it. */
 export const pastGapLimitsKept = 100;
 
+/** A monitor as the list and the detail read it. */
 export interface Monitor extends MonitorFields {
   readonly createdAt: number;
   readonly id: string;
+  /** The file that manages it, and its key there (CONTEXT.md "Managed monitor"); nothing for one made by hand. */
+  readonly managed?: ManagedBy | undefined;
   /** The gap limits it had before its present one, oldest first; nothing when they never changed. */
   readonly pastGapLimits?: readonly GapLimit[];
   readonly paused: boolean;
@@ -1212,6 +1219,8 @@ export type MonitorEditInput = z.infer<typeof monitorEditSchema>;
 /** Why a monitor write did not happen. */
 export type MonitorRefusal =
   | "invalid"
+  /** A file manages one of them: it changes there, or once released. */
+  | "managed"
   /** No monitor has that id. */
   | "not_found"
   /** No database is open, or it did not answer. */
@@ -1347,14 +1356,20 @@ export type MonitorTestResult =
     }
   | MonitorSaveRefused;
 
+/** `id` names the monitor a file manages. */
 export type MonitorSaveResult =
   | { readonly ok: true; readonly monitor: Monitor }
-  | MonitorSaveRefused;
+  | (MonitorSaveRefused & { readonly id?: string });
 
 /** A bulk action's answer: how many monitors it reached. A change names a channel that does not exist as not found, and so a monitor when asked to, and a tag one of the monitors has no room for as tags full. */
 export type MonitorBulkResult =
   | { readonly ok: true; readonly count: number }
-  | { readonly ok: false; readonly reason: MonitorRefusal | "tags_full" };
+  | {
+      /** The first of the monitors a file manages. */
+      readonly id?: string;
+      readonly ok: false;
+      readonly reason: MonitorRefusal | "tags_full";
+    };
 
 /** The current state of each monitor that has a check, by id (CONTEXT.md "Monitor": up, degraded or down while active). */
 export type MonitorStates = Readonly<Record<string, CheckResult>>;

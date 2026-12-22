@@ -4,6 +4,7 @@
  * page filters by, the span a day range covers, and the small, secret-free
  * detail of what was asked. No I/O.
  */
+import { z } from "zod";
 import { dayMs } from "@/shared/i18n/format.ts";
 import { fromWallTime } from "@/shared/i18n/timezone.ts";
 import type { AuditDetail } from "@/shared/schemas/audit.ts";
@@ -105,12 +106,14 @@ export const auditedFunctions: Readonly<Record<string, AuditAction>> = {
   "-maintenance.ts endMaintenanceFn": "maintenance.end",
   "-maintenance.ts endSeriesFn": "series.end",
   "-monitors.ts acknowledgeOutageFn": "outage.acknowledge",
+  "-monitors.ts applyMonitorsFn": "monitor.change",
   "-monitors.ts changeMonitorsFn": "monitor.change",
   "-monitors.ts checkNowFn": "monitor.check",
   "-monitors.ts createMonitorFn": "monitor.create",
   "-monitors.ts deleteMonitorsFn": "monitor.delete",
   "-monitors.ts editMonitorFn": "monitor.change",
   "-monitors.ts pauseMonitorsFn": "monitor.pause",
+  "-monitors.ts releaseMonitorFn": "monitor.change",
   "-monitors.ts resumeMonitorsFn": "monitor.resume",
   "-monitors.ts testMonitorFn": "monitor.test",
   "-monitors.ts ungroupFn": "monitor.change",
@@ -162,6 +165,7 @@ export const auditedFunctions: Readonly<Record<string, AuditAction>> = {
 export const unaudited: readonly string[] = [
   "-monitors.ts dismissGettingStartedFn",
   "-monitors.ts listContainersFn",
+  "-monitors.ts planMonitorsFn",
   "admin/settings/setup-check.tsx checkSetup",
   "admin/settings/sign-in.tsx test",
   "admin/settings/single-sign-on.tsx testDiscoveryFn",
@@ -171,6 +175,8 @@ export const unaudited: readonly string[] = [
 const secretName =
   /pass|secret|token|key|credential|code|cookie|auth|values|body|image|content/i;
 const detailFields = 12;
+/** An entry's target takes 2,000 characters in an export, and an id is 36. */
+const targetIdsMax = 54;
 const detailLength = 200;
 
 /** What was asked, without secrets: the input's scalar fields by name, a nested object's one level down as `parent.name` (a bulk change, an edit's input), a long text cut short. */
@@ -196,6 +202,25 @@ export function detailOf(input: unknown): AuditDetail {
   add(input, "", true);
   return detail;
 }
+
+const applied = z.object({
+  plan: z.object({
+    changes: z.array(
+      z.object({ action: z.string(), id: z.string().optional() })
+    ),
+  }),
+});
+
+/** The ids of the monitors a file deleted, by the answer to its apply; none for any other change. */
+export function deletedBy(result: unknown): string[] {
+  return (applied.safeParse(result).data?.plan.changes ?? []).flatMap(
+    ({ action, id }) => (action === "delete" && id !== undefined ? [id] : [])
+  );
+}
+
+/** Ids as one entry's target, as many as it takes. */
+export const targetOfAll = (ids: readonly string[]): string | null =>
+  ids.slice(0, targetIdsMax).join(",") || null;
 
 /** The record an input names: its `id`, its `ids` joined, or a page's id; nothing for an install-wide change. */
 export function targetOf(input: unknown): string | null {

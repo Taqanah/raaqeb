@@ -33,6 +33,10 @@ import { channelInputSchema } from "@/shared/schemas/channel.ts";
 import { type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import { maintenanceEditInputSchema } from "@/shared/schemas/maintenance.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
+import {
+  applyOptionsSchema,
+  type MonitorsFile,
+} from "@/shared/schemas/monitors-file.ts";
 import { pageInputSchema } from "@/shared/schemas/page.ts";
 import { defaultUptimeTarget } from "@/shared/schemas/report.ts";
 import {
@@ -66,12 +70,14 @@ import {
 } from "./-maintenance.ts";
 import {
   acknowledgeOutageFn,
+  applyMonitorsFn,
   changeMonitorsFn,
   checkNowFn,
   createMonitorFn,
   deleteMonitorsFn,
   editMonitorFn,
   pauseMonitorsFn,
+  planMonitorsFn,
   readMonitorFormFn,
   readMonitorStatesFn,
   readOutageFn,
@@ -264,6 +270,28 @@ const calls: {
       await createMonitorFn({ data: unparsed(body) }),
       (done) => done.monitor
     ),
+  applyMonitors: async ({ body, request }) => {
+    const file = unparsed<MonitorsFile>(body);
+    const asked = Object.fromEntries(new URL(request.url).searchParams);
+    const options = applyOptionsSchema.safeParse(asked);
+    if (!options.success) {
+      return refused({
+        issues: codedIssues(options.error.issues, asked),
+        ok: false,
+        reason: "invalid",
+      });
+    }
+    const planned = await planMonitorsFn({ data: file });
+    // A file that changes nothing is not applied, so a job that runs it on every push leaves no audit entry each time.
+    return answered(
+      planned.ok && !options.data.dryRun && planned.plan.changes.length > 0
+        ? await applyMonitorsFn({
+            data: { ...file, delete: options.data.delete === "true" },
+          })
+        : planned,
+      (done) => done.plan
+    );
+  },
   testMonitor: async ({ body }) =>
     answered(
       await testMonitorFn({ data: { input: unparsed(body) } }),
@@ -696,14 +724,15 @@ async function bodyOf(
   if (text === "") {
     return { body: undefined, ok: true };
   }
-  const read = jsonOf(text, bodyItemsMax);
+  const max = operation.bodyItems ?? bodyItemsMax;
+  const read = jsonOf(text, max);
   if (!read.ok) {
     return read.reason === "malformed"
       ? { ok: false, reason: read.reason }
       : invalidAt({
           code: read.reason,
           path: [],
-          values: { max: bodyItemsMax },
+          values: { max },
         });
   }
   const broken = unstorableIn(read.body);
@@ -809,6 +838,7 @@ export async function answerApi(
       name: match.name,
       origin: request.headers.get(requestOriginHeader) ?? url.origin,
       params: match.params,
+      query: url.searchParams,
       storage: caller.storage,
     });
     if (stopped) {

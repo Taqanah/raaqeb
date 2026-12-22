@@ -7,6 +7,10 @@ import { apiPrefix, type Selector } from "./commandline.ts";
 /** 0 healthy or done, 1 down, 2 usage or nothing matched, 3 the key was refused, 4 could not tell. */
 export type ExitCode = 0 | 1 | 2 | 3 | 4;
 
+/** Written whole before the process ends, which a pipe's reader waits for; a reader that left, as `head` does, wants no more. */
+export const print = (text: string) =>
+  Bun.write(Bun.stdout, `${text}\n`).catch(() => undefined);
+
 /** Why a command ends early. */
 export class Stop extends Error {
   readonly code: ExitCode;
@@ -69,7 +73,7 @@ const errorSchema = z.object({
   reason: z.string(),
 });
 
-/** How long an answer is waited for: a read's, and that of a call which may run a check first, longer than the longest one. */
+/** How long an answer is waited for: a read's, and that of a call which may run a check first or write a whole file, longer than the longest check. */
 const answerWithinMs = { api: 120_000, read: 15_000 };
 export const pageLimit = 100;
 
@@ -145,12 +149,21 @@ const hints: Readonly<Record<string, string>> = {
   not_found: "nothing has that id: it was deleted, or the path is wrong",
 };
 
-/** The exit code an answer that is not a success stands for, and what to do about it. */
-export function refusalOf({ body, status }: Answer): Stop {
+/** The exit code an answer that is not a success stands for, and what to do about it; `placed` words where in the input a refused part is. */
+export function refusalOf(
+  { body, status }: Answer,
+  placed = (path: readonly (number | string)[]) => path.join(".")
+): Stop {
   if (status === 0) {
     return new Stop(
       4,
       "no answer from the install at RAAQEB_SERVER: check the address and that it runs"
+    );
+  }
+  if (status === 413) {
+    return new Stop(
+      2,
+      "the input is larger than the install, or a proxy before it, takes in one call: nothing was changed"
     );
   }
   const error = errorSchema.safeParse(body);
@@ -181,7 +194,7 @@ export function refusalOf({ body, status }: Answer): Stop {
     return new Stop(2, known);
   }
   const parts = issues.map(
-    ({ message, path }) => `${path.join(".") || "the body"}: ${message}`
+    ({ message, path }) => `${placed(path) || "the body"}: ${message}`
   );
   return new Stop(
     2,

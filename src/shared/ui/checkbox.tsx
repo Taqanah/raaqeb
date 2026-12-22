@@ -1,8 +1,10 @@
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { cn } from "./cn.ts";
 import { CheckIcon, MinusIcon } from "./icons.tsx";
+import { useLocked } from "./locked-fields.tsx";
 
 function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
+  const locked = useLocked();
   return (
     <CheckboxPrimitive.Root
       className={cn(
@@ -11,6 +13,7 @@ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
       )}
       data-slot="checkbox"
       {...props}
+      disabled={locked || props.disabled}
     >
       <CheckboxPrimitive.Indicator
         className="grid place-content-center text-current transition-none [&>svg]:size-icon-sm"

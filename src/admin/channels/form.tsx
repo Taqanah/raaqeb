@@ -84,6 +84,7 @@ import {
 import { TrashIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
+import { LockedFields } from "@/shared/ui/locked-fields.tsx";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -292,7 +293,7 @@ export function ChannelForm({
             ref={formRef}
           >
             {/* The channel auth mail goes through is an owner's alone to change. */}
-            <fieldset className="contents" disabled={form?.locked}>
+            <LockedFields className="contents" locked={form?.locked}>
               <Card>
                 <CardHeader divided>
                   <CardTitle>{t("channel_section_details")}</CardTitle>
@@ -360,7 +361,7 @@ export function ChannelForm({
                   {...headerRows}
                 />
               ) : null}
-            </fieldset>
+            </LockedFields>
           </form>
           {remove && !form?.locked ? (
             <DeleteChannel

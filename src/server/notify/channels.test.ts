@@ -1070,6 +1070,60 @@ describe("the monitors a new channel's form offers to use it for", () => {
     expect((await store.monitors.find(silent.id))?.channels).toEqual([made.id]);
   });
 
+  test("a monitor a file manages that notifies none: neither offered nor given the new channel", async () => {
+    const store = await storage();
+    await store.monitors.applyManaged({
+      create: [
+        {
+          credentials: undefined,
+          fields: monitor("API", []),
+          id: "api",
+          managed: { key: "api", source: "shop" },
+        },
+      ],
+      remove: [],
+      timeZone: "UTC",
+      update: [],
+    });
+    expect(await readChannelOffer(store)).toMatchObject({ monitors: 0 });
+    await createChannel(store, key, ops, { forSilentMonitors: true });
+    expect((await store.monitors.find("api"))?.channels).toEqual([]);
+  });
+
+  test("a managed monitor whose channel takes no Down: said to tell no one, and left to its file", async () => {
+    const store = await storage();
+    const quiet = channelOf(
+      await createChannel(store, key, { ...ops, events: ["recovered"] })
+    );
+    await store.monitors.applyManaged({
+      create: [
+        {
+          credentials: undefined,
+          fields: monitor("API", [quiet.id]),
+          id: "api",
+          managed: { key: "api", source: "shop" },
+        },
+      ],
+      remove: [],
+      timeZone: "UTC",
+      update: [],
+    });
+    const byHand = await store.monitors.create(monitor("Mail", [quiet.id]));
+    expect(new Set(await store.monitors.tellingNoOne())).toEqual(
+      new Set(["api", byHand.id])
+    );
+    expect(await readChannelOffer(store)).toEqual({
+      first: false,
+      monitors: 1,
+    });
+    const loud = channelOf(
+      await createChannel(store, key, ops, { forSilentMonitors: true })
+    );
+    expect((await store.monitors.find("api"))?.channels).toEqual([quiet.id]);
+    expect((await store.monitors.find(byHand.id))?.channels).toContain(loud.id);
+    expect(await store.monitors.tellingNoOne()).toEqual(["api"]);
+  });
+
   test("a channel saved with the offer off: no monitor gets it", async () => {
     const store = await storage();
     const silent = await store.monitors.create(monitor("API", []));

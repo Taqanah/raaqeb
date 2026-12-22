@@ -10,13 +10,16 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import type { ReactNode } from "react";
 import { cn } from "./cn.ts";
 import { CheckIcon } from "./icons.tsx";
+import { useLocked } from "./locked-fields.tsx";
 
 function OptionCards({ className, ...props }: RadioGroupPrimitive.Props) {
+  const locked = useLocked();
   return (
     <RadioGroupPrimitive
       className={cn("grid w-full gap-3", className)}
       data-slot="option-cards"
       {...props}
+      disabled={locked || props.disabled}
     />
   );
 }

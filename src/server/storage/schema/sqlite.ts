@@ -247,6 +247,9 @@ export const monitors = sqliteTable(
     pausedAt: integer("paused_at"),
     /** When a pause with an end resumes the monitor by itself; null while it runs and for a pause with none. */
     resumeAt: integer("resume_at"),
+    /** The file that manages it and its key there; both null for one made by hand. */
+    source: text(),
+    sourceKey: text("source_key"),
     /** The gap limits it had before its present one, as a JSON array. */
     pastGapLimits: text("past_gap_limits").notNull().default("[]"),
     groupId: text("group_id").references(() => groups.id, {
@@ -259,6 +262,7 @@ export const monitors = sqliteTable(
     index("monitors_group_id").on(table.groupId),
     // An index, not a column constraint: SQLite cannot add a UNIQUE column in place, and drizzle-kit's table rebuild would cascade-delete the history inside the migration's transaction.
     uniqueIndex("monitors_heartbeat_token").on(table.heartbeatToken),
+    uniqueIndex("monitors_source_key").on(table.source, table.sourceKey),
   ]
 );
 

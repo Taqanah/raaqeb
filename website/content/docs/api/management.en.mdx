@@ -26,7 +26,7 @@ Turn on **For an agent** when an AI agent will hold the key. A page the agent re
 - Within its role it reads, asks for a check, acknowledges, and adds, changes, pauses and resumes monitors.
 - It never deletes, changes or tests a channel, or takes one off a monitor, or drops an event a monitor notifies of. It never edits a status page, a component, an incident or maintenance, so it never writes to subscribers. Those answer `403` with `person_required`. For a new incident or an update, the answer carries a `link` that opens the form filled in. Nothing is stored; a signed-in person reads it and publishes.
 - It pauses a running monitor for an hour at most, and `durationMs` is required, so monitoring comes back by itself. It can resume a monitor and pause it again, each an entry in the audit log.
-- It adds no monitor once 50 were added to the install in a day: that answers `403` with `too_many_new_monitors`.
+- It adds no monitor once 50 were added to the install in a day: that answers `403` with `too_many_new_monitors`. It applies no [file](/en/docs/api/monitors-file) with `delete`.
 - It cannot use a monitor's stored secret for another request. While the secret stays, so do the address, the method, the body, the headers, the rest of the sign-in and a database's query, on a save and on a test, and redirects are not switched on. A change that brings every secret with it is allowed. So it reads no page with that secret but the monitored one, of which a test shows it the first 4 KB as the stored user sees them.
 
 It can still do harm within that. It can change a monitor so that it no longer notices a fault, or so that it goes down, which moves the status of the components linked to it. The names it writes appear in your notifications, so a monitor's name can carry somebody else's words. It can make the install's host ask any address the host can reach. The audit log names the key on each change, with `agent=true`. Give it a viewer's role when reading is enough.
@@ -134,7 +134,7 @@ A refusal answers its status with a reason that never changes:
 | `403` | `forbidden`: the key's role does not allow it; `second_step`; `not_allowed`: the email channel auth mail goes through, an owner's alone in the admin area; `person_required`: the key is [an agent's](#agent-key), and only a person does this; `too_many_new_monitors`: 50 were added in a day, the most while an agent's key adds them. |
 | `404` | `not_found`: no such record, or no such path. Deleting a record that is gone answers `204` instead. |
 | `405` | `method_not_allowed`: the path takes other methods, named in `Allow`. |
-| `409` | The record's state refuses it, or the certificates in the body cannot be used, such as `slug_taken`, `changed` or `client_certificate`. |
+| `409` | The record's state refuses it, or the certificates in the body cannot be used, such as `slug_taken`, `changed` or `client_certificate`; `managed`: [a file](/en/docs/api/monitors-file) manages the monitor. |
 | `422` | `invalid`: the input was refused; `issues` names each part, with a [rule code](#rule-codes). |
 | `429` | `rate_limited`: wait the seconds `Retry-After` names. |
 | `500` | `corrupt`: a stored record this version cannot read; `id` names it. |
@@ -148,7 +148,7 @@ Each entry of `issues` names one part of the input that was refused:
 - `code` is the rule it broke. A code never changes for the same rule, so match on it in a script. A later release may add codes.
 - `message` says the rule in English, for a person to read. Its wording may change in any release, so do not match on it.
 
-An answer names the first 100 parts at most. When it leaves some out, `issuesOmitted` says how many. A body may hold at most 10,000 list items and fields in all; one with more answers `too_many` with an empty `path`, and nothing in it is read.
+An answer names the first 100 parts at most. When it leaves some out, `issuesOmitted` says how many. A body may hold at most 10,000 list items and fields in all, a [file of monitors](/en/docs/api/monitors-file) 50,000; one with more answers `too_many` with an empty `path`, and nothing in it is read.
 
 | Code | What it means |
 |---|---|
@@ -233,6 +233,8 @@ An answer names the first 100 parts at most. When it leaves some out, `issuesOmi
 | `no_allowed_address` | The page lets visitors in by address, and no address is listed. |
 | `channel_value` | The value does not fit the channel's field. The message says what the field takes. |
 | `channel_type_change` | A channel's type cannot change: create a new channel. |
+| `unknown_name` | Nothing has this name or id, or more than one has. |
+| `already_managed` | The monitor or the key is managed already, by another file or as another monitor. |
 
 ## Limits and cost
 
@@ -245,6 +247,7 @@ The page's Markdown copy lists the calls in a line each. Every install serves th
 ### Monitors
 
 <ApiOperation path="/api/v1/monitors" />
+<ApiOperation path="/api/v1/monitors/apply" />
 <ApiOperation path="/api/v1/monitors/test" />
 <ApiOperation path="/api/v1/monitors/{monitorId}" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/test" />

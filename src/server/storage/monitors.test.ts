@@ -3,7 +3,13 @@ import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds, tagsMax } from "@/shared/schemas/monitor.ts";
 import { channelsRepository } from "./channels.ts";
 import { type Connection, closeConnection, executor } from "./connection.ts";
-import { connectTo, runSql, scratchDatabase } from "./fixture.ts";
+import { bumpChangeCounter } from "./counter.ts";
+import {
+  connectTo,
+  fixtureBackend,
+  runSql,
+  scratchDatabase,
+} from "./fixture.ts";
 import { migrateDatabase } from "./migrate.ts";
 import { localMigrations, migrationsFolder } from "./migrationfiles.ts";
 import {
@@ -985,3 +991,36 @@ describe("the selection bar's changes", () => {
     expect(await monitors.list()).toHaveLength(1);
   });
 });
+
+// SQLite has one writer at a time, so only Postgres can show who waits for whom.
+test.if(fixtureBackend() === "postgres")(
+  "a file written while another write holds the change counter: neither waits for the other",
+  async () => {
+    const { location, monitors } = await repository();
+    const other = await connectTo(location);
+    try {
+      const first = await executor(other).transaction(async (tx) => {
+        await bumpChangeCounter(tx);
+        return await Promise.race([
+          monitors.applyManaged({
+            create: [
+              {
+                credentials: undefined,
+                fields: mail,
+                id: "mail",
+                managed: { key: "mail", source: "shop" },
+              },
+            ],
+            remove: [],
+            timeZone: "UTC",
+            update: [],
+          }),
+          Bun.sleep(2000).then(() => "waited"),
+        ]);
+      });
+      expect(first).toBe(true);
+    } finally {
+      await closeConnection(other);
+    }
+  }
+);
