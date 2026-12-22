@@ -52,12 +52,12 @@ export async function scratchDatabase(): Promise<{
   };
 }
 
-/** A small seeded generator, so random input is the same on every run and a failing seed replays. */
+/** A seeded generator, so random input is the same on every run and a failing seed replays. Each draw is hashed from its number, so none tells anything of the next. */
 export function seededRandom(seed: number): () => number {
-  let state = seed;
+  let drawn = 0;
   return () => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state / 2_147_483_648;
+    drawn += 1;
+    return Bun.hash.xxHash32(String(drawn), seed) / 2 ** 32;
   };
 }
 

@@ -334,6 +334,8 @@ async function live(plan: Plan): Promise<Day> {
   const recorded: Check[] = [];
   const struck: number[] = [];
   const strikes = plan.strikes.map((strike) => ({ ...strike }));
+  /** What storage was asked and has not answered: it lands long before a dead process is back. */
+  const landing = new Set<Promise<unknown>>();
   let backAt = 0;
   let spun: number | undefined;
 
@@ -385,13 +387,17 @@ async function live(plan: Plan): Promise<Day> {
         return await fall(hit);
       }
       let answer: unknown;
+      const asked = Promise.resolve(run());
+      landing.add(asked);
       try {
-        answer = await run();
+        answer = await asked;
       } catch (error) {
         if (dead) {
           return await never;
         }
         throw error;
+      } finally {
+        landing.delete(asked);
       }
       if (name === "checks.record") {
         recorded.push((args as [{ check: Check }])[0].check);
@@ -497,6 +503,7 @@ async function live(plan: Plan): Promise<Day> {
       }
     }
     if (!process && at >= backAt) {
+      await Promise.allSettled(landing);
       process = boot();
     }
     if (process && !(await process.tick())) {
@@ -747,8 +754,9 @@ function broken(lived: Day): string[] {
         each.channel === channel &&
         each.monitor === outage.monitor &&
         each.happened >= outage.from &&
-        each.happened < outage.to &&
-        (each.type === "monitor.down" || each.type === "monitor.reminder")
+        // As a window ends, a down may go at the tick of the recovery; a reminder then comes too late.
+        ((each.type === "monitor.down" && each.happened <= outage.to) ||
+          (each.type === "monitor.reminder" && each.happened < outage.to))
     );
 
   for (const outage of outages) {
@@ -797,7 +805,7 @@ function broken(lived: Day): string[] {
             at + 75 * minute <= Math.min(to, plan.end) &&
             accepts(channel, monitor, at, at + 75 * minute)
         );
-      if (told.length === 0 && could) {
+      if (told.length === 0 && (could || prompt)) {
         wrong.push(`rule 1: ${name} was never told`);
       } else if (prompt && first > from + minute) {
         wrong.push(
@@ -835,7 +843,13 @@ function broken(lived: Day): string[] {
       ];
       for (const [index, at] of checked.entries()) {
         const since = checked[index - 1] ?? at;
-        if (at - since > intervalMs + step) {
+        // A tick the database did not answer starts nothing: those right before the check delayed it, and the one a process died in.
+        let lost = 0;
+        const last = index === checked.length - 1 ? at : at - step;
+        while (struck.includes(last - step * lost)) {
+          lost += 1;
+        }
+        if (at - since > intervalMs + step * (1 + lost)) {
           wrong.push(
             `rule 3: m${monitor} was not checked from ${clockOf(since)} to ${clockOf(at)}`
           );
@@ -935,15 +949,19 @@ function expectBroken(wrong: readonly string[], known: readonly string[]) {
 
 /** The seeds the gate runs, and the rules each still breaks. */
 const seeds: Readonly<Record<number, readonly string[]>> = {
-  1: [],
-  2: [untold, alone],
-  3: [untold, alone],
-  4: [unchecked],
+  2: [late, alone],
   5: [untold, alone],
-  8: [unchecked],
-  14: [],
+  9: [],
+  15: [endless],
+  24: [unchecked],
+  25: [],
+  34: [],
   42: [],
-  46: [],
+  // The only one that a refused notification forgotten turns red.
+  50: [],
+  56: [unrecorded],
+  // A reminder as its monitor recovers is not the down that was lost.
+  396: [alone],
 };
 
 /** Outages of three minutes, the process dying at the next storage call of each as it opens and as it ends, before and after the call: a delivery's outcome is written at the 22nd. */

@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fixtureBackend, runSql, scratchDatabase } from "./fixture.ts";
+import {
+  fixtureBackend,
+  runSql,
+  scratchDatabase,
+  seededRandom,
+} from "./fixture.ts";
 
 describe("which backend the tests target", () => {
   test("the boot setting DATABASE_URL never turns a test run onto a real database", () => {
@@ -35,5 +40,47 @@ describe("a raw statement on the scratch database", () => {
       [at, "x"]
     );
     expect(rows).toEqual([{ at, n: 1, word: "x" }]);
+  });
+});
+
+describe("the seeded generator", () => {
+  const drawn = (seed: number, count: number) => {
+    const next = seededRandom(seed);
+    return Array.from({ length: count }, () => next());
+  };
+
+  test("a million draws: rare ones follow each other as often as chance has it", () => {
+    const draws = drawn(1, 1_000_000);
+    const rare = (at: number, below: number) => (draws[at] ?? 1) < below;
+    /** How many draws under the threshold have one under it so many draws later. */
+    const pairs = (below: number, apart: number) =>
+      draws.filter((_, at) => rare(at, below) && rare(at + apart, below))
+        .length;
+    for (const apart of [1, 2, 3, 4, 5]) {
+      // Chance gives 100 and 2,500, and strays from them by 40 and 200 less than once in 10,000 times.
+      expect(Math.abs(pairs(0.01, apart) - 100)).toBeLessThan(40);
+      expect(Math.abs(pairs(0.05, apart) - 2500)).toBeLessThan(200);
+    }
+    const triples = draws.filter(
+      (_, at) => rare(at, 0.05) && rare(at + 1, 0.05) && rare(at + 2, 0.05)
+    ).length;
+    expect(Math.abs(triples - 125)).toBeLessThan(45);
+    // A generator that loops draws the same few thousand over and over.
+    expect(new Set(draws.slice(0, 100_000)).size).toBeGreaterThan(99_980);
+  });
+
+  test("neighbouring seeds: their first draws tell nothing of each other", () => {
+    const first = Array.from({ length: 10_000 }, (_, seed) => drawn(seed, 2));
+    const both = first.filter(
+      ([one = 1], seed) => one < 0.1 && (first[seed + 1]?.[0] ?? 1) < 0.1
+    ).length;
+    expect(Math.abs(both - 100)).toBeLessThan(40);
+  });
+
+  test("a seed's draws are the same on every machine and every Bun", () => {
+    expect(drawn(17, 3)).toEqual([
+      0.992_426_705_546_677_1, 0.807_635_584_380_477_7,
+      0.156_076_753_744_855_52,
+    ]);
   });
 });
