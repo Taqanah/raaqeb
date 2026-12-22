@@ -135,21 +135,26 @@ describe("the install for an old version that lacks a check type or a channel ki
 });
 
 describe("the seed and the clock", () => {
-  test("a seed five days old, at any hour of a week: an hour of the scheduler changes nothing in the export", async () => {
-    const quiet = { bump: async () => undefined, isStopped: () => false };
-    const monday = Date.UTC(2026, 11, 21);
-    const old = await seedFile(monday - 5 * day);
-    // The minutes before midnight take the nightly job in.
-    for (const hours of [0, 12, 23.9, 36, 47.9, 60, 84, 108, 132, 156]) {
+  const monday = Date.UTC(2026, 11, 21);
+  const quiet = { bump: async () => undefined, isStopped: () => false };
+  let old: ReturnType<typeof seedFile> | undefined;
+
+  // A test each, since every hour needs an install of its own. The minutes before midnight take the nightly job in.
+  test.each([0, 12, 23.9, 36, 47.9, 60, 84, 108, 132, 156])(
+    "a seed five days old, %d hours into a week: an hour of the scheduler leaves the export alone",
+    async (hours) => {
       const at = monday + hours * hour;
-      // biome-ignore lint/performance/noAwaitInLoops: one install at a time, each its own database
+      old ??= seedFile(monday - 5 * day);
+      const seed = await settledSeed(new Blob([await old]).stream(), at);
       const { cleanup, key, storage } = await targetInstall();
       const exported = async (when: number) => {
         const started = await exportInstall(storage, key, "full", when);
-        return started.ok ? await linesOf(started.body) : [];
+        if (!started.ok) {
+          throw new Error(started.reason);
+        }
+        return await linesOf(started.body);
       };
       try {
-        const seed = await settledSeed(new Blob([old]).stream(), at);
         const answer = await importInstall(
           storage,
           key,
@@ -175,5 +180,5 @@ describe("the seed and the clock", () => {
         await cleanup();
       }
     }
-  });
+  );
 });
