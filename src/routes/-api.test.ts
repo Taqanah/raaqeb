@@ -2128,15 +2128,14 @@ describe("a record that does not exist in a list of ids", () => {
   for (const [record, list, code, at, body] of lists) {
     test(`edit${record} names it among the ${list} of a record read and sent back whole, and changes nothing`, async () => {
       const params = await editParams[record]();
-      const read = managementOperations[`read${record}` as const];
-      const stored = await (await ask(read, { params }, "owner")).json();
+      const name = `edit${record}` as const;
+      const { read: stored, unmoved } = await sendable(name, params);
       // The names of the stored credentials are no credentials to save.
       const { credentials: _, ...whole } = stored;
       const sent = Object.entries(await body()).filter(
         ([part]) => part === at[0]
       );
-      const operation: ManagementOperation =
-        managementOperations[`edit${record}` as const];
+      const operation: ManagementOperation = managementOperations[name];
       const response = await ask(
         operation,
         { body: { ...whole, ...Object.fromEntries(sent) }, params },
@@ -2146,9 +2145,9 @@ describe("a record that does not exist in a list of ids", () => {
       expect((await refusal(operation, response)).issues).toEqual([
         issueOf({ at, code }),
       ]);
-      expect(await (await ask(read, { params }, "owner")).json()).toEqual(
-        stored
-      );
+      const after = await sendable(name, params);
+      expect(after.unmoved).toEqual(unmoved);
+      expect(after.read.updatedAt).toEqual(stored.updatedAt);
     });
   }
 
