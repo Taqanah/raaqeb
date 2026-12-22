@@ -15,7 +15,7 @@ import {
   seedAccountWithApp,
   spawnInstall,
 } from "./support/spawn.ts";
-import { usableControls } from "./support/status-page.ts";
+import { expectGreyedPicker, usableControls } from "./support/status-page.ts";
 
 const reader = {
   email: "reader@example.com",
@@ -132,7 +132,7 @@ test.describe("a team", () => {
     await page.goto(`${origin}/admin/channels/new`);
     await expect(page.locator("[data-slot=read-only]")).toBeVisible();
     await expect(page.locator("form button[data-save]")).toBeDisabled();
-    await expect(page.locator("form [data-slot$=-picker]")).toBeDisabled();
+    await expectGreyedPicker(page);
     // Under Advanced too, a webhook channel's events and headers and a monitor's every option.
     for (const [path, count] of [
       [`channels/${channelId}`, 6],
@@ -145,6 +145,7 @@ test.describe("a team", () => {
       expect(await switches.count()).toBeGreaterThanOrEqual(count);
       expect(await usableControls(page)).toEqual([]);
     }
+    await expectGreyedPicker(page);
   });
 
   test("the owner makes the viewer a responder, and deactivates the editor, whose sign-in is then refused as deactivated", async ({

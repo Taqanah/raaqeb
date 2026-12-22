@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
-import { usableControls } from "./support/status-page.ts";
+import { expectGreyedPicker, usableControls } from "./support/status-page.ts";
 
 let install: Install;
 
@@ -274,12 +274,17 @@ test("a monitor its file manages is read-only in its form until it is released",
   // Every field is locked, those under Advanced too: only a test of the monitor as it is stays.
   await expect(page.locator("[data-slot=save-monitor]")).toBeDisabled();
   expect(await usableControls(page)).toEqual(["test-now"]);
+  await expectGreyedPicker(page);
   await expect(
     page.locator("[data-slot=advanced] [role=switch]").first()
   ).toBeDisabled();
   await page.click("[data-slot=release-monitor]");
   await page.click("[data-slot=release-monitor-confirm]");
   await expect(note).toHaveCount(0);
+  await expect(page.locator("[data-slot=check-type-picker]")).toHaveCSS(
+    "opacity",
+    "1"
+  );
   await page.fill("input[name=name]", "Store");
   await page.click("[data-slot=save-monitor]");
   await expectPath(page, `/admin/monitors/${id}`);

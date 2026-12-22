@@ -85,7 +85,7 @@ export function SearchPicker<Option extends PickerOption>({
         aria-invalid={invalid ? true : undefined}
         // Named by its label and by what is chosen in it.
         aria-labelledby={`${labelledBy} ${id}`}
-        className="flex h-control w-full items-center justify-between gap-3 rounded-lg border border-input bg-background px-3 text-start text-sm transition-[border-color,box-shadow] hover:border-border-strong focus-visible:border-ring aria-invalid:border-status-down aria-invalid:ring-4 aria-invalid:ring-status-down/15"
+        className="flex h-control w-full items-center justify-between gap-3 rounded-lg border border-input bg-background px-3 text-start text-sm transition-[border-color,box-shadow] hover:border-border-strong focus-visible:border-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-status-down aria-invalid:ring-4 aria-invalid:ring-status-down/15"
         data-slot={`${slot}-picker`}
         id={id}
       >

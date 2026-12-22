@@ -186,3 +186,15 @@ export function usableControls(page: Page): Promise<string[]> {
         )
     );
 }
+
+/** Expects the form's searchable picker, which nobody may use, to look so in both themes: half faded, as a native select is. */
+export async function expectGreyedPicker(page: Page): Promise<void> {
+  const picker = page.locator("form [data-slot$=-picker]");
+  await expect(picker).toBeDisabled();
+  for (const colorScheme of ["light", "dark"] as const) {
+    // biome-ignore lint/performance/noAwaitInLoops: one theme after another in one tab
+    await page.emulateMedia({ colorScheme });
+    await expect(picker).toHaveCSS("opacity", "0.5");
+  }
+  await page.emulateMedia({ colorScheme: null });
+}
