@@ -25,7 +25,10 @@ import { inlineSchemas, openApiDocument } from "@/shared/api/openapi.ts";
 import { keyCan, type Role, roles } from "@/shared/domain/roles.ts";
 import { type RuleCode, ruleCodes } from "@/shared/schemas/broken-rule.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
-import { defaultCustomization } from "@/shared/schemas/page.ts";
+import {
+  defaultCustomization,
+  type PageAccessMode,
+} from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 
 /** What a call sends; a path parameter it leaves out is an id no record has. */
@@ -192,6 +195,7 @@ async function ask(
 }
 
 const withId = z.object({ id: z.string() });
+const idOf = (record: unknown) => withId.parse(record).id;
 
 /** A record made through the API, by its id. */
 async function made(
@@ -203,7 +207,7 @@ async function made(
   if (!response.ok) {
     throw new Error(`${name} made nothing: ${JSON.stringify(answer)}`);
   }
-  return withId.parse(answer).id;
+  return idOf(answer);
 }
 
 const documented = z.object({
@@ -786,7 +790,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   listPages: {
-    differs: ["items.*: unrecognized_keys access"],
     accepted: async () => {
       await made("createPage", page());
       return {};
@@ -794,7 +797,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createPage: {
-    differs: [": unrecognized_keys access"],
     accepted: async () => ({ body: page() }),
     invalid: {
       at: ["title"],
@@ -813,7 +815,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     ],
   },
   readPage: {
-    differs: [": unrecognized_keys access"],
     accepted: async () => {
       const pageId = await made("createPage", page());
       const body = await fullPage();
@@ -832,7 +833,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   editPage: {
-    differs: [": unrecognized_keys access"],
     accepted: async () => ({
       body: await fullPage(),
       params: { pageId: await made("createPage", page()) },
@@ -1650,6 +1650,85 @@ test("a change to a window in progress that sends its start or components is ref
   expect(await sentTo(windowId, { startsAt })).toEqual(refused);
   expect(await sentTo(windowId, { componentIds })).toEqual(refused);
   expect(await storage.maintenance.find(windowId)).toEqual(before);
+});
+
+test.each<[PageAccessMode, object, string[]]>([
+  ["public", {}, []],
+  [
+    "password",
+    { addresses: ["192.0.2.0/24"], password: "correct horse" },
+    ["192.0.2.0/24"],
+  ],
+  ["signed_in", {}, []],
+  ["addresses", { addresses: ["192.0.2.0/24"] }, ["192.0.2.0/24"]],
+])(
+  "a page in %s mode answers its access to every role and nothing of its password to anyone",
+  async (mode, rule, addresses) => {
+    const { createPage, editPage, listPages, readPage } = managementOperations;
+    const pageId = await made("createPage", page());
+    const body = { ...(await fullPage()), access: { mode, ...rule } };
+    const saved = await ask(editPage, { body, params: { pageId } }, "owner");
+    const answers = [
+      saved,
+      ...(await Promise.all(
+        roles.flatMap((role) => [
+          ask(readPage, { params: { pageId } }, role),
+          ask(listPages, { query: { limit: "100" } }, role),
+        ])
+      )),
+    ];
+    const texts = await Promise.all(answers.map((answer) => answer.text()));
+    const access = { addresses, mode };
+    for (const each of texts) {
+      const answer = JSON.parse(each);
+      const read = answer.items?.find((item: unknown) => idOf(item) === pageId);
+      expect((read ?? answer).access).toEqual(access);
+    }
+    const draft = { locale: "en", slug: body.slug, title: "Example status" };
+    const shown = await Promise.all([
+      ask(createPage, { body: draft }, "owner").then((each) => each.text()),
+      fetch(new URL(`/status/${body.slug}`, install.server.url)).then((each) =>
+        each.text()
+      ),
+      fetch(new URL(`/api/pages/${pageId}/overview`, install.server.url)).then(
+        (each) => each.text()
+      ),
+      storage.audit.list({ limit: 100 }).then((each) => JSON.stringify(each)),
+    ]);
+    const stored = await storage.pages.find(pageId);
+    const hash = await storage.pages.password(pageId);
+    expect(hash !== undefined).toBe(mode === "password");
+    const kept = [hash, stored?.access.passwordDigest, "correct horse"];
+    for (const each of [...texts, ...shown]) {
+      expect(each).not.toContain("passwordDigest");
+      for (const secret of kept) {
+        expect(secret !== undefined && each.includes(secret)).toBe(false);
+      }
+    }
+  }
+);
+
+test("a page saved with no access stays closed to strangers and keeps its password", async () => {
+  const { editPage } = managementOperations;
+  const pageId = await made("createPage", page());
+  const params = { pageId };
+  const { access: _, ...rest } = await fullPage();
+  const access = {
+    addresses: ["192.0.2.0/24"],
+    mode: "password",
+    password: "correct horse",
+  };
+  await ask(editPage, { body: { ...rest, access }, params }, "owner");
+  const [before, hash] = await Promise.all([
+    storage.pages.find(pageId),
+    storage.pages.password(pageId),
+  ]);
+  const saved = await ask(editPage, { body: rest, params }, "owner");
+  expect(saved.status).toBe(200);
+  expect((await storage.pages.find(pageId))?.access).toEqual(before?.access);
+  expect(await storage.pages.password(pageId)).toBe(hash);
+  const url = new URL(`/api/pages/${pageId}/overview`, install.server.url);
+  expect((await fetch(url)).status).toBe(403);
 });
 
 test("an update of an incident names the part it lacks", async () => {

@@ -152,7 +152,8 @@ async function setAccess(
     ),
   });
   must(saved);
-  return saved.page;
+  // As stored: a page pass names the digest the editor's save never answers.
+  return (await s.storage.pages.find(pageId)) ?? page;
 }
 
 /** How a request may hold access: none, the page's pass, an allowed address, a live session. */

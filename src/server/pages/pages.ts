@@ -26,8 +26,11 @@ import {
   type PageEditorResult,
   type PageInput,
   type PageListResult,
+  type PageRecord,
   type PageRefusal,
   type PageSaveResult,
+  publicAccess,
+  type StatusPage,
 } from "@/shared/schemas/page.ts";
 import { refusedAddress } from "./access.ts";
 import { corruptRecord, readComponentStatuses } from "./components.ts";
@@ -58,6 +61,12 @@ function failedRead(
   return id === undefined ? unavailable : { id, ok: false, reason: "corrupt" };
 }
 
+/** The page without its password's digest, which only a page pass names. */
+function recordOf(page: StatusPage): PageRecord {
+  const { addresses, mode } = page.access;
+  return { ...page, access: { addresses, mode } };
+}
+
 /** The list: every page with its status level now and how many components it shows. */
 export async function listPages(storage: PageStorage): Promise<PageListResult> {
   try {
@@ -75,7 +84,7 @@ export async function listPages(storage: PageStorage): Promise<PageListResult> {
           level: worstStatus(
             ids.map((id) => statuses.get(id) ?? "operational")
           ),
-          page,
+          page: recordOf(page),
         };
       }),
     };
@@ -131,7 +140,7 @@ export async function readPageEditor(
         })),
         images,
         layout,
-        page,
+        page: recordOf(page),
         statusNames: await statusNames(),
       },
       ok: true,
@@ -162,13 +171,13 @@ export async function createPage(
       title: { [input.locale]: input.title },
     });
     await storage.bump();
-    return { ok: true, page };
+    return { ok: true, page: recordOf(page) };
   } catch {
     return unavailable;
   }
 }
 
-/** Replaces the page's fields, its customization and its layout. */
+/** Replaces the page's fields, its customization and its layout; an access left out stays, so no page opens by omission. */
 export async function savePage(
   storage: PageStorage,
   id: string,
@@ -181,7 +190,8 @@ export async function savePage(
     if (refusal) {
       return { ok: false, reason: refusal };
     }
-    const access = input.access ?? { addresses: [], mode: "public" };
+    const access =
+      input.access ?? (await storage.pages.find(id))?.access ?? publicAccess;
     const page = await storage.pages.save(
       id,
       {
@@ -195,12 +205,12 @@ export async function savePage(
         title: input.title,
       },
       input.layout,
-      access.mode === "password" && access.password !== undefined
-        ? await hashPassword(access.password)
+      input.access?.mode === "password" && input.access.password !== undefined
+        ? await hashPassword(input.access.password)
         : undefined
     );
     // The save moved the change counter in its own transaction.
-    return page ? { ok: true, page } : notFound;
+    return page ? { ok: true, page: recordOf(page) } : notFound;
   } catch {
     return unavailable;
   }

@@ -99,7 +99,6 @@ describe("the options under Advanced", () => {
       access: {
         addresses: ["192.0.2.0/24"],
         mode: "password",
-        passwordDigest: "digest",
       },
       customDomain: undefined,
       customization: defaultCustomization,
@@ -231,7 +230,6 @@ describe("the page editor's draft", () => {
         access: {
           addresses: ["10.0.0.0/8", "2001:db8::/32"],
           mode: "password",
-          passwordDigest: "abc",
         },
       },
     });

@@ -34,6 +34,7 @@ import {
 } from "@/shared/schemas/notification.ts";
 import { uptimeFigureSchema } from "@/shared/schemas/overview.ts";
 import {
+  pageAccessModeSchema,
   pageCustomizationSchema,
   pageImageKindSchema,
   pageLayoutSchema,
@@ -204,6 +205,18 @@ export const probeRecordSchema = z.object({
 
 /** A status page's own fields. */
 export const statusPageRecordSchema = z.object({
+  access: z
+    .object({
+      addresses: z
+        .array(z.string())
+        .describe(
+          "The addresses and CIDR ranges let in without more, in `password` and `addresses` mode; empty in the others."
+        ),
+      mode: pageAccessModeSchema.describe(
+        "Who sees the page once it is published: everyone, visitors who enter its password, the users of this install, or visitors from its addresses."
+      ),
+    })
+    .describe("Who may see the page, and nothing of the page password."),
   createdAt,
   customDomain: z.string().optional(),
   customization: pageCustomizationSchema,

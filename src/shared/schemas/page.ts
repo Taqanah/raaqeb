@@ -264,7 +264,6 @@ export const pageAccessInputSchema = z
     addresses: z
       .array(z.string().trim().min(1).max(64))
       .max(allowedAddressesMax)
-      .readonly()
       .default([]),
     mode: pageAccessModeSchema,
     password: z
@@ -294,11 +293,17 @@ export interface StatusPageFields {
   readonly title: Content;
 }
 
-export interface StatusPage extends StatusPageFields {
-  readonly access: PageAccess;
+/** A page as an operator or an API key reads it: its access as it was set, and nothing of its password. */
+export interface PageRecord extends StatusPageFields {
+  readonly access: PageAccessRule;
   readonly createdAt: number;
   readonly id: string;
   readonly updatedAt: number;
+}
+
+/** A page as the install reads it, with the digest a page pass names, which never leaves it. */
+export interface StatusPage extends PageRecord {
+  readonly access: PageAccess;
 }
 
 /** A new page: its title in the page language; the rest, the other locale's title too, starts at its defaults and is edited on the page's editor. */
@@ -312,8 +317,11 @@ export type PageCreateInput = z.infer<typeof pageCreateSchema>;
 /** A page as the editor saves it; its title, description, footer link labels and group names hold the page language's text. A status name may be written in any locale alone: one without a name shows the catalog's word. */
 export const pageInputSchema = z
   .object({
-    /** Public when absent. */
-    access: pageAccessInputSchema.optional(),
+    access: pageAccessInputSchema
+      .optional()
+      .describe(
+        "Who may see the page. Left out, it stays as it is. In `password` mode a body with no `password` keeps the one stored, and any other mode clears it."
+      ),
     customDomain: customDomainSchema.optional(),
     customization: pageCustomizationSchema,
     isDefault: z.boolean(),
@@ -408,7 +416,7 @@ export interface PageListItem {
   readonly components: number;
   /** Its status level now: the worst of the components it shows. */
   readonly level: StatusLevel;
-  readonly page: StatusPage;
+  readonly page: PageRecord;
 }
 
 /** A component the editor can place, with its status now. */
@@ -424,7 +432,7 @@ export interface PageEditor {
   readonly components: readonly PlaceableComponent[];
   readonly images: readonly PageImage[];
   readonly layout: PageLayout;
-  readonly page: StatusPage;
+  readonly page: PageRecord;
   /** Each status level's own name in every locale: what a page shows where it names a level nothing of its own. */
   readonly statusNames: Readonly<
     Record<Locale, Readonly<Record<StatusLevel, string>>>
@@ -458,7 +466,7 @@ export type PageEditorResult =
   | { readonly ok: false; readonly reason: "corrupt"; readonly id: string };
 
 export type PageSaveResult =
-  | { readonly ok: true; readonly page: StatusPage }
+  | { readonly ok: true; readonly page: PageRecord }
   | { readonly ok: false; readonly reason: PageRefusal };
 
 export type PageDeleteResult =

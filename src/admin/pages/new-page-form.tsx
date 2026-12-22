@@ -21,9 +21,9 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
   PageCreateInput,
+  PageRecord,
   PageRefusal,
   PageSaveResult,
-  StatusPage,
 } from "@/shared/schemas/page.ts";
 import { buttonVariants } from "@/shared/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
@@ -57,7 +57,7 @@ export function NewPageForm({
     input: PageCreateInput
   ) => Promise<PageSaveResult | undefined>;
   readonly installLanguage: Locale;
-  readonly onCreated: (page: StatusPage) => void;
+  readonly onCreated: (page: PageRecord) => void;
 }): ReactNode {
   const { t } = useMessages();
   const [draft, setDraft] = useState<NewPageDraft>({

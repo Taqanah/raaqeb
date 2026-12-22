@@ -138,7 +138,8 @@ export function pageDraftOf(editor: PageEditor): PageDraft {
     noindex: custom.noindex,
     percentages: custom.percentages,
     poweredBy: custom.poweredBy,
-    passwordSet: page.access.passwordDigest !== undefined,
+    // Password mode is saved with a password alone, and only that mode keeps one.
+    passwordSet: page.access.mode === "password",
     published: page.published,
     slug: page.slug,
     statusColours: perLevel((level) => custom.statusColours[level] ?? ""),

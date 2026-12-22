@@ -1025,6 +1025,13 @@ describe("the management API in the OpenAPI document", () => {
     }
   });
 
+  test("no part of a body is marked read-only, which a generated client would leave out", () => {
+    for (const { name, spec } of entries) {
+      const schema = spec.body && z.toJSONSchema(spec.body, { io: "input" });
+      expect(JSON.stringify({ schema }), name).not.toContain("readOnly");
+    }
+  });
+
   test("a body is the admin form's schema, written once under components, with the example the table gives", () => {
     for (const { name, spec, raw } of entries) {
       const body = raw.requestBody?.content["application/json"];

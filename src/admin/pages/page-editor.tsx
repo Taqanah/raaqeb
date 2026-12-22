@@ -39,12 +39,12 @@ import {
   type PageEditor as PageEditorRead,
   type PageImageKind,
   type PageInput,
+  type PageRecord,
   type PageRefusal,
   type PageSaveResult,
   pageAccessModes,
   pageDescriptionMaxLength,
   pageTitleMaxLength,
-  type StatusPage,
   type SubscriptionChannel,
   statusLabelMaxLength,
   subscriptionChannels,
@@ -194,7 +194,7 @@ export interface PageEditorProps {
   /** Reads the page again, after an image changed. */
   readonly onImagesChanged: () => void;
   readonly onRemoved: () => void;
-  readonly onSaved: (page: StatusPage) => void;
+  readonly onSaved: (page: PageRecord) => void;
   /** Each answers nothing when the session check redirected and the page is leaving. */
   readonly remove: () => Promise<PageDeleteResult | undefined>;
   readonly save: (input: PageInput) => Promise<PageSaveResult | undefined>;

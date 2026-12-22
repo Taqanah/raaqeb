@@ -671,6 +671,7 @@ describe("an unpublished page in front of the memo", () => {
     }
     await savePage(s.storage, pageId, {
       ...page,
+      access: undefined,
       layout: [],
       published: false,
     });

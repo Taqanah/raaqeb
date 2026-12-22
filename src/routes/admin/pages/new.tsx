@@ -6,7 +6,7 @@ import { FormSkeleton } from "@/admin/shell/page-skeleton.tsx";
 import { useSavedToast } from "@/admin/shell/toasts.tsx";
 import { createPageFn, readInstallLanguageFn } from "@/routes/-pages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import type { PageCreateInput, StatusPage } from "@/shared/schemas/page.ts";
+import type { PageCreateInput, PageRecord } from "@/shared/schemas/page.ts";
 
 // A new status page: its title, slug and page language; create
 // opens its editor for everything else.
@@ -29,7 +29,7 @@ function NewPagePage() {
     [createFn]
   );
   const created = useCallback(
-    (page: StatusPage) => {
+    (page: PageRecord) => {
       toast(t("page_created"));
       router
         .navigate({ params: { id: page.id }, to: "/admin/pages/$id" })

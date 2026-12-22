@@ -372,7 +372,7 @@ export const managementOperations = {
     answer: statusPageRecordSchema,
     body: pageInputSchema,
     description:
-      "Replaces every field of the page with the body's, as the page editor saves it: read the page, change what you need, and send it back whole.",
+      "Replaces every field of the page with the body's, as the page editor saves it: read the page, change what you need, and send it back whole. `access` left out stays as it is.",
     method: "put",
     path: "/api/v1/status-pages/{pageId}",
     permission: "pages",

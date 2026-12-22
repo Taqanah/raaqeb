@@ -5,6 +5,7 @@ import { runSql } from "@/server/storage/fixture.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import {
   defaultCustomization,
+  type PageAccessRule,
   type PageInput,
   publicAccess,
 } from "@/shared/schemas/page.ts";
@@ -350,9 +351,18 @@ describe("a page's access", () => {
     expect(hash.startsWith("$argon2id$")).toBe(true);
     expect(hash).not.toContain("correct horse");
     expect(await Bun.password.verify("correct horse", hash)).toBe(true);
-    // The editor's read carries the digest alone, never the hash.
+    // What an operator reads says the mode and the addresses, never the hash or the digest a page pass names.
+    const access: PageAccessRule = {
+      addresses: ["10.0.0.0/8"],
+      mode: "password",
+    };
     const editor = await readPageEditor(s.storage, page.id);
-    expect(JSON.stringify(editor)).not.toContain(hash);
+    const list = await listPages(s.storage);
+    expect(saved.ok && saved.page.access).toEqual(access);
+    expect(editor.ok && editor.editor.page.access).toEqual(access);
+    expect(list.ok && list.pages.map((item) => item.page.access)).toEqual([
+      access,
+    ]);
   });
 
   test("a save in password mode without a new password keeps the one stored; a new one replaces it and its digest", async () => {
@@ -463,7 +473,7 @@ describe("a page's access", () => {
     expect((await s.storage.pages.find(page.id))?.access.mode).toBe("public");
   });
 
-  test("addresses mode stores its addresses, and a save with no access makes the page public", async () => {
+  test("a save with no access keeps a page's addresses, and a public access clears them", async () => {
     const s = await opened();
     const page = await created(s);
     await savePage(
@@ -477,6 +487,14 @@ describe("a page's access", () => {
       passwordDigest: undefined,
     });
     await savePage(s.storage, page.id, input());
+    expect((await s.storage.pages.find(page.id))?.access.mode).toBe(
+      "addresses"
+    );
+    await savePage(
+      s.storage,
+      page.id,
+      input({ access: { addresses: [], mode: "public" } })
+    );
     expect((await s.storage.pages.find(page.id))?.access).toEqual(publicAccess);
   });
 });
