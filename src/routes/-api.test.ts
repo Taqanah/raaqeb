@@ -1,0 +1,1253 @@
+/**
+ * The management API over a real database: every operation of its table
+ * called on the built install, since the server functions behind it exist
+ * only once Start compiles them, and every answer held to the OpenAPI
+ * document. Needs `bun run build` first, as the gate runs it.
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { z } from "zod";
+import { hashApiKey } from "@/server/api/keys.ts";
+import { publicAddress } from "@/server/settings/address.ts";
+import { installLanguage } from "@/server/settings/language.ts";
+import {
+  fixtureUrl,
+  runSql,
+  scratchDatabase,
+} from "@/server/storage/fixture.ts";
+import { sqliteFileName } from "@/server/storage/sqlite.ts";
+import { locateDatabase, type Storage } from "@/server/storage/storage.ts";
+import type { main, Running } from "@/server.ts";
+import {
+  type ManagementOperation,
+  type ManagementOperationName,
+  managementOperations,
+} from "@/shared/api/management.ts";
+import { inlineSchemas, openApiDocument } from "@/shared/api/openapi.ts";
+import { keyCan, type Role, roles } from "@/shared/domain/roles.ts";
+import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
+import { defaultCustomization } from "@/shared/schemas/page.ts";
+import { reasons } from "@/shared/schemas/reason.ts";
+
+/** What a call sends; a path parameter it leaves out is an id no record has. */
+interface Call {
+  readonly body?: unknown;
+  readonly params?: Readonly<Record<string, string>>;
+  readonly query?: Readonly<Record<string, string>>;
+  /** The body's text, for one that is not JSON. */
+  readonly raw?: string;
+}
+
+/** One refusal of an operation's own: a 409 with its reason unless it says otherwise. */
+interface Refusal {
+  /** The part of the input it names, where it names one. */
+  readonly at?: readonly string[];
+  readonly call: () => Promise<Call>;
+  readonly differs?: Differences;
+  readonly reason: string;
+  readonly status?: number;
+}
+
+/** How an answer is known to differ from what the document says, as `differences` writes it: a fix of either, or a second difference, fails the test. */
+type Differences = readonly string[];
+
+/** What an operation's tests need. */
+interface Row {
+  /** Makes the records an accepted call needs, and answers the call; `done` reads the database for what a call answered with no body changed. */
+  readonly accepted: () => Promise<
+    Call & { readonly done?: () => Promise<boolean> }
+  >;
+  readonly differs?: Differences;
+  /** One fault in an accepted input, and the place the refusal names. */
+  readonly invalid?: Call & { readonly at: readonly (number | string)[] };
+  /** An accepted call whose answer has parts the first one's lacks, by what it reads. */
+  readonly more?: Readonly<
+    Record<string, { call: () => Promise<Call>; differs?: Differences }>
+  >;
+  /** Reasons the document declares and the operation never gives. */
+  readonly neverGiven?: readonly string[];
+  readonly refused?: readonly Refusal[];
+  /** What a call naming a record that does not exist answers in place of the 404 the document names. */
+  readonly unknown?: {
+    readonly call?: Call;
+    readonly reason?: string;
+    readonly status: number;
+  };
+}
+
+// The build is the test's parse boundary: its module has no types.
+const entry = z.object({
+  main: z.custom<typeof main>((value) => typeof value === "function"),
+});
+
+const hour = 3_600_000;
+const operations: [string, ManagementOperation][] =
+  Object.entries(managementOperations);
+
+let install: Running;
+let storage: Storage;
+/** Where the tests' monitors and channels point, on this machine. */
+let target: Bun.Server<undefined>;
+let cleanup: (() => Promise<void>) | undefined;
+
+const dist = `${import.meta.dir}/../../dist`;
+// Thrown outside a test, so `bun run flip` answers no verdict where the build lacks the flip.
+const entryFile = Bun.file(`${dist}/server/server.js`);
+const built = (await entryFile.exists()) ? entryFile.lastModified : 0;
+for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan()) {
+  if (!file.includes(".test.") && Bun.file(file).lastModified > built) {
+    throw new Error(
+      `dist/ is missing or older than ${file}: run \`bun run build\``
+    );
+  }
+}
+
+beforeAll(async () => {
+  const dataDir = (await Bun.$`mktemp -d`.text()).trim();
+  const scratch = await scratchDatabase();
+  cleanup = async () => {
+    await scratch.cleanup();
+    await Bun.$`rm -rf ${dataDir}`.quiet();
+  };
+  // An empty file is an empty database, which a run on Postgres passes by.
+  await Bun.write(`${dataDir}/${sqliteFileName}`, "");
+  const databaseUrl = fixtureUrl();
+  const { main: start } = entry.parse(await import(`${dist}/server/server.js`));
+  const running = await start(
+    ["--port", "0", "--data-dir", dataDir],
+    { DATABASE_URL: databaseUrl },
+    dist
+  );
+  const location = await locateDatabase({ dataDir, databaseUrl });
+  if (typeof running === "number" || !running.storage || !location) {
+    throw new Error("the install did not start");
+  }
+  install = running;
+  ({ storage } = running);
+  await runSql(
+    location,
+    "INSERT INTO auth_user (id, name, email, email_verified, role, created_at, updated_at) VALUES ('owner', 'Amal', 'owner@example.com', 0, 'owner', 1000, 1000)"
+  );
+  // The records' text is English alone.
+  await storage.settings.set(installLanguage, "en");
+  target = Bun.serve({
+    fetch: () => new Response("hello"),
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+});
+
+afterAll(async () => {
+  await install?.stop();
+  await target?.stop(true);
+  await cleanup?.();
+});
+
+const pathParameter = /\{(\w+)\}/g;
+
+/** The operation called with a key of the role, or with none. */
+async function ask(
+  { method, path }: ManagementOperation,
+  { body, params = {}, query = {}, raw = JSON.stringify(body) }: Call,
+  role: Role | undefined
+): Promise<Response> {
+  const url = new URL(
+    path.replaceAll(pathParameter, (_, name: string) =>
+      encodeURIComponent(params[name] ?? "made-up")
+    ),
+    install.server.url
+  );
+  url.search = new URLSearchParams(query).toString();
+  const headers = new Headers({ "content-type": "application/json" });
+  // A key for this call alone: a key takes 120 calls at once, and an account holds 50 keys.
+  const key = crypto.randomUUID();
+  if (role !== undefined) {
+    await storage.apiKeys.create({
+      accountId: "owner",
+      createdAt: Date.now(),
+      expiresAt: null,
+      id: key,
+      name: role,
+      role,
+      tokenHash: hashApiKey(key),
+    });
+    headers.set("authorization", `Bearer ${key}`);
+  }
+  const response = await fetch(url, {
+    body: raw,
+    headers,
+    method: method.toUpperCase(),
+  });
+  await storage.apiKeys.revoke(key);
+  return response;
+}
+
+const withId = z.object({ id: z.string() });
+
+/** A record made through the API, by its id. */
+async function made(
+  name: ManagementOperationName,
+  body: unknown
+): Promise<string> {
+  const response = await ask(managementOperations[name], { body }, "owner");
+  const answer = await response.json();
+  if (!response.ok) {
+    throw new Error(`${name} made nothing: ${JSON.stringify(answer)}`);
+  }
+  return withId.parse(answer).id;
+}
+
+const documented = z.object({
+  responses: z.record(
+    z.string(),
+    z.object({
+      content: z
+        .object({
+          "application/json": z.object({
+            schema: z.record(z.string(), z.unknown()),
+          }),
+        })
+        .optional(),
+    })
+  ),
+});
+const { paths } = inlineSchemas(openApiDocument());
+
+/**
+ * A schema of the document that takes the fields it names and no other. A
+ * default goes: Zod would fill a missing field with it, and a field the
+ * document requires must be in the answer.
+ */
+function closed(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map(closed);
+  }
+  if (typeof schema !== "object" || schema === null) {
+    return schema;
+  }
+  const {
+    default: _,
+    properties,
+    ...rest
+  } = z
+    .looseObject({ properties: z.record(z.string(), z.unknown()).optional() })
+    .parse(schema);
+  return {
+    ...(properties && {
+      additionalProperties: false,
+      properties: Object.fromEntries(
+        Object.entries(properties).map(([name, each]) => [name, closed(each)])
+      ),
+    }),
+    ...Object.fromEntries(
+      Object.entries(rest).map(([keyword, each]) => [keyword, closed(each)])
+    ),
+  };
+}
+
+/** The statuses the document names for the operation, each with what its answer holds. */
+const answersOf = ({ method, path }: ManagementOperation) =>
+  documented.parse(z.record(z.string(), z.unknown()).parse(paths[path])[method])
+    .responses;
+
+/** An issue in one line: where, what, and for a union each option's own issues. A list's index is a star, so one difference in every item is one. */
+function lineOf(issue: z.core.$ZodIssue): string {
+  const at = issue.path.map((key) => (typeof key === "number" ? "*" : key));
+  const more = [
+    ...(issue.code === "unrecognized_keys" ? issue.keys : []),
+    ...(issue.code === "invalid_union"
+      ? issue.errors.map((option) => `(${option.map(lineOf).join(", ")})`)
+      : []),
+  ];
+  return [`${at.join(".")}:`, issue.code, ...more].join(" ");
+}
+
+/** Where an answer differs from what the document says the operation answers with its status, and nothing where it does not. */
+function differences(
+  operation: ManagementOperation,
+  status: number,
+  body: unknown
+): string[] {
+  const schema =
+    answersOf(operation)[status]?.content?.["application/json"].schema;
+  if (schema === undefined) {
+    return [`no answer with the status ${status}`];
+  }
+  const parsed = z
+    .fromJSONSchema(z.looseObject({}).parse(closed(schema)))
+    .safeParse(body);
+  return [...new Set(parsed.error?.issues.map(lineOf))];
+}
+
+/** A refusal's body, once it is seen to differ from the document as known, or not at all. */
+async function refusal(
+  operation: ManagementOperation,
+  response: Response,
+  differs: Differences = []
+): Promise<{ issues?: { path: unknown[] }[]; reason: string }> {
+  const body = await response.json();
+  const { refusals = [] } = operation;
+  expect([
+    ...differences(operation, response.status, body),
+    ...(response.status === 409 && !refusals.includes(body.reason)
+      ? [`no reason ${body.reason}`]
+      : []),
+  ]).toEqual([...differs]);
+  return body;
+}
+
+const address = () => `http://127.0.0.1:${target.port}/`;
+const gone = async (record: Promise<unknown>) => (await record) === undefined;
+
+const makeProbe = async () =>
+  (await storage.probes.create("Edge", crypto.randomUUID())).id;
+const channel = () => ({
+  appliesToNew: false,
+  locale: "en",
+  name: "Operations",
+  type: "webhook",
+  values: { url: address() },
+});
+const monitor = () => ({
+  config: { type: "http", url: address() },
+  intervalMs: 60_000,
+  name: "Website",
+  retries: 0,
+  timeoutMs: 1000,
+});
+/** A monitor with every field its form has. */
+const fullMonitor = async () => ({
+  ...monitor(),
+  channels: [await made("createChannel", channel())],
+  config: {
+    assertions: [
+      { codes: ["2xx"], kind: "status" },
+      { kind: "json_equals", path: "$.status", value: "ok" },
+    ],
+    body: "{}",
+    captureMode: "always",
+    domainExpiry: false,
+    method: "POST",
+    proxy: address(),
+    tlsExpiryDays: 14,
+    type: "http",
+    url: address(),
+  },
+  confirmations: 2,
+  credentials: {
+    auth: { kind: "basic", password: "hunter2", user: "ops" },
+    headers: [{ name: "X-Api-Key", value: "a secret" }],
+    proxyAuth: { password: "hunter2", user: "proxy" },
+  },
+  degradedMs: 500,
+  description: "The public site",
+  group: "Website",
+  locations: ["main", await makeProbe()],
+  reminderMs: hour,
+  retentionDays: 30,
+  shareCredentials: true,
+  tags: ["public"],
+});
+const webhook = {
+  config: {
+    downValues: ["firing"],
+    statePath: "status",
+    type: "webhook",
+    upValues: ["resolved"],
+  },
+  intervalMs: 60_000,
+  name: "Alerts",
+  retries: 2,
+  timeoutMs: 10_000,
+};
+const heartbeat = {
+  config: {
+    graceMs: 60_000,
+    schedule: { everyMs: 300_000, kind: "every" },
+    type: "heartbeat",
+  },
+  intervalMs: 60_000,
+  name: "Backup",
+  retries: 2,
+  timeoutMs: 10_000,
+};
+const component = {
+  description: { en: "What visitors open" },
+  monitorIds: [],
+  name: { ar: "الموقع", en: "Website" },
+  status: "operational",
+};
+const page = () => ({
+  locale: "en",
+  slug: `p-${crypto.randomUUID()}`,
+  title: "Example status",
+});
+const fullPage = async (slug = page().slug) => ({
+  access: { addresses: ["192.0.2.0/24"], mode: "addresses" },
+  customDomain: `${slug}.example.com`,
+  customization: {
+    ...defaultCustomization,
+    brandColour: "#0f766e",
+    contactUrl: "mailto:help@example.com",
+    customCss: "body { color: inherit }",
+    description: { en: "How we are doing" },
+    footerLinks: [{ label: { en: "Home" }, url: "https://example.com/" }],
+    labels: { operational: { en: "Fine" } },
+    statusColours: { operational: "#16a34a" },
+  },
+  isDefault: false,
+  layout: [
+    {
+      componentId: await made("createComponent", component),
+      kind: "component",
+    },
+    {
+      componentIds: [await made("createComponent", component)],
+      kind: "group",
+      name: { en: "Services" },
+    },
+  ],
+  locale: "en",
+  published: true,
+  slug,
+  title: { en: "Example status" },
+});
+const incident = (componentId: string) => ({
+  impact: "minor",
+  message: { en: "We are looking into slow page loads." },
+  stage: "investigating",
+  statuses: [{ componentId, status: "degraded_performance" }],
+  title: { en: "Slow page loads" },
+});
+const resolving = {
+  keep: false,
+  message: { en: "Pages load as before." },
+  stage: "resolved",
+};
+const maintenance = (componentId: string) => ({
+  componentIds: [componentId],
+  endsAt: Date.now() + 2 * hour,
+  message: { en: "The database moves to a new server." },
+  startsAt: Date.now() + hour,
+  title: { en: "Database upgrade" },
+});
+const series = (componentId: string) => ({
+  componentIds: [componentId],
+  message: { en: "Weekly updates to the servers." },
+  recurrence: {
+    days: { repeat: "weekly", weekdays: [0] },
+    minutes: 60,
+    time: "02:00",
+    timeZone: "Asia/Riyadh",
+  },
+  title: { en: "Weekly maintenance" },
+});
+
+const makeMonitor = () => made("createMonitor", monitor());
+const makeComponent = () => made("createComponent", component);
+const makeIncident = async () =>
+  made("createIncident", incident(await makeComponent()));
+const makeWindow = async () =>
+  made("createMaintenance", maintenance(await makeComponent()));
+const makeSeries = async () =>
+  made("createSeries", series(await makeComponent()));
+
+/** A window that started a minute ago. */
+async function runningWindow(): Promise<string> {
+  const now = Date.now();
+  const { id } = await storage.maintenance.create({
+    componentIds: [await makeComponent()],
+    endsAt: now + hour,
+    message: { en: "The database moves to a new server." },
+    startsAt: now - 60_000,
+    title: { en: "Database upgrade" },
+  });
+  await storage.maintenance.advance(now);
+  return id;
+}
+
+/** An incident whose resolving update is posted. */
+async function resolvedIncident(): Promise<string> {
+  const incidentId = await makeIncident();
+  await ask(
+    managementOperations.postUpdate,
+    { body: resolving, params: { incidentId } },
+    "owner"
+  );
+  return incidentId;
+}
+
+/** A monitor nothing answers, with its open outage: the install's own check may open it first. */
+async function outage(): Promise<{ monitorId: string; startedAt: number }> {
+  const monitorId = await made("createMonitor", {
+    ...monitor(),
+    config: { type: "http", url: "http://127.0.0.1:1/" },
+  });
+  await storage.outages.open(
+    monitorId,
+    Date.now() + 1,
+    reasons.connection_refused
+  );
+  const [open] = await storage.outages.list(monitorId);
+  if (!open) {
+    throw new Error("no outage opened");
+  }
+  return { monitorId, startedAt: open.startedAt };
+}
+
+/** A monitor called at its own address, with one call that says it failed. */
+async function called(
+  body: { readonly name: string },
+  type: "heartbeat" | "webhook",
+  failure: HeartbeatFailure
+): Promise<Call> {
+  const monitorId = await made("createMonitor", body);
+  const token = await storage.monitors.heartbeatTokenOf(monitorId);
+  await storage.heartbeats.record(
+    token ?? "",
+    Date.now(),
+    "192.0.2.1",
+    failure,
+    type
+  );
+  return { params: { monitorId } };
+}
+/** What such a monitor's read has beside the document. */
+const undocumentedCalls = [
+  "heartbeat.last: unrecognized_keys failure",
+  "heartbeat: unrecognized_keys recent",
+];
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** Every operation, with what its calls need. */
+const rows: { readonly [Name in ManagementOperationName]: Row } = {
+  listMonitors: {
+    accepted: async () => {
+      await made("createMonitor", await fullMonitor());
+      return { query: { limit: "100" } };
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createMonitor: {
+    accepted: async () => ({ body: await fullMonitor() }),
+    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+    refused: [
+      {
+        call: () =>
+          Promise.resolve({
+            body: {
+              ...monitor(),
+              config: {
+                clientCertificate: "-----BEGIN CERTIFICATE-----",
+                type: "http",
+                url: "https://raaqeb.test/",
+              },
+            },
+          }),
+        reason: "client_certificate",
+        differs: [
+          "no answer with the status 409",
+          "no reason client_certificate",
+        ],
+      },
+    ],
+  },
+  testMonitor: {
+    accepted: async () => ({ body: monitor() }),
+    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+  },
+  readMonitor: {
+    accepted: async () => ({
+      params: { monitorId: await made("createMonitor", await fullMonitor()) },
+    }),
+    more: {
+      "a heartbeat monitor": {
+        call: () =>
+          called(heartbeat, "heartbeat", { exitCode: 2, message: "disk full" }),
+        differs: undocumentedCalls,
+      },
+      "a webhook monitor": {
+        call: () =>
+          called(webhook, "webhook", { exitCode: undefined, message: "slow" }),
+        differs: undocumentedCalls,
+      },
+    },
+  },
+  editMonitor: {
+    accepted: async () => ({
+      body: await fullMonitor(),
+      params: { monitorId: await makeMonitor() },
+    }),
+    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+    more: {
+      "OAuth 2.0 credentials": {
+        call: async () => ({
+          body: {
+            ...monitor(),
+            credentials: {
+              auth: {
+                clientId: "raaqeb",
+                clientSecret: "hunter2",
+                kind: "oauth2",
+                tokenUrl: address(),
+              },
+            },
+          },
+          params: { monitorId: await makeMonitor() },
+        }),
+        differs: [
+          "credentials.auth: invalid_union (kind: invalid_value, user: invalid_type, : unrecognized_keys clientId method tokenUrl) (kind: invalid_value, : unrecognized_keys clientId method tokenUrl)",
+        ],
+      },
+    },
+  },
+  deleteMonitor: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const monitorId = await makeMonitor();
+      return {
+        done: () => gone(storage.monitors.find(monitorId)),
+        params: { monitorId },
+      };
+    },
+  },
+  testStoredMonitor: {
+    unknown: { status: 200 },
+    accepted: async () => ({
+      body: monitor(),
+      params: { monitorId: await makeMonitor() },
+    }),
+    invalid: { at: ["intervalMs"], body: { ...heartbeat, intervalMs: 1 } },
+  },
+  pauseMonitor: {
+    accepted: async () => {
+      const monitorId = await makeMonitor();
+      return {
+        body: { durationMs: hour },
+        done: async () =>
+          (await storage.monitors.find(monitorId))?.resumeAt !== undefined,
+        params: { monitorId },
+      };
+    },
+    invalid: { at: ["durationMs"], body: { durationMs: 1000 } },
+  },
+  resumeMonitor: {
+    accepted: async () => {
+      const monitorId = await makeMonitor();
+      await storage.monitors.pause([monitorId]);
+      return {
+        done: async () =>
+          (await storage.monitors.find(monitorId))?.paused === false,
+        params: { monitorId },
+      };
+    },
+  },
+  checkMonitor: {
+    accepted: async () => ({ params: { monitorId: await makeMonitor() } }),
+    refused: [
+      {
+        call: async () => ({
+          params: { monitorId: await made("createMonitor", heartbeat) },
+        }),
+        reason: "heartbeat",
+      },
+      {
+        call: async () => {
+          const monitorId = await makeMonitor();
+          await storage.monitors.pause([monitorId]);
+          return { params: { monitorId } };
+        },
+        reason: "paused",
+      },
+    ],
+  },
+  listOutages: {
+    accepted: async () => {
+      const { monitorId, startedAt } = await outage();
+      await storage.outages.acknowledge(monitorId, startedAt, startedAt + 1);
+      await storage.outages.close(monitorId, startedAt + 2);
+      return { query: { monitorId, state: "ended" } };
+    },
+    invalid: { at: ["state"], query: { state: "closed" } },
+  },
+  acknowledgeOutage: {
+    unknown: { reason: "no_outage", status: 409 },
+    accepted: async () => {
+      const { monitorId, startedAt } = await outage();
+      return { body: { startedAt }, params: { monitorId } };
+    },
+    invalid: { at: ["startedAt"], body: {} },
+    refused: [
+      {
+        call: async () => ({
+          body: { startedAt: 1 },
+          params: { monitorId: await makeMonitor() },
+        }),
+        reason: "no_outage",
+      },
+      {
+        call: async () => {
+          const { monitorId, startedAt } = await outage();
+          await storage.outages.acknowledge(
+            monitorId,
+            startedAt,
+            startedAt + 1
+          );
+          return { body: { startedAt }, params: { monitorId } };
+        },
+        reason: "acknowledged",
+      },
+    ],
+  },
+  readUptime: {
+    accepted: async () => ({
+      params: { monitorId: await makeMonitor() },
+      query: { from: today(), to: today() },
+    }),
+    invalid: { at: ["from"], query: { to: "2026-01-01" } },
+  },
+  listGroups: {
+    accepted: async () => {
+      await made("createMonitor", { ...monitor(), group: "Website" });
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  addToGroup: {
+    unknown: {
+      call: { body: { monitorIds: ["made-up"] } },
+      status: 204,
+    },
+    accepted: async () => {
+      const monitorId = await makeMonitor();
+      return {
+        body: { monitorIds: [monitorId] },
+        done: async () =>
+          (await storage.monitors.find(monitorId))?.group === "Core services",
+        params: { groupName: "Core services" },
+      };
+    },
+    invalid: { at: ["monitorIds"], body: { monitorIds: [] } },
+  },
+  deleteGroup: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const group = "Old services";
+      const monitorId = await made("createMonitor", { ...monitor(), group });
+      return {
+        done: async () =>
+          gone(storage.monitors.find(monitorId).then((read) => read?.group)),
+        params: { groupName: group },
+      };
+    },
+  },
+  listPages: {
+    differs: ["items.*: unrecognized_keys access"],
+    accepted: async () => {
+      await made("createPage", page());
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createPage: {
+    differs: [": unrecognized_keys access"],
+    accepted: async () => ({ body: page() }),
+    invalid: { at: ["title"], body: { locale: "en", slug: "a", title: "" } },
+    refused: [
+      {
+        call: async () => {
+          const body = page();
+          await made("createPage", body);
+          return { body };
+        },
+        reason: "slug_taken",
+      },
+    ],
+  },
+  readPage: {
+    differs: [": unrecognized_keys access"],
+    accepted: async () => {
+      const pageId = await made("createPage", page());
+      const body = await fullPage();
+      await ask(
+        managementOperations.editPage,
+        { body, params: { pageId } },
+        "owner"
+      );
+      await storage.pages.setImage(pageId, {
+        body: new Uint8Array([1]),
+        contentType: "image/png",
+        hash: "a hash",
+        kind: "logo",
+      });
+      return { params: { pageId } };
+    },
+  },
+  editPage: {
+    differs: [": unrecognized_keys access"],
+    accepted: async () => ({
+      body: await fullPage(),
+      params: { pageId: await made("createPage", page()) },
+    }),
+    invalid: { at: ["customization"], body: { locale: "en" } },
+    refused: [
+      {
+        call: async () => {
+          const taken = await fullPage();
+          const other = await made("createPage", page());
+          await ask(
+            managementOperations.editPage,
+            { body: taken, params: { pageId: other } },
+            "owner"
+          );
+          return {
+            body: { ...(await fullPage()), customDomain: taken.customDomain },
+            params: { pageId: await made("createPage", page()) },
+          };
+        },
+        reason: "domain_taken",
+      },
+      {
+        call: async () => {
+          await storage.settings.set(publicAddress, "https://own.example.com");
+          return {
+            body: { ...(await fullPage()), customDomain: "own.example.com" },
+            params: { pageId: await made("createPage", page()) },
+          };
+        },
+        reason: "domain_public_address",
+      },
+      {
+        call: async () => {
+          const taken = page();
+          await made("createPage", taken);
+          return {
+            body: await fullPage(taken.slug),
+            params: { pageId: await made("createPage", page()) },
+          };
+        },
+        reason: "slug_taken",
+      },
+      {
+        call: async () => ({
+          body: { ...(await fullPage()), access: { mode: "password" } },
+          params: { pageId: await made("createPage", page()) },
+        }),
+        reason: "access_password_missing",
+        differs: ["no reason access_password_missing"],
+      },
+    ],
+  },
+  deletePage: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const pageId = await made("createPage", page());
+      return {
+        done: () => gone(storage.pages.find(pageId)),
+        params: { pageId },
+      };
+    },
+  },
+  listComponents: {
+    accepted: async () => {
+      await makeComponent();
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createComponent: {
+    accepted: async () => ({
+      body: { ...component, monitorIds: [await makeMonitor()] },
+    }),
+    invalid: { at: ["status"], body: { ...component, status: "fine" } },
+  },
+  readComponent: {
+    accepted: async () => ({ params: { componentId: await makeComponent() } }),
+  },
+  editComponent: {
+    accepted: async () => ({
+      body: component,
+      params: { componentId: await makeComponent() },
+    }),
+    invalid: { at: ["status"], body: { ...component, status: "fine" } },
+  },
+  deleteComponent: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const componentId = await makeComponent();
+      return {
+        done: () => gone(storage.components.find(componentId)),
+        params: { componentId },
+      };
+    },
+  },
+  listIncidents: {
+    accepted: async () => {
+      await resolvedIncident();
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createIncident: {
+    neverGiven: ["changed"],
+    accepted: async () => ({ body: incident(await makeComponent()) }),
+    invalid: { at: ["impact"], body: { ...incident("a"), impact: "huge" } },
+    refused: [
+      {
+        call: () => Promise.resolve({ body: incident("gone") }),
+        at: ["statuses"],
+        reason: "invalid",
+        status: 422,
+      },
+    ],
+  },
+  readIncident: {
+    accepted: async () => ({
+      params: { incidentId: await resolvedIncident() },
+    }),
+  },
+  editIncident: {
+    accepted: async () => ({
+      body: { impact: "major", title: { en: "No page loads" } },
+      params: { incidentId: await makeIncident() },
+    }),
+    invalid: { at: ["impact"], body: { ...incident("a"), impact: "huge" } },
+  },
+  deleteIncident: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const incidentId = await makeIncident();
+      return {
+        done: () => gone(storage.incidents.find(incidentId)),
+        params: { incidentId },
+      };
+    },
+  },
+  postUpdate: {
+    accepted: async () => ({
+      body: resolving,
+      params: { incidentId: await makeIncident() },
+    }),
+    invalid: { at: [], body: { ...resolving, stage: "over" } },
+    refused: [
+      {
+        call: async () => {
+          const incidentId = await makeIncident();
+          const read = await storage.incidents.find(incidentId);
+          const { statuses = [] } = read?.updates[0] ?? {};
+          const body = { ...resolving, stage: "monitoring", statuses };
+          const call = { body, params: { incidentId } };
+          // Another update lands between this one's read and its write.
+          spyOn(storage.incidents, "find").mockImplementationOnce(async () => {
+            await ask(managementOperations.postUpdate, call, "owner");
+            return read;
+          });
+          return call;
+        },
+        reason: "changed",
+      },
+      {
+        call: async () => ({
+          body: resolving,
+          params: { incidentId: await resolvedIncident() },
+        }),
+        reason: "resolved",
+      },
+    ],
+  },
+  fixUpdate: {
+    accepted: async () => {
+      const incidentId = await makeIncident();
+      const read = await storage.incidents.find(incidentId);
+      return {
+        body: { message: { en: "We are looking into it." } },
+        params: { incidentId, updateId: read?.updates[0]?.id ?? "" },
+      };
+    },
+    invalid: { at: ["message"], body: {} },
+  },
+  listMaintenance: {
+    accepted: async () => {
+      await makeSeries();
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createMaintenance: {
+    accepted: async () => ({ body: maintenance(await makeComponent()) }),
+    invalid: { at: ["endsAt"], body: { ...maintenance("a"), endsAt: -1 } },
+  },
+  readMaintenance: {
+    accepted: async () => ({ params: { windowId: await makeWindow() } }),
+  },
+  editMaintenance: {
+    accepted: async () => ({
+      body: maintenance(await makeComponent()),
+      params: { windowId: await makeWindow() },
+    }),
+    invalid: { at: [], body: {} },
+    refused: [
+      {
+        call: async () => ({
+          body: maintenance(await makeComponent()),
+          params: { windowId: await runningWindow() },
+        }),
+        reason: "changed",
+      },
+    ],
+  },
+  endMaintenance: {
+    accepted: async () => ({ params: { windowId: await runningWindow() } }),
+    refused: [
+      {
+        call: async () => ({ params: { windowId: await makeWindow() } }),
+        reason: "changed",
+      },
+    ],
+  },
+  cancelMaintenance: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const windowId = await makeWindow();
+      return {
+        done: () => gone(storage.maintenance.find(windowId)),
+        params: { windowId },
+      };
+    },
+    refused: [
+      {
+        call: async () => ({ params: { windowId: await runningWindow() } }),
+        reason: "changed",
+      },
+    ],
+  },
+  listSeries: {
+    accepted: async () => {
+      await makeSeries();
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createSeries: {
+    accepted: async () => ({ body: series(await makeComponent()) }),
+    invalid: { at: ["recurrence"], body: { ...series("a"), recurrence: 1 } },
+  },
+  readSeries: {
+    accepted: async () => ({ params: { seriesId: await makeSeries() } }),
+  },
+  editSeries: {
+    accepted: async () => ({
+      body: series(await makeComponent()),
+      params: { seriesId: await makeSeries() },
+    }),
+    invalid: { at: ["recurrence"], body: { ...series("a"), recurrence: 1 } },
+  },
+  endSeries: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const seriesId = await makeSeries();
+      return {
+        done: () => gone(storage.maintenance.findSeries(seriesId)),
+        params: { seriesId },
+      };
+    },
+  },
+  listProbes: {
+    accepted: async () => {
+      await storage.probes.seen(await makeProbe(), {
+        at: Date.now(),
+        roundTripMs: 12,
+        version: "0.3.0",
+      });
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  listChannels: {
+    accepted: async () => {
+      await made("createChannel", channel());
+      return {};
+    },
+    invalid: { at: ["limit"], query: { limit: "0" } },
+  },
+  createChannel: {
+    accepted: async () => ({ body: channel() }),
+    invalid: { at: ["type"], body: { ...heartbeat, type: "pigeon" } },
+  },
+  readChannel: {
+    accepted: async () => ({
+      params: { channelId: await made("createChannel", channel()) },
+    }),
+  },
+  editChannel: {
+    accepted: async () => ({
+      body: channel(),
+      params: { channelId: await made("createChannel", channel()) },
+    }),
+    invalid: { at: ["type"], body: { ...heartbeat, type: "pigeon" } },
+  },
+  deleteChannel: {
+    unknown: { status: 204 },
+    accepted: async () => {
+      const channelId = await made("createChannel", channel());
+      return {
+        done: () => gone(storage.channels.find(channelId)),
+        params: { channelId },
+      };
+    },
+  },
+  testChannel: {
+    accepted: async () => ({
+      params: { channelId: await made("createChannel", channel()) },
+    }),
+  },
+};
+
+const isRow = (name: string): name is ManagementOperationName =>
+  Object.hasOwn(rows, name);
+
+const takesInput = ({ body, list, query }: ManagementOperation) =>
+  Boolean(body || list || query);
+
+test("every operation has a row here, with its refused input and each refusal it declares", () => {
+  const untested = operations.flatMap(([name, operation]) => {
+    if (!isRow(name)) {
+      return [name];
+    }
+    const { invalid, neverGiven = [], refused = [] } = rows[name];
+    const known = [...neverGiven, ...refused.map(({ reason }) => reason)];
+    return [
+      ...(takesInput(operation) && !invalid ? ["invalid"] : []),
+      ...(operation.refusals ?? []).filter((each) => !known.includes(each)),
+    ].map((each) => `${name} ${each}`);
+  });
+  expect(untested).toEqual([]);
+});
+
+/** What a test's title says of an answer beside the document. */
+const worded = (differs: Differences) =>
+  differs.length === 0
+    ? "is what the document says"
+    : "differs from the document as known";
+
+for (const [name, operation] of operations) {
+  if (!isRow(name)) {
+    continue;
+  }
+  const row = rows[name];
+  const { permission } = operation;
+  const least = roles.findLast((role) => keyCan(role, permission));
+  const lesser = roles.filter((role) => !keyCan(role, permission));
+
+  describe(name, () => {
+    test("a key of the least role that may is accepted", async () => {
+      const { done, ...call } = await row.accepted();
+      const response = await ask(operation, call, least);
+      expect(response.status).toBe(operation.status);
+      if (operation.answer === undefined) {
+        expect(await response.text()).toBe("");
+        expect(await done?.()).toBe(true);
+      }
+    });
+
+    const { accepted, differs, more, neverGiven, refused, unknown } = row;
+    const answers = {
+      ...(operation.answer && { "": { call: accepted, differs } }),
+      ...more,
+    };
+    for (const [what, { call, differs: known = [] }] of Object.entries(
+      answers
+    )) {
+      test(`the answer ${what && `for ${what} `}${worded(known)}`, async () => {
+        const response = await ask(operation, await call(), least);
+        expect(response.status).toBe(operation.status);
+        const body = await response.json();
+        if (operation.list) {
+          expect(body.items).not.toBeEmpty();
+        }
+        expect(differences(operation, response.status, body)).toEqual([
+          ...known,
+        ]);
+      });
+    }
+
+    test("a call with no key is refused", async () => {
+      const response = await ask(operation, {}, undefined);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe("Bearer");
+      expect((await refusal(operation, response)).reason).toBe(
+        "unauthenticated"
+      );
+    });
+
+    if (lesser.length > 0) {
+      test("a key of every lesser role is forbidden", async () => {
+        for (const role of lesser) {
+          // biome-ignore lint/performance/noAwaitInLoops: at most four calls, each naming its role
+          const response = await ask(operation, {}, role);
+          expect(`${role}: ${response.status}`).toBe(`${role}: 403`);
+          expect((await refusal(operation, response)).reason).toBe("forbidden");
+        }
+      });
+    }
+
+    if (row.invalid) {
+      const { at, ...call } = row.invalid;
+      test("an input the schema refuses is invalid, with its place named", async () => {
+        const response = await ask(operation, call, least);
+        expect(response.status).toBe(422);
+        const { issues, reason } = await refusal(operation, response);
+        expect(reason).toBe("invalid");
+        expect(issues?.map((issue) => issue.path)).toContainEqual([...at]);
+      });
+    }
+
+    if (operation.body) {
+      const read = operation.bodyOptional ? "read as none" : "malformed";
+      test(`a body that is not JSON is ${read}`, async () => {
+        const { params } = await accepted();
+        const response = await ask(operation, { params, raw: "{" }, least);
+        if (operation.bodyOptional) {
+          expect(response.status).toBe(operation.status);
+          return;
+        }
+        expect(response.status).toBe(400);
+        expect((await refusal(operation, response)).reason).toBe("malformed");
+      });
+    }
+
+    if (operation.path.includes("{")) {
+      const { call, reason, status } = unknown ?? {
+        reason: "not_found",
+        status: 404,
+      };
+      const known = unknown ? ", where the document names a 404" : "";
+      test(`a record that does not exist answers ${status}${known}`, async () => {
+        const { params: _, ...rest } = await accepted();
+        const response = await ask(operation, call ?? rest, least);
+        expect(response.status).toBe(status);
+        expect(answersOf(operation)).toHaveProperty("404");
+        if (reason !== undefined) {
+          expect((await refusal(operation, response)).reason).toBe(reason);
+        }
+      });
+    }
+
+    for (const each of refused ?? []) {
+      const { at, call, differs: known = [], reason, status = 409 } = each;
+      test(`a call the record's state refuses is ${reason}, and ${worded(known)}`, async () => {
+        const response = await ask(operation, await call(), least);
+        expect(response.status).toBe(status);
+        const body = await refusal(operation, response, known);
+        expect(body.reason).toBe(reason);
+        expect(body.issues?.map(({ path }) => path)).toEqual(at && [[...at]]);
+      });
+    }
+
+    for (const reason of neverGiven ?? []) {
+      test(`the document declares ${reason}, which no call gets`, () => {
+        expect(operation.refusals).toContain(reason);
+      });
+    }
+  });
+}
