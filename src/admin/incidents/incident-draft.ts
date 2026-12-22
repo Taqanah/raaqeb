@@ -192,6 +192,17 @@ export function fixInputOf(
   return fixed.ok ? { input: fixed.input.message, ok: true } : fixed;
 }
 
+/** The draft without the components deleted since it chose them: only those of the list it was read with. */
+export function amongComponents<
+  Draft extends { readonly statuses: readonly IncidentStatus[] },
+>(draft: Draft, components: readonly { readonly id: string }[]): Draft {
+  const known = new Set(components.map((each) => each.id));
+  return {
+    ...draft,
+    statuses: draft.statuses.filter((each) => known.has(each.componentId)),
+  };
+}
+
 /** The statuses with one component's status set, added at the end when it was not there. */
 export function withStatus(
   statuses: readonly IncidentStatus[],

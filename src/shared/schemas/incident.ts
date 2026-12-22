@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import { type Content, contentSchema } from "./content.ts";
+import type { Invalid } from "./issue.ts";
 import { rule } from "./rule.ts";
 import {
   type HandSetLevel,
@@ -251,7 +252,11 @@ export type IncidentPageResult =
 
 export type IncidentSaveResult =
   | { readonly ok: true; readonly incident: Incident }
-  | { readonly ok: false; readonly reason: IncidentRefusal };
+  | Invalid
+  | {
+      readonly ok: false;
+      readonly reason: Exclude<IncidentRefusal, "invalid">;
+    };
 
 export type IncidentDeleteResult =
   | { readonly ok: true }

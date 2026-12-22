@@ -1130,6 +1130,23 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
           const incidentId = await makeIncident();
           const read = await storage.incidents.find(incidentId);
           const { statuses = [] } = read?.updates[0] ?? {};
+          const lost = { componentId: "gone", status: "major_outage" };
+          const body = {
+            message: resolving.message,
+            stage: "monitoring",
+            statuses: [...statuses, ...statuses, lost],
+          };
+          return { body, params: { incidentId } };
+        },
+        names: { at: ["statuses", 2, "componentId"], code: "no_component" },
+        reason: "invalid",
+        status: 422,
+      },
+      {
+        call: async () => {
+          const incidentId = await makeIncident();
+          const read = await storage.incidents.find(incidentId);
+          const { statuses = [] } = read?.updates[0] ?? {};
           const body = { ...watching, statuses };
           const call = { body, params: { incidentId } };
           // Another update lands between this one's read and its write.

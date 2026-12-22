@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type SubmitEvent,
   useCallback,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -56,6 +55,7 @@ import {
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
 import {
+  amongComponents,
   type IncidentFieldErrors,
   type NewIncidentDraft,
   newIncidentDraftOf,
@@ -94,25 +94,15 @@ export function NewIncidentForm({
   // Until the operator chooses the impact it follows the components. The schema refuses a key it does not know, so this stays out of the draft.
   const [impactChosen, setImpactChosen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  // A component deleted since the page read its list is left out.
-  const known = useMemo(
-    () => new Set(form.components.map((each) => each.id)),
-    [form.components]
-  );
   const judge = useCallback(
     (current: NewIncidentDraft): IncidentFieldErrors => {
       const parsed = newIncidentInputOf(
-        {
-          ...current,
-          statuses: current.statuses.filter((each) =>
-            known.has(each.componentId)
-          ),
-        },
+        amongComponents(current, form.components),
         language
       );
       return parsed.ok ? {} : parsed.errors;
     },
-    [known, language]
+    [form.components, language]
   );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<NewIncidentDraft, IncidentRefusal>(draft);
@@ -151,12 +141,7 @@ export function NewIncidentForm({
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
       const parsed = newIncidentInputOf(
-        {
-          ...draft,
-          statuses: draft.statuses.filter((each) =>
-            known.has(each.componentId)
-          ),
-        },
+        amongComponents(draft, form.components),
         language
       );
       if (!parsed.ok) {
@@ -185,7 +170,17 @@ export function NewIncidentForm({
       report({ draft, kind: "saved" });
       onCreated(result.incident);
     },
-    [clear, create, draft, known, language, onCreated, onStale, refuse, report]
+    [
+      clear,
+      create,
+      draft,
+      form.components,
+      language,
+      onCreated,
+      onStale,
+      refuse,
+      report,
+    ]
   );
 
   return (

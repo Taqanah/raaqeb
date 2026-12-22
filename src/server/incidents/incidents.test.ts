@@ -191,6 +191,14 @@ test("a missing component after one named twice is refused at its own place", as
   );
 });
 
+test("one missing component named twice is every component named, so the list itself is refused", async () => {
+  const { storage } = await opened();
+  const gone = { componentId: "gone", status: "major_outage" as const };
+  expect(await createIncident(storage, opening([gone, gone]), author)).toEqual(
+    refusedAt("no_component", ["statuses"])
+  );
+});
+
 describe("a component deleted while the incident is written", () => {
   test("an incident whose component was deleted after the module read it is refused as invalid and nothing is stored", async () => {
     const { storage } = await opened();
@@ -625,7 +633,7 @@ describe("an update of an open incident", () => {
 });
 
 describe("an update's edges", () => {
-  test("a component the update names that does not exist is skipped, beside the affected ones", async () => {
+  test("an update naming a component that does not exist is refused at its place, and nothing is stored", async () => {
     const { storage } = await opened();
     const web = await component(storage, "الموقع");
     const incident = saved(
@@ -635,24 +643,22 @@ describe("an update's edges", () => {
         author
       )
     );
-    const updated = saved(
+    expect(
       await postUpdate(
         storage,
         incident.id,
         {
           message: { ar: "نتابع." },
           stage: "monitoring",
-          statuses: [
-            { componentId: web, status: "operational" },
-            { componentId: "gone", status: "major_outage" },
-          ],
+          statuses: [web, web, "gone"].map((componentId) => ({
+            componentId,
+            status: "operational" as const,
+          })),
         },
         author
       )
-    );
-    expect(updated.updates.at(-1)?.statuses).toEqual([
-      { componentId: web, status: "operational" },
-    ]);
+    ).toEqual(refusedAt("no_component", ["statuses", 2, "componentId"]));
+    expect(await storage.incidents.find(incident.id)).toEqual(incident);
   });
 
   test("once every affected component is deleted, the incident is gone and an update to it is not found", async () => {

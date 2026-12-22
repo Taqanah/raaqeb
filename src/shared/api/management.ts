@@ -545,7 +545,7 @@ export const managementOperations = {
     answer: incidentRecordSchema,
     body: incidentUpdateSchema,
     description:
-      "Adds an update: an open stage with every affected component's status, or the resolving one, which keeps the statuses on components set by hand (`keep`) or returns them to what they were. The pages' subscribers are told unless `notify` is false.",
+      "Adds an update: an open stage with every affected component's status, refused when one of them does not exist, or the resolving one, which keeps the statuses on components set by hand (`keep`) or returns them to what they were. The pages' subscribers are told unless `notify` is false.",
     example: {
       message: { en: "A fix is out; we are watching." },
       stage: "monitoring",

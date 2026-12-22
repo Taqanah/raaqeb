@@ -241,6 +241,53 @@ test("an incident naming only a component deleted since the form opened is refus
   ).toBeVisible();
 });
 
+test("an update names a component deleted since it was chosen, and the next press posts without it", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  const ids: string[] = [];
+  for (const name of ["Stays", "Leaves"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: one component after another on the one page
+    await page.goto(`${englishOrigin}/admin/components/new`);
+    await page.fill("input[name=name-en]", `${name} ${run}`);
+    await page.click("[data-slot=save-component]");
+    ids.push(await idOf(page, componentPath));
+  }
+  const [stays, leaves] = ids;
+  await page.goto(`${englishOrigin}/admin/incidents/new`);
+  await page.fill("input[name=title-en]", `Update after a delete ${run}`);
+  await page.fill("textarea[name=message-en]", "Affects one component.");
+  await page.click(`[data-component="${stays}"] [role=checkbox]`);
+  await page.click("[data-slot=create-incident]");
+  await idOf(page, incidentPath);
+
+  const form = page.locator("[data-slot=incident-update-form]");
+  await form.locator("textarea[name=message-en]").fill("It spread.");
+  await form.locator(`[data-component="${leaves}"] [role=checkbox]`).click();
+
+  const other = await context.newPage();
+  await other.goto(`${englishOrigin}/admin/components/${leaves}`);
+  await other.click("[data-slot=delete-component]");
+  await other.click("[data-slot=confirm-delete]");
+  await expectPath(other, "/admin/components");
+  await other.close();
+
+  const post = form.locator("button[type=submit]");
+  await post.click();
+  await expect(
+    form.locator("[data-slot=save-outcome][data-reason=invalid]")
+  ).toBeVisible();
+  await expect(form.getByText(english("rule_no_component"))).toBeVisible();
+  await expect(form.locator(`[data-component="${leaves}"]`)).toHaveCount(0);
+  const updates = page.locator("[data-slot=incident-timeline] > li");
+  await expect(updates).toHaveCount(1);
+
+  await post.click();
+  await expect(updates).toHaveCount(2);
+  await expect(updates.first()).toContainText("It spread.");
+});
+
 test("deleting a component names the incidents and the maintenance windows it is the last component of, and they go with it", async ({
   page,
 }) => {

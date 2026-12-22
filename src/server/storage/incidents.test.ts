@@ -136,6 +136,50 @@ describe("the incidents repository", () => {
     expect(await incidents.list()).toEqual([]);
   });
 
+  test("an update with one component that does not exist is not stored, and the error names it", async () => {
+    const { components, incidents } = await repositories();
+    const web = await components.create(component("الموقع"));
+    const statuses = [
+      { componentId: web.id, status: "partial_outage" as const },
+    ];
+    const created = await incidents.create(fields, first({ statuses }));
+    const error = await incidents
+      .post(
+        created.id,
+        first({
+          statuses: [
+            ...statuses,
+            { componentId: "no-such-component", status: "major_outage" },
+          ],
+        }),
+        [],
+        latest(created)
+      )
+      .catch((caught) => caught);
+    expect(error).toBeInstanceOf(NoAffectedComponentError);
+    expect(error.missing).toEqual(["no-such-component"]);
+    expect(await incidents.find(created.id)).toEqual(created);
+  });
+
+  test("a resolving update is stored without a component deleted since it was read", async () => {
+    const { components, incidents } = await repositories();
+    const web = await components.create(component("الموقع"));
+    const kept = { componentId: web.id, status: "operational" as const };
+    const created = await incidents.create(fields, first({ statuses: [kept] }));
+    const statuses = [
+      kept,
+      { componentId: "no-such-component", status: "operational" as const },
+    ];
+    const resolved = await incidents.post(
+      created.id,
+      first({ stage: "resolved", statuses }),
+      statuses,
+      latest(created)
+    );
+    expect(resolved?.resolvedAt).toBeDefined();
+    expect(resolved?.updates.at(-1)?.statuses).toEqual([kept]);
+  });
+
   test("an incident none of whose components exists by the time it is written is not stored", async () => {
     const { incidents, location } = await repositories();
     const error = await incidents

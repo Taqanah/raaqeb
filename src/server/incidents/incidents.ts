@@ -197,11 +197,6 @@ export async function readIncident(
   }
 }
 
-/** The ids of the components that exist. */
-async function existing(storage: IncidentStorage): Promise<Set<string>> {
-  return new Set((await storage.components.list()).map((each) => each.id));
-}
-
 /** The first status of each component, for one named twice. */
 function firstOfEach(statuses: readonly IncidentStatus[]): IncidentStatus[] {
   const seen = new Set<string>();
@@ -295,7 +290,7 @@ async function statusesShown(
   );
 }
 
-/** What an update writes: its statuses, the status before of each component it adds, and the hand-set statuses a resolving one leaves; a refusal when it drops a component the incident affects or names none that exists. */
+/** What an update writes: its statuses, the status before of each component it adds, and the hand-set statuses a resolving one leaves; a refusal when it drops a component the incident affects. */
 async function writing(
   storage: IncidentStorage,
   incident: Incident,
@@ -331,13 +326,7 @@ async function writing(
       path: ["statuses"],
     });
   }
-  const known = await existing(storage);
-  const statuses = firstOfEach(input.statuses).filter((each) =>
-    known.has(each.componentId)
-  );
-  if (statuses.length === 0) {
-    return noComponentNamed;
-  }
+  const statuses = firstOfEach(input.statuses);
   const affected = new Set(affectedComponents(incident));
   const added = statuses.some((each) => !affected.has(each.componentId));
   const shown = added ? await statusesShown(storage) : new Map();
@@ -394,8 +383,11 @@ export async function postUpdate(
       await announce({ incidentId: id, type: "incident.updated" });
     }
     return { incident: posted, ok: true };
-  } catch {
-    return unavailable;
+  } catch (error) {
+    return error instanceof NoAffectedComponentError &&
+      input.stage !== "resolved"
+      ? missingAt(input.statuses, error.missing)
+      : unavailable;
   }
 }
 

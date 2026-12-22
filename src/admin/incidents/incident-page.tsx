@@ -36,6 +36,7 @@ import {
 } from "@/shared/domain/incidents.ts";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { broken } from "@/shared/schemas/broken-rule.ts";
 import {
   type Content,
   type ContentDraft,
@@ -83,6 +84,7 @@ import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
 import {
+  amongComponents,
   type FieldsDraft,
   fieldsDraftOf,
   fieldsInputOf,
@@ -279,10 +281,13 @@ function UpdateEditor({
   const formRef = useRef<HTMLFormElement>(null);
   const judge = useCallback(
     (current: UpdateDraft): IncidentFieldErrors => {
-      const parsed = updateInputOf(current, language);
+      const parsed = updateInputOf(
+        amongComponents(current, page.components),
+        language
+      );
       return parsed.ok ? {} : parsed.errors;
     },
-    [language]
+    [language, page.components]
   );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<UpdateDraft, IncidentRefusal>(draft);
@@ -328,7 +333,10 @@ function UpdateEditor({
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = updateInputOf(draft, language);
+      const parsed = updateInputOf(
+        amongComponents(draft, page.components),
+        language
+      );
       if (!parsed.ok) {
         refuse(parsed.errors);
         report({ draft, kind: "failed", reason: "invalid" });
@@ -338,9 +346,19 @@ function UpdateEditor({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const outcome = outcomeOf(
-        await post(parsed.input).catch(() => undefined)
-      );
+      const result = await post(parsed.input).catch(() => undefined);
+      if (
+        result?.ok === false &&
+        result.reason === "invalid" &&
+        result.issues.some((issue) => issue.code === "no_component")
+      ) {
+        // A chosen component was deleted since the page read the list: read it again and say so.
+        refuse({ components: broken("no_component") });
+        report({ draft, kind: "failed", reason: "invalid" });
+        onChanged();
+        return;
+      }
+      const outcome = outcomeOf(result);
       if (
         outcome.kind === "failed" &&
         (outcome.reason === "changed" || outcome.reason === "invalid")
@@ -365,7 +383,7 @@ function UpdateEditor({
       report({ draft: next, kind: "saved" });
       onChanged();
     },
-    [draft, language, onChanged, post, report, refuse, clear]
+    [draft, language, onChanged, page.components, post, report, refuse, clear]
   );
 
   return (

@@ -57,13 +57,9 @@ export interface IncidentsRepository {
   /** Every incident still open, in creation order. */
   open: () => Promise<Incident[]>;
   /**
-   * Adds an update to an open incident whose latest update is still `after`,
-   * the one the caller read, and writes each of `handSet` as that
-   * component's hand-set status in the same write; a resolving update
-   * resolves it. The update is stamped at least a millisecond after the one
-   * it follows, so a clock that stepped back never reorders them. Nothing
-   * when the id is unknown, the incident is resolved, or another update
-   * landed since `after`.
+   * Adds an update, with the hand-set statuses it leaves, to an open incident whose latest update is
+   * still `after`; nothing otherwise. A missing component refuses it as in `create`, unless it
+   * resolves: a resolving update names none itself.
    */
   post: (
     id: string,
@@ -75,7 +71,7 @@ export interface IncidentsRepository {
   remove: (id: string) => Promise<boolean>;
 }
 
-/** Thrown by `create` when one of the new incident's components does not exist by the time it is written, or it names none; nothing is stored. */
+/** Thrown by a write when a component it names does not exist by then, or it names none; nothing is stored. */
 export class NoAffectedComponentError extends Error {
   /** The ids no component has; empty when the incident names none. */
   readonly missing: readonly string[];
@@ -250,7 +246,10 @@ export function incidentsRepository(
         await tx.run(
           sql`UPDATE ${incidents} SET ${column("updated_at")} = ${time}, ${column("resolved_at")} = ${resolvedAt} WHERE ${incidents.id} = ${id}`
         );
-        await write(tx, id, update, time);
+        const missing = await write(tx, id, update, time);
+        if (missing.length > 0 && update.stage !== "resolved") {
+          throw new NoAffectedComponentError(missing);
+        }
         for (const { componentId, status } of handSet) {
           // biome-ignore lint/performance/noAwaitInLoops: a transaction's statements run one after another on its one connection
           await tx.run(
