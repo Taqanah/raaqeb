@@ -2,10 +2,15 @@
 // sees it once, calls the management API with it, and revokes it.
 
 import type { Page } from "@playwright/test";
+import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import { english, expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
-import { expectGreyedPicker, usableControls } from "./support/status-page.ts";
+import {
+  expectGreyedPicker,
+  usableControls,
+  wallTime,
+} from "./support/status-page.ts";
 
 let install: Install;
 
@@ -112,7 +117,7 @@ test("an agent's key: its link opens the incident's form filled in, and a person
   };
   const statuses = [{ componentId, status: "partial_outage" }];
   const beganAt = Date.now() - 3 * 86_400_000;
-  const beganDate = new Date(beganAt).toISOString().slice(0, 10);
+  const beganDate = wallTime(beganAt, hostTimeZone()).slice(0, 10);
   const opening = await call("incidents", {
     beganAt,
     impact: "critical",

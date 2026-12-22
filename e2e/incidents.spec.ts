@@ -4,13 +4,19 @@
 // in order; the last makes records of its own.
 
 import type { Page } from "@playwright/test";
+import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import { english, expect, expectPath, test } from "./support/fixtures.ts";
 import {
   englishOrigin,
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
-import { handComponent, publishedPage, runId } from "./support/status-page.ts";
+import {
+  handComponent,
+  publishedPage,
+  runId,
+  wallTime,
+} from "./support/status-page.ts";
 
 const run = Date.now().toString(36);
 const linkedName = `Checkout ${run}`;
@@ -355,8 +361,17 @@ test("a problem already over: the form asks for its start and end, and the page 
     "aria-invalid",
     "true"
   );
-  const daysAgo = (days: number) =>
-    new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  // The install names no zone of its own, so the operator's clock is the host's.
+  const dateOf = (ms: number) => wallTime(ms, hostTimeZone()).slice(0, 10);
+  const daysAgo = (days: number) => dateOf(Date.now() - days * 86_400_000);
+  const dateShown = async (slot: string) =>
+    dateOf(
+      Date.parse(
+        (await page
+          .locator(`[data-slot=${slot}] time`)
+          .getAttribute("datetime")) ?? ""
+      )
+    );
   const [started, ended] = [daysAgo(3), daysAgo(2)];
   await page.fill("input[name=began-date]", started);
   await page.fill("input[name=ended-date]", ended);
@@ -365,18 +380,13 @@ test("a problem already over: the form asks for its start and end, and the page 
   await expect(
     page.locator("[data-slot=incident-resolved-note]")
   ).toBeVisible();
-  await expect(page.locator("[data-slot=incident-ended] time")).toHaveAttribute(
-    "datetime",
-    new RegExp(`^${ended}`)
-  );
+  await expect.poll(() => dateShown("incident-ended")).toBe(ended);
 
   await page.goto(`${englishOrigin}/status/${slug}/incidents/${id}`);
   await expect(
     page.locator("[data-slot=incident-stage][data-stage=resolved]")
   ).toBeVisible();
-  await expect(
-    page.locator("[data-slot=incident-started] time")
-  ).toHaveAttribute("datetime", new RegExp(`^${started}`));
+  await expect.poll(() => dateShown("incident-started")).toBe(started);
   await expect(
     page.locator("[data-slot=incident-published] time")
   ).toBeVisible();
