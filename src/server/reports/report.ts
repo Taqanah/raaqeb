@@ -36,7 +36,7 @@ import {
 } from "@/shared/domain/uptime.ts";
 import type { Component } from "@/shared/schemas/component.ts";
 import type { Incident } from "@/shared/schemas/incident.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import { checkTypeOf, type StoredMonitor } from "@/shared/schemas/monitor.ts";
 import {
   type ReportChoicesResult,
   type ReportLine,
@@ -100,7 +100,7 @@ export async function readReportChoices(
 interface Member {
   readonly component: Component | undefined;
   readonly id: string;
-  readonly monitors: readonly Monitor[];
+  readonly monitors: readonly StoredMonitor[];
   readonly name: ReportName;
 }
 
@@ -112,7 +112,7 @@ interface Subject {
 }
 
 /** The members of one monitor, or of a group's monitors. */
-function monitorMembers(monitors: readonly Monitor[]): Member[] {
+function monitorMembers(monitors: readonly StoredMonitor[]): Member[] {
   return monitors.map((monitor) => ({
     component: undefined,
     id: monitor.id,
@@ -124,7 +124,7 @@ function monitorMembers(monitors: readonly Monitor[]): Member[] {
 /** A component as a member, with the monitors linked to it that exist. */
 function componentMember(
   component: Component,
-  byId: ReadonlyMap<string, Monitor>
+  byId: ReadonlyMap<string, StoredMonitor>
 ): Member {
   return {
     component,
@@ -138,7 +138,7 @@ function componentMember(
 async function subjectOf(
   storage: ReportStorage,
   query: ReportQuery,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   components: readonly Component[]
 ): Promise<Subject | undefined> {
   const byId = new Map(monitors.map((each) => [each.id, each]));
@@ -198,7 +198,7 @@ type Kept = Pick<MonitorDays, "degraded" | "history" | "outages">;
 /** The monitors' days, read `monitorsPerRead` at a time whatever members name them, and kept without the checks, so what is held at once is eight monitors' checks and the small per-day figures of all. */
 async function readKept(
   storage: ReportStorage,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   options: {
     readonly covered: ReadonlyMap<string, readonly Span[]>;
     readonly range: Span;
@@ -337,7 +337,7 @@ function lineOf(
 function totalOf(
   kind: ReportSubjectKind,
   measured: readonly { member: Member; measured: Measured }[],
-  monitors: ReadonlyMap<string, Monitor>,
+  monitors: ReadonlyMap<string, StoredMonitor>,
   kept: ReadonlyMap<string, Kept>,
   records: Records
 ): Measured {
@@ -423,7 +423,7 @@ async function readNow(
       measured: measureMember(member, kept, records),
     }));
     const names = new Map(monitors.map((each) => [each.id, each.name]));
-    const types = new Map(monitors.map((each) => [each.id, each.config.type]));
+    const types = new Map(monitors.map((each) => [each.id, checkTypeOf(each)]));
     const total = totalOf(query.subject, measured, needed, kept, records);
     const named = (outage: CountedOutage) => ({
       ...outage,

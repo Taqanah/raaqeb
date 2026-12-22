@@ -30,7 +30,7 @@ export interface NotificationText {
   readonly lines: readonly string[];
   /** After the lines: the monitor's page, then the open-incident link. */
   readonly links: readonly TextLink[];
-  /** Said before the lines, where the subject leaves something to explain: a test and a probe. */
+  /** Said before the lines, where the subject leaves something to explain: a test, a probe and a monitor that cannot be read. */
   readonly sentence?: string;
   /** What happened, as a title or a message's first line. */
   readonly subject: string;
@@ -48,8 +48,10 @@ const subjects: Readonly<
   "monitor.degraded_started": "channel_subject_degraded_started",
   "monitor.domain_expiring": "channel_subject_domain_expiring",
   "monitor.down": "channel_subject_down",
+  "monitor.readable": "channel_subject_readable",
   "monitor.recovered": "channel_subject_recovered",
   "monitor.reminder": "channel_subject_reminder",
+  "monitor.unreadable": "channel_subject_unreadable",
   "network.recovered": "channel_subject_network_recovered",
   "probe.reporting": "channel_subject_probe_reporting",
   "probe.silent": "channel_subject_probe_silent",
@@ -140,6 +142,12 @@ function seenBy(
     ...(said && { said }),
   };
 }
+
+const settingsSentences: Readonly<Partial<Record<Payload["type"], MessageId>>> =
+  {
+    "monitor.readable": "channel_text_readable",
+    "monitor.unreadable": "channel_text_unreadable",
+  };
 
 const installSentences = {
   "checks.failing": "channel_text_checks_failing",
@@ -356,7 +364,7 @@ export async function notificationText(
     }
     const { reason } = notification.data;
     const words = lowered(
-      messages._(reasonMessageId(reason, monitor.checkType))
+      messages._(reasonMessageId(reason, notification.data.monitor.checkType))
     );
     const { failure } =
       "failure" in notification.data
@@ -373,10 +381,12 @@ export async function notificationText(
       ? messages._("channel_reason_status", { value })
       : messages._("channel_reason_seen", { reason: words, value });
   };
+  const sentence = settingsSentences[notification.type];
   return {
     description,
     lines,
     links,
+    ...(sentence && { sentence: messages._(sentence) }),
     subject: messages._(subjects[notification.type], {
       monitor: monitor.name,
       reason: why(),

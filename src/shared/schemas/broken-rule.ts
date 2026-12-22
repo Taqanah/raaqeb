@@ -3,6 +3,7 @@
  * writes the rule, as Zod's message for it (rule.ts), and `brokenRule` turns Zod's issue into the code
  * and the message that words it, for the management API and the admin's forms alike.
  */
+import { z } from "zod";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { sentNames } from "./rule.ts";
 
@@ -228,4 +229,32 @@ function codedOf(issue: RuleIssue, input: unknown): Coded {
 export function brokenRule(issue: RuleIssue, input: unknown): BrokenRule {
   const coded = codedOf(issue, input);
   return { ...broken(coded.code), ...coded };
+}
+
+/** One refused part as an answer carries it, without the words of its field. */
+export const issueSchema = z.object({
+  code: z
+    .enum(ruleCodes)
+    .describe("The rule it broke, by a code that never changes."),
+  path: z
+    .array(z.union([z.string(), z.number()]))
+    .readonly()
+    .describe("Where it is, as keys and indexes."),
+  values: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+});
+
+/** What a schema refused first, as an answer carries it. */
+export function firstIssueOf(
+  error: z.ZodError,
+  input: unknown
+): z.infer<typeof issueSchema> {
+  const [issue = { message: "", path: [] }] = error.issues;
+  const { code, values } = brokenRule(issue, input);
+  return {
+    code,
+    path: issue.path.map((key) =>
+      typeof key === "number" ? key : String(key)
+    ),
+    ...(values && { values }),
+  };
 }

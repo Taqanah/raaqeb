@@ -31,7 +31,7 @@ Every metric is a gauge. Those of a monitor are labelled `monitor` (the monitor'
 
 | Metric | Value |
 |---|---|
-| `raaqeb_monitor_up` | `1` when the latest check was up or degraded, `0` when it was down. Absent while the monitor is paused or before its first check. |
+| `raaqeb_monitor_up` | `1` when the latest check was up or degraded, `0` when it was down. Absent while the monitor is paused or [cannot be read](/en/docs/monitors#unreadable), and before its first check. |
 | `raaqeb_monitor_degraded` | `1` when the latest check succeeded but was slower than the monitor's degraded threshold, else `0`. Absent as `raaqeb_monitor_up` is. |
 | `raaqeb_monitor_paused` | `1` while the monitor is paused, else `0`. |
 | `raaqeb_monitor_response_seconds` | The latest check's response time in seconds. Absent while paused, for a heartbeat monitor, whose time is its job's run, and for a check with no response time. |

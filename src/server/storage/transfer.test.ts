@@ -16,6 +16,7 @@ import {
   configurationSchema,
   travellingSettings,
 } from "@/shared/schemas/export.ts";
+import { isReadable } from "@/shared/schemas/monitor.ts";
 import { pageCustomizationSchema } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { tables } from "./connection.ts";
@@ -244,7 +245,7 @@ describe("the transfer repository", () => {
     await into.storage.pages.remove(page.id);
     const { ids, storage } = await source();
     const monitor = await storage.monitors.find(ids.dns);
-    if (!monitor) {
+    if (!(monitor && isReadable(monitor))) {
       throw new Error("the source has no DNS monitor");
     }
     await into.storage.monitors.create({ ...monitor, channels: [] });

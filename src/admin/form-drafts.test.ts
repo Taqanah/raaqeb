@@ -12,6 +12,7 @@ import {
   type CheckType,
   checkTypes,
   isDatabaseCheckType,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import {
   defaultCustomization,
@@ -229,10 +230,30 @@ const editor: PageEditor = {
   statusNames: { ar: unnamed, en: unnamed },
 };
 
+const unreadable = (checkType: CheckType): StoredMonitor => ({
+  channels: [],
+  config: {
+    checkType,
+    issue: { code: "wrong_type", path: ["config"] },
+    type: "unreadable",
+  },
+  createdAt: 1,
+  events: ["down"],
+  id: "m1",
+  intervalMs: 60_000,
+  name: "Checkout",
+  paused: false,
+  retries: 2,
+  tags: [],
+  target: undefined,
+  timeoutMs: 10_000,
+  updatedAt: 1,
+});
+
 function monitorDrafts(): MonitorDraft[] {
   const fresh = draftOf(undefined, noCredentials);
-  const filled = (type: CheckType): MonitorDraft => ({
-    ...fresh,
+  const filled = (type: CheckType, from = fresh): MonitorDraft => ({
+    ...from,
     connectionUrl: isDatabaseCheckType(type)
       ? `${type}://monitor:secret@db.example.test/${type === "redis" ? 0 : "app"}`
       : "",
@@ -248,7 +269,11 @@ function monitorDrafts(): MonitorDraft[] {
     wsUrl: "wss://example.test/socket",
   });
   return [
-    ...checkTypes.map(filled),
+    ...checkTypes.map((type) => filled(type)),
+    // The repair of a monitor that cannot be read, once what it checks is typed again.
+    ...checkTypes.map((type) =>
+      filled(type, draftOf(unreadable(type), noCredentials))
+    ),
     ...scheduleKinds.map((scheduleKind) => ({
       ...filled("heartbeat"),
       scheduleKind,

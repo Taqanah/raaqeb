@@ -15,6 +15,7 @@ import {
   createMonitor,
   editMonitor,
   pauseMonitors,
+  readMonitorForm,
   resumeMonitors,
 } from "@/server/monitors/monitors.ts";
 import { receiveAlertCall } from "@/server/monitors/webhook.ts";
@@ -60,7 +61,11 @@ import type {
   MonitorEventKind,
   MonitorInput,
 } from "@/shared/schemas/monitor.ts";
-import { mainLocation, monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import {
+  isReadable,
+  mainLocation,
+  monitorEventKinds,
+} from "@/shared/schemas/monitor.ts";
 import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import {
@@ -272,6 +277,17 @@ function scheduler(h: Harness, options: Partial<SchedulerOptions> = {}) {
     refreshPeriodMs: Number.POSITIVE_INFINITY,
     ...options,
   });
+}
+
+/** Leaves these monitors' stored settings in a shape no version has. */
+async function unreadable(h: Harness, ...ids: string[]) {
+  for (const id of ids) {
+    // biome-ignore lint/performance/noAwaitInLoops: one row after another
+    await runSql(h.location, "UPDATE monitors SET config = ? WHERE id = ?", [
+      '{"type":"ping"}',
+      id,
+    ]);
+  }
 }
 
 describe("the scheduler over three monitors and a local target", () => {
@@ -726,36 +742,106 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.storage.outages.ongoing()).toEqual([]);
   });
 
-  test("a stored monitor this version cannot read is logged by id and the schedule stays as it was", async () => {
+  test("a monitor this version cannot read, at boot: set aside, and every other monitor is checked", async () => {
     const h = await harness();
     const site = await h.storage.monitors.create(input("Site", http(h.port)));
     const api = await h.storage.monitors.create(input("API", http(h.port)));
+    await unreadable(h, api.id);
     const s = scheduler(h);
-    await s.tick();
-    await s.idle();
-    h.advance(spreadWindowMs);
-    await s.tick();
-    await s.idle();
-    await runSql(h.location, "UPDATE monitors SET config = ? WHERE id = ?", [
-      "{}",
-      api.id,
-    ]);
-    await h.storage.bump();
-    const stderr = spyOn(process.stderr, "write").mockImplementation(
-      () => true
-    );
-    try {
+    for (let ticks = 0; ticks < 3; ticks += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other, as the scheduler runs
+      await s.tick();
+      await s.idle();
+      h.advance(20_000);
+    }
+    expect(await h.count(site.id)).toBe(3);
+    expect(await h.count(api.id)).toBe(0);
+  });
+
+  test("a monitor that cannot be read any more: no longer checked, and checked again once it can be", async () => {
+    const h = await harness();
+    const api = await h.storage.monitors.create(input("API", http(h.port)));
+    const s = scheduler(h);
+    const step = async () => {
       h.advance(20_000);
       await s.tick();
       await s.idle();
-      expect(stderr).toHaveBeenCalledTimes(1);
-      expect(String(stderr.mock.calls[0]?.[0])).toContain(api.id);
-      expect(String(stderr.mock.calls[0]?.[0])).not.toContain("{}");
-    } finally {
-      stderr.mockRestore();
+      return h.count(api.id);
+    };
+    await s.tick();
+    await s.idle();
+    expect(await step()).toBe(2);
+    await unreadable(h, api.id);
+    await h.storage.bump();
+    expect(await step()).toBe(2);
+    await h.storage.monitors.update(api.id, input("API", http(h.port)));
+    await h.storage.bump();
+    expect(await step()).toBe(3);
+  });
+
+  test("a damaged monitor repaired through its form: its next outage still notifies", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("API", http(h.port), {
+        channels: [channel],
+        events: ["down"],
+        retries: 0,
+      })
+    );
+    await unreadable(h, id);
+    const s = scheduler(h);
+    await s.tick();
+    await s.idle();
+    const read = await readMonitorForm(h.storage, key, id, undefined);
+    if (!(read.ok && read.monitor)) {
+      throw new Error("the form did not open");
     }
-    expect(await h.count(site.id)).toBe(3);
-    expect(await h.count(api.id)).toBe(2);
+    // What the form posts: what it read, but for the part the operator typed again.
+    const { channels, events } = read.monitor;
+    const repaired = input("API", http(h.port), {
+      channels,
+      events,
+      retries: 0,
+    });
+    expect((await editMonitor(h.storage, key, id, repaired)).ok).toBe(true);
+    h.setMode("error");
+    h.advance(20_000);
+    await s.tick();
+    await s.idle();
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => payload.type)
+    ).toEqual(["monitor.unreadable", "monitor.readable", "monitor.down"]);
+  });
+
+  test("a monitor that cannot be read: its channels are told once, and again when it can be", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const api = input("API", http(h.port), { channels: [channel] });
+    const { id } = await h.storage.monitors.create(api);
+    const paused = await h.storage.monitors.create(api);
+    await h.storage.monitors.pause([paused.id]);
+    await unreadable(h, id, paused.id);
+    const s = scheduler(h);
+    const told = async () => {
+      await h.storage.bump();
+      h.advance(20_000);
+      await s.tick();
+      await s.idle();
+      return (await queuedFor(h, channel)).map(({ payload }) => payload);
+    };
+    await told();
+    expect(await told()).toEqual([
+      expect.objectContaining({
+        data: { monitor: expect.objectContaining({ id, name: "API" }) },
+        type: "monitor.unreadable",
+      }),
+    ]);
+    await h.storage.monitors.update(id, api);
+    expect((await told()).map(({ type }) => type)).toEqual([
+      "monitor.unreadable",
+      "monitor.readable",
+    ]);
   });
 
   test("a monitors read that fails is tried again on the next tick, and the first read that succeeds still spreads the first runs", async () => {
@@ -799,6 +885,39 @@ describe("the scheduler over three monitors and a local target", () => {
     await s.tick();
     await s.idle();
     expect(await h.count(api.id)).toBe(1);
+  });
+
+  test("a read that fails after a change: tried again on the next tick, so the change is not missed", async () => {
+    const h = await harness();
+    let fails = false;
+    const listSealed = () => {
+      const blip = fails;
+      fails = false;
+      return blip
+        ? Promise.reject(new Error("database blip"))
+        : h.storage.monitors.listSealed();
+    };
+    const monitors = { ...h.storage.monitors, listSealed };
+    const s = createScheduler({ ...h.storage, monitors }, h.io, {
+      installKey: key,
+      monotonic: h.monotonic,
+    });
+    await s.tick();
+    const site = await h.storage.monitors.create(input("Site", http(h.port)));
+    await h.storage.bump();
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      fails = true;
+      await s.tick();
+      expect(fails).toBe(false);
+      await s.tick();
+      await s.idle();
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(await h.count(site.id)).toBe(1);
   });
 
   test("a check that outlives a pause and a resume opens no outage over the paused time", async () => {
@@ -1594,6 +1713,58 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
     await s.tick();
     await s.idle();
     expect(h.seen.at(-1)?.get("authorization")).toBe("Bearer tok-2");
+    await s.stop();
+  });
+
+  test("a monitor that cannot be read: its secret goes to no target and no probe, and is not opened", async () => {
+    const h = await harness();
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const api = input("API", http(h.port), {
+      ...bearer("old"),
+      locations: ["main", probe.id],
+      shareCredentials: true,
+    });
+    const made = await createMonitor(h.storage, key, api);
+    const id = made.ok ? made.monitor.id : "";
+    const s = scheduler(h, { installKey: key });
+    const step = async () => {
+      h.advance(20_000);
+      await s.tick();
+      await s.idle();
+    };
+    await firstChecks(h, s);
+    expect(s.assignmentsOf(probe.id, true)?.monitors).toHaveLength(1);
+    const sent = h.seen.length;
+    // Sealed with a key the install does not have, so that opening it would be logged.
+    const lost = await sealCredentials(await scratchInstallKey(), {
+      auth: { kind: "bearer", token: "old" },
+      headers: [],
+    });
+    await runSql(
+      h.location,
+      "UPDATE monitors SET credentials = ? WHERE id = ?",
+      [lost ?? "", id]
+    );
+    await unreadable(h, id);
+    await h.storage.bump();
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await step();
+      const logged = stderr.mock.calls.map((call) => String(call[0])).join("");
+      expect(logged).toContain("cannot be read");
+      expect(logged).not.toContain("credentials");
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(h.seen).toHaveLength(sent);
+    expect(s.assignmentsOf(probe.id, true)?.monitors).toEqual([]);
+    await editMonitor(h.storage, key, id, { ...api, ...bearer("new") });
+    await step();
+    expect(
+      h.seen.slice(sent).map((headers) => headers.get("authorization"))
+    ).toEqual(["Bearer new"]);
     await s.stop();
   });
 
@@ -3134,7 +3305,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     (failureThreshold: number, successThreshold: number) =>
     async ({ h, id }: Play) => {
       const monitor = await h.storage.monitors.find(id);
-      if (monitor) {
+      if (monitor && isReadable(monitor)) {
         await h.storage.monitors.update(id, {
           ...monitor,
           failureThreshold,
@@ -3518,6 +3689,53 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ).toEqual([
       ["monitor.down", expect.any(String)],
       ["monitor.recovered", new Date(recoveredAt).toISOString()],
+    ]);
+    await now.s.stop();
+  });
+  test("a recovered a window held, its monitor unreadable since: sent once, when the window ends", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const site = input("Site", http(h.port), {
+      channels: [channel],
+      retries: 0,
+    });
+    const { id } = await h.storage.monitors.create(site);
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    h.setMode("error");
+    const downAt = h.io.now();
+    await tick(now, 0);
+    await cover(4)(now);
+    h.setMode("ok");
+    await tick(now, 20_000);
+    const recoveredAt = h.io.now();
+    await unreadable(h, id);
+    await h.storage.bump();
+    await tick(now, 20_000);
+    const told = async () =>
+      (await queuedFor(h, channel))
+        .map(({ payload }) => payload)
+        .filter(({ type }) => type !== "monitor.unreadable");
+    expect((await told()).map(({ type }) => type)).toEqual(["monitor.down"]);
+    await tick(now, 60_000);
+    await tick(now, 20_000);
+    expect((await told()).slice(1)).toEqual([
+      {
+        data: {
+          downtimeMs: recoveredAt - downAt,
+          monitor: expect.objectContaining({ checkType: "http", id }),
+        },
+        timestamp: new Date(recoveredAt).toISOString(),
+        type: "monitor.recovered",
+      },
+    ]);
+    await h.storage.monitors.update(id, site);
+    await h.storage.bump();
+    await tick(now, 20_000);
+    await tick(now, 20_000);
+    expect((await told()).map(({ type }) => type)).toEqual([
+      "monitor.down",
+      "monitor.recovered",
+      "monitor.readable",
     ]);
     await now.s.stop();
   });
@@ -4623,7 +4841,7 @@ describe("a monitor that depends on another", () => {
     const first = await make("first");
     const second = await make("second", [first]);
     const before = await h.storage.monitors.find(first);
-    if (!before) {
+    if (!(before && isReadable(before))) {
       throw new Error("the first monitor is gone");
     }
     await h.storage.monitors.update(first, { ...before, dependsOn: [second] });
@@ -4999,7 +5217,7 @@ describe("a monitor that depends on another", () => {
       h.storage.monitors.find(first),
       h.storage.monitors.find(second),
     ]);
-    if (!(one && two)) {
+    if (!(one && isReadable(one) && two && isReadable(two))) {
       throw new Error("a monitor is gone");
     }
     await h.storage.monitors.update(first, { ...one, dependsOn: undefined });
@@ -5860,6 +6078,43 @@ describe("an expiry warning no selected channel takes", () => {
 });
 
 describe("a monitor row unreadable at boot, then repaired", () => {
+  test("a monitor down, then unreadable, then repaired still down: reminded again", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const site = input("Site", http(h.port), {
+      channels: [channel],
+      reminderMs: 5 * 60_000,
+      retries: 0,
+    });
+    const { id } = await h.storage.monitors.create(site);
+    const s = scheduler(h);
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    const reminders = async () => {
+      h.advance(10 * 60_000);
+      await s.tick();
+      await s.idle();
+      const sent = await queuedFor(h, channel);
+      return sent.filter(({ payload }) => payload.type === "monitor.reminder")
+        .length;
+    };
+    try {
+      h.setMode("error");
+      await s.tick();
+      await s.idle();
+      expect(await reminders()).toBe(1);
+      await unreadable(h, id);
+      await h.storage.bump();
+      expect(await reminders()).toBe(1);
+      await h.storage.monitors.update(id, site);
+      await h.storage.bump();
+      await reminders();
+      expect(await reminders()).toBeGreaterThan(1);
+    } finally {
+      quiet.mockRestore();
+      await s.stop();
+    }
+  });
+
   test("a monitor row unreadable at boot, then repaired, gets its open outage's reminders back", async () => {
     const h = await harness();
     const channel = await webhookChannel(h);
@@ -8219,7 +8474,7 @@ describe("checks the database refuses", () => {
   test("one refused write on a five-minute monitor: nobody is told, and a second one tells", async () => {
     const { check, h, hook, id, s } = await watched();
     const site = await h.storage.monitors.find(id);
-    if (!site) {
+    if (!(site && isReadable(site))) {
       throw new Error("no monitor");
     }
     await h.storage.monitors.update(id, { ...site, intervalMs: 300_000 });

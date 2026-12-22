@@ -13,7 +13,7 @@ import type {
   FailureDetail,
 } from "./check.ts";
 import type { HeartbeatView } from "./heartbeat.ts";
-import type { Assertion, GapLimit, Monitor } from "./monitor.ts";
+import type { Assertion, GapLimit, StoredMonitor } from "./monitor.ts";
 import type { NotificationStatus, SendFailure } from "./notification.ts";
 import type { Outage } from "./outage.ts";
 import type { OverviewDay } from "./overview.ts";
@@ -136,7 +136,7 @@ export interface MonitorDetail {
   readonly heartbeat: HeartbeatView | undefined;
   /** Each location's state, for a monitor checked from more than one. */
   readonly locations?: readonly LocationState[] | undefined;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   /** The time the read was made; the page's relative times count from it. */
   readonly now: number;
   /** The outages inside the longest uptime window, newest first, at most `outagesShown`. */
@@ -247,6 +247,8 @@ export type CheckNowRefusal =
   | "paused"
   /** A heartbeat monitor's check is its window's evaluation, never brought forward. */
   | "heartbeat"
+  /** Its stored settings cannot be read, so there is nothing to check. */
+  | "unreadable"
   | "not_found"
   /** Checked from probes alone: a probe keeps its own schedule and cannot be asked. */
   | "probes_only"

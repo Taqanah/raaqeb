@@ -18,7 +18,7 @@ import { worstStatus } from "@/shared/domain/status.ts";
 import type { CheckResult } from "@/shared/schemas/check.ts";
 import type { Component } from "@/shared/schemas/component.ts";
 import type { ImpactLevel, Incident } from "@/shared/schemas/incident.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { HandSetLevel, StatusLevel } from "@/shared/schemas/status.ts";
 import { type Indicator, indicators } from "@/shared/schemas/summary.ts";
@@ -126,7 +126,7 @@ export function componentStatuses(input: {
   readonly incidents: ReadonlyMap<string, StatusLevel>;
   /** The components under maintenance (`underMaintenance`). */
   readonly maintenance: ReadonlySet<string>;
-  readonly monitors: readonly Monitor[];
+  readonly monitors: readonly StoredMonitor[];
   /** Each monitor's latest check's result, by monitor id. */
   readonly states: ReadonlyMap<string, CheckResult>;
   /** The monitors no location has a recent result for. */

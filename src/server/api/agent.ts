@@ -18,7 +18,11 @@ import {
 } from "@/shared/schemas/incident.ts";
 import { draftFragment } from "@/shared/schemas/incident-link.ts";
 import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
-import { type Monitor, monitorInputSchema } from "@/shared/schemas/monitor.ts";
+import {
+  type Monitor,
+  monitorInputSchema,
+  type StoredMonitor,
+} from "@/shared/schemas/monitor.ts";
 import { monitorsFileSchema } from "@/shared/schemas/monitors-file.ts";
 import { codedIssues } from "./issues.ts";
 import { sentMonitor } from "./sent.ts";
@@ -101,7 +105,7 @@ async function judged(call: AgentCall): Promise<AgentRefusal | undefined> {
 }
 
 /** Whether the install may gain this many more monitors from an agent. */
-function hasRoomFor(monitors: readonly Monitor[], more: number): boolean {
+function hasRoomFor(monitors: readonly StoredMonitor[], more: number): boolean {
   const since = Date.now() - dayMs;
   const added = monitors.filter(({ createdAt }) => createdAt > since).length;
   return added + more <= agentNewMonitorsMax;
@@ -153,7 +157,7 @@ const param = ({ params }: AgentCall, name: string) => params[name] ?? "";
 
 /** Whether a change takes a channel or an event off the monitor, either of which would silence an alert. */
 const silences = (
-  monitor: Monitor,
+  monitor: StoredMonitor,
   { channels, events }: Pick<Monitor, "channels" | "events">
 ): boolean =>
   monitor.channels.some((each) => !channels.includes(each)) ||

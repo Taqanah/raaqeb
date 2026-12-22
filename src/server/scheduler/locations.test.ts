@@ -237,6 +237,7 @@ describe("the verdict of a monitor's locations", () => {
 
 describe("a monitor checked from probes alone", () => {
   const probesOnly = {
+    config: { host: "db.example.test", port: 5432, type: "tcp" } as const,
     intervalMs: 60_000,
     locations: [frankfurt],
     paused: false,

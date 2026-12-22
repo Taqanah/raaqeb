@@ -11,7 +11,7 @@
 import { z } from "zod";
 import { probeStates } from "@/shared/domain/probes.ts";
 import { localeSchema } from "@/shared/i18n/locale.ts";
-import { ruleCodes } from "@/shared/schemas/broken-rule.ts";
+import { issueSchema, ruleCodes } from "@/shared/schemas/broken-rule.ts";
 import { channelTypeSchema } from "@/shared/schemas/channel.ts";
 import {
   captureBodyBytes,
@@ -31,8 +31,11 @@ import {
 } from "@/shared/schemas/maintenance.ts";
 import {
   assertionSchema,
+  checkTypeSchema,
+  monitorConfigSchema,
   monitorEventKinds,
   monitorFieldsSchema,
+  type UnreadableConfig,
 } from "@/shared/schemas/monitor.ts";
 import {
   notificationKinds,
@@ -88,16 +91,30 @@ export const monitorRecordSchema = monitorFieldsSchema.extend({
   updatedAt,
 });
 
+const unreadableConfigSchema = z.object({
+  checkType: checkTypeSchema
+    .optional()
+    .describe("The check type it was saved with, when this version has it."),
+  issue: issueSchema.describe("The first part that cannot be read."),
+  type: z.literal("unreadable"),
+}) satisfies z.ZodType<UnreadableConfig>;
+const storedConfigSchema = z
+  .union([monitorConfigSchema, unreadableConfigSchema])
+  .describe(
+    "What it checks. `type` is `unreadable` for a monitor whose stored settings cannot be read: it is not checked until an edit replaces them."
+  );
+
 /** A monitor on the list, with its latest check's result and time. */
 export const monitorItemSchema = monitorRecordSchema.extend({
   checkedAt: time(
     "When the state was measured, by the oldest location's result behind it; absent before the first check and, for a monitor checked from probes, before its first since the install started"
   ).optional(),
+  config: storedConfigSchema,
   state: z
     .enum(checkResults)
     .nullable()
     .describe(
-      "The latest check's result; null while the monitor is paused, before its first check, and while none of its probes reports."
+      "The latest check's result; null while the monitor is paused or cannot be read, before its first check, and while none of its probes reports."
     ),
 });
 

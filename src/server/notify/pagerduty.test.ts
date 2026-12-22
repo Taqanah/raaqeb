@@ -171,6 +171,20 @@ describe("the PagerDuty channel", () => {
     expect(closed.dedup_key).toBe(opened.dedup_key);
   });
 
+  test("a monitor that cannot be read: an alert of its own, resolved once it can be", async () => {
+    const monitor = { id: "m1", name: "Site", target: "https://a.test/" };
+    const notification = { data: { monitor }, timestamp } as const;
+    const opened = (
+      await posted({ ...notification, type: "monitor.unreadable" })
+    ).body;
+    expect(opened.event_action).toBe("trigger");
+    expect(opened.dedup_key).toBe("raaqeb:m1:unreadable");
+    const closed = (await posted({ ...notification, type: "monitor.readable" }))
+      .body;
+    expect(closed.event_action).toBe("resolve");
+    expect(closed.dedup_key).toBe(opened.dedup_key);
+  });
+
   test("checks not recorded are a critical alert of the install's own, and recorded again resolves it", async () => {
     const failing: NotificationPayload = {
       data: { lastRecordedAt: "2026-09-25T18:47:00.000Z" },

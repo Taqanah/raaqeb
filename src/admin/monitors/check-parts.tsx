@@ -14,9 +14,19 @@ import { addressOf } from "@/shared/domain/monitors.ts";
 import { formatRunTime, formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import type { CaptureHeader, CheckResult } from "@/shared/schemas/check.ts";
-import type { Assertion, CheckType } from "@/shared/schemas/monitor.ts";
+import type { CredentialsView } from "@/shared/schemas/credentials.ts";
+import {
+  type Assertion,
+  type CheckType,
+  checkTypeOf,
+  type StoredMonitor,
+} from "@/shared/schemas/monitor.ts";
 import { type ReasonParams, seenOf } from "@/shared/schemas/reason.ts";
+import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
+import { Badge } from "@/shared/ui/badge.tsx";
+import { TriangleAlertIcon } from "@/shared/ui/icons.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 
 export const resultWords: Readonly<Record<CheckResult, MessageId>> = {
@@ -42,6 +52,51 @@ export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   udp: "monitor_type_udp",
   websocket: "monitor_type_websocket",
 };
+
+/** A monitor's check type; none for one saved with a type this version does not have. */
+export function CheckTypeBadge({
+  monitor,
+}: {
+  readonly monitor: StoredMonitor;
+}): ReactNode {
+  const { t } = useMessages();
+  const type = checkTypeOf(monitor);
+  return type ? (
+    <Badge variant="outline">{t(checkTypeLabels[type])}</Badge>
+  ) : null;
+}
+
+/** On the page and the form of a monitor whose stored settings cannot be read: that it is not checked, and the part; the form passes the stored credentials, to say which are not kept. */
+export function UnreadableNotice({
+  credentials,
+  monitor,
+}: {
+  readonly credentials?: CredentialsView | undefined;
+  readonly monitor: StoredMonitor | undefined;
+}): ReactNode {
+  const { t } = useMessages();
+  if (monitor?.config.type !== "unreadable") {
+    return null;
+  }
+  const { code, path, values } = monitor.config.issue;
+  return (
+    <Alert data-slot="unreadable-notice" variant="destructive">
+      <TriangleAlertIcon />
+      <AlertDescription>
+        <p>{t("monitor_unreadable_notice")}</p>
+        <p>
+          <Token className="break-all">{path.join(".")}</Token>{" "}
+          {t(ruleMessages[code], values)}
+        </p>
+        {/* A webhook monitor sends its headers nowhere, so it keeps them. */}
+        {(credentials?.auth || credentials?.headers.length) &&
+        checkTypeOf(monitor) !== "webhook" ? (
+          <p data-slot="secrets-not-kept">{t("monitor_unreadable_secrets")}</p>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export function Pair({
   children,

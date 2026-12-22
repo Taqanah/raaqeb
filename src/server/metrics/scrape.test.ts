@@ -186,6 +186,21 @@ describe("the samples a scrape reads", () => {
     expect(samples.find((s) => s.monitor === stopped.name)?.paused).toBe(true);
   });
 
+  test("a monitor that cannot be read, up at its last check: no state and no response time, as a paused one", async () => {
+    const { bearer, storage } = await install();
+    const broken = await storage.monitors.create(site);
+    await checksEveryMinute(storage, broken, noon - 3 * 60_000, noon, "up");
+    await runSql(
+      scratch?.location ?? { backend: "sqlite", file: "" },
+      "UPDATE monitors SET config = ? WHERE id = ?",
+      ['{"type":"ping"}', broken.id]
+    );
+    const text = await (await scrape(storage, bearer, noon)).text();
+    expect(text).toContain("raaqeb_monitor_paused{");
+    expect(text).not.toContain("raaqeb_monitor_up{");
+    expect(text).not.toContain("raaqeb_monitor_response_seconds{");
+  });
+
   test("the uptime ratio is one minus the outage time over the observed time in the last seven UTC days", async () => {
     const { storage } = await install();
     const monitor = await storage.monitors.create(site);

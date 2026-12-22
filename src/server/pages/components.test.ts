@@ -358,19 +358,22 @@ describe("the component list", () => {
     });
   });
 
-  test("a monitor this version cannot read is named, so the operator can act on it", async () => {
+  test("a monitor that cannot be read: the component is judged by its other monitors", async () => {
     const { location, storage } = await opened();
     const monitor = await storage.monitors.create(site);
-    await createComponent(storage, { ...input, monitorIds: [monitor.id] });
+    const other = await storage.monitors.create({ ...site, name: "B" });
+    await checksEveryMinute(storage, monitor, d0, d0 + hour, "up");
+    await checksEveryMinute(storage, other, d0, d0 + hour, "down");
+    await createComponent(storage, {
+      ...input,
+      monitorIds: [monitor.id, other.id],
+    });
     await runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
       "{}",
       monitor.id,
     ]);
-    expect(await listComponents(storage, d0)).toEqual({
-      id: monitor.id,
-      ok: false,
-      reason: "corrupt",
-    });
+    const listed = await listComponents(storage, d0 + hour);
+    expect(listed.ok && listed.components[0]?.status).toBe("major_outage");
   });
 
   test("a heartbeat monitor's day reads with its own gap limit, the expected period and grace, not the interval", async () => {

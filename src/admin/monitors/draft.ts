@@ -32,6 +32,7 @@ import {
   type CheckType,
   captureModes,
   checkableByProbe,
+  checkTypeOf,
   checkTypes,
   type DatabaseCheckType,
   type DnsConfig,
@@ -51,8 +52,8 @@ import {
   isCalled,
   isDatabaseCheckType,
   isDatabaseConfig,
+  isReadable,
   listSeparator,
-  type Monitor,
   type MonitorConfig,
   type MonitorEventKind,
   type MonitorInput,
@@ -66,6 +67,7 @@ import {
   retentionDaysMin,
   retriesMax,
   type StartTlsProtocol,
+  type StoredMonitor,
   startTlsProtocols,
   type TcpConfig,
   type TlsConfig,
@@ -480,13 +482,17 @@ const blankAssertion = {
   value: "",
 };
 
+/** What the monitor checks; nothing for a new one, or one whose stored settings cannot be read, whose form starts them empty. */
+const readableConfig = (monitor: StoredMonitor | undefined) =>
+  monitor && isReadable(monitor) ? monitor.config : undefined;
+
 /** A new monitor's draft, which selects the channels that apply to new monitors, or the draft of the monitor to edit with the names of its stored credentials. */
 export function draftOf(
-  monitor: Monitor | undefined,
+  monitor: StoredMonitor | undefined,
   credentials: CredentialsView,
   channels: readonly ChannelChoice[] = []
 ): MonitorDraft {
-  const config = monitor?.config;
+  const config = readableConfig(monitor);
   return {
     ...fieldsDraft(monitor),
     ...httpDraft(config?.type === "http" ? config : undefined),
@@ -523,12 +529,15 @@ export function draftOf(
     channels:
       monitor?.channels ??
       channels.filter((each) => each.appliesToNew).map((each) => each.id),
-    type: config?.type ?? "http",
+    type: (monitor && checkTypeOf(monitor)) ?? "http",
   };
 }
 
 /** A duplicate's draft: every field of the original under a new name, and no credentials, which the operator types again. */
-export function copyDraftOf(original: Monitor, name: string): MonitorDraft {
+export function copyDraftOf(
+  original: StoredMonitor,
+  name: string
+): MonitorDraft {
   return { ...draftOf(original, noCredentials), name };
 }
 
@@ -642,7 +651,7 @@ export function curlLine(url: string): string {
   return `curl -fsS -m 10 --retry 3 -o /dev/null ${url}`;
 }
 
-function fieldsDraft(monitor: Monitor | undefined) {
+function fieldsDraft(monitor: StoredMonitor | undefined) {
   return {
     confirmations: monitor?.confirmations ?? 1,
     degradedMs: text(monitor?.degradedMs),

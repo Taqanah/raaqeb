@@ -34,7 +34,7 @@ import {
   type ChartSpan,
   monitorDetailSearchSchema,
 } from "@/shared/schemas/detail.ts";
-import { type Monitor, probesOnly } from "@/shared/schemas/monitor.ts";
+import { probesOnly, type StoredMonitor } from "@/shared/schemas/monitor.ts";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
 import {
   ChevronDownIcon,
@@ -313,7 +313,7 @@ function DetailActions({
 }: {
   readonly askCheck: () => void;
   readonly id: string;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   readonly onPause: (durationMs: number | undefined) => void;
   readonly onResume: () => void;
   /** A check now asked for is not answered yet. */
@@ -323,8 +323,9 @@ function DetailActions({
   const allowed = useAllows();
   return (
     <>
-      {/* A heartbeat monitor's checks come from its heartbeats, a paused monitor runs none, and probes keep their own schedule: none offers check now. */}
+      {/* A heartbeat monitor's checks come from its heartbeats, a paused monitor or one whose settings cannot be read runs none, and probes keep their own schedule: none offers check now. */}
       {monitor.config.type === "heartbeat" ||
+      monitor.config.type === "unreadable" ||
       monitor.paused ||
       probesOnly(monitor) ||
       !allowed("check_now") ? null : (

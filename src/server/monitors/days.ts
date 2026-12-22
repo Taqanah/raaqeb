@@ -28,7 +28,7 @@ import {
   type GapLimits,
   type Span,
 } from "@/shared/domain/uptime.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { OverviewDay } from "@/shared/schemas/overview.ts";
 import type { Rollup } from "@/shared/schemas/rollup.ts";
@@ -49,7 +49,7 @@ export interface MonitorDays {
 /** Each monitor's days from `from`, a UTC day start, to `now`, by monitor id. */
 export async function readMonitorHistories(
   storage: Pick<Storage, "checks" | "outages" | "settings">,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   options: {
     /** The spans windows covered each monitor (`coveredSpans`), by monitor id. */
     readonly covered: ReadonlyMap<string, readonly Span[]>;
@@ -186,7 +186,7 @@ type DaysStorage = Pick<
 /** Each monitor's own days over the last `days` UTC days, today included, by monitor id: its outages over its observed time, a window's time out of both, and the windows that covered it named. The bars are a view on the side, so a record this version cannot read leaves every monitor with none; any other failure stands. */
 export function readMonitorDays(
   storage: DaysStorage,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   options: { readonly days: number; readonly now: number }
 ): Promise<Map<string, BarDay[]>> {
   return readDays(storage, monitors, options).catch((error: unknown) => {
@@ -203,7 +203,7 @@ export function readMonitorDays(
 
 async function readDays(
   storage: DaysStorage,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   options: { readonly days: number; readonly now: number }
 ): Promise<Map<string, BarDay[]>> {
   const { now } = options;

@@ -226,6 +226,24 @@ describe("a notification as text", () => {
     ]);
   });
 
+  test("a monitor that cannot be read, then read again: a sentence says why its checks stopped or go on", async () => {
+    const { checkType: _, ...named } = monitor;
+    const told = (type: "monitor.readable" | "monitor.unreadable") =>
+      notificationText({
+        ...sent({ data: { monitor: named }, timestamp, type }),
+        locale: "en",
+      });
+    const [stopped, back] = [
+      await told("monitor.unreadable"),
+      await told("monitor.readable"),
+    ];
+    expect(stopped.subject).toBe(`${monitor.name} is not checked`);
+    expect(stopped.sentence).toContain("cannot be read");
+    expect(back.subject).toBe(`${monitor.name} is checked again`);
+    expect(back.sentence).toContain("can be read again");
+    expect(stopped.links).toHaveLength(1);
+  });
+
   test("a failure's exit code and message are lines, in each language, and its message ends the subject", async () => {
     const failed: NotificationPayload = {
       data: {

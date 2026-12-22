@@ -792,6 +792,15 @@ export const monitorConfigSchema = z.discriminatedUnion("type", [
 ]);
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
+/** Stands in for the config of a monitor whose stored settings this version cannot read: it is not checked, and every other monitor is. */
+export interface UnreadableConfig {
+  /** The check type it was saved with; nothing when this version has no such type. */
+  readonly checkType?: CheckType | undefined;
+  /** The first part that cannot be read. */
+  readonly issue: Pick<Issue, "code" | "path" | "values">;
+  readonly type: "unreadable";
+}
+
 /** Whether the config is a database monitor's. */
 export function isDatabaseConfig(
   config: MonitorConfig
@@ -1134,6 +1143,20 @@ export interface Monitor extends MonitorFields {
   readonly updatedAt: number;
 }
 
+/** A monitor as storage answers it: one whose stored settings cannot be read has everything but what it checks. */
+export type StoredMonitor =
+  | Monitor
+  | (Omit<Monitor, "config"> & { readonly config: UnreadableConfig });
+
+export const isReadable = (monitor: StoredMonitor): monitor is Monitor =>
+  monitor.config.type !== "unreadable";
+
+/** The check type it was saved with; nothing when this version has no such type. */
+export const checkTypeOf = ({
+  config,
+}: Pick<StoredMonitor, "config">): CheckType | undefined =>
+  config.type === "unreadable" ? config.checkType : config.type;
+
 /** A monitor as the command palette offers it: what the search reads, and its id for the detail page. */
 export type MonitorChoice = Pick<Monitor, "id" | "name" | "target">;
 
@@ -1260,7 +1283,7 @@ export interface MonitorFormOptions {
 export interface MonitorOriginal {
   /** Whether it has credentials, which the operator types again. */
   readonly hadCredentials: boolean;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
 }
 
 /** The form's read: a monitor to edit, or none for a new one, with the names of its stored credentials. */
@@ -1272,14 +1295,12 @@ export type MonitorFormResult =
       readonly credentialsUnreadable: boolean;
       /** A stored heartbeat or webhook monitor's URL and latest calls; none for a new monitor or another check type. */
       readonly heartbeat: HeartbeatView | undefined;
-      readonly monitor: Monitor | undefined;
+      readonly monitor: StoredMonitor | undefined;
       readonly options: MonitorFormOptions;
       /** The monitor a new one duplicates; none for an edit, a blank form, or an original that no longer exists. */
       readonly original: MonitorOriginal | undefined;
     }
-  | { readonly ok: false; readonly reason: "not_found" | "unavailable" }
-  /** A stored monitor's config no longer fits this version's schema; `id` names it. */
-  | { readonly ok: false; readonly reason: "corrupt"; readonly id: string };
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" };
 
 export const monitorFormReadSchema = z.object({
   /** The monitor a new one duplicates; an edit's `id` wins. */
@@ -1409,7 +1430,7 @@ export type MonitorListResult =
       readonly ok: true;
       /** Each monitor's last 14 UTC days for its bar, by id; none when a part of them could not be read. */
       readonly days: Readonly<Record<string, readonly OverviewDay[]>>;
-      readonly monitors: readonly Monitor[];
+      readonly monitors: readonly StoredMonitor[];
       readonly states: MonitorStates;
       /** The monitors that tell no one when they go down: none of their channels takes Down. */
       readonly tellsNoOne: readonly string[];

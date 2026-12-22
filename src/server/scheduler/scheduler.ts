@@ -17,7 +17,10 @@ import { evaluateAlerts } from "@/server/checks/webhook.ts";
 import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
 import { openCredentials } from "@/server/monitors/credentials.ts";
 import type { HostLookup } from "@/server/notify/destination.ts";
-import { createOperatorNotifications } from "@/server/notify/operator.ts";
+import {
+  createOperatorNotifications,
+  settingsNotification,
+} from "@/server/notify/operator.ts";
 import { createNotificationQueue } from "@/server/notify/queue.ts";
 import {
   createSubscriberNotifications,
@@ -31,7 +34,6 @@ import {
   referencesCounted,
 } from "@/server/settings/references.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
-import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { longestCheckMs } from "@/shared/domain/checks.ts";
 import { holdingParents } from "@/shared/domain/dependencies.ts";
@@ -52,10 +54,12 @@ import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
 import {
   checkableByProbe,
   isDatabaseCheckType,
+  isReadable,
   locationsOf,
   type Monitor,
   mainLocation,
   probesOnly,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type {
   NotificationPayload,
@@ -350,7 +354,11 @@ export function createScheduler(
   const silent = new Set<string>();
   /** The monitors each probe is too old to be given, whose channels were told of it. */
   const withheld = new Map<string, ReadonlySet<string>>();
-  /** The probe notifications being queued, one after another; idle and stop wait for them. */
+  /** The monitors whose stored settings cannot be read: not checked, and no other monitor is held up by them. */
+  let setAside: readonly StoredMonitor[] = [];
+  /** Those of them whose channels were told. */
+  const toldSetAside = new Set<string>();
+  /** The notifications of probes and of monitors set aside being queued, one after another; idle and stop wait for them. */
   let telling: Promise<void> = Promise.resolve();
   /** Each location's latest result, by monitor and location, for the monitors checked from more than one (ADR-0012). */
   const held = new Map<string, Map<string, LocationResult>>();
@@ -393,7 +401,7 @@ export function createScheduler(
     return (await maintenance.read()) && settled;
   }
 
-  /** Reads the monitors and answers whether the read is settled: a row this version cannot read stays so until the operator acts, any other failure is tried again next tick. This runs when the counter moves, so a setting the scheduler reads is read here. */
+  /** Reads the monitors and answers whether it could; a failure is tried again next tick. This runs when the counter moves, so a setting the scheduler reads is read here. */
   async function readMonitorRows(now: number): Promise<boolean> {
     try {
       // The time zone reads a cron schedule; saving it moves the counter, which brings the scheduler here.
@@ -402,9 +410,16 @@ export function createScheduler(
       publicAddress = await readPublicAddress(storage);
       const seen = new Set(monitors.map((monitor) => monitor.id));
       const read = await storage.monitors.listSealed();
-      const opened = await openAll(read.credentials);
+      const aside = read.monitors.filter((monitor) => !isReadable(monitor));
+      const sealed = new Map(read.credentials);
+      // The address its secret was typed for cannot be read, so the secret is not opened.
+      for (const { id } of aside) {
+        sealed.delete(id);
+      }
+      const opened = await openAll(sealed);
       // Together: a probe that asks between them would pair an address with another's secret.
-      ({ monitors } = read);
+      monitors = read.monitors.filter(isReadable);
+      setAside = aside;
       credentials = opened;
       const behind = [...parents.keys()].filter(parentDown);
       // A paused monitor holds nothing, and is held by nothing.
@@ -425,6 +440,7 @@ export function createScheduler(
         operator.adopt();
       }
       monitorsRead = true;
+      tellSetAside(now);
       schedule = schedule
         ? reconcileSchedule(schedule, monitors, now, timeZone)
         : spreadFirstRuns(monitors, now, timeZone);
@@ -437,16 +453,10 @@ export function createScheduler(
       }
       return true;
     } catch (error) {
-      // A row this version cannot read names the monitor; the schedule stays as it was.
       logError(
         `the scheduler keeps its monitors as they were: ${reasonOf(error)}`
       );
-      const settled = error instanceof MonitorShapeError;
-      // A row this version cannot read makes an empty schedule at boot, read again when the operator acts; a blip leaves none, so the read that succeeds still spreads the first runs.
-      if (settled) {
-        schedule ??= new Map();
-      }
-      return settled;
+      return false;
     }
   }
 
@@ -823,7 +833,8 @@ export function createScheduler(
         requested.add(id);
       }
     },
-    onRecovered: (channels, payload) => tell(channels, payload, io.now()),
+    onRecovered: (channels, payload) =>
+      tell(channels, payload, "the install's own network", io.now()),
   });
 
   /** Whether the checks are recorded, and its two notifications. */
@@ -874,7 +885,7 @@ export function createScheduler(
         .catch(() => undefined);
     },
     onUncovered: (monitorIds, now) =>
-      operator.uncovered(monitorIds, now, monitors),
+      operator.uncovered(monitorIds, now, monitors, setAside),
   });
 
   /** Whether an expiry warning waits: a window covers the monitor or a monitor it depends on is down, and it goes once neither does. */
@@ -1152,11 +1163,67 @@ export function createScheduler(
       (monitor) => !monitor.paused && monitor.locations?.includes(probeId)
     );
 
+  /** Queues a notification no check raised; a refusal is logged. */
+  function tell(
+    channels: readonly string[],
+    payload: NotificationPayload,
+    about: string,
+    now: number
+  ): void {
+    if (channels.length === 0) {
+      return;
+    }
+    const queued = async () => {
+      try {
+        await queue.enqueue(channels, payload, now);
+      } catch (error) {
+        logError(
+          `the ${payload.type} notification of ${about} was not queued: ${reasonOf(error)}`
+        );
+      }
+    };
+    telling = telling.then(queued);
+  }
+
+  /** On each read of the monitors: the channels of one set aside are told once, and again when it can be read. A paused one was not being checked, so nobody is told. */
+  function tellSetAside(now: number): void {
+    const running = setAside.filter((monitor) => !monitor.paused);
+    const about = (
+      type: "monitor.readable" | "monitor.unreadable",
+      monitor: StoredMonitor
+    ) =>
+      tell(
+        monitor.channels,
+        settingsNotification(type, monitor, { publicAddress }, now),
+        `the monitor ${monitor.id}`,
+        now
+      );
+    for (const monitor of running) {
+      if (!toldSetAside.has(monitor.id)) {
+        toldSetAside.add(monitor.id);
+        logError(
+          `the stored settings of the monitor ${monitor.id} cannot be read; it is not checked`
+        );
+        about("monitor.unreadable", monitor);
+      }
+    }
+    const still = new Set(running.map((monitor) => monitor.id));
+    for (const id of toldSetAside) {
+      if (!still.has(id)) {
+        toldSetAside.delete(id);
+        const monitor = monitors.find((each) => each.id === id);
+        if (monitor) {
+          about("monitor.readable", monitor);
+        }
+      }
+    }
+  }
+
   const channelsOf = (about: readonly Monitor[]) => [
     ...new Set(about.flatMap((each) => each.channels)),
   ];
 
-  /** Queues a probe's silence or its return for the channels of these monitors, `outdated` when its build is the cause; a refusal is logged. */
+  /** Queues a probe's silence or its return for the channels of these monitors, `outdated` when its build is the cause. */
   function tellProbe(
     type: "probe.reporting" | "probe.silent",
     probeId: string,
@@ -1165,39 +1232,16 @@ export function createScheduler(
     now: number,
     outdated?: true
   ): void {
-    tell(
-      channelsOf(about),
-      {
-        data: {
-          lastHeardAt: new Date(lastHeardAt).toISOString(),
-          outdated,
-          probe: { id: probeId, name: probeNames.get(probeId) ?? probeId },
-        },
-        timestamp: new Date(now).toISOString(),
-        type,
+    const payload = {
+      data: {
+        lastHeardAt: new Date(lastHeardAt).toISOString(),
+        outdated,
+        probe: { id: probeId, name: probeNames.get(probeId) ?? probeId },
       },
-      now
-    );
-  }
-
-  /** Queues a notification that is about no single monitor, one after another; a refusal is logged. */
-  function tell(
-    channels: readonly string[],
-    payload: NotificationPayload,
-    now: number
-  ): void {
-    if (channels.length === 0) {
-      return;
-    }
-    telling = telling.then(async () => {
-      try {
-        await queue.enqueue(channels, payload, now);
-      } catch (error) {
-        logError(
-          `the ${payload.type} notification was not queued: ${reasonOf(error)}`
-        );
-      }
-    });
+      timestamp: new Date(now).toISOString(),
+      type,
+    };
+    tell(channelsOf(about), payload, `the probe ${probeId}`, now);
   }
 
   /** A request from the probe: it is heard, and a silence told is ended. */

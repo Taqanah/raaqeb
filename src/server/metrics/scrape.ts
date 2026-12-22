@@ -10,7 +10,11 @@ import type { Liveness } from "@/server/scheduler/health.ts";
 import type { BarDay } from "@/server/status/uptime.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import {
+  checkTypeOf,
+  isReadable,
+  type StoredMonitor,
+} from "@/shared/schemas/monitor.ts";
 import {
   contentType,
   exposition,
@@ -42,7 +46,7 @@ export const uptimeDays = 7;
 /** The monitors' days for the uptime ratio; a monitor with a record this version cannot read is left out, so it has no ratio and the others keep theirs. */
 async function uptimeDaysOf(
   storage: ScrapeStorage,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   now: number
 ): Promise<Map<string, BarDay[]>> {
   let readable = monitors;
@@ -83,6 +87,8 @@ export async function readSamples(
   );
   return monitors.map((monitor) => {
     const check = checks.get(monitor.id);
+    // Nothing checks one that cannot be read, so its latest check says nothing of now.
+    const current = isReadable(monitor) ? check : undefined;
     let downtime = 0;
     let observed = 0;
     for (const each of days.get(monitor.id) ?? []) {
@@ -92,15 +98,15 @@ export async function readSamples(
     return {
       certificateExpiresAt: expiries.get(monitor.id),
       checkedAt: check?.startedAt,
-      checkType: monitor.config.type,
+      checkType: checkTypeOf(monitor) ?? monitor.config.type,
       group: monitor.group ?? "",
       monitor: monitor.name,
       monitorId: monitor.id,
       paused: monitor.paused,
       // A heartbeat's time is its job's run, not a response.
       responseMs:
-        monitor.config.type === "heartbeat" ? undefined : check?.responseMs,
-      state: check?.result,
+        monitor.config.type === "heartbeat" ? undefined : current?.responseMs,
+      state: current?.result,
       uptime: observed > 0 ? 1 - downtime / observed : undefined,
     };
   });

@@ -39,6 +39,7 @@ import {
   type MonitorSaveRefusal,
   type MonitorSaveResult,
   type MonitorTestResult,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type { SaveResult } from "@/shared/schemas/settings.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
@@ -74,7 +75,7 @@ import {
   changedGroups,
 } from "./advanced.ts";
 import { CheckOptions } from "./check-options.tsx";
-import { checkTypeLabels } from "./check-parts.tsx";
+import { checkTypeLabels, UnreadableNotice } from "./check-parts.tsx";
 import { CheckTypeField } from "./check-type-field.tsx";
 import { DockerTarget, type ListContainers } from "./docker-parts.tsx";
 import {
@@ -142,7 +143,7 @@ export interface MonitorFormProps {
   /** Lists the containers of the daemon at the endpoint; answers nothing when the session check redirected. */
   readonly listContainers: ListContainers;
   /** The monitor to edit, or nothing for a new one. */
-  readonly monitor: Monitor | undefined;
+  readonly monitor: StoredMonitor | undefined;
   /** Called with the saved monitor; a new heartbeat monitor's page shows its URL next. */
   readonly onSaved: (monitor: Monitor) => void;
   /** Called when a chosen channel, location or monitor was deleted, so the page reads them again. */
@@ -413,6 +414,10 @@ export function MonitorForm({
       {monitor?.managed && release ? (
         <ManagedNote release={release} source={monitor.managed.source} />
       ) : null}
+      <UnreadableNotice
+        credentials={credentials}
+        monitor={monitor ?? original?.monitor}
+      />
       {original?.hadCredentials ? (
         <Alert data-slot="credentials-not-copied" variant="warning">
           <TriangleAlertIcon />

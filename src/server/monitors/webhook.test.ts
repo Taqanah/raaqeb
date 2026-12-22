@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import type { CheckRequests } from "@/server/scheduler/scheduler.ts";
-import { scratchDatabase } from "@/server/storage/fixture.ts";
+import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
 import {
   type MonitorInput,
@@ -83,7 +83,7 @@ async function setup(input: MonitorInput = axiom) {
       }),
       "203.0.113.7"
     );
-  return { asked, call, id, storage, token };
+  return { asked, call, id, location: scratch.location, storage, token };
 }
 
 const opens = (monitorID: string, title = "Mail is failing") => ({
@@ -124,6 +124,16 @@ describe("a call to a webhook monitor's URL", () => {
       },
     ]);
     expect(asked).toEqual([id]);
+  });
+
+  test("a call to a monitor that cannot be read: refused for now, so the tool sends it again", async () => {
+    const { call, id, location, storage } = await setup();
+    await runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
+      '{"type":"ping"}',
+      id,
+    ]);
+    expect((await call(opens("a"))).status).toBe(503);
+    expect(await storage.alerts.first(id)).toBeUndefined();
   });
 
   test("the monitor keeps an alert open until the last key closes", async () => {

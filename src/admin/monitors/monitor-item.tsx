@@ -13,7 +13,7 @@ import { ContentText } from "@/admin/shell/content.tsx";
 import { useAllows, useCan } from "@/admin/shell/role.tsx";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CheckResult } from "@/shared/schemas/check.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type { OverviewDay, OverviewNotice } from "@/shared/schemas/overview.ts";
 import { Badge } from "@/shared/ui/badge.tsx";
 import { Button } from "@/shared/ui/button.tsx";
@@ -40,7 +40,7 @@ import {
 import { TableCell, TableRow } from "@/shared/ui/table.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { type NoticeKind, UptimeBar } from "@/shared/ui/uptime-bar.tsx";
-import { checkTypeLabels, resultWords } from "./check-parts.tsx";
+import { CheckTypeBadge, resultWords } from "./check-parts.tsx";
 import { PauseMenu } from "./pause-menu.tsx";
 
 export interface MonitorItemProps {
@@ -52,7 +52,7 @@ export interface MonitorItemProps {
   readonly days: readonly OverviewDay[] | undefined;
   /** A heartbeat monitor with no check yet has heard a heartbeat: its first window is open. */
   readonly heard: boolean;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   readonly onAcknowledge: (id: string, startedAt: number) => void;
   readonly onDelete: (id: string) => void;
   readonly onPause: (id: string, durationMs: number | undefined) => void;
@@ -206,11 +206,15 @@ function Name({
   );
 }
 
-function Organization({ monitor }: { readonly monitor: Monitor }): ReactNode {
+function Organization({
+  monitor,
+}: {
+  readonly monitor: StoredMonitor;
+}): ReactNode {
   const { t } = useMessages();
   return (
     <div className="hidden shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex">
-      <Badge variant="outline">{t(checkTypeLabels[monitor.config.type])}</Badge>
+      <CheckTypeBadge monitor={monitor} />
       {monitor.group ? (
         <Badge
           className="min-w-0 shrink [&>svg]:shrink-0"
@@ -263,7 +267,7 @@ function Status({
 }: {
   readonly covered: boolean;
   readonly heard: boolean;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   readonly state: CheckResult | undefined;
   readonly unknown: boolean | undefined;
 }): ReactNode {
@@ -327,12 +331,20 @@ export function StateBadge({
 }: {
   /** A heartbeat arrived before the first check: its window is open, so the badge must not say none came. */
   readonly heard: boolean;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   readonly state: CheckResult | undefined;
   /** No location has a recent result for it: neither up nor down. */
   readonly unknown?: boolean | undefined;
 }): ReactNode {
   const { t } = useMessages();
+  // Before a pause: resuming would not check it.
+  if (monitor.config.type === "unreadable") {
+    return (
+      <Badge data-slot="monitor-unreadable" variant="down">
+        {t("monitor_unreadable")}
+      </Badge>
+    );
+  }
   if (monitor.paused) {
     return (
       <Badge data-slot="monitor-paused" variant="paused">
@@ -370,7 +382,7 @@ export function StateBadge({
 export function SourceBadge({
   monitor: { managed },
 }: {
-  readonly monitor: Pick<Monitor, "managed">;
+  readonly monitor: Pick<StoredMonitor, "managed">;
 }): ReactNode {
   const { t } = useMessages();
   return managed ? (
@@ -405,7 +417,7 @@ function ItemMenu({
   onPause,
   onResume,
 }: {
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   /** Present only while the monitor has an open outage nobody acknowledged. */
   readonly onAcknowledge: (() => void) | undefined;
   readonly onDelete: () => void;

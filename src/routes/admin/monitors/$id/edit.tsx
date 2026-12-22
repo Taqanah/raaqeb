@@ -78,7 +78,7 @@ function EditMonitorPage() {
     router.invalidate().catch(() => undefined);
   }, [router]);
   if (!form.ok) {
-    return <FormRefused refusal={form} />;
+    return <FormRefused />;
   }
   return (
     <MonitorForm

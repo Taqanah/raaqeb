@@ -21,6 +21,7 @@ import {
   inputOf,
   intervalChoicesMs,
   jsonOperatorOf,
+  keptIn,
   type MonitorDraft,
   newAssertion,
   registrationHostOf,
@@ -678,6 +679,58 @@ describe("a Docker monitor's fields", () => {
     );
     expect(blank["config.endpoint"]?.id).toBe("monitor_error_required");
   });
+});
+
+test("a monitor that cannot be read: its form keeps its name and check type, and the rest starts empty", () => {
+  const issue = { code: "wrong_type", path: ["config", "port"] } as const;
+  const config = { checkType: "udp", issue, type: "unreadable" } as const;
+  const draft = draftOf({ ...monitorOf(tcpFields), config }, noCredentials);
+  expect(draft).toMatchObject({ host: "", name: tcpFields.name, type: "udp" });
+});
+
+test("an HTTP monitor that cannot be read: no stored secret is kept, before its URL is typed and after", () => {
+  const issue = { code: "required", path: ["config", "url"] } as const;
+  const config = { checkType: "http", issue, type: "unreadable" } as const;
+  const broken = { ...monitorOf(httpFields), config };
+  for (const auth of [
+    { kind: "bearer" },
+    {
+      clientId: "raaqeb",
+      kind: "oauth2",
+      method: "basic",
+      tokenUrl: "https://id.example.test/token",
+    },
+  ] as const) {
+    const draft = draftOf(broken, {
+      auth,
+      headers: [{ name: "X-Api-Key" }],
+      url: false,
+    });
+    for (const url of ["", "https://example.test/"]) {
+      expect(keptIn({ ...draft, url })).toMatchObject({
+        auth: undefined,
+        headers: false,
+      });
+    }
+  }
+});
+
+test("a monitor that cannot be read, its address typed again: posted with every other part it had", () => {
+  const issue = { code: "wrong_type", path: ["config", "port"] } as const;
+  const config = { checkType: "tcp", issue, type: "unreadable" } as const;
+  const rest = {
+    channels: ["c1"],
+    dependsOn: ["m2"],
+    degradedMs: 900,
+    events: ["down", "recovered"],
+    name: "Mail",
+    reminderMs: 600_000,
+    retentionDays: 30,
+  } satisfies Partial<MonitorFields>;
+  const broken = { ...monitorOf({ ...tcpFields, ...rest }), config };
+  const draft = draftOf(broken, noCredentials);
+  const parsed = inputOf({ ...draft, host: "a.test", port: "25" });
+  expect(parsed).toMatchObject({ input: rest, ok: true });
 });
 
 describe("every field round-trips through the draft and the Zod schema", () => {

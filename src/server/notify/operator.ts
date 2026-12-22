@@ -16,7 +16,12 @@ import {
 import { assertionRead } from "@/shared/domain/assertions.ts";
 import { daysLeft } from "@/shared/domain/certificates.ts";
 import { notifies } from "@/shared/domain/events.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import {
+  isReadable,
+  type Monitor,
+  type MonitorConfig,
+  type StoredMonitor,
+} from "@/shared/schemas/monitor.ts";
 import type {
   NotificationPayload,
   notificationMonitorSchema,
@@ -41,22 +46,41 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 
 const nameOf = (code: ReasonCode): ReasonName => reasonName(code) ?? "unknown";
 
-/** The monitor as a notification names it, with its page in the admin area when a public address is stored. */
-function monitorOf(
-  monitor: Monitor,
+/** What a notification names a monitor by, with its page in the admin area when a public address is stored. */
+function namedMonitor(
+  monitor: StoredMonitor,
   { publicAddress }: OperatorContext
-): NotificationMonitor {
+): Omit<NotificationMonitor, "checkType"> {
   return {
     ...(publicAddress !== undefined && {
       adminUrl: `${publicAddress}/admin/monitors/${encodeURIComponent(monitor.id)}`,
     }),
-    checkType: monitor.config.type,
     ...(monitor.description && { description: monitor.description }),
     id: monitor.id,
     name: monitor.name,
     target: monitor.target ?? null,
   };
 }
+
+const monitorOf = (
+  monitor: Monitor,
+  context: OperatorContext
+): NotificationMonitor => ({
+  ...namedMonitor(monitor, context),
+  checkType: monitor.config.type,
+});
+
+/** What tells that a monitor's stored settings cannot be read, so it is not checked, or that they can be again. */
+export const settingsNotification = (
+  type: "monitor.readable" | "monitor.unreadable",
+  monitor: StoredMonitor,
+  context: OperatorContext,
+  now: number
+): NotificationPayload => ({
+  data: { monitor: namedMonitor(monitor, context) },
+  timestamp: iso(now),
+  type,
+});
 
 /** What the check behind an outage expected and saw. A job's own failure is carried apart, with its message. */
 function seenIn(detail: SeenDetail | undefined) {
@@ -237,8 +261,8 @@ interface Entry {
 
 /** The last outage of a trouble whose recovered notification waits for more good checks. */
 interface Trouble extends Pick<Entry, "outage" | "sentAt" | "toldAt"> {
-  /** When the check that ended it began, while a maintenance window holds the notification. */
-  readonly overAt?: number;
+  /** While a maintenance window holds the notification: when the check that ended it began, and what it checked. */
+  readonly over?: { readonly at: number; readonly config: MonitorConfig };
 }
 
 /** Whether the outage's next reminder is due and the monitor sends it. */
@@ -312,11 +336,12 @@ export interface OperatorNotifications {
   ) => Promise<unknown>;
   /** A check found the monitor good: the recovered notification its last outage is still owed goes once enough of them did in a row. Never throws. */
   stillUp: (monitor: Monitor, checkedAt: number, now: number) => Promise<void>;
-  /** Windows completing left these monitors uncovered: each still down is told now, whether or not it was before the window, and each that recovered inside it gets its recovered notification. Never throws. */
+  /** Windows completing left these monitors uncovered: each still down is told now, whether or not it was before the window, and each that recovered inside it, one in `setAside` too, gets its recovered notification. Never throws. */
   uncovered: (
     monitorIds: readonly string[],
     now: number,
-    monitors: readonly Monitor[]
+    monitors: readonly Monitor[],
+    setAside?: readonly StoredMonitor[]
   ) => Promise<void>;
 }
 
@@ -468,7 +493,7 @@ export function createOperatorNotifications(
     recovering.delete(monitor.id);
     const goesOn =
       trouble !== undefined &&
-      trouble.overAt === undefined &&
+      trouble.over === undefined &&
       monitor.updatedAt <= (trouble.outage.endedAt ?? Number.NEGATIVE_INFINITY);
     down.set(monitor.id, {
       acknowledged: isAcknowledged(outage),
@@ -738,13 +763,16 @@ export function createOperatorNotifications(
       return;
     }
     if (!goes("recovered", held, true)) {
-      recovering.set(id, { ...entry, overAt: entry.overAt ?? at });
+      recovering.set(id, {
+        ...entry,
+        over: entry.over ?? { at, config: monitor.config },
+      });
       return;
     }
     recovering.delete(id);
     const payload = notificationOf(
       {
-        at: entry.overAt ?? at,
+        at: entry.over?.at ?? at,
         kind: "recovered",
         monitorId: id,
         outage: await wholeOf(entry),
@@ -907,7 +935,7 @@ export function createOperatorNotifications(
     stillDown: (monitor, checkedAt, now, seen) =>
       underWay.get(monitor.id) ?? announce(monitor, checkedAt, now, seen),
     stillUp: recover,
-    uncovered: async (monitorIds, now, monitors) => {
+    uncovered: async (monitorIds, now, monitors, setAside = []) => {
       // The open outages as the window's end finds them, before anything can move them.
       const found = seeded
         ? new Map(
@@ -923,14 +951,13 @@ export function createOperatorNotifications(
         await previous;
         await downAtEnd(monitorIds, now, monitors, found);
         const ended = new Set(monitorIds);
-        for (const monitor of monitors) {
-          if (
-            !monitor.paused &&
-            ended.has(monitor.id) &&
-            recovering.get(monitor.id)?.overAt !== undefined
-          ) {
+        for (const monitor of [...monitors, ...setAside]) {
+          const over = recovering.get(monitor.id)?.over;
+          if (over && !monitor.paused && ended.has(monitor.id)) {
+            // One that cannot be read since recovered by the settings it was checked with.
+            const { config } = isReadable(monitor) ? monitor : over;
             // biome-ignore lint/performance/noAwaitInLoops: one queue write per recovery the window held
-            await recover(monitor, now, now);
+            await recover({ ...monitor, config }, now, now);
           }
         }
       })();

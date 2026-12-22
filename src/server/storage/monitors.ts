@@ -11,10 +11,13 @@ import { inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { gapLimitMs } from "@/server/checks/heartbeat.ts";
 import { targetOf } from "@/shared/domain/monitors.ts";
+import { firstIssueOf } from "@/shared/schemas/broken-rule.ts";
 import {
+  checkTypeSchema,
   type GapLimit,
   gapLimitSchema,
   isCalled,
+  isReadable,
   type ManagedBy,
   type Monitor,
   type MonitorChoice,
@@ -22,8 +25,10 @@ import {
   type MonitorFields,
   mainLocation,
   monitorConfigSchema,
+  monitorEventKinds,
   monitorFieldsSchema,
   pastGapLimitsKept,
+  type StoredMonitor,
   tagsMax,
 } from "@/shared/schemas/monitor.ts";
 import { alertsRepository } from "./alerts.ts";
@@ -93,7 +98,7 @@ export interface MonitorsRepository {
   /** The monitor's sealed credentials, or nothing when it has none or does not exist. */
   credentialsOf: (id: string) => Promise<string | undefined>;
   /** The monitor with that id, or nothing. */
-  find: (id: string) => Promise<Monitor | undefined>;
+  find: (id: string) => Promise<StoredMonitor | undefined>;
   /** The monitor's config, absent when this version cannot read it, and its sealed credentials, from one read of its row: read apart, a save landing between would pair one address with the secret of another. Nothing when the id is unknown. */
   findSealed: (id: string) => Promise<
     | {
@@ -107,11 +112,11 @@ export interface MonitorsRepository {
   /** The id of the monitor whose unique URL carries this token, or nothing: one seek of its unique index. */
   idOfToken: (token: string) => Promise<string | undefined>;
   /** Every monitor, with its group and tags, in creation order. */
-  list: () => Promise<Monitor[]>;
+  list: () => Promise<StoredMonitor[]>;
   /** `list` with the sealed credentials of those that have any, by id, from the same read of each row, as in `findSealed`. */
   listSealed: () => Promise<{
     readonly credentials: ReadonlyMap<string, string>;
-    readonly monitors: Monitor[];
+    readonly monitors: StoredMonitor[];
   }>;
   /** The group and tag names in use, each list in code point order. */
   organization: () => Promise<{ groups: string[]; tags: string[] }>;
@@ -149,18 +154,6 @@ export interface MonitorsRepository {
     credentials?: string,
     options?: SaveOptions
   ) => Promise<Monitor | undefined>;
-}
-
-/** Thrown by a read when a stored config, events list or list of past gap limits no longer fits the schema; the message names the monitor, never the text. */
-export class MonitorShapeError extends Error {
-  readonly monitorId: string;
-  constructor(id: string) {
-    super(
-      `the stored config, events or past gap limits of the monitor ${id} do not fit their schema`
-    );
-    this.name = "MonitorShapeError";
-    this.monitorId = id;
-  }
 }
 
 /** A monitor row joined with its group's name. */
@@ -320,12 +313,13 @@ export function monitorsRepository(
   const read = async (
     run: Executor,
     where: ReturnType<typeof sql>
-  ): Promise<Monitor[]> => monitorsOf(run, await selectMonitors(run, where));
+  ): Promise<StoredMonitor[]> =>
+    monitorsOf(run, await selectMonitors(run, where));
 
   const monitorsOf = async (
     run: Executor,
     rows: readonly MonitorRow[]
-  ): Promise<Monitor[]> => {
+  ): Promise<StoredMonitor[]> => {
     const ids = rows.map((row) => row.id);
     const [tagNames, selected, checkedFrom, dependsOn] = await Promise.all([
       tagsOf(run, ids),
@@ -352,8 +346,17 @@ export function monitorsRepository(
   const findOne = async (
     run: Executor,
     id: string
-  ): Promise<Monitor | undefined> => {
+  ): Promise<StoredMonitor | undefined> => {
     const [found] = await read(run, sql`WHERE ${monitors.id} = ${id}`);
+    return found;
+  };
+
+  /** The monitor a write in this transaction left. */
+  const written = async (run: Executor, id: string): Promise<Monitor> => {
+    const found = await findOne(run, id);
+    if (!(found && isReadable(found))) {
+      throw new Error(`the monitor ${id} was not stored`);
+    }
     return found;
   };
 
@@ -484,22 +487,18 @@ export function monitorsRepository(
     const time = now();
     const groupId = await groupIdFor(tx, input.group);
     const placed = placementOf(input);
-    const written = await tx.run(
+    const added = await tx.run(
       sql`INSERT INTO ${monitors} (${column("id")}, ${column("name")}, ${column("description")}, ${column("check_type")}, ${column("target")}, ${column("config")}, ${column("interval_ms")}, ${column("timeout_ms")}, ${column("retries")}, ${column("degraded_ms")}, ${column("retention_days")}, ${column("events")}, ${column("reminder_ms")}, ${column("from_main")}, ${column("confirmations")}, ${column("failure_threshold")}, ${column("success_threshold")}, ${column("share_credentials")}, ${column("credentials")}, ${column("heartbeat_token")}, ${column("paused")}, ${column("group_id")}, ${column("created_at")}, ${column("updated_at")}, ${column("source")}, ${column("source_key")}) VALUES (${id}, ${input.name}, ${input.description ?? null}, ${input.config.type}, ${targetOf(input.config) ?? null}, ${JSON.stringify(input.config)}, ${input.intervalMs}, ${input.timeoutMs}, ${input.retries}, ${input.degradedMs ?? null}, ${input.retentionDays ?? null}, ${JSON.stringify(input.events)}, ${input.reminderMs ?? null}, ${placed.fromMain}, ${placed.confirmations}, ${input.failureThreshold ?? 1}, ${input.successThreshold ?? 1}, ${placed.share}, ${credentials ?? null}, ${isCalled(input.config.type) ? newToken() : null}, ${0}, ${groupId}, ${time}, ${time}, ${managed?.source ?? null}, ${managed?.key ?? null}) ON CONFLICT (${column("source")}, ${column("source_key")}) DO NOTHING`
     );
     // Another apply of the file added the key first.
-    if (written === 0) {
+    if (added === 0) {
       throw new ChangedSince();
     }
     await linkTags(tx, id, input.tags);
     await linkChannels(tx, id, input.channels);
     await linkProbes(tx, id, input.locations);
     await linkDependencies(tx, id, input.dependsOn);
-    const created = await findOne(tx, id);
-    if (!created) {
-      throw new Error(`the monitor ${id} was not stored`);
-    }
-    return created;
+    return written(tx, id);
   };
 
   const drops: Readonly<
@@ -579,7 +578,7 @@ export function monitorsRepository(
     await linkProbes(tx, id, input.locations);
     await linkDependencies(tx, id, input.dependsOn);
     await pruneEmpty(tx);
-    return findOne(tx, id);
+    return written(tx, id);
   };
 
   /** Holds a monitor a file changes as it was read, and marks it the file's; throws when it changed since. */
@@ -925,6 +924,11 @@ function locationsFrom(
   return fromMain ? [mainLocation, ...probeIds] : [...probeIds];
 }
 
+const storedPart = monitorFieldsSchema
+  .pick({ config: true, events: true })
+  .extend({ pastGapLimits: z.array(gapLimitSchema) });
+const storedEvents = monitorFieldsSchema.shape.events;
+
 /** A stored list of past gap limits, but those a clock since set back ended after `now`, which would hold over the checks to come; nothing for text that is no such list. */
 function pastGapLimitsFrom(text: string, now: number): GapLimit[] | undefined {
   return z
@@ -941,7 +945,9 @@ function pastGapLimitsAfter(
   timeZone: string
 ): GapLimit[] {
   const past = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
-  const config = monitorConfigSchema.safeParse(parseJson(row.config));
+  const config = monitorFieldsSchema.shape.config.safeParse(
+    parseJson(row.config)
+  );
   if (!config.success) {
     // How long its checks were apart is not known; the save is how an operator repairs it.
     return past;
@@ -962,22 +968,21 @@ function toMonitor(
   channelIds: string[],
   probeIds: string[],
   now: number
-): Monitor {
-  const config = monitorConfigSchema.safeParse(parseJson(row.config));
-  const events = monitorFieldsSchema.shape.events.safeParse(
-    parseJson(row.events)
-  );
-  const pastGapLimits = pastGapLimitsFrom(row.past_gap_limits, now);
-  if (!(config.success && events.success && pastGapLimits)) {
-    throw new MonitorShapeError(row.id);
-  }
-  return {
-    config: config.data,
+): StoredMonitor {
+  const input = {
+    config: parseJson(row.config),
+    events: parseJson(row.events),
+    pastGapLimits: parseJson(row.past_gap_limits),
+  };
+  const stored = storedPart.safeParse(input);
+  const pastGapLimits = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
+  const rest = {
     confirmations: row.confirmations === 1 ? undefined : row.confirmations,
     createdAt: row.created_at,
     degradedMs: row.degraded_ms ?? undefined,
     description: row.description ?? undefined,
-    events: events.data,
+    // Read by itself, so damage elsewhere never leaves a repaired monitor silent; damaged itself, every event is on.
+    events: storedEvents.safeParse(input.events).data ?? [...monitorEventKinds],
     failureThreshold:
       row.failure_threshold === 1 ? undefined : row.failure_threshold,
     group: row.group_name ?? undefined,
@@ -1004,6 +1009,17 @@ function toMonitor(
     target: row.target ?? undefined,
     timeoutMs: row.timeout_ms,
     updatedAt: row.updated_at,
+  };
+  if (stored.success) {
+    return { ...rest, config: stored.data.config };
+  }
+  return {
+    ...rest,
+    config: {
+      checkType: checkTypeSchema.safeParse(row.check_type).data,
+      issue: firstIssueOf(stored.error, input),
+      type: "unreadable",
+    },
   };
 }
 

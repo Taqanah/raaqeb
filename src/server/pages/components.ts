@@ -23,7 +23,6 @@ import { CheckShapeError } from "@/server/storage/checks.ts";
 import { ComponentShapeError } from "@/server/storage/components.ts";
 import { IncidentShapeError } from "@/server/storage/incidents.ts";
 import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
-import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import { PageShapeError } from "@/server/storage/pages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
@@ -48,7 +47,7 @@ import {
 } from "@/shared/schemas/component.ts";
 import type { Incident } from "@/shared/schemas/incident.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type { StatusLevel } from "@/shared/schemas/status.ts";
 
 export type ComponentStorage = Pick<
@@ -83,11 +82,7 @@ export function corruptRecord(error: unknown): string | undefined {
   if (error instanceof MaintenanceShapeError) {
     return error.windowId;
   }
-  if (
-    error instanceof MonitorShapeError ||
-    error instanceof CheckShapeError ||
-    error instanceof OutageShapeError
-  ) {
+  if (error instanceof CheckShapeError || error instanceof OutageShapeError) {
     return error.monitorId;
   }
 }
@@ -105,7 +100,7 @@ function failedRead(
 /** Each monitor's latest check's result, by monitor id; a paused monitor whose checks retention took reads its state from the outage its pause closed. */
 async function statesOf(
   storage: Pick<Storage, "checks" | "outages">,
-  monitors: readonly Monitor[]
+  monitors: readonly StoredMonitor[]
 ): Promise<Map<string, CheckResult>> {
   return (await locatedStatesOf(storage, monitors, Date.now())).states;
 }
@@ -113,7 +108,7 @@ async function statesOf(
 /** The states, and the monitors checked from probes alone that no location has a recent result for at `now`; with `stoodAt`, one down now has the state it had then. */
 async function locatedStatesOf(
   storage: Pick<Storage, "checks" | "outages">,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   now: number,
   stoodAt?: number
 ): Promise<{ states: Map<string, CheckResult>; unknown: Set<string> }> {

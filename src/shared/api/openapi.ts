@@ -970,6 +970,10 @@ const sentWhen: Readonly<Record<NotificationType, string>> = {
     "Sent when the outage closes: the first check that is no longer down.",
   "monitor.reminder":
     "Sent every so many minutes, as the monitor's reminder sets, while it stays down and its outage is not acknowledged.",
+  "monitor.readable":
+    "Sent to the monitor's channels when its stored settings can be read again after `monitor.unreadable`, and its checks go on.",
+  "monitor.unreadable":
+    "Sent once to the monitor's channels when its stored settings cannot be read, so it is not checked. The monitor's page says which part, and saving the monitor again repairs it.",
   "checks.failing":
     "Sent once to the channels of every unpaused monitor when no due check could be recorded for two minutes, as when the database refuses writes. No monitor event can be relied on until `checks.recovered`.",
   "checks.recovered":

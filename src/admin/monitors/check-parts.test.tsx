@@ -5,12 +5,18 @@ import { formatResponseTime, formatUnit } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import { MessagesProvider } from "@/shared/i18n/react.tsx";
+import {
+  type CredentialsView,
+  noCredentials,
+} from "@/shared/schemas/credentials.ts";
+import type { CheckType, StoredMonitor } from "@/shared/schemas/monitor.ts";
 import { messages as ar } from "../../../locales/ar/messages.ts";
 import { messages as en } from "../../../locales/en/messages.ts";
 import {
   CapturedResponse,
   FailureDetail,
   printableBody,
+  UnreadableNotice,
 } from "./check-parts.tsx";
 
 function render(locale: Locale, node: ReactNode): string {
@@ -385,5 +391,47 @@ describe("a capture's body in the view", () => {
     );
     expect(html).toContain(`${replacement}${replacement}ok${replacement}`);
     expect(html).not.toContain("\b");
+  });
+});
+
+describe("the notice of a monitor that cannot be read, in its form", () => {
+  const again = 'data-slot="secrets-not-kept"';
+  const notice = (checkType: CheckType, credentials?: CredentialsView) => {
+    const monitor: StoredMonitor = {
+      channels: [],
+      config: {
+        checkType,
+        issue: { code: "required", path: ["config", "url"] },
+        type: "unreadable",
+      },
+      createdAt: 0,
+      events: [],
+      id: "m1",
+      intervalMs: 60_000,
+      name: "Site",
+      paused: false,
+      retries: 0,
+      tags: [],
+      target: undefined,
+      timeoutMs: 10_000,
+      updatedAt: 0,
+    };
+    return render(
+      "en",
+      <UnreadableNotice credentials={credentials} monitor={monitor} />
+    );
+  };
+  const headers = { ...noCredentials, headers: [{ name: "X-Api-Key" }] };
+
+  test("with a sign-in or a header stored: it says to type them again", () => {
+    const auth = { kind: "bearer" } as const;
+    expect(notice("http", { ...noCredentials, auth })).toContain(again);
+    expect(notice("http", headers)).toContain(again);
+  });
+
+  test("with none stored, or on a webhook monitor, which keeps its headers: it says nothing of them", () => {
+    expect(notice("http")).not.toContain(again);
+    expect(notice("http", noCredentials)).not.toContain(again);
+    expect(notice("webhook", headers)).not.toContain(again);
   });
 });

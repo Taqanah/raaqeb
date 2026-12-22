@@ -295,9 +295,19 @@ for (const [name, open, shown, periodMs] of [
   });
 }
 
-for (const [name, open, shown] of [
-  ["the list", undefined, "[data-slot=monitor-list]"],
-  ["a monitor's page", "Shop", "[data-slot=monitor-summary]"],
+for (const [name, open, shown, unreadable] of [
+  [
+    "the list",
+    undefined,
+    "[data-slot=monitor-list]",
+    "[data-slot=monitor-unreadable]",
+  ],
+  [
+    "a monitor's page",
+    "Shop",
+    "[data-slot=monitor-summary]",
+    "[data-slot=unreadable-notice]",
+  ],
 ] as const) {
   test(`a refresh of ${name} whose records could not be read leaves the page, and a later one mends it`, async ({
     page,
@@ -333,8 +343,42 @@ for (const [name, open, shown] of [
       await expect(page.locator(shown)).toBeVisible();
       await inDatabase(dataDir, "UPDATE monitors SET config = '{}'");
       await page.clock.fastForward(minute);
-      await expect(page.locator("main [role=alert]")).toBeVisible();
-      await expect(page.locator(shown)).toHaveCount(0);
+      await expect(page.locator(unreadable)).toBeVisible();
+      await expect(page.locator(shown)).toBeVisible();
+    });
+  });
+
+  test(`${name} of a monitor stored wrong reads itself again, keeps its notice and drops it once repaired`, async ({
+    page,
+  }) => {
+    await withList(page, [monitor("Shop", 1)], async (dataDir) => {
+      if (open) {
+        await row(page, open).getByRole("link").click();
+      }
+      await expect(page.locator(shown)).toBeVisible();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await inDatabase(
+        dataDir,
+        "CREATE TABLE kept AS SELECT id, config FROM monitors"
+      );
+      await inDatabase(dataDir, "UPDATE monitors SET config = '{}'");
+      await page.clock.fastForward(minute);
+      await expect(page.locator(unreadable)).toBeVisible();
+      const reads = readsOf(page);
+      await page.clock.fastForward(minute);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+      await page.waitForTimeout(500);
+      await expect(page.locator(unreadable)).toBeVisible();
+
+      await inDatabase(
+        dataDir,
+        "UPDATE monitors SET config = (SELECT config FROM kept WHERE kept.id = monitors.id)"
+      );
+      await page.clock.fastForward(minute);
+      await expect(page.locator(unreadable)).toHaveCount(0);
+      await expect(page.locator(shown)).toBeVisible();
+      expect(errors).toEqual([]);
     });
   });
 }

@@ -4,7 +4,7 @@ import { runSql } from "@/server/storage/fixture.ts";
 import type { ManagedChanges } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type { ChannelFields } from "@/shared/schemas/channel.ts";
-import { monitorInputSchema } from "@/shared/schemas/monitor.ts";
+import { isReadable, monitorInputSchema } from "@/shared/schemas/monitor.ts";
 import {
   monitorsFileMax,
   monitorsFileSchema,
@@ -737,7 +737,7 @@ describe("two files at once", () => {
     expect(await storage.monitors.list()).toHaveLength(1);
     const [monitor] = await storage.monitors.list();
     const { id = "", managed, updatedAt = 0 } = monitor ?? {};
-    if (!(monitor && managed)) {
+    if (!(monitor && isReadable(monitor) && managed)) {
       throw new Error("no monitor of the file");
     }
     const write = {
@@ -756,6 +756,63 @@ describe("two files at once", () => {
     };
     expect(await storage.monitors.applyManaged(write)).toBe(false);
     expect(await storage.monitors.find(id)).toEqual(monitor);
+  });
+});
+
+describe("a stored monitor that cannot be read", () => {
+  test("a file that holds it: repairs it, whatever else cannot be read", async () => {
+    const made = await install();
+    const { location, plan, storage } = made;
+    const elsewhere = await hand(made, { name: "Elsewhere" });
+    await plan([shop, api]);
+    const damaged = (await storage.monitors.list()).find(
+      ({ managed }) => managed?.key === "shop"
+    );
+    const id = damaged?.id ?? "";
+    await runSql(
+      location,
+      "UPDATE monitors SET config = ? WHERE id IN (?, ?)",
+      ['{"type":"http"}', id, elsewhere]
+    );
+
+    const repair = {
+      action: "update",
+      id,
+      key: "shop",
+      name: "Shop",
+    } as const;
+    const first = await plan([shop, { ...api, name: "Renamed" }]);
+    expect(first).toMatchObject({
+      applied: true,
+      changes: [repair, { action: "update", key: "api" }],
+    });
+    const [{ fields = [] } = {}] = first.changes.filter(
+      (each) => each.action === "update"
+    );
+    expect(fields.map(({ field }) => field)).toContain("config.url");
+    expect(fields.every(({ from }) => from === undefined)).toBe(true);
+    const mended = await storage.monitors.find(id);
+    expect(mended && isReadable(mended)).toBe(true);
+    expect((await plan([shop, { ...api, name: "Renamed" }])).changes).toEqual(
+      []
+    );
+  });
+
+  test("a release and a delete: work as for any other", async () => {
+    const { location, plan, storage } = await install();
+    await plan([shop, api]);
+    await runSql(location, "UPDATE monitors SET config = ?", [
+      '{"type":"http"}',
+    ]);
+    const [first] = await storage.monitors.list();
+    expect(await releaseMonitor(storage, first?.id ?? "")).toEqual({
+      ok: true,
+    });
+    const done = await plan([], { delete: true, dryRun: false });
+    expect(done.changes).toEqual([
+      expect.objectContaining({ action: "delete", key: "api" }),
+    ]);
+    expect(await storage.monitors.list()).toHaveLength(1);
   });
 });
 

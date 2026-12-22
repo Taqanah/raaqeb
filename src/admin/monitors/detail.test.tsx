@@ -193,6 +193,56 @@ describe("the detail's state", () => {
     expect(from(undefined)).not.toContain('data-slot="from-probes"');
   });
 
+  test("a monitor checked from probes alone that cannot be read: its page promises no result", () => {
+    const read = detail("off");
+    const html = render(
+      "en",
+      <MonitorDetailView
+        clock={clock}
+        detail={{
+          ...read,
+          monitor: {
+            ...read.monitor,
+            config: {
+              issue: { code: "wrong_type", path: ["config", "port"] },
+              type: "unreadable",
+            },
+            locations: ["p1"],
+          },
+        }}
+        onAcknowledge={nothing}
+        onRange={noRange}
+        openRecord={noRecord}
+      />
+    );
+    expect(html).toContain("Cannot be read");
+    expect(html).not.toContain('data-slot="from-probes"');
+  });
+
+  test("a monitor that cannot be read, its outage still open: its notice stands in place of what is wrong", () => {
+    const read = detail("off");
+    const config = {
+      issue: { code: "wrong_type", path: ["config", "port"] },
+      type: "unreadable",
+    } as const;
+    const withOutage = (monitor: MonitorDetail["monitor"]) =>
+      render(
+        "en",
+        <MonitorDetailView
+          clock={clock}
+          // Its outage is open.
+          detail={{ ...read, monitor }}
+          onAcknowledge={nothing}
+          onRange={noRange}
+          openRecord={noRecord}
+        />
+      );
+    expect(withOutage(read.monitor)).toContain('data-slot="problem"');
+    const html = withOutage({ ...read.monitor, config });
+    expect(html).toContain('data-slot="unreadable-notice"');
+    expect(html).not.toContain('data-slot="problem"');
+  });
+
   test("a monitor with no check yet waits for its first check in the header too", () => {
     const html = render(
       "en",

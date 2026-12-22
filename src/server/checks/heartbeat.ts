@@ -15,7 +15,7 @@ import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import type {
   HeartbeatConfig,
   HeartbeatSchedule,
-  Monitor,
+  StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import { type ReasonParams, reasons } from "@/shared/schemas/reason.ts";
 
@@ -113,7 +113,7 @@ export function longestWindowMs(
  * interval rewrites the past.
  */
 export function gapLimitMs(
-  monitor: Pick<Monitor, "config" | "intervalMs">,
+  monitor: Pick<StoredMonitor, "config" | "intervalMs">,
   now: number,
   timeZone: string
 ): number {
@@ -126,7 +126,7 @@ export function gapLimitMs(
 
 /** The gap limits a monitor's observed time is judged by: the ones it had, then its present one. */
 export function gapLimitsOf(
-  monitor: Pick<Monitor, "config" | "intervalMs" | "pastGapLimits">,
+  monitor: Pick<StoredMonitor, "config" | "intervalMs" | "pastGapLimits">,
   now: number,
   timeZone: string
 ): GapLimits {

@@ -74,6 +74,9 @@ export async function receiveAlertCall(
       : undefined;
     const monitor =
       id === undefined ? undefined : await storage.monitors.find(id);
+    if (monitor?.config.type === "unreadable") {
+      return answer(503, "Service Unavailable");
+    }
     if (monitor?.config.type !== "webhook") {
       return answer(404, "Not Found");
     }

@@ -106,6 +106,14 @@ How each channel carries these notifications is in [Notifications](/en/docs/noti
 - A paused heartbeat monitor still stores the heartbeats it receives, but produces no checks.
 - Paused time is a gap in the checks. A gap longer than twice the interval is no data, not downtime.
 
+## A monitor that cannot be read [#unreadable]
+
+Raaqeb sets aside a monitor whose stored settings it cannot read, as after an edit made in the database by hand. The other monitors are checked as before. That one is not checked, and the list and its page say **Cannot be read**, never up. Its page names the part.
+
+Its channels are told once, and again when it can be read. To repair it, edit it, enter what it checks again, with the secrets of an HTTP monitor, and save. One that [a file manages](/en/docs/api/monitors-file) is repaired when the file is applied. You can also delete it.
+
+A component leaves it out of its status, as it does a paused monitor.
+
 ## Groups, tags and the list
 
 Each monitor belongs to at most one group and any number of tags. The monitors list searches by name or target and filters by **Group** and **Tag**. The monitors that are down come first, then the rest by name. Select monitors to **Pause**, **Resume** or **Delete** them together, or use **Change** to add or remove a notification channel, set the group, or add or remove a tag. Deleting a monitor deletes its check history too.

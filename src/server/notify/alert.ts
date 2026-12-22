@@ -52,7 +52,12 @@ const alerts: Readonly<
     >,
     {
       readonly action: AlertEvent["action"];
-      readonly kind: "certificate" | "degraded" | "domain" | "down";
+      readonly kind:
+        | "certificate"
+        | "degraded"
+        | "domain"
+        | "down"
+        | "unreadable";
       readonly severity: AlertSeverity;
     }
   >
@@ -80,6 +85,16 @@ const alerts: Readonly<
   "monitor.down": { action: "trigger", kind: "down", severity: "critical" },
   "monitor.recovered": { action: "resolve", kind: "down", severity: "info" },
   "monitor.reminder": { action: "trigger", kind: "down", severity: "critical" },
+  "monitor.readable": {
+    action: "resolve",
+    kind: "unreadable",
+    severity: "info",
+  },
+  "monitor.unreadable": {
+    action: "trigger",
+    kind: "unreadable",
+    severity: "warning",
+  },
 };
 
 /** The alert a notification is about: what to do to it, its key, its severity and the system it names. A test opens an info alert of its own, which the next test joins. */

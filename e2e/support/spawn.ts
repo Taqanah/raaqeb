@@ -10,7 +10,11 @@ import { confirmApp, setUpApp } from "@/server/auth/second-step.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { publicAddress } from "@/server/settings/address.ts";
 import { installLanguage } from "@/server/settings/language.ts";
-import { openStorage, type Storage } from "@/server/storage/storage.ts";
+import {
+  type DatabaseLocation,
+  openStorage,
+  type Storage,
+} from "@/server/storage/storage.ts";
 import type { Role } from "@/shared/domain/roles.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { binary } from "./built.ts";
@@ -81,7 +85,10 @@ export interface InstallSeed {
   /** False starts the server without `--trusted-proxies`, so the settings page may edit them; every sign-in then spends the one budget of 127.0.0.1. */
   readonly proxyFlag?: boolean;
   /** Writes the spec's own records, such as a monitor and its checks, before the server starts. */
-  readonly records?: (storage: Storage) => Promise<void>;
+  readonly records?: (
+    storage: Storage,
+    location: DatabaseLocation
+  ) => Promise<void>;
 }
 
 /** A running install: its data directory, its origin, and `stop`, which kills the server by its PID, removes its data directory and answers what the server wrote to standard error, a line each. */
@@ -134,15 +141,16 @@ async function seed(
     await opened.storage.close();
   }
   if (what.records) {
-    const own = await openStorage(
-      { backend: "sqlite", file: `${dataDir}/raaqeb.sqlite` },
-      { now: what.clock }
-    );
+    const location = {
+      backend: "sqlite",
+      file: `${dataDir}/raaqeb.sqlite`,
+    } as const;
+    const own = await openStorage(location, { now: what.clock });
     if (!own.ok) {
       throw new Error(own.message);
     }
     try {
-      await what.records(own.storage);
+      await what.records(own.storage, location);
     } finally {
       await own.storage.close();
     }

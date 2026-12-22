@@ -215,13 +215,20 @@ describe("the request section's OAuth 2.0 client credentials", () => {
 
   test("says a stored secret is kept, and nothing of one when none is stored", () => {
     const kept = `placeholder="${i18n._("monitor_secret_kept")}"`;
-    expect(requestSection({ auth: "oauth2", storedAuth: "oauth2" })).toContain(
-      kept
-    );
+    const at = {
+      oauthTokenUrl: "https://id.example.test/token",
+      url: "https://example.test/",
+    };
+    const stored = {
+      ...at,
+      auth: "oauth2",
+      storedAddresses: { tokenUrl: at.oauthTokenUrl, url: at.url },
+    } as const;
+    expect(requestSection({ ...stored, storedAuth: "oauth2" })).toContain(kept);
     expect(requestSection({ auth: "oauth2" })).not.toContain(kept);
     // A stored bearer token's secret is not an OAuth secret to keep.
-    expect(
-      requestSection({ auth: "oauth2", storedAuth: "bearer" })
-    ).not.toContain(kept);
+    expect(requestSection({ ...stored, storedAuth: "bearer" })).not.toContain(
+      kept
+    );
   });
 });

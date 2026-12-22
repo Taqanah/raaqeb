@@ -10,11 +10,11 @@ import { arrangeMonitors, filterOptions } from "@/shared/domain/monitors.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
 import type {
-  Monitor,
   MonitorBulkResult,
   MonitorChange,
   MonitorListSearch,
   MonitorStates,
+  StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type { OverviewDay } from "@/shared/schemas/overview.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
@@ -84,7 +84,7 @@ export interface MonitorListProps {
   readonly days: Readonly<Record<string, readonly OverviewDay[]>>;
   /** The heartbeat monitors with no check yet that have heard a heartbeat. */
   readonly heard: readonly string[];
-  readonly monitors: readonly Monitor[];
+  readonly monitors: readonly StoredMonitor[];
   readonly onSearch: (next: MonitorListSearch) => void;
   readonly search: MonitorListSearch;
   readonly states: MonitorStates;
@@ -259,7 +259,7 @@ export function MonitorList({
   const allShownSelected =
     shown.length > 0 && selectedIds.length === shown.length;
   const someShownSelected = selectedIds.length > 0 && !allShownSelected;
-  const itemProps = (monitor: Monitor): MonitorItemProps => ({
+  const itemProps = (monitor: StoredMonitor): MonitorItemProps => ({
     acknowledgeable: acknowledgeable[monitor.id],
     days: days[monitor.id],
     covered: covered.includes(monitor.id),

@@ -9,11 +9,12 @@ import type { Storage } from "@/server/storage/storage.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import {
+  isReadable,
   type ManagedBy,
-  type Monitor,
   type MonitorFields,
   mainLocation,
   monitorFieldsSchema,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type {
   ApplyRecord,
@@ -55,13 +56,13 @@ interface Wanted {
   /** Its own, or the one a new monitor will have. */
   readonly id: string;
   readonly managed: ManagedBy;
-  readonly now: Monitor | undefined;
+  readonly now: StoredMonitor | undefined;
 }
 
 /** What the install holds that a file is read against. */
 interface Held {
   readonly channels: ReadonlyMap<string, readonly string[]>;
-  readonly monitors: readonly Monitor[];
+  readonly monitors: readonly StoredMonitor[];
   readonly names: ReadonlyMap<string, string>;
   readonly probes: ReadonlyMap<string, readonly string[]>;
   /** Each monitor's sealed credentials by id, read with its address. */
@@ -228,8 +229,8 @@ function wantedOf(
 function monitorOf(
   { id, key }: FileMonitor,
   source: string,
-  monitors: readonly Monitor[]
-): Monitor | "managed" | "unknown" | undefined {
+  monitors: readonly StoredMonitor[]
+): StoredMonitor | "managed" | "unknown" | undefined {
   const byKey = monitors.find(
     ({ managed }) => managed?.source === source && managed.key === key
   );
@@ -282,7 +283,7 @@ function refusedParts(
 /** What the file changes about one monitor, or nothing when the install already holds it so. */
 async function compare(
   { credentials, fields, managed, now }: Wanted,
-  left: readonly Monitor[],
+  left: readonly StoredMonitor[],
   names: ReadonlyMap<string, string>,
   key: InstallKey,
   sealed: ReadonlyMap<string, string>
@@ -307,7 +308,7 @@ async function compare(
     JSON.parse(JSON.stringify(credentials))
   );
   const changes = fieldChanges(
-    { ...flat(now, names), managed: now.managed },
+    { ...storedFlat(now, fields, names), managed: now.managed },
     { ...flat(fields, names), managed }
   );
   if (same && changes.length === 0) {
@@ -336,8 +337,8 @@ function credentialsChange(same: boolean, credentials: Credentials) {
 function namesakeOf(
   name: string,
   source: string,
-  left: readonly Monitor[]
-): Monitor | undefined {
+  left: readonly StoredMonitor[]
+): StoredMonitor | undefined {
   const same = left.filter((each) => each.name === name);
   return (
     same.find(({ managed }) => managed?.source === source) ??
@@ -346,7 +347,7 @@ function namesakeOf(
   );
 }
 
-const deletionOf = ({ id, managed, name }: Monitor): ManagedChange => ({
+const deletionOf = ({ id, managed, name }: StoredMonitor): ManagedChange => ({
   action: "delete",
   id,
   key: managed?.key ?? "",
@@ -381,6 +382,22 @@ function flat(
   };
 }
 
+/** The stored monitor's fields as `flat` gives them; one that cannot be read has no config, so all of the file's is a change. */
+function storedFlat(
+  now: StoredMonitor,
+  { config }: MonitorFields,
+  names: ReadonlyMap<string, string>
+): Record<string, unknown> {
+  if (isReadable(now)) {
+    return flat(now, names);
+  }
+  return Object.fromEntries(
+    Object.entries(flat({ ...now, config }, names)).filter(
+      ([field]) => !field.startsWith("config.")
+    )
+  );
+}
+
 function fieldChanges(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>
@@ -400,7 +417,7 @@ async function write(
   storage: MonitorStorage & Pick<Storage, "bump">,
   key: InstallKey,
   wanted: readonly Wanted[],
-  gone: readonly Monitor[]
+  gone: readonly StoredMonitor[]
 ): Promise<boolean> {
   const ready = await Promise.all(
     wanted.map(async ({ credentials, fields, id, managed, now }) => ({
@@ -417,7 +434,7 @@ async function write(
           {
             ...each,
             seenAt: now.updatedAt,
-            stale: staleAfter(now, each.fields),
+            stale: isReadable(now) ? staleAfter(now, each.fields) : [],
           },
         ]
       : []

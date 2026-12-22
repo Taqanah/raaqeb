@@ -481,6 +481,16 @@ async function managedMonitor(): Promise<string> {
 }
 
 const makeMonitor = () => made("createMonitor", monitor());
+/** A monitor whose stored settings cannot be read. */
+const makeUnreadable = async () => {
+  const monitorId = await makeMonitor();
+  await runSql(
+    install.location,
+    "UPDATE monitors SET config = ? WHERE id = ?",
+    ['{"type":"ping"}', monitorId]
+  );
+  return monitorId;
+};
 /** A monitor that keeps the gap limit of the interval it had. */
 const monitorWithNewInterval = async () => {
   const monitorId = await makeMonitor();
@@ -731,6 +741,9 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       params: { monitorId: await made("createMonitor", await fullMonitor()) },
     }),
     more: {
+      "a monitor that cannot be read": {
+        call: async () => ({ params: { monitorId: await makeUnreadable() } }),
+      },
       "a monitor that was checked": {
         call: async () => ({ params: { monitorId: await checked("down") } }),
       },
@@ -890,6 +903,10 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
           return { params: { monitorId } };
         },
         reason: "paused",
+      },
+      {
+        call: async () => ({ params: { monitorId: await makeUnreadable() } }),
+        reason: "unreadable",
       },
     ],
   },
@@ -2059,6 +2076,31 @@ const issueOf = ({ at, code }: Named) => ({
   code,
   message: expect.any(String),
   path: [...at],
+});
+
+test("a monitor that cannot be read: listed beside the others with no state, until an edit repairs it", async () => {
+  const { editMonitor, listMonitors } = managementOperations;
+  const monitorId = await makeUnreadable();
+  const listed = async () => {
+    const query = { limit: "100" };
+    const response = await ask(listMonitors, { query }, "owner");
+    expect(response.status).toBe(200);
+    const { items } = z
+      .object({ items: z.array(z.looseObject({ id: z.string() })) })
+      .parse(await response.json());
+    return items.find(({ id }) => id === monitorId);
+  };
+  expect(await listed()).toMatchObject({
+    config: {
+      issue: { code: "unknown_option", path: ["config", "type"] },
+      type: "unreadable",
+    },
+    state: null,
+  });
+  const params = { monitorId };
+  const edit = await ask(editMonitor, { body: monitor(), params }, "owner");
+  expect(edit.status).toBe(200);
+  expect(await listed()).toMatchObject({ config: { type: "http" } });
 });
 
 describe("each rule code", () => {

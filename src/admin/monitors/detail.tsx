@@ -52,9 +52,11 @@ import {
 import {
   type CaptureMode,
   type CheckType,
+  checkTypeOf,
   isCalled,
-  type Monitor,
+  isReadable,
   probesOnly,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { reasonMessageId, reasonName } from "@/shared/schemas/reason.ts";
@@ -89,10 +91,11 @@ import {
 import { UptimeBar } from "@/shared/ui/uptime-bar.tsx";
 import {
   CapturedResponse,
-  checkTypeLabels,
+  CheckTypeBadge,
   FailureDetail,
   Pair,
   resultWords,
+  UnreadableNotice,
 } from "./check-parts.tsx";
 import { ResponseChart } from "./detail-chart.tsx";
 import { HeartbeatPanel } from "./heartbeat-parts.tsx";
@@ -155,7 +158,7 @@ export interface MonitorDetailViewProps {
 }
 
 /** What a check's time is called: a heartbeat monitor's is its job's run. */
-function timeLabel(type: CheckType): MessageId {
+function timeLabel(type: CheckType | undefined): MessageId {
   return type === "heartbeat" ? "monitor_run_time" : "monitor_response_time";
 }
 
@@ -185,11 +188,16 @@ export function MonitorDetailView({
   return (
     <div className="flex flex-col gap-6" data-monitor={monitor.id}>
       <Summary clock={clock} detail={detail} />
-      <ProblemCard
-        clock={clock}
-        detail={detail}
-        onAcknowledge={onAcknowledge}
-      />
+      {/* One that cannot be read is not checked, so nothing says what is wrong with its target. */}
+      {isReadable(monitor) ? (
+        <ProblemCard
+          clock={clock}
+          detail={detail}
+          onAcknowledge={onAcknowledge}
+        />
+      ) : (
+        <UnreadableNotice monitor={monitor} />
+      )}
       <UptimeTiles monitorId={monitor.id} readings={detail.uptime} />
       {detail.locations ? (
         <LocationsCard
@@ -207,7 +215,7 @@ export function MonitorDetailView({
       {detail.chart ? (
         <Card data-slot="chart-card">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-            <CardTitle>{t(timeLabel(monitor.config.type))}</CardTitle>
+            <CardTitle>{t(timeLabel(checkTypeOf(monitor)))}</CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               {zoomed ? (
                 <Button
@@ -301,7 +309,7 @@ function MonitorDays({
   readonly onZoom: ((span: ChartSpan) => void) | undefined;
 }): ReactNode {
   const { t } = useMessages();
-  const checkType = detail.monitor.config.type;
+  const checkType = checkTypeOf(detail.monitor);
   const footer = useCallback(
     (day: MonitorDay, close: () => void) => {
       // Nothing to zoom to without a chart, or in the first minutes of today.
@@ -350,7 +358,7 @@ function DayFooter({
   span,
 }: {
   /** The monitor's check type, which a reason's words can depend on. */
-  readonly checkType: CheckType;
+  readonly checkType: CheckType | undefined;
   readonly clock: TimeOptions;
   readonly close: () => void;
   readonly day: MonitorDay;
@@ -466,14 +474,14 @@ function Summary({
           {monitor.target}
         </Token>
       ) : null}
-      <Badge variant="outline">{t(checkTypeLabels[monitor.config.type])}</Badge>
+      <CheckTypeBadge monitor={monitor} />
       {/* A webhook monitor has no schedule: its tool calls when an alert changes. */}
       {monitor.config.type === "webhook" ? null : (
         <span className="text-muted-foreground">
           <Schedule locale={locale} monitor={monitor} />
         </span>
       )}
-      {probesOnly(monitor) && !monitor.paused ? (
+      {isReadable(monitor) && probesOnly(monitor) && !monitor.paused ? (
         <span className="text-muted-foreground" data-slot="from-probes">
           {nextResultAt === undefined || nextResultAt <= detail.now
             ? t("monitor_from_probes")
@@ -513,7 +521,11 @@ function Summary({
 }
 
 /** Says that no one is told, and where to choose who is: in the form, or in the file that manages the monitor. */
-function TellsNoOne({ monitor }: { readonly monitor: Monitor }): ReactNode {
+function TellsNoOne({
+  monitor,
+}: {
+  readonly monitor: StoredMonitor;
+}): ReactNode {
   const { t } = useMessages();
   const changes = useCan("monitors");
   return (
@@ -545,7 +557,7 @@ function Schedule({
   monitor,
 }: {
   readonly locale: Locale;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
 }): ReactNode {
   const { t } = useMessages();
   const { config } = monitor;
@@ -773,7 +785,7 @@ function RecentChecks({
                 <TableHead>{t("monitor_check_result")}</TableHead>
                 <TableHead>{t("monitor_check_reason")}</TableHead>
                 <TableHead>
-                  {t(timeLabel(detail.monitor.config.type))}
+                  {t(timeLabel(checkTypeOf(detail.monitor)))}
                 </TableHead>
                 <TableHead>{t("monitor_check_attempts")}</TableHead>
                 <TableHead />
@@ -788,7 +800,7 @@ function RecentChecks({
                       : "off"
                   }
                   check={check}
-                  checkType={detail.monitor.config.type}
+                  checkType={checkTypeOf(detail.monitor)}
                   clock={clock}
                   key={check.startedAt}
                   now={detail.now}
@@ -899,7 +911,7 @@ function CheckRow({
   span,
 }: {
   readonly captureMode: CaptureMode;
-  readonly checkType: CheckType;
+  readonly checkType: CheckType | undefined;
   readonly check: Check;
   readonly clock: TimeOptions;
   readonly now: number;
@@ -1058,7 +1070,7 @@ function OutageList({
             <TableBody>
               {detail.outages.map((outage) => (
                 <OutageRow
-                  checkType={detail.monitor.config.type}
+                  checkType={checkTypeOf(detail.monitor)}
                   clock={clock}
                   key={outage.startedAt}
                   now={detail.now}
@@ -1080,7 +1092,7 @@ function OutageRow({
   now,
   outage,
 }: {
-  readonly checkType: CheckType;
+  readonly checkType: CheckType | undefined;
   readonly clock: TimeOptions;
   readonly now: number;
   readonly outage: Outage;
@@ -1159,12 +1171,14 @@ function CertificateCard({
   record,
 }: {
   readonly clock: TimeOptions;
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   readonly now: number;
   readonly record: CertificateRecord;
 }): ReactNode {
   const { locale, t } = useMessages();
-  const days = expiryDaysOf(monitor.config) ?? tlsExpiryDefaultDays;
+  const days =
+    (isReadable(monitor) ? expiryDaysOf(monitor.config) : undefined) ??
+    tlsExpiryDefaultDays;
   let warning: ReactNode = null;
   if (record.validTo <= now) {
     warning = <Badge variant="down">{t("monitor_certificate_expired")}</Badge>;

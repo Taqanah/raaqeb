@@ -55,8 +55,10 @@ export function keptSecrets(
 ): KeptSecrets {
   const proxy =
     sent.proxy === undefined || sameOrigin(stored.proxy, sent.proxy);
-  // A proxy reads whatever a plain HTTP request carries, so another one is another address too.
-  const target = proxy && sameOrigin(stored.url, sent.url);
+  // A proxy reads whatever a plain HTTP request carries, so another one is another address too. With
+  // no stored URL known, a URL not typed yet is not the same one.
+  const target =
+    proxy && stored.url !== undefined && sameOrigin(stored.url, sent.url);
   // The token a client secret earns goes to the URL.
   const clientSecret = target && sameOrigin(stored.tokenUrl, sent.tokenUrl);
   return { clientSecret, proxy, target };

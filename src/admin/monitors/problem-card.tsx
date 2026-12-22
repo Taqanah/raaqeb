@@ -13,7 +13,7 @@ import {
   type MonitorDetail,
   recentChecksShown,
 } from "@/shared/schemas/detail.ts";
-import type { CheckType } from "@/shared/schemas/monitor.ts";
+import { type CheckType, checkTypeOf } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import {
   type ReasonCode,
@@ -155,7 +155,7 @@ export function ProblemCard({
               ref={headline}
               tabIndex={-1}
             >
-              {t(reasonMessageId(reason, monitor.config.type))}
+              {t(reasonMessageId(reason, checkTypeOf(monitor)))}
               {observed === undefined || absent ? null : <> {observed}</>}
             </p>
             {failure?.error && !saysAll.has(failure.params.reason) ? (
@@ -185,7 +185,7 @@ export function ProblemCard({
               </time>
             </p>
             {latest ? (
-              <LatestCheck check={latest} checkType={monitor.config.type} />
+              <LatestCheck check={latest} checkType={checkTypeOf(monitor)} />
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -238,7 +238,7 @@ function LatestCheck({
   checkType,
 }: {
   readonly check: Check;
-  readonly checkType: CheckType;
+  readonly checkType: CheckType | undefined;
 }): ReactNode {
   const { t } = useMessages();
   const reason = reasonName(check.reason) ?? "unknown";

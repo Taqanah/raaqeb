@@ -60,6 +60,20 @@ const event = <Type extends string, Data extends z.ZodRawShape>(
     type: z.literal(type).describe("The notification's type."),
   });
 
+/** A monitor whose stored settings cannot be read, or can be again: its check type may be the part that cannot. */
+const settingsEvent = <Type extends string>(type: Type, when: string) =>
+  z.object({
+    data: z
+      .object({
+        monitor: notificationMonitorSchema
+          .omit({ checkType: true })
+          .describe("The monitor."),
+      })
+      .describe("What the event is about."),
+    timestamp: instant.describe(when),
+    type: z.literal(type).describe("The notification's type."),
+  });
+
 /** A probe going silent or reporting again (CONTEXT.md "Probe"): sent to the channels of the monitors it checks. */
 function probeEvent<Type extends string>(type: Type, when: string) {
   return z.object({
@@ -237,6 +251,14 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
       })
       .describe("The registration of the domain the monitor's host is in."),
   }),
+  settingsEvent(
+    "monitor.unreadable",
+    "When the install found that it cannot read the monitor's stored settings, in UTC."
+  ),
+  settingsEvent(
+    "monitor.readable",
+    "When the install could read the monitor's stored settings again, in UTC."
+  ),
   probeEvent(
     "probe.silent",
     "When the install stopped hearing from the probe, two minutes after its last contact, or found it outdated; in UTC."

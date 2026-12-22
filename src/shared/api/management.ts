@@ -312,7 +312,7 @@ export const managementOperations = {
     method: "post",
     path: "/api/v1/monitors/{monitorId}/check",
     permission: "check_now",
-    refusals: ["paused", "heartbeat", "probes_only"],
+    refusals: ["paused", "heartbeat", "unreadable", "probes_only"],
     status: 202,
     summary: "Check a monitor now",
     tag: "Monitors",

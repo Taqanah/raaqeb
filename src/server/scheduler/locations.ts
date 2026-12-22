@@ -13,9 +13,9 @@ import type {
 } from "@/shared/schemas/check.ts";
 import {
   locationsOf,
-  type Monitor,
   mainLocation,
   probesOnly,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type { ProbeResult } from "@/shared/schemas/probe.ts";
 import { type ReasonCode, reasons } from "@/shared/schemas/reason.ts";
@@ -36,7 +36,7 @@ export interface LocationResult {
 
 /** What the confirmation rules read of a monitor. */
 export type LocatedMonitor = Pick<
-  Monitor,
+  StoredMonitor,
   | "confirmations"
   | "id"
   | "intervalMs"
@@ -59,14 +59,14 @@ export interface Verdict {
 
 /** How long a location's result stays its known state: twice the interval plus the longest the check can take. */
 export function freshForMs(
-  monitor: Pick<Monitor, "intervalMs" | "retries" | "timeoutMs">
+  monitor: Pick<StoredMonitor, "intervalMs" | "retries" | "timeoutMs">
 ): number {
   return 2 * monitor.intervalMs + longestCheckMs(monitor);
 }
 
 /** Whether a location's result is its known state: its check started since the monitor last changed (an edit, a pause, a resume), and no longer ago than the bound. */
 export function isKnown(
-  monitor: Pick<Monitor, "updatedAt">,
+  monitor: Pick<StoredMonitor, "updatedAt">,
   state: Pick<LocationResult, "startedAt">,
   now: number,
   freshFor: number
@@ -76,15 +76,18 @@ export function isKnown(
   );
 }
 
-/** Whether a monitor checked from probes alone has no recent result at `now`: its latest check, `latestAt`, is past its bound, since a run writes no check while no location has a known state. */
+/** Whether a monitor has no recent result at `now`: one whose stored settings cannot be read, which nothing checks, or one checked from probes alone whose latest check, `latestAt`, is past its bound, since a run writes no check while no location has a known state. */
 export function noRecentResult(
   monitor: Pick<
-    Monitor,
-    "intervalMs" | "locations" | "paused" | "retries" | "timeoutMs"
+    StoredMonitor,
+    "config" | "intervalMs" | "locations" | "paused" | "retries" | "timeoutMs"
   >,
   latestAt: number | undefined,
   now: number
 ): boolean {
+  if (monitor.config.type === "unreadable") {
+    return true;
+  }
   return (
     !monitor.paused &&
     probesOnly(monitor) &&

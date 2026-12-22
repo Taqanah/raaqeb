@@ -41,6 +41,16 @@ Each notification type is one body, told apart by its `type` field. The channel'
 
 <ApiWebhook name="monitor.domain_expiring" />
 
+### Monitor cannot be read
+
+Sent once when a monitor's stored settings cannot be read, so it is not checked, to the monitor's channels.
+
+<ApiWebhook name="monitor.unreadable" />
+
+### Monitor readable again
+
+<ApiWebhook name="monitor.readable" />
+
 ### Probe silent
 
 Sent once when a [probe](/en/docs/monitors/locations) has not been heard from for two minutes, to the channels of the monitors it checks.

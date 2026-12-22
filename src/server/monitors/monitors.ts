@@ -35,11 +35,7 @@ import { ChannelShapeError } from "@/server/storage/channels.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { ComponentShapeError } from "@/server/storage/components.ts";
 import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
-import {
-  ManagedMonitorError,
-  MonitorShapeError,
-  type Stale,
-} from "@/server/storage/monitors.ts";
+import { ManagedMonitorError, type Stale } from "@/server/storage/monitors.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { connectionAddress, targetOf } from "@/shared/domain/monitors.ts";
@@ -85,6 +81,7 @@ import {
   type MonitorTest,
   type MonitorTestResult,
   mainLocation,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import { observedMaxLength, reasonName } from "@/shared/schemas/reason.ts";
 import type { SaveResult } from "@/shared/schemas/settings.ts";
@@ -280,10 +277,7 @@ export async function listMonitors(
     };
   } catch (error) {
     // The one failure that is not the database's: a row this version cannot read, named so the operator can act on it.
-    if (
-      error instanceof MonitorShapeError ||
-      error instanceof CheckShapeError
-    ) {
+    if (error instanceof CheckShapeError) {
       return { id: error.monitorId, ok: false, reason: "corrupt" };
     }
     return unavailable;
@@ -291,7 +285,7 @@ export async function listMonitors(
 }
 
 /** A monitor with its latest check's result and when that was measured. */
-type MonitorWithState = Monitor & {
+type MonitorWithState = StoredMonitor & {
   readonly checkedAt: number | undefined;
   /** Null while paused, before the first check, and while no location has a recent result. */
   readonly state: CheckResult | null;
@@ -339,8 +333,7 @@ export async function readMonitorStates(
       ok: true,
     };
   } catch (error) {
-    return error instanceof MonitorShapeError ||
-      error instanceof CheckShapeError
+    return error instanceof CheckShapeError
       ? { id: error.monitorId, ok: false, reason: "corrupt" }
       : unavailable;
   }
@@ -580,7 +573,7 @@ async function fires(
 /** A stored heartbeat or webhook monitor's URL, at the public address or else the request's origin, and its latest calls; nothing for another check type. */
 export async function heartbeatView(
   storage: Pick<Storage, "heartbeats" | "monitors" | "settings">,
-  monitor: Monitor,
+  monitor: StoredMonitor,
   requestOrigin: string | undefined
 ): Promise<HeartbeatView | undefined> {
   const token = await storage.monitors.heartbeatTokenOf(monitor.id);
@@ -666,10 +659,7 @@ export async function readMonitorForm(
       options,
       original: undefined,
     };
-  } catch (error) {
-    if (error instanceof MonitorShapeError) {
-      return { id: error.monitorId, ok: false, reason: "corrupt" };
-    }
+  } catch {
     return unavailable;
   }
 }

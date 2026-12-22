@@ -19,10 +19,10 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
 import {
-  type Monitor,
   type MonitorBulkResult,
   type MonitorChange,
   monitorChangeSchema,
+  type StoredMonitor,
   tagsMax,
 } from "@/shared/schemas/monitor.ts";
 import { Button } from "@/shared/ui/button.tsx";
@@ -103,7 +103,7 @@ export function changeOf(
 
 /** What a removal may offer: the channels and the tags at least one of the selected monitors has. */
 export function removable(
-  selected: readonly Pick<Monitor, "channels" | "tags">[],
+  selected: readonly Pick<StoredMonitor, "channels" | "tags">[],
   channels: readonly ChannelChoice[]
 ): { channels: ChannelChoice[]; tags: string[] } {
   const tags = new Set(selected.flatMap((monitor) => monitor.tags));
@@ -134,7 +134,7 @@ const namedMax = 3;
 /** Which of these monitors a file manages, or the one the server names when this page was read before a file took it. */
 export function managedRefusal(
   locale: Locale,
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   id: string | undefined
 ): Refusal {
   const names = monitors
@@ -159,7 +159,7 @@ export function BulkChange({
   /** The group and tag names in use, suggested as the operator types. */
   readonly groups: readonly string[];
   readonly onChange: (change: MonitorChange) => Promise<MonitorBulkResult>;
-  readonly selected: readonly Monitor[];
+  readonly selected: readonly StoredMonitor[];
   readonly tags: readonly string[];
 }): ReactNode {
   const { locale, t } = useMessages();

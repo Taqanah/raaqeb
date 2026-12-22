@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { Monitor, StoredMonitor } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import {
   arrangeMonitors,
@@ -191,6 +191,25 @@ describe("the monitors list", () => {
     );
     expect(
       arrangeMonitors(paused, {}, "ar", { beat: "down", api: "down" }).map(
+        (m) => m.id
+      )
+    ).toEqual(["api", "mail", "site", "beat"]);
+  });
+
+  test("a monitor that cannot be read stays among the rest whatever its last check said", () => {
+    const stored: StoredMonitor[] = all.map((m) =>
+      m.id === "beat"
+        ? {
+            ...m,
+            config: {
+              issue: { code: "wrong_type", path: ["config", "port"] },
+              type: "unreadable",
+            },
+          }
+        : m
+    );
+    expect(
+      arrangeMonitors(stored, {}, "ar", { beat: "down", api: "down" }).map(
         (m) => m.id
       )
     ).toEqual(["api", "mail", "site", "beat"]);

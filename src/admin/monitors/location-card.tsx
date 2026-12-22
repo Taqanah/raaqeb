@@ -12,7 +12,7 @@ import {
   type TimeOptions,
 } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type { LocationState } from "@/shared/schemas/probe.ts";
 import { Badge } from "@/shared/ui/badge.tsx";
 import {
@@ -32,7 +32,7 @@ export function LocationsCard({
 }: {
   readonly clock: TimeOptions;
   readonly locations: readonly LocationState[];
-  readonly monitor: Monitor;
+  readonly monitor: StoredMonitor;
   readonly now: number;
 }): ReactNode {
   const { locale, t } = useMessages();

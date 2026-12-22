@@ -505,14 +505,25 @@ describe("the list", () => {
     ]);
   });
 
-  test("a stored config that no longer fits the schema fails the read loudly rather than answering a half monitor", async () => {
+  test("a stored config that does not fit the schema: that monitor names the part, and the others read", async () => {
     const { location, monitors } = await repository();
     await monitors.create(site);
+    await monitors.create(mail);
     await runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
       '{"type":"ping"}',
       "id-001",
     ]);
-    await expect(monitors.list()).rejects.toThrow("id-001");
+    const [broken, whole] = await monitors.list();
+    expect(broken).toMatchObject({
+      config: {
+        issue: { code: "unknown_option", path: ["config", "type"] },
+        type: "unreadable",
+      },
+      id: "id-001",
+      name: "الموقع",
+      tags: ["عام", "ويب"],
+    });
+    expect(whole?.config).toEqual(mail.config);
   });
 });
 
@@ -768,14 +779,75 @@ describe("a monitor's events and reminder", () => {
     expect(old?.reminderMs).toBe(undefined);
   });
 
-  test("a stored events column that no longer fits fails the read loudly, naming the monitor", async () => {
+  test("one damaged part: every other part of the monitor reads as it was stored", async () => {
+    const { location, monitors } = await repository();
+    const full = {
+      ...site,
+      degradedMs: 900,
+      events: ["down", "recovered"],
+      reminderMs: 600_000,
+      retentionDays: 30,
+      retries: 5,
+    } satisfies MonitorInput;
+    const parent = await monitors.create(mail);
+    const { id } = await monitors.create({ ...full, dependsOn: [parent.id] });
+    const { config: _, ...whole } = (await monitors.find(id)) ?? {};
+    const damage = {
+      config: '{"type":"ping"}',
+      events: '["paused"]',
+      past_gap_limits: "{",
+    };
+    for (const [column, text] of Object.entries(damage)) {
+      // biome-ignore lint/performance/noAwaitInLoops: one column after the other
+      const [before] = await runSql(
+        location,
+        `SELECT ${column} AS text FROM monitors WHERE id = ?`,
+        [id]
+      );
+      const store = (value: string) =>
+        runSql(location, `UPDATE monitors SET ${column} = ? WHERE id = ?`, [
+          value,
+          id,
+        ]);
+      await store(text);
+      const { config, ...rest } = (await monitors.find(id)) ?? {};
+      expect(config?.type).toBe("unreadable");
+      expect(rest).toEqual(
+        column === "events" ? { ...whole, events: monitorEventKinds } : whole
+      );
+      await store(String(before?.text));
+    }
+  });
+
+  test("a stored events column that does not fit: the monitor says so, and a repair starts from every event", async () => {
     const { location, monitors } = await repository();
     await monitors.create(site);
     await runSql(location, "UPDATE monitors SET events = ? WHERE id = ?", [
       '["paused"]',
       "id-001",
     ]);
-    await expect(monitors.list()).rejects.toThrow("id-001");
+    expect(await monitors.find("id-001")).toMatchObject({
+      config: { issue: { path: ["events", 0] }, type: "unreadable" },
+      events: monitorEventKinds,
+    });
+  });
+
+  test("stored past gap limits that do not fit: the monitor says so, and a save repairs it", async () => {
+    const { location, monitors } = await repository();
+    await monitors.create(site);
+    await runSql(
+      location,
+      "UPDATE monitors SET past_gap_limits = ? WHERE id = ?",
+      ['[{"limitMs":"long"}]', "id-001"]
+    );
+    expect(await monitors.find("id-001")).toMatchObject({
+      config: {
+        issue: { path: ["pastGapLimits", 0, "limitMs"] },
+        type: "unreadable",
+      },
+    });
+    await monitors.update("id-001", site);
+    expect((await monitors.find("id-001"))?.config).toEqual(site.config);
   });
 });
 

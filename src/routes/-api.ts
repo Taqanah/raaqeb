@@ -32,7 +32,7 @@ import type { RuleIssue } from "@/shared/schemas/broken-rule.ts";
 import { channelInputSchema } from "@/shared/schemas/channel.ts";
 import { type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import { maintenanceEditInputSchema } from "@/shared/schemas/maintenance.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import {
   applyOptionsSchema,
   type MonitorsFile,
@@ -224,7 +224,7 @@ const queryOf = (input: Input) =>
   Object.fromEntries(new URL(input.request.url).searchParams);
 
 /** A monitor as the document names it: what Raaqeb keeps to judge its past checks by stays inside. */
-function monitorRecord<Read extends Monitor>({
+function monitorRecord<Read extends StoredMonitor>({
   pastGapLimits: _,
   ...monitor
 }: Read) {

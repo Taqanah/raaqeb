@@ -1983,10 +1983,6 @@ msgid "monitor_edit_title"
 msgstr "Edit monitor"
 
 #. js-lingui-explicit-id
-msgid "monitor_form_corrupt"
-msgstr "The form cannot open: this monitor's stored settings do not fit this version. The monitor's id:"
-
-#. js-lingui-explicit-id
 msgid "monitor_save_not_found"
 msgstr "This monitor no longer exists."
 
@@ -7761,6 +7757,42 @@ msgstr "Probe: {value}"
 #. js-lingui-explicit-id
 msgid "channel_line_last_heard"
 msgstr "Last heard: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_text_unreadable"
+msgstr "The monitor's stored settings cannot be read, so it is not checked. Its page says which part."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_unreadable"
+msgstr "{monitor} is not checked"
+
+#. js-lingui-explicit-id
+msgid "channel_text_readable"
+msgstr "The monitor's settings can be read again, and its checks go on."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_readable"
+msgstr "{monitor} is checked again"
+
+#. js-lingui-explicit-id
+msgid "channel_event_unreadable"
+msgstr "Monitor cannot be read"
+
+#. js-lingui-explicit-id
+msgid "channel_event_readable"
+msgstr "Monitor readable again"
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable"
+msgstr "Cannot be read"
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable_notice"
+msgstr "This monitor is not checked, since a stored setting cannot be read. Edit it and save to repair it."
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable_secrets"
+msgstr "The stored authentication and request headers are not kept; type them again."
 
 #. js-lingui-explicit-id
 msgid "channel_event_probe_silent"

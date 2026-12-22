@@ -12,7 +12,7 @@ import { importInstall } from "@/server/export/import.ts";
 import { createMaintenancePass } from "@/server/scheduler/maintenance.ts";
 import { createNightlyJob } from "@/server/scheduler/nightly.ts";
 import { channelTypes } from "@/shared/schemas/channel.ts";
-import { checkTypes } from "@/shared/schemas/monitor.ts";
+import { checkTypes, isReadable } from "@/shared/schemas/monitor.ts";
 import { differences } from "./upgrade-check-export.ts";
 import { seedFile, settledSeed } from "./upgrade-check-seed.ts";
 
@@ -172,7 +172,8 @@ describe("the seed and the clock", () => {
         for (const later of [at, at + 30 * minute, at + hour]) {
           // biome-ignore lint/performance/noAwaitInLoops: the clock moves one step after another
           await maintenance.run(later);
-          nightly.run(later, await storage.monitors.list(), "Asia/Riyadh");
+          const monitors = (await storage.monitors.list()).filter(isReadable);
+          nightly.run(later, monitors, "Asia/Riyadh");
           await nightly.idle();
         }
         expect(differences(before, await exported(at + hour))).toEqual([]);

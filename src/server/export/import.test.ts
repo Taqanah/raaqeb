@@ -19,6 +19,7 @@ import { runSql } from "@/server/storage/fixture.ts";
 import {
   intervalMaxMs,
   intervalMinMs,
+  isReadable,
   reminderMinMs,
   retriesMax,
   timeoutMaxMs,
@@ -296,7 +297,7 @@ describe("an import", () => {
     const from = await source();
     const into = await target();
     const api = await from.storage.monitors.find(from.ids.api);
-    if (!api) {
+    if (!(api && isReadable(api))) {
       throw new Error("the fixture's API monitor is missing");
     }
     await from.storage.monitors.update(api.id, { ...api, intervalMs: minute });
@@ -903,7 +904,7 @@ describe("an import", () => {
     const into = await target();
     const [monitor] = await from.storage.monitors.list();
     const managed = { key: "shop", source: "checkout" };
-    if (!monitor) {
+    if (!(monitor && isReadable(monitor))) {
       throw new Error("the source has no monitor");
     }
     await from.storage.monitors.applyManaged({

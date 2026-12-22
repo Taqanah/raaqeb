@@ -1983,10 +1983,6 @@ msgid "monitor_edit_title"
 msgstr "تعديل المراقبة"
 
 #. js-lingui-explicit-id
-msgid "monitor_form_corrupt"
-msgstr "تعذّر فتح النموذج: إعدادات هذه المراقبة المخزنة لا تطابق هذا الإصدار. معرّف المراقبة:"
-
-#. js-lingui-explicit-id
 msgid "monitor_save_not_found"
 msgstr "لم تعد هذه المراقبة موجودة."
 
@@ -7761,6 +7757,42 @@ msgstr "المسبار: {value}"
 #. js-lingui-explicit-id
 msgid "channel_line_last_heard"
 msgstr "آخر اتصال: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_text_unreadable"
+msgstr "تعذّرت قراءة إعدادات المراقبة المحفوظة، فلا تُفحص. صفحتها تذكر الجزء الذي تعذّر."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_unreadable"
+msgstr "توقّف الفحص: {monitor}"
+
+#. js-lingui-explicit-id
+msgid "channel_text_readable"
+msgstr "عادت إعدادات المراقبة مقروءة، واستؤنف فحصها."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_readable"
+msgstr "استئناف الفحص: {monitor}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_unreadable"
+msgstr "تعذّرت قراءة المراقبة"
+
+#. js-lingui-explicit-id
+msgid "channel_event_readable"
+msgstr "عادت المراقبة مقروءة"
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable"
+msgstr "تعذّرت قراءتها"
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable_notice"
+msgstr "هذه المراقبة لا تُفحص، إذ تعذّرت قراءة إعداد محفوظ فيها. عدّلها واحفظها لإصلاحها."
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable_secrets"
+msgstr "لن تبقى المصادقة ولا ترويسات الطلب المحفوظة، فاكتبها من جديد."
 
 #. js-lingui-explicit-id
 msgid "channel_event_probe_silent"

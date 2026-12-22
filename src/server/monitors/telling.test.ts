@@ -5,6 +5,7 @@ import { scratchDatabase } from "@/server/storage/fixture.ts";
 import type { NotificationSettlement } from "@/server/storage/notifications.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
 import {
+  isReadable,
   type MonitorEventKind,
   type MonitorInput,
   monitorEventKinds,
@@ -99,8 +100,8 @@ async function down(changes: Partial<MonitorInput> = {}) {
     telling: async () => {
       const [outage] = await storage.outages.list(monitor.id);
       const current = await storage.monitors.find(monitor.id);
-      if (!current) {
-        throw new Error("no monitor");
+      if (!(current && isReadable(current))) {
+        throw new Error("no readable monitor");
       }
       return await readTelling(storage, current, outage, {
         coveredUntil: undefined,

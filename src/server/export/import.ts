@@ -59,6 +59,7 @@ import {
   type TravellingSetting,
   versionProbeSchema,
 } from "@/shared/schemas/export.ts";
+import { isReadable } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { pageImageMaxBytes } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
@@ -297,7 +298,7 @@ async function importOnce(
     const monitors = new Set(configuration.monitors.map((row) => row.id));
     const pages = new Set(configuration.statusPages.map((row) => row.id));
     const history = historyWriter(storage, {
-      monitors: await storage.monitors.list(),
+      monitors: (await storage.monitors.list()).filter(isReadable),
       now,
       timeZone: zone,
     });

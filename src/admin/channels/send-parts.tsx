@@ -32,6 +32,8 @@ const eventTypeLabels: Readonly<
   "monitor.down": eventLabels.down,
   "monitor.recovered": eventLabels.recovered,
   "monitor.reminder": "monitor_field_reminder",
+  "monitor.readable": "channel_event_readable",
+  "monitor.unreadable": "channel_event_unreadable",
   "checks.failing": "channel_event_checks_failing",
   "checks.recovered": "channel_event_checks_recovered",
   "network.recovered": "channel_event_network_recovered",

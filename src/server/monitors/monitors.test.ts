@@ -226,7 +226,7 @@ describe("the monitors module", () => {
     expect(listed.ok && listed.monitors).toEqual([]);
   });
 
-  test("a stored monitor that no longer fits the schema is reported as such, naming it, not as a database outage", async () => {
+  test("a monitor that cannot be read: listed as such beside the others, with no state", async () => {
     const store = await storage();
     const created = await createMonitor(store, key, site);
     if (!created.ok) {
@@ -240,11 +240,31 @@ describe("the monitors module", () => {
       '{"type":"ping"}',
       created.monitor.id,
     ]);
-    expect(await listMonitors(store, Date.now())).toEqual({
-      id: created.monitor.id,
-      ok: false,
-      reason: "corrupt",
-    });
+    const other = await createdId(store, { ...site, name: "أخرى" });
+    for (const monitorId of [created.monitor.id, other]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one row after another
+      await store.checks.record({
+        capture: undefined,
+        check: {
+          attempts: 1,
+          bytes: 0,
+          monitorId,
+          reason: reasons.ok,
+          responseMs: 5,
+          result: "up",
+          startedAt: Date.now(),
+          statusCode: 200,
+        },
+        detail: undefined,
+      });
+    }
+    const listed = await listMonitors(store, Date.now());
+    expect(listed).toMatchObject({ ok: true, states: { [other]: "up" } });
+    expect(listed.ok && listed.states).not.toHaveProperty(created.monitor.id);
+    expect(listed.ok && listed.unknown).toEqual([created.monitor.id]);
+    expect(
+      listed.ok && listed.monitors.map(({ config }) => config.type)
+    ).toEqual(["unreadable", site.config.type]);
   });
 
   test("an edit repairs a stored monitor whose config no longer fits the schema", async () => {
@@ -945,6 +965,31 @@ describe("a monitor's credentials through the module", () => {
     expect(await store.changeCounter()).toBe(after);
   });
 
+  test("a monitor that cannot be read: its repair asks for its secrets again", async () => {
+    const store = await storage();
+    const id = await createdId(store, secured);
+    await runSql(
+      open?.location ?? { backend: "sqlite", file: "" },
+      "UPDATE monitors SET config = ? WHERE id = ?",
+      ['{"type":"ping"}', id]
+    );
+    const left: MonitorInput["credentials"] = {
+      auth: { kind: "basic", user: "ops" },
+      headers: [{ name: "X-Api-Key" }],
+    };
+    expect(
+      await editMonitor(store, key, id, { ...secured, credentials: left })
+    ).toEqual(
+      refusedAt(
+        "secret_not_stored",
+        ["credentials", "auth", "password"],
+        ["credentials", "headers", 0, "value"]
+      )
+    );
+    expect((await editMonitor(store, key, id, secured)).ok).toBe(true);
+    expect((await store.monitors.find(id))?.config).toEqual(secured.config);
+  });
+
   test("credentials another install key sealed read as none: an edit that keeps a secret is refused, one that types it again saves", async () => {
     const store = await storage();
     const other = await scratchInstallKey();
@@ -1135,7 +1180,7 @@ describe("the form's read", () => {
     });
   });
 
-  test("an unknown id is not found, a stored config this version cannot read is corrupt, and no database is unavailable", async () => {
+  test("an unknown id is not found, a monitor that cannot be read opens, and no database is unavailable", async () => {
     const store = await storage();
     expect(await readMonitorForm(store, key, "missing", undefined)).toEqual({
       ok: false,
@@ -1147,10 +1192,9 @@ describe("the form's read", () => {
       "UPDATE monitors SET config = ? WHERE id = ?",
       ['{"type":"ping"}', id]
     );
-    expect(await readMonitorForm(store, key, id, undefined)).toEqual({
-      id,
-      ok: false,
-      reason: "corrupt",
+    expect(await readMonitorForm(store, key, id, undefined)).toMatchObject({
+      monitor: { config: { type: "unreadable" }, name: site.name },
+      ok: true,
     });
     expect(await readMonitorForm(broken(store), key, id, undefined)).toEqual({
       ok: false,
@@ -2218,7 +2262,7 @@ describe("a duplicate's read", () => {
     expect(form.ok && form.original).toBe(undefined);
   });
 
-  test("an original this version cannot read is corrupt, and no database is unavailable", async () => {
+  test("an original that cannot be read opens as a blank one of its name, and no database is unavailable", async () => {
     const store = await storage();
     const id = await createdId(store, site);
     await runSql(
@@ -2226,9 +2270,12 @@ describe("a duplicate's read", () => {
       "UPDATE monitors SET config = ? WHERE id = ?",
       ['{"type":"ping"}', id]
     );
-    expect(await readMonitorForm(store, key, undefined, undefined, id)).toEqual(
-      { id, ok: false, reason: "corrupt" }
-    );
+    expect(
+      await readMonitorForm(store, key, undefined, undefined, id)
+    ).toMatchObject({
+      ok: true,
+      original: { monitor: { config: { type: "unreadable" } } },
+    });
     expect(
       await readMonitorForm(broken(store), key, undefined, undefined, id)
     ).toEqual({ ok: false, reason: "unavailable" });

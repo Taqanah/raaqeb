@@ -16,6 +16,7 @@ import { createPage, savePage } from "@/server/pages/pages.ts";
 import { readReport } from "@/server/reports/report.ts";
 import { sealClosedDays } from "@/server/scheduler/sealing.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { isReadable } from "@/shared/schemas/monitor.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { readMonitorDays } from "./days.ts";
@@ -217,7 +218,7 @@ describe("the uptime of the day a monitor's interval changed", () => {
       await sealClosedDays(storage, {
         cutoff: d0 + day,
         isStopped: () => false,
-        monitors: await storage.monitors.list(),
+        monitors: (await storage.monitors.list()).filter(isReadable),
         now,
         timeZone: "UTC",
       });

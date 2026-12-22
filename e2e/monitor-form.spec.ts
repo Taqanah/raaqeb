@@ -1,7 +1,8 @@
 // The monitor form in Arabic, on an install of its own with a probe: each comparison shows the sign
 // that is stored, and what the operator must fix or type again under Advanced is never left closed.
 import type { Locator, Page } from "@playwright/test";
-import type { Storage } from "@/server/storage/storage.ts";
+import { runSql } from "@/server/storage/fixture.ts";
+import type { DatabaseLocation, Storage } from "@/server/storage/storage.ts";
 import {
   type HttpConfig,
   type MonitorInput,
@@ -47,9 +48,13 @@ const ids = {
   queue: "",
   rules: "",
   signedIn: "",
+  unreadable: "",
 };
 
-async function records(storage: Storage): Promise<void> {
+async function records(
+  storage: Storage,
+  location: DatabaseLocation
+): Promise<void> {
   ids.probe = (await storage.probes.create("Riyadh", "no-token")).id;
   const rules = await storage.monitors.create(
     input(
@@ -77,6 +82,15 @@ async function records(storage: Storage): Promise<void> {
     "sealed"
   );
   ids.signedIn = signedIn.id;
+  const unreadable = await storage.monitors.create(
+    input("Unreadable", http([{ codes: ["2xx"], kind: "status" }])),
+    "sealed"
+  );
+  ids.unreadable = unreadable.id;
+  await runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
+    '{"type":"http"}',
+    unreadable.id,
+  ]);
   const queue = await storage.monitors.create(
     input("Queue", http([{ codes: ["2xx"], kind: "status" }]))
   );
@@ -263,6 +277,18 @@ test("a save that would remove stored credentials: Advanced says so while it is 
   // Back at the stored address, a save keeps them.
   await page.fill("input[name=url]", "http://127.0.0.1:1/health");
   await expect(advanced.locator("[role=alert]")).toHaveCount(0);
+});
+
+test("a monitor that cannot be read, its credentials neither: one line says what a save does to them", async ({
+  page,
+}) => {
+  await open(page, `/admin/monitors/${ids.unreadable}/edit`);
+  await expect(page.locator("[data-slot=unreadable-notice]")).toBeInViewport();
+  await expect(page.locator("[data-slot=secrets-not-kept]")).toHaveCount(0);
+  const advanced = page.locator("[data-slot=advanced]");
+  await expect(advanced.locator("[role=alert]")).toBeVisible();
+  await advanced.locator("> summary").click();
+  await expect(advanced.locator("[data-slot=advanced-warning]")).toBeVisible();
 });
 
 test("a silent monitor's link: it lands on the channels, where one that wakes someone is not chosen", async ({

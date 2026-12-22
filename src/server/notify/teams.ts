@@ -37,6 +37,8 @@ const colours: Readonly<
   "monitor.down": "Attention",
   "monitor.recovered": "Good",
   "monitor.reminder": "Attention",
+  "monitor.readable": "Good",
+  "monitor.unreadable": "Warning",
   "checks.failing": "Attention",
   "checks.recovered": "Good",
   "network.recovered": "Good",

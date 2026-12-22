@@ -16,7 +16,6 @@ import {
 } from "@/server/status/maintenance.ts";
 import { CertificateShapeError } from "@/server/storage/certificates.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
-import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { zoomedChart } from "@/shared/domain/chart.ts";
@@ -50,8 +49,9 @@ import {
 } from "@/shared/schemas/detail.ts";
 import {
   isCalled,
-  type Monitor,
+  isReadable,
   probesOnly,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { LocationState } from "@/shared/schemas/probe.ts";
@@ -111,7 +111,6 @@ function ranOn(outages: readonly Outage[], day: number): Outage[] {
 /** A stored record this version cannot read, named by its monitor. */
 export function shapeError(error: unknown): string | undefined {
   if (
-    error instanceof MonitorShapeError ||
     error instanceof CheckShapeError ||
     error instanceof OutageShapeError ||
     error instanceof CertificateShapeError
@@ -221,11 +220,13 @@ export async function readMonitorDetail(
         })),
         chart,
         failure: await readFailure(storage, outages[0]),
-        telling: await readTelling(storage, monitor, outages[0], {
-          coveredUntil: coveredUntil(windows, components, id),
-          holdOf,
-          // One line of the page: what it cannot read takes nothing else down.
-        }).catch(() => undefined),
+        telling: isReadable(monitor)
+          ? await readTelling(storage, monitor, outages[0], {
+              coveredUntil: coveredUntil(windows, components, id),
+              holdOf,
+              // One line of the page: what it cannot read takes nothing else down.
+            }).catch(() => undefined)
+          : undefined,
         heartbeat: beats,
         locations: locations?.(id),
         monitor,
@@ -283,7 +284,7 @@ async function readFailure(
 
 /** The chart of a monitor's checks; a called monitor has one once a recent job said how long it ran, whatever the range, so the range stays switchable. */
 function chartOf(
-  monitor: Monitor,
+  monitor: StoredMonitor,
   recent: readonly { readonly responseMs?: number | undefined }[],
   series: ResponseSeries
 ): ResponseSeries | undefined {
@@ -310,7 +311,7 @@ async function spanPage(
 /** Where the monitor's raw checks start, by its retention or the install's; the nightly job empties what lies before. */
 async function rawChecksFrom(
   storage: DetailStorage,
-  monitor: Monitor,
+  monitor: StoredMonitor,
   now: number
 ): Promise<number> {
   const retention = monitor.retentionDays ?? (await readRetentionDays(storage));
@@ -390,7 +391,7 @@ export async function checkNow(
   if (!scheduler) {
     return unavailable;
   }
-  let monitor: Monitor | undefined;
+  let monitor: StoredMonitor | undefined;
   try {
     monitor = await storage.monitors.find(id);
   } catch {
@@ -404,6 +405,9 @@ export async function checkNow(
   }
   if (monitor.config.type === "heartbeat") {
     return { ok: false, reason: "heartbeat" };
+  }
+  if (monitor.config.type === "unreadable") {
+    return { ok: false, reason: "unreadable" };
   }
   if (probesOnly(monitor)) {
     return { ok: false, reason: "probes_only" };

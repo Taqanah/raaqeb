@@ -8,10 +8,11 @@ import {
   addressEndpoint,
   type DatabaseCheckType,
   databasePorts,
-  type Monitor,
+  isReadable,
   type MonitorConfig,
   type MonitorListSearch,
   type MonitorStates,
+  type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
 
 /** `host:port`; an IPv6 host is bracketed so the port reads apart from it, unless a URL already did. */
@@ -90,7 +91,7 @@ export function connectionAddress(
 
 /** The list's search rule, which the command palette shares: the query, case-folded, anywhere in the name or the target. */
 export function matchesSearch(
-  monitor: Pick<Monitor, "name" | "target">,
+  monitor: Pick<StoredMonitor, "name" | "target">,
   query: string,
   locale: string
 ): boolean {
@@ -103,7 +104,7 @@ export function matchesSearch(
 
 /** Whether a monitor has the very name, group and tag a filter asks for; an absent one asks for none. */
 export function fitsFilter(
-  monitor: Pick<Monitor, "group" | "name" | "tags">,
+  monitor: Pick<StoredMonitor, "group" | "name" | "tags">,
   {
     group = monitor.group,
     name = monitor.name,
@@ -123,11 +124,11 @@ export function fitsFilter(
  * first, then the rest, each by name under the locale's collation.
  */
 export function arrangeMonitors(
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   search: MonitorListSearch,
   locale: string,
   states: MonitorStates
-): Monitor[] {
+): StoredMonitor[] {
   const { q } = search;
   const kept = monitors.filter(
     (monitor) =>
@@ -135,9 +136,11 @@ export function arrangeMonitors(
       (q === undefined || matchesSearch(monitor, q, locale))
   );
   const collator = new Intl.Collator(locale);
-  // A paused monitor keeps its last result, which its row no longer shows.
-  const rank = (monitor: Monitor) =>
-    !monitor.paused && states[monitor.id] === "down" ? 0 : 1;
+  // A monitor paused, or that cannot be read, keeps its last result, which its row no longer shows.
+  const rank = (monitor: StoredMonitor) =>
+    isReadable(monitor) && !monitor.paused && states[monitor.id] === "down"
+      ? 0
+      : 1;
   return kept.toSorted(
     (a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name)
   );
@@ -145,7 +148,7 @@ export function arrangeMonitors(
 
 /** The group and tag names the filters offer: every one a listed monitor carries, sorted under the locale. */
 export function filterOptions(
-  monitors: readonly Monitor[],
+  monitors: readonly StoredMonitor[],
   locale: string
 ): { groups: string[]; tags: string[] } {
   const collator = new Intl.Collator(locale);

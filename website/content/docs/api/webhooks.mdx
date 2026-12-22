@@ -41,6 +41,16 @@ import { ApiWebhook } from "../../../docs/api/view.tsx";
 
 <ApiWebhook name="monitor.domain_expiring" />
 
+### تعذّرت قراءة المراقبة
+
+يُرسل مرة واحدة حين تتعذّر قراءة إعدادات المراقبة المحفوظة فلا تُفحص، إلى قنوات المراقبة.
+
+<ApiWebhook name="monitor.unreadable" />
+
+### عادت المراقبة مقروءة
+
+<ApiWebhook name="monitor.readable" />
+
 ### صمت المسبار
 
 يُرسل مرة واحدة حين لا يصل من [المسبار](/docs/monitors/locations) شيء منذ دقيقتين، إلى قنوات المراقبات التي يفحصها.
