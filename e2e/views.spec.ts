@@ -535,6 +535,33 @@ test("a view reads its document again every 60 seconds and on focus, never while
   await expect(page.locator("[data-slot=incident-view]")).toBeVisible();
 });
 
+test("coming back to a view whose refresh is on its way asks for it once", async ({
+  page,
+  request,
+}) => {
+  const { pageId, resolved } = await ids(request, page);
+  const answer = Promise.withResolvers<void>();
+  let asked = 0;
+  await page.route(
+    `**/api/pages/${pageId}/incidents/${resolved}`,
+    async (route) => {
+      asked += 1;
+      await answer.promise;
+      await route.continue();
+    }
+  );
+  await page.clock.install();
+  await page.goto(`${englishOrigin}/incidents/${resolved}`);
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => asked).toBe(1);
+  await page.clock.fastForward(10_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(500);
+  expect(asked).toBe(1);
+  answer.resolve();
+  await expect(page.locator("[data-slot=incident-view]")).toBeVisible();
+});
+
 test("a failed refresh keeps the view it showed, and the next one mends it", async ({
   page,
   request,

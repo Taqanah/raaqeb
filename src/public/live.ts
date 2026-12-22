@@ -2,27 +2,28 @@
  * The refresh asks for the document itself and hands the answer to the loader: a loader that fails
  * swaps the view for a new copy, which empties a half-typed form and which no screen reader hears.
  */
-import { rootRouteId, useMatch, useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useState } from "react";
-
-export const refreshPeriodMs = 60_000;
-
-/** Two refreshes closer than this are one: a tab coming back fires both focus and visibility. */
-const settleMs = 1000;
+import { rootRouteId, useMatch } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { createAhead, useLiveRefresh } from "@/shared/ui/use-live-refresh.ts";
 
 /** A document this old is not the present: a healthy install makes a new one every five minutes. */
 export const confirmedForMs = 10 * 60_000;
 
-let handed: { readonly response: Response; readonly url: string } | undefined;
+const ahead = createAhead<{
+  readonly response: Response;
+  readonly url: string;
+}>();
+
+const viewMatch = (match: { readonly routeId: string }) =>
+  match.routeId !== rootRouteId;
 
 export async function askDocument(url: string): Promise<Response> {
-  const held = handed;
-  handed = undefined;
+  const held = ahead.take();
   return held?.url === url
     ? held.response
     : await fetch(url, {
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(refreshPeriodMs / 2),
+        signal: AbortSignal.timeout(30_000),
       });
 }
 
@@ -47,8 +48,7 @@ interface Refreshed {
 }
 
 /** Answers whether what the view shows is no longer confirmed: the last refresh failed, or its document was old. */
-export function useLiveRefresh(shown?: Shown): boolean {
-  const router = useRouter();
+export function useViewRefresh(shown?: Shown): boolean {
   // A document the loader could not read shows the view again from its last data.
   const unread = useMatch({
     select: (match) => match.status === "error",
@@ -56,57 +56,34 @@ export function useLiveRefresh(shown?: Shown): boolean {
     strict: false,
   });
   const [last, setLast] = useState<Refreshed | undefined>(undefined);
-  // `sync` waits for the loader, which has then taken the answer.
-  const invalidate = () =>
-    router.invalidate({
-      filter: (match) => match.routeId !== rootRouteId,
-      sync: true,
-    });
-  const refresh = useEffectEvent(async () => {
-    if (shown) {
-      const response = await askDocument(shown.url).catch(() => undefined);
-      // A not-found is the loader's to show.
-      if (!(response && (response.ok || response.status === 404))) {
-        setLast({ url: shown.url });
-        return;
-      }
-      handed = { response, url: shown.url };
-      await invalidate();
-      handed = undefined;
-      // Once the new document shows, so an old one replaced a moment later is never called old.
-      setLast({ answer: response.headers, url: shown.url });
-    } else {
-      await invalidate();
-    }
-  });
-  const looksOld = useEffectEvent(
+  const [openedAt] = useState(shown?.confirmedAt);
+  const url = shown?.url;
+  const source = useMemo(
     () =>
-      shown !== undefined &&
-      Date.now() - Date.parse(shown.confirmedAt) > confirmedForMs
+      url === undefined
+        ? undefined
+        : {
+            ahead,
+            // Once the new document shows, so an old one replaced a moment later is never called old.
+            landed: ({ response }: { readonly response: Response }) =>
+              setLast({ answer: response.headers, url }),
+            // Old by the visitor's clock alone, which only an answer can settle.
+            overdue: () =>
+              openedAt !== undefined &&
+              Date.now() - Date.parse(openedAt) > confirmedForMs,
+            read: async () => {
+              const response = await askDocument(url).catch(() => undefined);
+              // A not-found is the loader's to show.
+              if (!(response && (response.ok || response.status === 404))) {
+                setLast({ url });
+                throw new Error("the view could not be read");
+              }
+              return { response, url };
+            },
+          },
+    [openedAt, url]
   );
-  useEffect(() => {
-    let asked = Date.now();
-    const ask = () => {
-      const now = Date.now();
-      if (document.visibilityState !== "visible" || now - asked < settleMs) {
-        return;
-      }
-      asked = now;
-      refresh().catch(() => undefined);
-    };
-    // Old by the visitor's clock alone, which only an answer can settle.
-    if (looksOld()) {
-      refresh().catch(() => undefined);
-    }
-    const timer = setInterval(ask, refreshPeriodMs);
-    window.addEventListener("focus", ask);
-    document.addEventListener("visibilitychange", ask);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", ask);
-      document.removeEventListener("visibilitychange", ask);
-    };
-  }, []);
+  useLiveRefresh({ filter: viewMatch, source });
   if (!shown || unread) {
     return unread === true;
   }

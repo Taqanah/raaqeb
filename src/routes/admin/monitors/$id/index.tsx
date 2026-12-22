@@ -5,7 +5,13 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { DetailRefused, MonitorDetailView } from "@/admin/monitors/detail.tsx";
 import { PauseMenu } from "@/admin/monitors/pause-menu.tsx";
 import { MonitorDetailSkeleton } from "@/admin/monitors/skeleton.tsx";
@@ -40,6 +46,7 @@ import {
   PlayIcon,
   RefreshIcon,
 } from "@/shared/ui/icons.tsx";
+import { createAhead, useLiveRefresh } from "@/shared/ui/use-live-refresh.ts";
 
 // The monitor detail: the list's name links here, and a
 // save of the form returns here. The chart's range is the search parameter
@@ -54,26 +61,38 @@ export const Route = createFileRoute("/admin/monitors/$id/")({
     range: search.range,
     to: search.to,
   }),
-  loader: async ({ abortController: { signal }, deps, params }) => {
-    const span =
-      deps.from === undefined || deps.to === undefined
-        ? undefined
-        : { from: deps.from, to: deps.to };
-    const [result, clock] = await Promise.all([
-      readMonitorDetailFn({
-        data: { id: params.id, range: deps.range ?? "24h", span },
-        signal,
-      }),
-      readOperatorClockFn({ signal }),
-    ]);
-    if (!result.ok && result.reason === "not_found") {
-      throw notFound();
-    }
-    return { clock, result };
-  },
+  loader: ({ abortController: { signal }, deps, params }) =>
+    ahead.take() ?? readDetail(params.id, deps, signal),
   component: MonitorDetailPage,
   pendingComponent: MonitorDetailSkeleton,
 });
+
+const ahead = createAhead<Awaited<ReturnType<typeof readDetail>>>();
+
+async function readDetail(
+  id: string,
+  {
+    from,
+    range,
+    to,
+  }: {
+    readonly from: number | undefined;
+    readonly range: ChartRange | undefined;
+    readonly to: number | undefined;
+  },
+  signal: AbortSignal
+) {
+  const span =
+    from === undefined || to === undefined ? undefined : { from, to };
+  const [result, clock] = await Promise.all([
+    readMonitorDetailFn({ data: { id, range: range ?? "24h", span }, signal }),
+    readOperatorClockFn({ signal }),
+  ]);
+  if (!result.ok && result.reason === "not_found") {
+    throw notFound();
+  }
+  return { clock, result };
+}
 
 // A phone shows the secondary actions as icons, so the four fit one row; the label stays for screen readers.
 const iconOnPhone = "max-sm:size-control max-sm:px-0";
@@ -106,17 +125,24 @@ function MonitorDetailPage(): ReactNode {
   const detail = result.ok ? result.detail : undefined;
   const latestAt = detail?.recent[0]?.startedAt;
 
-  useEffect(() => {
-    const timer = setInterval(
-      () => {
-        if (document.visibilityState === "visible") {
-          router.invalidate().catch(() => undefined);
+  const source = useMemo(
+    () => ({
+      ahead,
+      read: async (signal: AbortSignal) => {
+        const data = await readDetail(
+          id,
+          { from: search.from, range: search.range, to: search.to },
+          signal
+        );
+        if (!data.result.ok && data.result.reason === "unavailable") {
+          throw new Error("the monitor could not be read");
         }
+        return data;
       },
-      waiting ? waitStepMs : refreshMs
-    );
-    return () => clearInterval(timer);
-  }, [router, waiting]);
+    }),
+    [id, search.from, search.range, search.to]
+  );
+  useLiveRefresh({ periodMs: waiting ? waitStepMs : refreshMs, source });
 
   // The wait ends with the asked check, or at its deadline, whichever comes first.
   useEffect(() => {

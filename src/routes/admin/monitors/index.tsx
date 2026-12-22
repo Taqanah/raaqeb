@@ -23,12 +23,14 @@ import {
   type MonitorBulkResult,
   type MonitorChange,
   type MonitorIdsInput,
+  type MonitorListResult,
   monitorListSearchSchema,
 } from "@/shared/schemas/monitor.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { buttonVariants } from "@/shared/ui/button.tsx";
 import { Kbd } from "@/shared/ui/kbd.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { createAhead, useLiveRefresh } from "@/shared/ui/use-live-refresh.ts";
 
 // The loader answers every monitor once and the page arranges them, so typing never re-reads the database.
 const newMonitorPath = "/admin/monitors/new";
@@ -36,9 +38,24 @@ const newMonitorPath = "/admin/monitors/new";
 export const Route = createFileRoute("/admin/monitors/")({
   component: MonitorsPage,
   pendingComponent: MonitorListSkeleton,
-  loader: ({ abortController: { signal } }) => readMonitorList({ signal }),
+  loader: ({ abortController: { signal } }) =>
+    source.ahead.take() ?? readMonitorList({ signal }),
   validateSearch: (search) => monitorListSearchSchema.parse(search),
 });
+
+const source = {
+  ahead: createAhead<MonitorListResult>(),
+  read: async (signal: AbortSignal): Promise<MonitorListResult> => {
+    const result = await readMonitorList({ signal });
+    if (!result.ok && result.reason === "unavailable") {
+      throw new Error("the list could not be read");
+    }
+    return result;
+  },
+};
+
+const listMatch = (match: { readonly routeId: string }) =>
+  match.routeId === Route.id;
 
 function MonitorsPage() {
   const { locale, t } = useMessages();
@@ -52,6 +69,7 @@ function MonitorsPage() {
   const acknowledgeFn = useServerFn(acknowledgeOutageFn);
   const dismissFn = useServerFn(dismissGettingStartedFn);
   const toast = useSavedToast();
+  useLiveRefresh({ filter: listMatch, source });
   const dismiss = useCallback(async () => {
     const result = await dismissFn();
     if (result?.ok) {

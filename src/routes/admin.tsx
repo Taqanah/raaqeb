@@ -120,6 +120,9 @@ export const Route = createFileRoute("/admin")({
   beforeLoad: ({ cause }) => guard(cause),
   component: AdminLayout,
   loader: ({ abortController: { signal } }) => readShell({ signal }),
+  // Without the endless staleTime a page's refresh reads the shell too. Never `false`: that drops the read a save started when the operator leaves the page before its answer.
+  shouldReload: ({ cause }) => cause === "enter" || undefined,
+  staleTime: Number.POSITIVE_INFINITY,
 });
 
 /** The hold's banner, with its button for a role that may end it; the shell reads again once it ended. */

@@ -1,0 +1,545 @@
+// The monitor list an operator leaves open, which reads itself again every
+// minute and when its tab comes back. Each test has an install of its own, a
+// clock it moves by hand, and a second tab that changes what the list shows.
+
+import type { Page, Request } from "@playwright/test";
+import { gettingStartedClosed } from "@/server/settings/getting-started.ts";
+import { runSql } from "@/server/storage/fixture.ts";
+import type { MonitorInput } from "@/shared/schemas/monitor.ts";
+import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
+import { operatorEmail, operatorPassword } from "./support/servers.ts";
+import { spawnInstall } from "./support/spawn.ts";
+
+const minute = 60_000;
+
+/** A TCP monitor of a loopback port, so its checks never leave the machine. */
+const monitor = (name: string, port: number): MonitorInput => ({
+  channels: [],
+  config: { host: "127.0.0.1", port, type: "tcp" },
+  events: [...monitorEventKinds],
+  intervalMs: minute,
+  name,
+  retries: 0,
+  tags: [],
+  timeoutMs: 1000,
+});
+
+/** Signs in on an install with these monitors, leaves its list open under `search`, and hands `walk` the install's data directory. */
+async function withList(
+  page: Page,
+  monitors: readonly MonitorInput[],
+  walk: (dataDir: string) => Promise<void>,
+  search = ""
+): Promise<void> {
+  const install = await spawnInstall({
+    account: true,
+    language: "en",
+    records: async (storage) => {
+      await storage.settings.set(gettingStartedClosed, true);
+      for (const each of monitors) {
+        // biome-ignore lint/performance/noAwaitInLoops: one monitor after the other
+        await storage.monitors.create(each);
+      }
+    },
+  });
+  try {
+    await page.clock.install();
+    await page.goto(`${install.origin}/sign-in`);
+    await page.fill("input[name=email]", operatorEmail);
+    await page.fill("input[name=password]", operatorPassword);
+    await page.click("form button[type=submit]");
+    await expectPath(page, "/admin/monitors");
+    await page.goto(`${install.origin}/admin/monitors${search}`);
+    await expect(page.locator("[data-slot=monitor-list]")).toBeVisible();
+    await walk(install.dataDir);
+  } finally {
+    await install.stop();
+  }
+}
+
+/** Changes the install's database behind the server's back. */
+const inDatabase = (dataDir: string, sql: string) =>
+  runSql(
+    {
+      backend: "sqlite",
+      file: `${dataDir}/raaqeb.sqlite`,
+    },
+    sql
+  );
+
+/** The list's row of the monitor with this name, behind an open menu or dialog too. */
+const row = (page: Page, name: string) =>
+  page.locator("[data-monitor]", {
+    has: page.getByRole("link", { exact: true, includeHidden: true, name }),
+  });
+
+/** Pauses the monitor in a second tab, which leaves the open list behind. */
+async function pauseElsewhere(page: Page, name: string): Promise<void> {
+  const other = await page.context().newPage();
+  await other.goto(new URL("/admin/monitors", page.url()).href);
+  await hydrated(other);
+  await pause(other, name);
+  await expect(paused(other, name)).toBeVisible();
+  await other.close();
+}
+
+async function pause(page: Page, name: string): Promise<void> {
+  await row(page, name).locator("[data-slot=monitor-menu]").click();
+  await page.click("[data-slot=dropdown-menu-content] [data-action=pause]");
+  await page.click("[data-pause='0']");
+}
+
+const pauseShop = (page: Page) => pause(page, "Shop");
+
+const paused = (page: Page, name: string) =>
+  row(page, name).locator("[data-slot=monitor-paused]");
+
+const isRead = (request: Request) =>
+  request.method() === "GET" &&
+  new URL(request.url()).pathname.startsWith("/_serverFn/");
+
+/** The server functions the page reads from now on, by path. */
+function readsOf(page: Page): string[] {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (isRead(request)) {
+      reads.push(new URL(request.url()).pathname);
+    }
+  });
+  return reads;
+}
+
+/** Hides the tab or brings it back, with the two events a browser fires for it, one after the other. */
+async function showTab(page: Page, shown: "hidden" | "visible"): Promise<void> {
+  await page.evaluate((state) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, shown);
+  await page.evaluate(
+    (event) => window.dispatchEvent(new Event(event)),
+    shown === "visible" ? "focus" : "blur"
+  );
+}
+
+const many = Array.from({ length: 40 }, (_, index) =>
+  monitor(`Shop ${String(index + 10)}`, 1)
+);
+
+test("an open list shows a monitor that went down within a minute, with no reload", async ({
+  page,
+}) => {
+  const target = Bun.serve({ fetch: () => new Response(""), port: 0 });
+  const shop = monitor("Shop", target.port ?? 0);
+  try {
+    await withList(page, [shop], async () => {
+      const state = row(page, "Shop").locator("[data-slot=monitor-state]");
+      await expect(async () => {
+        await page.reload();
+        await expect(state).toHaveAttribute("data-state", "up", {
+          timeout: 500,
+        });
+      }).toPass();
+
+      await target.stop(true);
+      const other = await page.context().newPage();
+      await other.goto(page.url());
+      await hydrated(other);
+      await row(other, "Shop").getByRole("link").click();
+      await other.click("[data-slot=check-now]");
+      await expect(
+        other.locator("[data-slot=monitor-state][data-state=down]")
+      ).toBeVisible();
+      await other.close();
+      await expect(state).toHaveAttribute("data-state", "up");
+
+      await page.clock.fastForward(minute);
+      await expect(state).toHaveAttribute("data-state", "down");
+    });
+  } finally {
+    await target.stop(true);
+  }
+});
+
+test("a refresh keeps the ticked rows, the filter and its text, and the scroll position", async ({
+  page,
+}) => {
+  await withList(
+    page,
+    [...many, monitor("Other", 1)],
+    async () => {
+      const ticked = page.locator("[data-monitor] [aria-checked=true]");
+      await row(page, "Shop 40").getByRole("checkbox").click();
+      await row(page, "Shop 41").getByRole("checkbox").click();
+      await row(page, "Shop 42").scrollIntoViewIfNeeded();
+      const scrolled = () => page.evaluate(() => window.scrollY);
+      const before = await scrolled();
+      expect(before).toBeGreaterThan(0);
+
+      await pauseElsewhere(page, "Shop 41");
+      await page.clock.fastForward(minute);
+      await expect(paused(page, "Shop 41")).toBeVisible();
+
+      expect(await scrolled()).toBe(before);
+      await expect(ticked).toHaveCount(2);
+      await expect(page.locator("[data-slot=monitor-bulk]")).toContainText("2");
+      await expect(page.locator("input[name=q]")).toHaveValue("shop");
+      await expect(page.locator("[data-monitor]")).toHaveCount(many.length);
+      expect(new URL(page.url()).searchParams.get("q")).toBe("shop");
+    },
+    "?q=shop"
+  );
+});
+
+test("a refresh leaves a monitor's open menu open, and its delete dialog too", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1), monitor("Other", 1)], async () => {
+    await row(page, "Shop").locator("[data-slot=monitor-menu]").click();
+    const remove = page.locator(
+      "[data-slot=dropdown-menu-item][data-variant=destructive]"
+    );
+    await expect(remove).toBeVisible();
+    await pauseElsewhere(page, "Other");
+    await page.clock.fastForward(minute);
+    await expect(paused(page, "Other")).toBeVisible();
+    await expect(remove).toBeVisible();
+
+    await remove.click();
+    const name = page.locator("[data-slot=monitor-delete-name]");
+    await expect(name).toHaveText("Shop");
+    await pauseElsewhere(page, "Shop");
+    await page.clock.fastForward(minute);
+    await expect(paused(page, "Shop")).toBeAttached();
+    await expect(name).toHaveText("Shop");
+  });
+});
+
+test("a hidden list asks for nothing, and one that comes back asks once and shows the news", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await pauseElsewhere(page, "Shop");
+    await showTab(page, "hidden");
+    const reads = readsOf(page);
+    await page.clock.fastForward(3 * minute);
+    await page.waitForTimeout(500);
+    expect(reads).toEqual([]);
+
+    await showTab(page, "visible");
+    await expect(paused(page, "Shop")).toBeVisible();
+    // The list alone, never the shell around it.
+    expect(reads).toHaveLength(1);
+  });
+});
+
+test("a refresh that reaches no server is tried again, and the list keeps its ticks meanwhile", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await pauseElsewhere(page, "Shop");
+    await row(page, "Shop").getByRole("checkbox").click();
+    let dropped = 0;
+    await page.route("**/_serverFn/**", async (route) => {
+      dropped += 1;
+      await route.abort("connectionfailed");
+    });
+    await page.clock.fastForward(minute);
+    await expect.poll(() => dropped).toBeGreaterThan(0);
+    await expect(page.locator("[data-slot=monitor-bulk]")).toBeVisible();
+
+    await page.unroute("**/_serverFn/**");
+    await expect(paused(page, "Shop")).toBeVisible();
+    await expect(page.locator("[data-slot=monitor-bulk]")).toBeVisible();
+  });
+});
+
+for (const [name, open, shown, periodMs] of [
+  ["the list", undefined, "[data-slot=monitor-bulk]", minute],
+  ["a monitor's page", "Shop", "[data-slot=monitor-summary]", minute / 2],
+] as const) {
+  test(`a refresh of ${name} that never reached the server leaves the page, and a later one mends it`, async ({
+    page,
+  }) => {
+    await withList(page, [monitor("Shop", 1)], async () => {
+      await (open
+        ? row(page, open).getByRole("link").click()
+        : row(page, "Shop").getByRole("checkbox").click());
+      await expect(page.locator(shown)).toBeVisible();
+      await pauseElsewhere(page, "Shop");
+      const reads = readsOf(page);
+      await page.route("**/_serverFn/**", (route) =>
+        route.abort("connectionfailed")
+      );
+      // The refresh, then each pause before a read is tried again, the last one too.
+      for (const wait of [periodMs, 1000, 2000, 4000, 8000, 15_000]) {
+        const before = reads.length;
+        // biome-ignore lint/performance/noAwaitInLoops: each try waits for the one before it
+        await page.clock.fastForward(wait);
+        await expect.poll(() => reads.length).toBeGreaterThan(before);
+      }
+      await page.waitForTimeout(500);
+      await expect(page.locator(shown)).toBeVisible();
+      await expect(page.locator("[data-slot=page-error]")).toHaveCount(0);
+
+      await page.unroute("**/_serverFn/**");
+      await page.clock.fastForward(minute);
+      await expect(page.locator("[data-slot=monitor-paused]")).toBeVisible();
+      await expect(page.locator(shown)).toBeVisible();
+    });
+  });
+}
+
+for (const [name, open, shown] of [
+  ["the list", undefined, "[data-slot=monitor-list]"],
+  ["a monitor's page", "Shop", "[data-slot=monitor-summary]"],
+] as const) {
+  test(`a refresh of ${name} whose records could not be read leaves the page, and a later one mends it`, async ({
+    page,
+  }) => {
+    await withList(page, [monitor("Shop", 1)], async (dataDir) => {
+      if (open) {
+        await row(page, open).getByRole("link").click();
+      }
+      await expect(page.locator(shown)).toBeVisible();
+      await pauseElsewhere(page, "Shop");
+      await inDatabase(dataDir, "ALTER TABLE monitors RENAME TO away");
+      const answered = page.waitForResponse((response) =>
+        response.url().includes("readMonitor")
+      );
+      await page.clock.fastForward(minute);
+      expect(await (await answered).text()).toContain("unavailable");
+      await page.waitForTimeout(500);
+      await expect(page.locator(shown)).toBeVisible();
+
+      await inDatabase(dataDir, "ALTER TABLE away RENAME TO monitors");
+      await page.clock.fastForward(minute);
+      await expect(page.locator("[data-slot=monitor-paused]")).toBeVisible();
+    });
+  });
+
+  test(`a refresh of ${name} that finds a monitor stored wrong says so`, async ({
+    page,
+  }) => {
+    await withList(page, [monitor("Shop", 1)], async (dataDir) => {
+      if (open) {
+        await row(page, open).getByRole("link").click();
+      }
+      await expect(page.locator(shown)).toBeVisible();
+      await inDatabase(dataDir, "UPDATE monitors SET config = '{}'");
+      await page.clock.fastForward(minute);
+      await expect(page.locator("main [role=alert]")).toBeVisible();
+      await expect(page.locator(shown)).toHaveCount(0);
+    });
+  });
+}
+
+test("a refresh while the database is away stays on the list, though it reads as no session", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await pauseElsewhere(page, "Shop");
+    await row(page, "Shop").getByRole("checkbox").click();
+    // What the guard answers when it cannot read the session: the answer to a caller with none.
+    await page.route("**/_serverFn/**", async (route) => {
+      const { cookie: _, ...headers } = await route.request().allHeaders();
+      const answer = await fetch(route.request().url(), { headers });
+      await route.fulfill({
+        body: await answer.text(),
+        headers: Object.fromEntries(answer.headers),
+        status: answer.status,
+      });
+    });
+    let asked = 0;
+    await page.route("**/health", async (route) => {
+      asked += 1;
+      await route.fulfill({
+        json: { database: "unreachable", ok: false, scheduler: "ok" },
+        status: 503,
+      });
+    });
+    await page.clock.fastForward(minute);
+    await expect.poll(() => asked).toBe(1);
+    await page.waitForTimeout(500);
+    await expect(page.locator("[data-slot=monitor-bulk]")).toBeVisible();
+
+    await page.unrouteAll();
+    await page.clock.fastForward(minute);
+    await expect(paused(page, "Shop")).toBeVisible();
+    await expect(page.locator("[data-slot=monitor-bulk]")).toBeVisible();
+  });
+});
+
+/** Pauses the monitor from its own page. */
+async function pauseHere(page: Page): Promise<void> {
+  await page.click("[data-slot=pause-monitor]");
+  await page.click("[data-pause='0']");
+}
+
+async function deleteShop(page: Page): Promise<void> {
+  await row(page, "Shop").locator("[data-slot=monitor-menu]").click();
+  await page.click("[data-slot=dropdown-menu-item][data-variant=destructive]");
+  await page.click("[data-slot=monitor-delete-confirm]");
+}
+
+/** One monitor paused, or none left after a delete. */
+const pausedOne = (page: Page) =>
+  expect(page.locator("[data-slot=monitor-paused]")).toHaveCount(1);
+const noneLeft = (page: Page) =>
+  expect(page.locator("[data-monitor]")).toHaveCount(0);
+
+for (const [name, own, act, shown, when] of [
+  ["a pause on a monitor's page", true, pauseHere, pausedOne, "during"],
+  ["a pause on a monitor's page", true, pauseHere, pausedOne, "after"],
+  ["a pause on the list", false, pauseShop, pausedOne, "during"],
+  ["a pause on the list", false, pauseShop, pausedOne, "after"],
+  ["a delete on the list", false, deleteShop, noneLeft, "after"],
+] as const) {
+  test(`${name} stays when an older refresh is answered ${when} its re-read`, async ({
+    page,
+  }) => {
+    await withList(page, [monitor("Shop", 1)], async () => {
+      if (own) {
+        await row(page, "Shop").getByRole("link").click();
+        await expect(page.locator("[data-slot=monitor-summary]")).toBeVisible();
+      }
+      const refresh = Promise.withResolvers<void>();
+      const again = Promise.withResolvers<void>();
+      let held = refresh;
+      let answered = 0;
+      // Each read is answered as the server stood when it was asked, and arrives when the test lets it.
+      await page.route("**/_serverFn/**", async (route) => {
+        if (!isRead(route.request())) {
+          await route.continue();
+          return;
+        }
+        const { promise } = held;
+        const response = await route.fetch();
+        answered += 1;
+        await promise;
+        await route.fulfill({ response });
+      });
+      await page.clock.fastForward(minute);
+      // A monitor's page reads the monitor and the operator's clock.
+      const asked = own ? 2 : 1;
+      await expect.poll(() => answered).toBe(asked);
+
+      held = again;
+      await act(page);
+      await expect.poll(() => answered).toBeGreaterThan(asked);
+      if (when === "after") {
+        again.resolve();
+        await shown(page);
+      }
+      refresh.resolve();
+      await page.waitForTimeout(500);
+      again.resolve();
+      await shown(page);
+      await page.waitForTimeout(500);
+      await shown(page);
+    });
+  });
+}
+
+test("a refresh answered after the operator typed in the filter still shows its news", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1), monitor("Other", 1)], async () => {
+    await pauseElsewhere(page, "Shop");
+    const answer = Promise.withResolvers<void>();
+    const reads = readsOf(page);
+    await page.route("**/_serverFn/**", async (route) => {
+      await answer.promise;
+      await route.continue();
+    });
+    await page.clock.fastForward(minute);
+    await expect.poll(() => reads.length).toBe(1);
+    await page.locator("input[name=q]").pressSequentially("sho");
+    await expect(page.locator("[data-monitor]")).toHaveCount(1);
+    answer.resolve();
+    await expect(paused(page, "Shop")).toBeVisible();
+    await expect(page.locator("input[name=q]")).toHaveValue("sho");
+  });
+});
+
+test("a refresh answered while the operator leaves the list is not what they come back to", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    // Held still, so the list stays on screen until the next page's answer.
+    await page.clock.pauseAt(Date.now() + 1000);
+    const refreshed = Promise.withResolvers<void>();
+    const next = Promise.withResolvers<void>();
+    const reads = readsOf(page);
+    await page.route("**/_serverFn/**", async (route) => {
+      await (reads.length === 1 ? refreshed : next).promise;
+      await route.continue();
+    });
+    await page.clock.fastForward(minute);
+    await expect.poll(() => reads.length).toBe(1);
+    // A dispatched click, with no hover before it, so no preload reads the page.
+    await page.dispatchEvent("a[data-nav=channels]", "click");
+    await expect.poll(() => reads.length).toBe(2);
+    refreshed.resolve();
+    await page.waitForTimeout(300);
+    next.resolve();
+    await expect(page.locator("[data-slot=monitor-list]")).toHaveCount(0);
+
+    await page.unroute("**/_serverFn/**");
+    await page.clock.resume();
+    await pauseElsewhere(page, "Shop");
+    await page.click("a[data-nav=monitors]");
+    await expect(paused(page, "Shop")).toBeVisible();
+  });
+});
+
+test("coming back again asks for nothing while a refresh is on its way or seconds old", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    const answer = Promise.withResolvers<void>();
+    await page.route("**/_serverFn/**", async (route) => {
+      await answer.promise;
+      await route.continue();
+    });
+    const reads = readsOf(page);
+    const comeBack = async (afterMs: number) => {
+      await page.clock.fastForward(afterMs);
+      await showTab(page, "visible");
+      await page.waitForTimeout(300);
+    };
+    await comeBack(10_000);
+    expect(reads).toHaveLength(1);
+    await comeBack(1000);
+    await comeBack(10_000);
+    expect(reads).toHaveLength(1);
+
+    const answered = page.waitForResponse((response) =>
+      isRead(response.request())
+    );
+    answer.resolve();
+    await answered;
+    await comeBack(10_000);
+    expect(reads).toHaveLength(2);
+    await comeBack(1000);
+    expect(reads).toHaveLength(2);
+  });
+});
+
+test("a refresh after the session ended goes to the sign-in page and asks no more", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await page.context().clearCookies();
+    await page.clock.fastForward(minute);
+    await expectPath(page, "/sign-in");
+    await expect(page.locator("input[name=password]")).toBeVisible();
+    const reads = readsOf(page);
+    await page.clock.fastForward(3 * minute);
+    await page.waitForTimeout(500);
+    expect(reads).toEqual([]);
+  });
+});

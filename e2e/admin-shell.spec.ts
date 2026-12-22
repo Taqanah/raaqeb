@@ -5,12 +5,14 @@
 // on an install of their own.
 
 import type { Page } from "@playwright/test";
+import { notificationHold } from "@/server/settings/hold.ts";
 import { chooseChannelType } from "./support/channel-type.ts";
 import {
   declineOffer,
   english,
   expect,
   expectPath,
+  hydrated,
   test,
 } from "./support/fixtures.ts";
 import {
@@ -785,4 +787,71 @@ test("a refused save hands the focus to the first refused field, and the refusal
   await expect(name).not.toHaveAttribute("aria-invalid", "true");
   await expect(refusal).toHaveCount(0);
   await expectPath(page, "/admin/components/new");
+});
+
+test("a save that changes the shell shows there though the operator leaves the page before the answer", async ({
+  page,
+}) => {
+  const install = await spawnInstall({
+    account: true,
+    records: (storage) => storage.settings.set(notificationHold, Date.now()),
+  });
+  try {
+    await signIn(page, install.origin);
+    const banner = page.locator("[data-slot=hold-banner]");
+    await expect(banner).toBeVisible();
+    // Every read after the save waits until the operator has left.
+    const left = Promise.withResolvers<void>();
+    await page.route("**/_serverFn/**", async (route) => {
+      if (route.request().method() === "GET") {
+        await left.promise;
+      }
+      await route.continue();
+    });
+    const read = page.waitForRequest((request) => request.method() === "GET");
+    await page.click("[data-slot=end-hold]");
+    await read;
+    await page.click("a[data-nav=incidents]");
+    await expect
+      .poll(() => new URL(page.url()).pathname)
+      .toBe("/admin/incidents");
+    left.resolve();
+    await expect(page.locator("[data-slot=needs-component]")).toBeVisible();
+    await expect(banner).toHaveCount(0);
+  } finally {
+    await install.stop();
+  }
+});
+
+test("an operator who comes back from the sign-in page reads the shell again", async ({
+  page,
+}) => {
+  const install = await spawnInstall({
+    account: true,
+    records: (storage) => storage.settings.set(notificationHold, Date.now()),
+  });
+  try {
+    await signIn(page, install.origin);
+    const banner = page.locator("[data-slot=hold-banner]");
+    await expect(banner).toBeVisible();
+    const session = await page.context().cookies();
+    await page.context().clearCookies();
+    await page.click("a[data-nav=incidents]");
+    await expectPath(page, "/sign-in");
+    await page.context().addCookies(session);
+
+    // The hold ends in another tab meanwhile.
+    const other = await page.context().newPage();
+    await other.goto(`${install.origin}/admin/monitors`);
+    await hydrated(other);
+    await other.click("[data-slot=end-hold]");
+    await expect(other.locator("[data-slot=hold-banner]")).toHaveCount(0);
+    await other.close();
+
+    await page.goBack();
+    await expect(page.locator("[data-slot=new-monitor]")).toBeVisible();
+    await expect(banner).toHaveCount(0);
+  } finally {
+    await install.stop();
+  }
 });

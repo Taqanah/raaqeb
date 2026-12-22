@@ -84,8 +84,9 @@ export interface InstallSeed {
   readonly records?: (storage: Storage) => Promise<void>;
 }
 
-/** A running install: its origin, and `stop`, which kills the server by its PID, removes its data directory and answers what the server wrote to standard error, a line each. */
+/** A running install: its data directory, its origin, and `stop`, which kills the server by its PID, removes its data directory and answers what the server wrote to standard error, a line each. */
 export interface Install {
+  readonly dataDir: string;
   readonly origin: string;
   readonly stop: () => Promise<string[]>;
 }
@@ -209,6 +210,7 @@ export async function spawnInstall(what: InstallSeed = {}): Promise<Install> {
     throw new Error(`the install did not start: ${why}`);
   }
   return {
+    dataDir,
     origin,
     stop: async () => {
       server.kill();

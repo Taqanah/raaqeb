@@ -52,7 +52,7 @@ import {
   unconfirmed,
 } from "./cards.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
-import { useLiveRefresh } from "./live.ts";
+import { useViewRefresh } from "./live.ts";
 import { PageProse, Prose, useContent } from "./prose.tsx";
 import {
   type Subscribe,
@@ -712,7 +712,7 @@ export function Overview({
 }): ReactNode {
   const { locale, t } = useMessages();
   const time = useViewTime(document);
-  const stale = useLiveRefresh({
+  const stale = useViewRefresh({
     confirmedAt: document.confirmedAt,
     url: overviewUrl(document.page.id),
   });

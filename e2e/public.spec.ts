@@ -397,6 +397,42 @@ for (const path of ["/", "/ar"]) {
   });
 }
 
+test("an old copy opened in a background tab: the page says so as soon as the visitor turns to it", async ({
+  page,
+}) => {
+  const old = new Date(Date.now() - 11 * 60_000).toISOString();
+  await page.clock.install({ time: Date.now() + 3_600_000 });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+  });
+  await page.route(overviewDocument, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      json: { ...(await response.json()), confirmedAt: old },
+      response,
+    });
+  });
+  await page.goto(`${englishOrigin}/`);
+  await expect(page.locator("[data-slot=page-banner]")).toBeVisible();
+
+  await page.clock.fastForward(2000);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("[data-slot=last-confirmed] time")).toHaveAttribute(
+    "datetime",
+    old
+  );
+});
+
 test("a document over ten minutes old: the server's clock decides, not a visitor's an hour fast", async ({
   page,
 }) => {

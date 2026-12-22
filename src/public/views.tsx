@@ -35,7 +35,7 @@ import { ChevronEndIcon, LockIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { Paragraphs, WindowMessage } from "./cards.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
-import { useLiveRefresh } from "./live.ts";
+import { useViewRefresh } from "./live.ts";
 import { LastConfirmed, PageFrame, useViewTime } from "./overview.tsx";
 import { Prose } from "./prose.tsx";
 import { type TimeContext, When } from "./when.tsx";
@@ -268,7 +268,7 @@ export function History({
 }): ReactNode {
   const { locale, t } = useMessages();
   const time = useViewTime(document);
-  const stale = useLiveRefresh({
+  const stale = useViewRefresh({
     confirmedAt: document.confirmedAt,
     url: historyUrl(document.page.id, document.month),
   });
@@ -356,7 +356,7 @@ export function IncidentView({
 }): ReactNode {
   const { t } = useMessages();
   const time = useViewTime(document);
-  const stale = useLiveRefresh({
+  const stale = useViewRefresh({
     confirmedAt: document.confirmedAt,
     url: incidentUrl(document.page.id, document.incident.id),
   });
@@ -466,7 +466,7 @@ export function MaintenanceView({
 }): ReactNode {
   const { t } = useMessages();
   const time = useViewTime(document);
-  const stale = useLiveRefresh({
+  const stale = useViewRefresh({
     confirmedAt: document.confirmedAt,
     url: maintenanceUrl(document.page.id, document.window.id),
   });
