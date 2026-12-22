@@ -160,13 +160,7 @@ export interface CapacitySweep {
 }
 
 /** The public page's serving paths the throughput sweep measures. */
-export const throughputPaths = [
-  "hit",
-  "notModified",
-  "perChange",
-  "uncached",
-] as const;
-export type ThroughputPath = (typeof throughputPaths)[number];
+export type ThroughputPath = "hit" | "notModified" | "perChange" | "uncached";
 
 /** The throughput sweep: each path at as many requests a second as it answers. */
 export interface Throughput {
@@ -197,7 +191,7 @@ export interface VariantResult {
   readonly variant: Variant;
 }
 
-/** Why a run broke the floor; the report's banner names each. */
+/** A way a run broke the floor, or a rule it could not judge. */
 export type FloorBreak =
   | { readonly kind: "oom"; readonly part: string; readonly variant: Variant }
   | {
@@ -339,28 +333,6 @@ export function summarizePhase(
   };
 }
 
-/** One reading of the container's CPU over time: the share of its core it used since the reading before. */
-export interface CpuReading {
-  readonly at: number;
-  readonly share: number;
-}
-
-/** The share of its core the container used between each two host readings, at the later one. */
-export function cpuOverTime(host: readonly HostSample[]): CpuReading[] {
-  return host.flatMap((sample, index) => {
-    const before = host[index - 1];
-    const seconds = before ? (sample.at - before.at) / 1000 : 0;
-    return before && seconds > 0
-      ? [
-          {
-            at: sample.at,
-            share: (sample.cpuUsageUsec - before.cpuUsageUsec) / 1e6 / seconds,
-          },
-        ]
-      : [];
-  });
-}
-
 /** `oha`'s JSON output reduced to the load summary; nothing when it is not what `oha` writes. */
 export function loadSummary(output: unknown): LoadSummary | undefined {
   const parsed = ohaSchema.safeParse(output);
@@ -408,7 +380,7 @@ function milliseconds(value: number): number {
   return Math.round(value * 1e9) / 1e6;
 }
 
-/** The nine columns of a history row, in the order the report shows them. */
+/** The nine columns of a history row, in reading order. */
 export const historyColumns = [
   "idleRssBytes",
   "loadRssBytes",
@@ -515,4 +487,11 @@ export function historyRow(
       release,
     },
   };
+}
+
+/** The newest row of the history file; nothing when it has none. */
+export function lastRow(history: string): HistoryRow | undefined {
+  const lines = history.split("\n").filter((line) => line.trim() !== "");
+  const last = lines.at(-1);
+  return last === undefined ? undefined : (JSON.parse(last) as HistoryRow);
 }

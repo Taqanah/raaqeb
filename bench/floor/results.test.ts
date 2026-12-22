@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { fixedRun, phase, runResult, sqliteResult } from "./fixture.ts";
 import type { HostReading } from "./host.ts";
 import {
-  cpuOverTime,
+  type HistoryRow,
   type HostSample,
   historyColumns,
   historyRow,
   type InsideSample,
   insideSamples,
   type LoadSummary,
+  lastRow,
   loadSummary,
   rowValues,
   summarizePhase,
@@ -176,35 +177,6 @@ describe("one phase's figures", () => {
     );
     expect(summary.vmRss).toEqual({ max: 40, median: 40 });
     expect(summary.memoryCurrent).toEqual({ max: 7, median: 6 });
-  });
-});
-
-describe("CPU over time", () => {
-  test("each reading after the first carries the share of its core the container used since the one before", () => {
-    expect(
-      cpuOverTime([
-        host(0, { cpuUsageUsec: 0 }),
-        host(1000, { cpuUsageUsec: 250_000 }),
-        host(3000, { cpuUsageUsec: 1_250_000 }),
-      ])
-    ).toEqual([
-      { at: 1000, share: 0.25 },
-      { at: 3000, share: 0.5 },
-    ]);
-  });
-
-  test("two readings at one moment give no share rather than a division by zero", () => {
-    expect(
-      cpuOverTime([
-        host(1000, { cpuUsageUsec: 0 }),
-        host(1000, { cpuUsageUsec: 10 }),
-      ])
-    ).toEqual([]);
-  });
-
-  test("no readings, or one, give no series", () => {
-    expect(cpuOverTime([])).toEqual([]);
-    expect(cpuOverTime([host(0, {})])).toEqual([]);
   });
 });
 
@@ -458,5 +430,25 @@ describe("a run's history row", () => {
 
   test("a run of a dirty tree never becomes a history row", () => {
     expect(historyRow(runResult({ dirty: true }), "1.0.0").ok).toBe(false);
+  });
+});
+
+describe("the previous release in the history", () => {
+  const row = (release: string): HistoryRow => ({
+    ...rowValues(runResult()),
+    commit: "abc",
+    date: "2026-10-01",
+    image: "raaqeb:0.1.0",
+    release,
+  });
+
+  test("is the file's last row", () => {
+    const text = `${JSON.stringify(row("0.1.0"))}\n${JSON.stringify(row("0.2.0"))}\n`;
+    expect(lastRow(text)?.release).toBe("0.2.0");
+  });
+
+  test("an empty history has none", () => {
+    expect(lastRow("")).toBeUndefined();
+    expect(lastRow("\n\n")).toBeUndefined();
   });
 });

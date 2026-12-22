@@ -1,11 +1,11 @@
 /**
- * The "floor broken" banner's rules: an OOM kill, late checks at
+ * The rules that say a run broke the floor: an OOM kill, late checks at
  * the fixed count, a 5xx or a dropped connection under load, or RSS still
  * rising in the last quarter of the accelerated day. The capacity sweep is
  * meant to break the container, so it never breaks the floor. A rule a
  * part could not judge is unmeasured, never held ("not captured"
- * is not "no OOM"). The human reads the banner and decides whether the
- * release goes out.
+ * is not "no OOM"). The answers are the results file's `floor` list; a
+ * human reads it and decides whether the release goes out.
  */
 import { lateBoundMs, stillRising } from "./measure.ts";
 import type { FloorBreak, RunResult, VariantResult } from "./results.ts";

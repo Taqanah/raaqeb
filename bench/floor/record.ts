@@ -1,6 +1,6 @@
 /**
  * `bun run bench:record <run.json> <release>`: appends a release run's row to
- * `bench/floor/history.jsonl`, which the next release's report compares against.
+ * `bench/floor/history.jsonl`, which the next release is compared against.
  */
 import { type HistoryRow, historyRow, type RunResult } from "./results.ts";
 

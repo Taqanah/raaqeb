@@ -1,7 +1,7 @@
 /**
  * The noise band: the same build run several times, ten for the
- * stored band, and each history column's spread across those runs. The
- * report draws a release's difference against it. A band is only good for
+ * stored band, and each history column's spread across those runs. A
+ * release's difference is read against it. A band is only good for
  * the machine, image and commit it was measured on, so runs that differ in
  * any of them are refused. A wiring band proves the mode works and is never
  * quoted; only a full, clean band is written to `bench/floor/band.json`.

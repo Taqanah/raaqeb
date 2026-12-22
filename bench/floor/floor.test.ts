@@ -12,7 +12,7 @@ const load: LoadSummary = {
   statusCodes: { "200": 6000 },
 };
 
-describe("the floor broken banner", () => {
+describe("the floor's rules", () => {
   const held = runResult({
     variants: [sqliteResult({ fixed: fixedRun({ load }) })],
   });

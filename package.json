@@ -14,7 +14,6 @@
     "catalog:check": "bun scripts/catalog.ts check",
     "check": "ultracite check",
     "db:generate": "bun scripts/db-generate.ts",
-    "design:shots": "bun scripts/design-shots.ts",
     "dev": "bun run catalog && vite dev",
     "docs:pull": "bun scripts/pull-docs.ts",
     "e2e": "bun scripts/e2e-ports.ts && playwright test",

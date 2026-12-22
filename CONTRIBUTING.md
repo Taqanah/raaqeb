@@ -62,8 +62,7 @@ bun run test:postgres [files]  # the same tests, or the files named, against the
 bun run e2e:install    # once: the Chromium build Playwright pins
 bun run e2e            # Playwright specs against the built entry
 bun run dev            # then open /design: the sample page of the design language (development only)
-bun run design:shots   # screenshots of that page
-bun run bench          # the floor benchmark of a release, about 16 minutes, on the image bun run image loaded; Linux, cgroup v2 and Docker; results and an HTML report in bench/floor/results/
+bun run bench          # the floor benchmark of a release, about 16 minutes, on the image bun run image loaded; Linux, cgroup v2 and Docker; results as JSON in bench/floor/results/
 bun run bench --wiring # the same at wiring length, a few minutes; never quoted
 bun run website        # the public website's dev server on port 3001
 bun run website:build  # the website prerendered to static HTML in website/dist/client: / in Arabic, /en in English

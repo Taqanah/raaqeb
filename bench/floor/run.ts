@@ -4,15 +4,15 @@
  * version: the SQLite accelerated day beside the fixed runs of SQLite,
  * Postgres and the musl binary, each install on an efficiency core of its
  * own, then SQLite's capacity sweep and throughput sweep alone. The harness
- * itself runs on the stand-ins' cores. Each run writes its results file and its report under
+ * itself runs on the stand-ins' cores. Each run writes its results file under
  * `bench/floor/results/`; two or more runs also write their noise band
  * there, and to `bench/floor/band.json` when the band is full length and
  * clean. Linux with cgroup v2 and Docker only. Prints where the files are,
- * never a number: a human reads the report.
+ * never a number: a human reads the results file.
  */
 
 import { buildTag } from "../../scripts/package.ts";
-import { type NoiseBand, noiseBand, storable } from "./band.ts";
+import { noiseBand, storable } from "./band.ts";
 import {
   alpineImage,
   binaryNames,
@@ -47,11 +47,10 @@ import {
   runFixed,
   runThroughput,
 } from "./phases.ts";
-import { lastRow, reportHtml } from "./report.ts";
 import {
+  lastRow,
   type RunResult,
   resultsSchema,
-  rowValues,
   type Variant,
   type VariantResult,
 } from "./results.ts";
@@ -377,25 +376,6 @@ async function runOnce(
   return { ...result, floor: floorBreaks(result) };
 }
 
-/** The viewer built into one HTML file, the data still to be written into it. */
-async function buildViewer(): Promise<string> {
-  const out = (await Bun.$`mktemp -d`.text()).trim();
-  try {
-    await Bun.$`bun build --compile --target=browser --production ${bench}/report/index.html --outdir=${out}`
-      .cwd(repo)
-      .quiet();
-    return await Bun.file(`${out}/index.html`).text();
-  } finally {
-    await Bun.$`rm -rf ${out}`.nothrow().quiet();
-  }
-}
-
-/** The band beside the history, when one is stored. */
-async function storedBand(): Promise<NoiseBand | undefined> {
-  const file = Bun.file(`${bench}/band.json`);
-  return (await file.exists()) ? ((await file.json()) as NoiseBand) : undefined;
-}
-
 /** Writes the band of the runs to the folder, and beside the history when it may be stored. */
 async function writeBand(
   results: readonly RunResult[],
@@ -515,8 +495,6 @@ export async function main(args: readonly string[]): Promise<number> {
   const { invocation } = prepared;
   const folder = `${bench}/results/${invocation.stamp}`;
   await Bun.$`mkdir -p ${folder}`;
-  const viewer = await buildViewer();
-  const band = await storedBand();
   const results: RunResult[] = [];
   for (let run = 1; run <= flags.runs; run += 1) {
     try {
@@ -527,11 +505,7 @@ export async function main(args: readonly string[]): Promise<number> {
         `${folder}/run-${run}.json`,
         `${JSON.stringify(result, null, 2)}\n`
       );
-      await Bun.write(
-        `${folder}/run-${run}.html`,
-        reportHtml(viewer, { band, previous, result, row: rowValues(result) })
-      );
-      say(`wrote ${folder}/run-${run}.json and run-${run}.html`);
+      say(`wrote ${folder}/run-${run}.json`);
     } catch (error) {
       fail(
         `run ${run} failed: ${error instanceof Error ? error.message : String(error)}`

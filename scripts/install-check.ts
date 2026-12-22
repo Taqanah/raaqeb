@@ -88,7 +88,7 @@ CMD ["/sbin/init"]`,
 RUN apk add --no-cache openrc curl && sed -i 's/^#rc_sys=""/rc_sys="docker"/' /etc/rc.conf && sed -i '/getty/d' /etc/inittab
 CMD ["/sbin/init"]`,
     name: "alpine",
-    // The default runlevel is reached once openrc itself has exited (prototype).
+    // The default runlevel is reached once openrc itself has exited.
     ready:
       '[ "$(cat /run/openrc/softlevel 2>/dev/null)" = default ] && ! pgrep -x openrc >/dev/null',
     runFlags: [],
