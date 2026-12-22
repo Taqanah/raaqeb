@@ -16,7 +16,10 @@ const link = "font-medium text-foreground underline-offset-4 hover:underline";
 
 const words: Readonly<
   Record<
-    Exclude<Telling["kind"], "counting" | "parent" | "sends" | "window">,
+    Exclude<
+      Telling["kind"],
+      "counting" | "counting_slow" | "parent" | "sends" | "window"
+    >,
     MessageId
   >
 > = {
@@ -58,6 +61,12 @@ export function TellingLine({
       break;
     case "counting":
       line = t("monitor_telling_counting", {
+        needed: telling.needed,
+        seen: telling.seen,
+      });
+      break;
+    case "counting_slow":
+      line = t("monitor_telling_counting_slow", {
         needed: telling.needed,
         seen: telling.seen,
       });

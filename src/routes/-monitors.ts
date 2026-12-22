@@ -291,6 +291,7 @@ export const readMonitorDetailFn = createServerFn({ method: "GET" })
       locations: context.scheduler?.locationStates,
       now: Date.now(),
       range: data.range,
+      slowCount: context.scheduler?.slowCount,
       span: data.span,
       requestOrigin:
         new Headers(getRequestHeaders()).get(requestOriginHeader) ?? undefined,

@@ -18,10 +18,16 @@ import {
   type Held,
   type Hold,
   holdOf,
+  type InARow,
+  slowNeeded,
+  slowNeeds,
+  slowSince,
 } from "@/shared/domain/announcements.ts";
 import { assertionRead } from "@/shared/domain/assertions.ts";
 import { daysLeft } from "@/shared/domain/certificates.ts";
 import { notifies } from "@/shared/domain/events.ts";
+import type { Check } from "@/shared/schemas/check.ts";
+import type { SlowCount } from "@/shared/schemas/detail.ts";
 import {
   isReadable,
   type Monitor,
@@ -39,7 +45,7 @@ import {
   reasonName,
   seenOf,
 } from "@/shared/schemas/reason.ts";
-import type { NotificationQueue } from "./queue.ts";
+import { type NotificationQueue, sendsKept } from "./queue.ts";
 
 /** Where an operator notification's links point: the stored public address, or nothing when none is stored. */
 export interface OperatorContext {
@@ -276,6 +282,8 @@ interface Entry {
   readonly outage: Outage;
   /** An earlier trouble whose recovered notification waits: owed again if this outage ends untold. */
   readonly owed?: Trouble | undefined;
+  /** When a window's end last told it down again. */
+  readonly repeatedAt?: number;
   /** When its last notification went, down or reminder. */
   readonly sentAt: number;
   /** When its down notification went; one that opened in a trouble already told has that trouble's before `announced` says it is stored. */
@@ -307,7 +315,7 @@ function reminderDue(monitor: Monitor, entry: Entry, now: number): boolean {
   );
 }
 
-/** How many stored checks are read after a restart for a recovered notification still owed. */
+/** How many stored checks are read after a restart for what a monitor's last outage or slow period is still owed. */
 const lookBackChecks = 100;
 
 export interface OperatorNotificationsOptions {
@@ -319,6 +327,8 @@ export interface OperatorNotificationsOptions {
   readonly counting?: (monitorId: string) => boolean;
   /** Whether a maintenance window in progress covers the monitor now, which suppresses its notifications and reminders; absent, none is covered. */
   readonly covers?: (monitorId: string) => boolean;
+  /** The monitor's latest checks in a row; absent, or none known, no slow period starts or ends. */
+  readonly inARow?: (monitorId: string) => InARow | undefined;
   /** Whether the scheduler has stopped; nothing new is queued. */
   readonly isStopped: () => boolean;
   /** Whether the monitor depends on any, whether one of those is known to be down now, and when one last stopped holding it; absent, none holds it. */
@@ -351,7 +361,7 @@ export interface OperatorNotifications {
   ) => Promise<Owed | undefined>;
   /** Queues what the event sends, but for what its outage's change queued already. `checkedAt` is when a down event's check began. A down that did not go now, or a warning refused or held, answers false; a warning's pass raises it again. Never throws. */
   raise: (
-    event: MonitorEvent,
+    event: Exclude<MonitorEvent, SlownessEvent>,
     monitor: Monitor,
     now: number,
     checkedAt?: number
@@ -362,6 +372,10 @@ export interface OperatorNotifications {
     monitors: readonly Monitor[],
     isDown: (monitorId: string) => boolean
   ) => void;
+  /** A check of a monitor with a degraded threshold settled: the one the degraded pair will speak of. Before the events it raised; `stillDown` or `stillUp`, after them, sends what is due. Never throws. */
+  saw: (monitor: Monitor, check: Check) => Promise<void>;
+  /** How many slow checks in a row its degraded started waits for, and how many came; nothing when none came, it went or something else holds it. */
+  slowCount: (monitor: Monitor) => SlowCount | undefined;
   /** A check begun at `checkedAt` found the monitor still down: an outage held until now (a restart, a parent, a threshold) is announced if nothing holds it any more. Never throws. */
   stillDown: (
     monitor: Monitor,
@@ -380,8 +394,28 @@ export interface OperatorNotifications {
   ) => Promise<void>;
 }
 
+type SlownessEvent = Extract<
+  MonitorEvent,
+  { kind: "degraded_ended" | "degraded_started" }
+>;
+
+/** Whether the notification starts a slow period, or ends one: a down does, and a recovered one that stands for a down never sent. */
+function saysSlowness(payload: NotificationPayload): boolean {
+  return (
+    payload.type === "monitor.degraded_started" ||
+    payload.type === "monitor.degraded_ended" ||
+    payload.type === "monitor.down" ||
+    (payload.type === "monitor.recovered" && payload.data.down !== undefined)
+  );
+}
+
 export function createOperatorNotifications(
-  storage: Pick<Storage, "outages">,
+  storage: Pick<Storage, "outages"> & {
+    readonly notifications: Pick<
+      Storage["notifications"],
+      "cutSince" | "naming" | "takenBy"
+    >;
+  },
   queue: Pick<NotificationQueue, "enqueue" | "held" | "wake">,
   options: OperatorNotificationsOptions
 ): OperatorNotifications {
@@ -390,6 +424,15 @@ export function createOperatorNotifications(
   const recovering = new Map<string, Trouble>();
   /** The monitors whose last outage is known in this run, so what one was owed before a restart is read once. */
   const lookedBack = new Set<string>();
+  /** Each monitor's latest check and, while its degraded started stands, when the check behind it began. Read again from what was sent once the monitor changed, since a pause takes a waiting down notification back. */
+  const slowness = new Map<
+    string,
+    {
+      readonly changedAt: number;
+      readonly check: Check;
+      readonly since: number | undefined;
+    }
+  >();
   /** The announcements under way, by monitor: the retry leaves these alone, and `idle` waits for them. */
   const underWay = new Map<string, Promise<boolean>>();
   const heldOf = (monitorId: string): Held => ({
@@ -724,12 +767,160 @@ export function createOperatorNotifications(
     }
     const live = down.get(monitor.id);
     if (!event?.outage && live?.outage === outage) {
-      down.set(monitor.id, { ...live, sentAt: now });
+      down.set(monitor.id, {
+        ...live,
+        ...(entry.announced && { repeatedAt: now }),
+        sentAt: now,
+      });
     }
     if (entry.announced && payload) {
       unsent.push({ monitor, now, payload });
     }
     return true;
+  }
+
+  /** When the slow period began that some channel of the monitor is left told of. Each that takes Degraded answers by its last word the queue keeps; one with none, that dropped sends as old, by the stored checks. */
+  async function slowSent(
+    monitor: Monitor,
+    before: number
+  ): Promise<number | undefined> {
+    const { id } = monitor;
+    const { notifications } = storage;
+    const takers = [
+      ...(await notifications.takenBy(
+        monitor.channels,
+        "monitor.degraded_started"
+      )),
+    ];
+    const last = new Map<string, NotificationPayload>();
+    for (const { channelId, payload } of await notifications.naming(
+      id,
+      takers,
+      0
+    )) {
+      if (!last.has(channelId) && saysSlowness(payload)) {
+        last.set(channelId, payload);
+      }
+    }
+    const started = [...last.values()].find(
+      ({ type }) => type === "monitor.degraded_started"
+    );
+    if (started) {
+      // Dated ahead when the clock was set back since, it would hide the down that ends it.
+      return Math.min(Date.parse(started.timestamp), before);
+    }
+    const silent = takers.filter((channel) => !last.has(channel));
+    if (silent.length === 0) {
+      return;
+    }
+    const checks = (await options.recent?.(id, lookBackChecks)) ?? [];
+    const since = slowSince(
+      checks.filter(({ startedAt }) => startedAt < before).toReversed(),
+      monitor
+    );
+    if (since === undefined) {
+      return;
+    }
+    const cut = await notifications.cutSince(sendsKept, since);
+    return silent.some((channel) => cut.has(channel)) ? since : undefined;
+  }
+
+  async function saw(monitor: Monitor, check: Check): Promise<void> {
+    const { id, updatedAt: changedAt } = monitor;
+    const known = slowness.get(id);
+    if (known?.changedAt === changedAt) {
+      slowness.set(id, { ...known, check });
+      return;
+    }
+    try {
+      const since = await slowSent(monitor, check.startedAt);
+      slowness.set(id, { changedAt, check, since });
+    } catch (error) {
+      // Not known, so the next check reads them again: told a check later, and never twice.
+      slowness.delete(id);
+      logError(
+        `whether the monitor ${id} was told slow could not be read: ${reasonOf(error)}`
+      );
+    }
+  }
+
+  /** Queues one of the degraded pair for these channels, as the monitor's latest check says it. */
+  async function sendSlowness(
+    monitor: Monitor,
+    kind: SlownessEvent["kind"],
+    { reason, responseMs, startedAt: at }: Check,
+    now: number
+  ): Promise<void> {
+    const payload = notificationOf(
+      { at, kind, monitorId: monitor.id, reason, responseMs },
+      monitor,
+      options.context()
+    );
+    if (payload && monitor.channels.length > 0) {
+      unsent.push({ monitor, now, payload });
+      await flush();
+    }
+  }
+
+  /** Whether the open outage's down notification went since the slow period told of began: it says its end, whichever write queued it. */
+  function downSaysEnd(monitor: Monitor): boolean {
+    const since = slowness.get(monitor.id)?.since;
+    const { announced, repeatedAt, toldAt } = down.get(monitor.id) ?? {};
+    const lastAt = repeatedAt ?? toldAt;
+    return (
+      since !== undefined &&
+      announced === true &&
+      lastAt !== undefined &&
+      lastAt >= since &&
+      notifies(monitor, "down")
+    );
+  }
+
+  /** Ends the slow period the down notification spoke for: a channel that does not take Down is told of the end itself. */
+  async function endedByDown(monitor: Monitor, now: number): Promise<void> {
+    const slow = slowness.get(monitor.id);
+    if (!slow) {
+      return;
+    }
+    try {
+      const told = await storage.notifications.takenBy(
+        monitor.channels,
+        "monitor.down"
+      );
+      slowness.set(monitor.id, { ...slow, since: undefined });
+      const channels = monitor.channels.filter((id) => !told.has(id));
+      await sendSlowness(
+        { ...monitor, channels },
+        "degraded_ended",
+        slow.check,
+        now
+      );
+    } catch (error) {
+      logError(
+        `the end of the slow period of the monitor ${monitor.id} waits for its next check: ${reasonOf(error)}`
+      );
+    }
+  }
+
+  /** Sends the degraded started or ended the monitor's checks call for. One that is held is called for again at its next check. */
+  async function tellSlowness(monitor: Monitor, now: number): Promise<void> {
+    const { id } = monitor;
+    const slow = slowness.get(id);
+    const row = options.inARow?.(id);
+    if (!(slow && row)) {
+      return;
+    }
+    if (downSaysEnd(monitor)) {
+      await endedByDown(monitor, now);
+      return;
+    }
+    const kind = slowNeeds(slow.since !== undefined, row, monitor);
+    if (kind && goes(kind, heldOf(id), true)) {
+      const since =
+        kind === "degraded_started" ? slow.check.startedAt : undefined;
+      slowness.set(id, { ...slow, since });
+      await sendSlowness(monitor, kind, slow.check, now);
+    }
   }
 
   /** Sends the monitor's open outage's down notification if it never went and a check begun at `checkedAt` says it may, after its parents were checked: the one way it first goes outside a window's end. */
@@ -829,6 +1020,11 @@ export function createOperatorNotifications(
     let trouble = down.get(id)?.owed;
     if (outage && waits) {
       trouble = await troubleClosed(outage, monitor);
+    }
+    // Not when a pause closed it, which withdraws a down still waiting.
+    if (outage && downSaysEnd(monitor)) {
+      // Sent since the check before, as at a window's end.
+      await endedByDown(monitor, now);
     }
     down.delete(id);
     acknowledgedEarly.delete(id);
@@ -997,6 +1193,11 @@ export function createOperatorNotifications(
           sentAt: Math.min(entry.sentAt, now),
         });
       }
+      for (const [id, slow] of slowness) {
+        if (slow.since !== undefined && slow.since > now) {
+          slowness.set(id, { ...slow, since: now });
+        }
+      }
       // Its outage is closed, and stays as it was recorded.
       for (const [id, trouble] of recovering) {
         recovering.set(id, {
@@ -1061,24 +1262,12 @@ export function createOperatorNotifications(
         await closed(event.outage, monitor, now);
         return true;
       }
-      const warning =
-        event.kind === "certificate_expiring" ||
-        event.kind === "domain_expiring";
-      // A warning that does not go answers not queued, so it is raised again once nothing holds it.
+      // A warning that does not go answers not queued, so its pass raises it again, and a restart does not lose it.
       if (!goes(event.kind, heldOf(monitor.id), false)) {
-        return !warning;
+        return false;
       }
       const payload = notificationOf(event, monitor, options.context());
-      if (!payload) {
-        return true;
-      }
-      // The certificate and registration passes raise a refused warning again themselves, and a restart does not lose it.
-      if (warning) {
-        return await send(monitor, payload, now);
-      }
-      unsent.push({ monitor, now, payload });
-      await flush();
-      return true;
+      return payload ? await send(monitor, payload, now) : true;
     },
     remind: (now, monitors, isDown) => {
       if (pass !== undefined || options.isStopped()) {
@@ -1093,10 +1282,28 @@ export function createOperatorNotifications(
       );
       pass = current;
     },
-    // One under way is left alone: after a failed write, two tries could each find the saved time and both send.
-    stillDown: (monitor, checkedAt, now, seen) =>
-      underWay.get(monitor.id) ?? announce(monitor, checkedAt, now, seen),
-    stillUp: recover,
+    saw,
+    slowCount: (monitor) => {
+      const seen = options.inARow?.(monitor.id)?.slow ?? 0;
+      const needed = slowNeeded(monitor.failureThreshold);
+      const waits =
+        seen > 0 &&
+        seen < needed &&
+        slowness.has(monitor.id) &&
+        slowness.get(monitor.id)?.since === undefined &&
+        goes("degraded_started", heldOf(monitor.id), true);
+      return waits ? { needed, seen } : undefined;
+    },
+    stillDown: async (monitor, checkedAt, now, seen) => {
+      // One under way is left alone: after a failed write, two tries could each find the saved time and both send.
+      await (underWay.get(monitor.id) ??
+        announce(monitor, checkedAt, now, seen));
+      await tellSlowness(monitor, now);
+    },
+    stillUp: async (monitor, checkedAt, now) => {
+      await recover(monitor, checkedAt, now);
+      await tellSlowness(monitor, now);
+    },
     uncovered: async (monitorIds, now, monitors, setAside = []) => {
       // The open outages as the window's end finds them, before anything can move them.
       const found = seeded

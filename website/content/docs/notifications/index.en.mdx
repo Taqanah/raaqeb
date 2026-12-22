@@ -55,8 +55,8 @@ An event that cannot happen for the monitor sends nothing, even when its switch 
 | --- | --- | --- |
 | **Down** | An outage opens: the first check that confirms the monitor is down. A late heartbeat is down for a heartbeat monitor. | Always. |
 | **Recovered** | The outage closes: the first check that is no longer down. | Always. |
-| **Degraded started** | A check succeeds but is slower than the monitor's degraded threshold. | The monitor has a degraded threshold. Heartbeat monitors are never degraded. |
-| **Degraded ended** | A check is up again after the monitor was degraded. A degraded monitor that goes down sends only **Down**. | The monitor has a degraded threshold. |
+| **Degraded started** | Two checks in a row, or more by the monitor's [thresholds](/en/docs/monitors), succeed but are slower than its degraded threshold. | The monitor has a degraded threshold. Heartbeat monitors are never degraded. |
+| **Degraded ended** | After that, two checks in a row, or more by the thresholds, are not slow. A degraded monitor that goes down sends only **Down**. | The monitor has a degraded threshold. |
 | **Certificate expiring** | The certificate expires within the monitor's warning threshold, then once more within one day. A new certificate starts over. | An HTTPS monitor, or a TCP monitor over TLS, with the certificate warning on. See [Certificates](/en/docs/monitors/certificates). |
 | **Domain expiring** | The registration of the domain the monitor's host is in expires within 30 days, once for each expiry date. A renewed registration starts over. An unknown expiry date never sends it. | An HTTP, TCP or DNS monitor whose host is a domain name, with the domain expiry option on. See [Domain registration](/en/docs/monitors/domains). |
 

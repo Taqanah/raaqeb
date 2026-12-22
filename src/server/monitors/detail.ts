@@ -91,6 +91,8 @@ export interface DetailOptions {
   readonly range: ChartRange;
   /** The request's origin, for a heartbeat monitor's URL when no public address is stored. */
   readonly requestOrigin: string | undefined;
+  /** What the monitor's degraded notification waits for, as the scheduler counts it. */
+  readonly slowCount?: HoldRequests["slowCount"];
   /** A span of the range the operator zoomed into; the chart reads it with finer points. */
   readonly span?: ChartSpan;
 }
@@ -132,7 +134,15 @@ function recordedLast(
 export async function readMonitorDetail(
   storage: DetailStorage,
   id: string,
-  { holdOf, locations, now, range, requestOrigin, span }: DetailOptions
+  {
+    holdOf,
+    locations,
+    now,
+    range,
+    requestOrigin,
+    slowCount,
+    span,
+  }: DetailOptions
 ): Promise<MonitorDetailResult> {
   try {
     const monitor = await storage.monitors.find(id);
@@ -227,6 +237,7 @@ export async function readMonitorDetail(
           ? await readTelling(storage, monitor, outages[0], {
               coveredUntil: coveredUntil(windows, components, id),
               holdOf,
+              slowCount,
               // One line of the page: what it cannot read takes nothing else down.
             }).catch(() => undefined)
           : undefined,

@@ -884,7 +884,7 @@ export const monitorFieldsSchema = z.object({
     .max(thresholdMax)
     .optional()
     .describe(
-      "How many checks in a row must be down before the down notification goes; absent is one. The state, outages and uptime follow every check. Refused for a heartbeat or external alert monitor."
+      "How many checks in a row must be down before the down notification goes; absent is one. As many slow ones, two at least, before the degraded one. The state, outages and uptime follow every check. Refused for a heartbeat or external alert monitor."
     ),
   group: label(groupNameMaxLength).optional(),
   intervalMs: z
@@ -921,7 +921,7 @@ export const monitorFieldsSchema = z.object({
     .max(thresholdMax)
     .optional()
     .describe(
-      "How many checks in a row must succeed before the recovered notification goes, once a down one went; absent is one. Refused for a heartbeat or external alert monitor."
+      "How many checks in a row must succeed before the recovered notification goes, once a down one went; absent is one. As many that are not slow, two at least, end a degraded one. Refused for a heartbeat or external alert monitor."
     ),
   tags: z.array(label(tagMaxLength)).max(tagsMax).default([]),
   timeoutMs: z

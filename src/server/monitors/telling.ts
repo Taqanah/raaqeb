@@ -20,6 +20,7 @@ interface TellingFacts {
   readonly coveredUntil: number | undefined;
   /** Absent when no scheduler runs. */
   readonly holdOf: HoldRequests["holdOf"] | undefined;
+  readonly slowCount: HoldRequests["slowCount"] | undefined;
 }
 
 export async function readTelling(
@@ -29,7 +30,7 @@ export async function readTelling(
   facts: TellingFacts
 ): Promise<Telling | undefined> {
   if (!outage || outage.endedAt !== undefined) {
-    return;
+    return await stillSlow(storage, monitor, facts);
   }
   const { announcedAt } = outage;
   return (
@@ -38,6 +39,26 @@ export async function readTelling(
       : await wentOut(storage, monitor, announcedAt)) ??
     (await notSent(storage, monitor, announcedAt, facts))
   );
+}
+
+/** What the degraded notification of a monitor with no open outage waits for, when a channel takes it. */
+async function stillSlow(
+  storage: TellingStorage,
+  monitor: Monitor,
+  { slowCount }: TellingFacts
+): Promise<Telling | undefined> {
+  const count = slowCount?.(monitor.id);
+  if (
+    !(count && notifies(monitor, "degraded_started")) ||
+    (await readNotificationHold(storage)) !== undefined
+  ) {
+    return;
+  }
+  const takers = await storage.notifications.takenBy(
+    monitor.channels,
+    "monitor.degraded_started"
+  );
+  return takers.size > 0 ? { ...count, kind: "counting_slow" } : undefined;
 }
 
 /** What the queue holds of the outage's notification since it was let through, on whichever channels the monitor then had; nothing when the record is whole and has none. */

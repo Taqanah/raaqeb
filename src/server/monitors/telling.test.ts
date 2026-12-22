@@ -111,6 +111,7 @@ async function down(changes: Partial<MonitorInput> = {}) {
       return await readTelling(storage, current, outage, {
         coveredUntil: undefined,
         holdOf: () => undefined,
+        slowCount: undefined,
       });
     },
   };

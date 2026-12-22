@@ -88,6 +88,12 @@ export interface MonitorDay extends OverviewDay {
   readonly outages: readonly Outage[];
 }
 
+/** A degraded notification that waits for more slow checks in a row. */
+export interface SlowCount {
+  readonly needed: number;
+  readonly seen: number;
+}
+
 /** Who the open outage's notification reached, or why it went to no one. */
 export type Telling =
   /** What it sent to each channel. */
@@ -100,6 +106,8 @@ export type Telling =
       readonly needed: number;
       readonly seen: number;
     }
+  /** Not of an outage: the degraded notification goes once this many checks in a row were slow. */
+  | ({ readonly kind: "counting_slow" } & SlowCount)
   /** A monitor it depends on is down, which withholds it. */
   | { readonly kind: "parent"; readonly id: string; readonly name: string }
   /** The monitor's down event is off, the notification is about to go, it went and no channel has it, or the channels no longer keep what would say. */

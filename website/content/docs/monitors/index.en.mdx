@@ -62,6 +62,8 @@ One check is one or more attempts. An attempt that fails is followed, one second
 
 With thresholds above 1 you are told later, not less. The down notification goes at that many failing checks in a row of an open outage, and the recovered one after that many good checks in a row. Until then, outages that open again are part of the same trouble: they send no second down, reminders go on, and the recovered notification gives the length from the first outage to the end of the last. An outage that ends before enough checks failed is recorded and never notified. After a pause, or a change to the monitor made while it is recovering, a new outage is counted and notified on its own. A change made while it is down does not end the trouble: an outage that opens before the recovered notification is still part of it. Reminders count from the down notification. A restart keeps the counts.
 
+A slow monitor is counted the same way, and never told on a single check. **Degraded started** goes after that many slow checks in a row, two at least, and **Degraded ended** after that many checks in a row that are not slow, two at least, and only when its start went. While slow checks are counted, the monitor's page says how many came of how many. A pause, or a cut of the install's own network, neither adds to the count nor starts it again: one slow check on each side makes two. The monitor's state, the status page and uptime still follow every check.
+
 The response time is the attempt's time, capped by the timeout. What it measures depends on the check type, and each check type's page says.
 
 ## Up, degraded and down
@@ -80,8 +82,8 @@ A monitor reports five monitor events, each switched on or off under **Events th
 |---|---|
 | **Down** | A check opens an outage: the monitor was up or degraded, and is now down. |
 | **Recovered** | A check closes the outage: the monitor was down, and is now up or degraded. The notification carries the outage's duration. |
-| **Degraded started** | A check is degraded and the monitor was not. When the monitor was down, it is sent together with the recovered notification. Needs a degraded threshold. |
-| **Degraded ended** | The monitor was degraded and a check is up. Needs a degraded threshold. |
+| **Degraded started** | Two checks in a row are degraded, or as many as the failing checks before the down notice when that is higher. Needs a degraded threshold. |
+| **Degraded ended** | After a degraded started, two checks in a row are not degraded, or as many as the good checks before the recovered notice when that is higher. Needs a degraded threshold. |
 | **Certificate expiring** | The certificate of an HTTPS monitor, or of a TCP monitor over TLS, is within its warning threshold, then within one day. See [Certificate record](/en/docs/monitors/certificates). |
 | **Domain expiring** | An HTTP, TCP or DNS monitor's domain registration is within 30 days of its end. See [Domain registration](/en/docs/monitors/domains). |
 

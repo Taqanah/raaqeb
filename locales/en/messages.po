@@ -2987,6 +2987,10 @@ msgid "monitor_no_checks"
 msgstr "No checks yet."
 
 #. js-lingui-explicit-id
+msgid "monitor_telling_counting_slow"
+msgstr "Waiting for {needed, plural, one {# slow check} other {# slow checks in a row}}{seen, plural, =0 {} one {: # so far} other {: # so far}}."
+
+#. js-lingui-explicit-id
 msgid "monitor_tells_no_one"
 msgstr "No one is told when this goes down."
 

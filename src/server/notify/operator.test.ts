@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { MonitorEvent } from "@/server/scheduler/schedule.ts";
 import type { Owed } from "@/server/storage/notifications.ts";
+import { countOn, noChecks } from "@/shared/domain/announcements.ts";
+import type { Check } from "@/shared/schemas/check.ts";
 import { type Monitor, monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
@@ -494,7 +496,19 @@ describe('a reminder (CONTEXT.md "Reminder")', () => {
 });
 
 /** A queue that records what it is asked to queue, and outages the test lists. */
-function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
+/** A queue that keeps no sends, whose channels take every event. */
+const noSends = {
+  cutSince: () => Promise.resolve(new Set<string>()),
+  naming: () => Promise.resolve([]),
+  takenBy: (ids: readonly string[]) => Promise.resolve(new Set(ids)),
+};
+
+function world(
+  ongoing: Outage[] = [],
+  covered: Set<string> = new Set(),
+  /** The channels that dropped sends as old, and the monitor's stored checks, newest first. */
+  past: { readonly cut?: readonly string[]; readonly recent?: Check[] } = {}
+) {
   const queued: {
     channelIds: readonly string[];
     payload: NotificationPayload;
@@ -516,8 +530,13 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
       queued.push({ channelIds, now: at, payload });
     }
   };
+  let row = noChecks;
   const notifications = createOperatorNotifications(
     {
+      notifications: {
+        ...noSends,
+        cutSince: () => Promise.resolve(new Set(past.cut)),
+      },
       outages: {
         acknowledge: () => Promise.resolve(undefined),
         announce: async (_monitorId, startedAt, owed, again) => {
@@ -563,10 +582,36 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
     {
       context: () => address,
       covers: (id) => covered.has(id),
+      inARow: () => row,
       isStopped: () => false,
+      recent: () => Promise.resolve(past.recent ?? []),
     }
   );
   return {
+    /** Two checks in a row that began at `at`, slow or not, each settled at `now`: what starts or ends a slow period. */
+    checkedTwice: async (
+      of: Monitor,
+      result: "degraded" | "up",
+      at: number,
+      now = at
+    ) => {
+      const check = {
+        attempts: 1,
+        bytes: 0,
+        monitorId: of.id,
+        reason: reasons.ok,
+        responseMs: 900,
+        result,
+        startedAt: at,
+        statusCode: 200,
+      };
+      for (let count = 0; count < 2; count += 1) {
+        row = countOn(row, result);
+        // biome-ignore lint/performance/noAwaitInLoops: one check after another
+        await notifications.saw(of, check);
+        await notifications.stillUp(of, at, now);
+      }
+    },
     failQueue: () => {
       failQueue = true;
     },
@@ -574,7 +619,7 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
     notifications: {
       ...notifications,
       raise: async (
-        event: MonitorEvent,
+        event: Parameters<typeof notifications.raise>[0],
         of: Monitor,
         now: number,
         checkedAt?: number
@@ -804,6 +849,7 @@ describe("edges of the reminders", () => {
     const queued: NotificationPayload[] = [];
     const notifications = createOperatorNotifications(
       {
+        notifications: noSends,
         outages: {
           acknowledge: () => Promise.resolve(undefined),
           announce: () => Promise.resolve(true),
@@ -841,6 +887,7 @@ describe("edges of the reminders", () => {
     let reads = 0;
     const notifications = createOperatorNotifications(
       {
+        notifications: noSends,
         outages: {
           acknowledge: () => Promise.resolve(undefined),
           announce: () => Promise.resolve(true),
@@ -925,22 +972,12 @@ describe("a notification the queue refuses", () => {
     await remindAt(w, t0, [reminding]);
     w.failQueue();
     await quietly(async () => {
-      for (const kind of ["degraded_started", "degraded_ended"] as const) {
-        // biome-ignore lint/performance/noAwaitInLoops: one event after the other
-        await w.notifications.raise(
-          { at: t0, kind, monitorId: "0199", reason: reasons.slow },
-          reminding,
-          t0
-        );
-      }
+      await w.checkedTwice(reminding, "degraded", t0);
+      await w.checkedTwice(reminding, "up", t0);
     });
     expect(w.queued).toEqual([]);
     w.queueWorks();
-    await w.notifications.raise(
-      { at: t0, kind: "degraded_started", monitorId: "0199", reason: 0 },
-      reminding,
-      t0 + 1000
-    );
+    await w.checkedTwice(reminding, "degraded", t0, t0 + 1000);
     await w.notifications.raise(down, reminding, t0 + hour);
     await remindAt(w, t0 + 3 * hour, [reminding]);
     expect(w.types()).toEqual([
@@ -1150,6 +1187,32 @@ describe("an open outage whose down notification never went", () => {
   });
 });
 
+describe("a slow monitor after a restart, no send about it kept", () => {
+  const slowChecks = [2, 1].map((back) => ({
+    attempts: 1,
+    bytes: 0,
+    monitorId: "0199",
+    reason: reasons.ok,
+    responseMs: 900,
+    result: "degraded" as const,
+    startedAt: t0 - back * minute,
+    statusCode: 200,
+  }));
+
+  test("a channel that dropped sends since: the checks say it was told, so the end goes", async () => {
+    const site = monitor();
+    const w = world([], new Set(), { cut: site.channels, recent: slowChecks });
+    await w.checkedTwice(site, "up", t0);
+    expect(w.types()).toEqual(["monitor.degraded_ended"]);
+  });
+
+  test("a channel that keeps every send: it was never told, so no end goes", async () => {
+    const w = world([], new Set(), { recent: slowChecks });
+    await w.checkedTwice(monitor(), "up", t0);
+    expect(w.queued).toEqual([]);
+  });
+});
+
 describe("a monitor a maintenance window covers", () => {
   const reminding = monitor({ reminderMs: hour });
 
@@ -1157,16 +1220,7 @@ describe("a monitor a maintenance window covers", () => {
     const w = world([], new Set(["0199"]));
     await w.notifications.raise(down, monitor(), t0);
     await w.notifications.raise(recovered, monitor(), t0 + 90 * minute);
-    await w.notifications.raise(
-      {
-        at: t0,
-        kind: "degraded_started",
-        monitorId: "0199",
-        reason: reasons.ok,
-      },
-      monitor(),
-      t0
-    );
+    await w.checkedTwice(monitor(), "degraded", t0 + 2 * hour);
     expect(w.queued).toEqual([]);
   });
 
@@ -1349,6 +1403,7 @@ describe("a window's end whose open outages cannot be read yet", () => {
     const queued: NotificationPayload[] = [];
     const notifications = createOperatorNotifications(
       {
+        notifications: noSends,
         outages: {
           acknowledge: () => Promise.resolve(undefined),
           announce: (_monitorId, _startedAt, { payload }) => {

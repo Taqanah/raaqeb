@@ -2987,6 +2987,10 @@ msgid "monitor_no_checks"
 msgstr "لا فحوص بعد."
 
 #. js-lingui-explicit-id
+msgid "monitor_telling_counting_slow"
+msgstr "ينتظر التنبيه {needed, plural, zero {# فحص بطيء} one {فحصًا بطيئًا} two {فحصين بطيئين متتاليين} few {# فحوص بطيئة متتالية} many {# فحصًا بطيئًا متتاليًا} other {# فحص بطيء متتالٍ}}{seen, plural, zero {} one {، وجاء بطيئًا حتى الآن فحص واحد} two {، وجاء بطيئين حتى الآن فحصان} few {، وجاءت بطيئة حتى الآن # فحوص} many {، وجاء بطيئًا حتى الآن # فحصًا} other {، وجاء بطيئًا حتى الآن # فحص}}."
+
+#. js-lingui-explicit-id
 msgid "monitor_tells_no_one"
 msgstr "لا يصل تنبيه إلى أحد حين تتعطّل هذه المراقبة."
 
