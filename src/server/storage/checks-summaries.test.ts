@@ -11,7 +11,7 @@ import {
   type SummaryRead,
 } from "./checks.ts";
 import { closeConnection, type Executor, executor } from "./connection.ts";
-import { connectTo, runSql, scratchDatabase } from "./fixture.ts";
+import { connectTo, runSql, scratchDatabase, seededRandom } from "./fixture.ts";
 import { migrateDatabase } from "./migrate.ts";
 import { type MonitorsRepository, monitorsRepository } from "./monitors.ts";
 import type { DatabaseLocation } from "./storage.ts";
@@ -76,15 +76,6 @@ async function install(): Promise<{
     ),
     run,
     transfer: transferRepository(run),
-  };
-}
-
-/** A small seeded generator, so a failing seed replays. */
-function random(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state / 2_147_483_648;
   };
 }
 
@@ -160,7 +151,7 @@ describe("a summary against the monitor's checks summed one by one", () => {
   for (const seed of seeds) {
     test(`on the random history of seed ${seed}`, async () => {
       const { checks, monitors, transfer } = await install();
-      const next = random(seed);
+      const next = seededRandom(seed);
       const to = d + 3 * dayMs + 12 * 60 * minuteMs;
       const reads = new Map<string, SummaryRead>();
       for (let index = 0; index < 6; index += 1) {

@@ -52,6 +52,15 @@ export async function scratchDatabase(): Promise<{
   };
 }
 
+/** A small seeded generator, so random input is the same on every run and a failing seed replays. */
+export function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state / 2_147_483_648;
+  };
+}
+
 /** Drops everything in the public schema of the test database. */
 async function resetPostgres(url: string): Promise<void> {
   const client = new SQL(url);

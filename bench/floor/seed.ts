@@ -12,6 +12,7 @@ import type { InstallKey } from "@/server/boot/installkey.ts";
 import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";
 import { sealCredentials } from "@/server/monitors/credentials.ts";
 import { createChannel } from "@/server/notify/channels.ts";
+import { seededRandom } from "@/server/storage/fixture.ts";
 import {
   type DatabaseLocation,
   openStorage,
@@ -75,15 +76,6 @@ export interface Seeded {
 
 const dayMs = 86_400_000;
 
-/** A small seeded generator, so a synthetic day is the same on every run. */
-function randomOf(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state / 2_147_483_648;
-  };
-}
-
 /** One synthetic check: up with a lognormal response time around 120 ms, or one time in two hundred down on a refused connection. */
 function syntheticCheck(
   monitorId: string,
@@ -133,7 +125,7 @@ export function* syntheticDay(
 ): Generator<Check[]> {
   let batch: Check[] = [];
   for (const [index, monitorId] of monitorIds.entries()) {
-    const random = randomOf(index + 1);
+    const random = seededRandom(index + 1);
     // Each monitor's own place in the interval, as the scheduler spreads them.
     const offset = (index * 997) % intervalMs;
     for (let at = dayStart + offset; at < dayStart + dayMs; at += intervalMs) {

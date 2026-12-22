@@ -759,6 +759,38 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.storage.outages.ongoing()).toHaveLength(1);
   });
 
+  test("stopping while the database refuses a check's row waits for it and ends as any stop does", async () => {
+    const h = await harness();
+    await h.storage.monitors.create(input("Site", http(h.port)));
+    const recording = Promise.withResolvers<undefined>();
+    const s = createScheduler(
+      {
+        ...h.storage,
+        checks: {
+          ...h.storage.checks,
+          record: async () => {
+            recording.resolve(undefined);
+            await Bun.sleep(20);
+            throw new Error("refused");
+          },
+        },
+      },
+      h.io,
+      { installKey: key }
+    );
+    const logged = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await s.tick();
+      await recording.promise;
+      await s.stop();
+      expect(String(logged.mock.calls[0]?.[0])).toContain("refused");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   test("a certificate read that ends after stop writes no record", async () => {
     const h = await harness();
     const { id } = await h.storage.monitors.create(
@@ -3499,18 +3531,17 @@ describe("a monitor that depends on another", () => {
     await settled();
     dead.add("site");
     const opening = h.storage.outages.open.bind(h.storage.outages);
-    let stop: Promise<void> | undefined;
+    const stopping = Promise.withResolvers<void>();
     Object.assign(h.storage.outages, {
       open: async (...args: Parameters<typeof opening>) => {
         const opened = await opening(...args);
-        stop ??= s.stop();
+        stopping.resolve(s.stop());
         return opened;
       },
     });
     h.advance(20_000);
     await s.tick();
-    await Bun.sleep(20);
-    await stop;
+    await stopping.promise;
     expect(await sent()).toEqual(["monitor.down site"]);
     dead.delete("site");
     const next = again();

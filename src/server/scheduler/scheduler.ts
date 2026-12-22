@@ -481,10 +481,12 @@ export function createScheduler(
     track(operator.stillDown(monitor, now, now));
   }
 
-  /** Work no check waits for, which stop and idle do. */
+  /** Work that stop and idle wait for, whether or not it succeeds. */
   function track(work: Promise<void>): void {
-    settling.add(work);
-    work.finally(() => settling.delete(work)).catch(() => undefined);
+    const ended = work
+      .catch(() => undefined)
+      .finally(() => settling.delete(ended));
+    settling.add(ended);
   }
 
   /** The parent left down: each of its dependents is released. */
@@ -1005,8 +1007,8 @@ export function createScheduler(
           return;
         }
         const settlement = settle(monitor, settled);
-        settling.add(settlement);
-        return settlement.finally(() => settling.delete(settlement));
+        track(settlement);
+        return settlement;
       })
       .catch((error: unknown) => {
         logError(

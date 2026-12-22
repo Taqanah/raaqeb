@@ -8,6 +8,7 @@ import {
   decodeChunk,
   encodeChunk,
 } from "./chunk.ts";
+import { seededRandom } from "./fixture.ts";
 
 /** A UTC day's start. */
 const day = 1_700_006_400_000;
@@ -224,17 +225,8 @@ describe("what the encoder refuses", () => {
 });
 
 describe("what a sealed day costs", () => {
-  /** A seeded generator, so the size is the same on every run. */
-  function seeded(seed: number): () => number {
-    let state = seed;
-    return () => {
-      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return state / 2_147_483_648;
-    };
-  }
-
   test("a 20-second monitor's day, with times that wander and sizes that vary, packs under 7 bytes a check (ADR-0005)", () => {
-    const random = seeded(17);
+    const random = seededRandom(17);
     const checks: Check[] = [];
     for (let at = day + 3000; at < day + dayMs; at += 20_000) {
       const u = Math.max(random(), 1e-9);
