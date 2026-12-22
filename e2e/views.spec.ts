@@ -688,3 +688,39 @@ test("an open incident's card shows one status icon", async ({ page }) => {
   await page.goto(`${englishOrigin}/`);
   await expect(page.locator("[data-slot=incident-card] svg")).toHaveCount(1);
 });
+
+test("a time the server writes otherwise than the browser is redrawn with no error", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const { pageId } = await ids(request, page);
+  const { timeZone } = await (
+    await request.get(`${englishOrigin}/api/pages/${pageId}/overview`)
+  ).json();
+  // A visitor in the install's own zone, whose browser writes the same words before and after the page's scripts run.
+  const context = await browser.newContext({ timezoneId: timeZone });
+  const visitor = await context.newPage();
+  const errors: string[] = [];
+  visitor.on("pageerror", (error) => errors.push(error.message));
+  // As a server with other zone data than the browser's.
+  let written = 0;
+  await visitor.route(`${englishOrigin}/`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(
+      /<time ([^>]*)title="[^"]*">[^<]*</g,
+      (_, rest: string) => {
+        written += 1;
+        return `<time ${rest}title="the server's">the server's<`;
+      }
+    );
+    await route.fulfill({ body, response });
+  });
+  await visitor.goto(`${englishOrigin}/`);
+  await expect(visitor.locator("time").first()).toBeVisible();
+  await expect(visitor.locator("time", { hasText: "server" })).toHaveCount(0);
+  await expect(visitor.locator("time[title*=server]")).toHaveCount(0);
+  expect(written).toBeGreaterThan(1);
+  expect(errors).toEqual([]);
+  await context.close();
+});

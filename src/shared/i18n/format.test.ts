@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   dayMs,
   dayPeriods,
@@ -26,6 +26,7 @@ import {
   weekdayNames,
   zoneLabel,
 } from "./format.ts";
+import { wallTime } from "./timezone.ts";
 
 // 2026-09-11 06:49:00 UTC, which is 9:49 in Riyadh (UTC+3).
 const instant = Date.parse("2026-09-11T06:49:00Z");
@@ -654,5 +655,43 @@ describe("a time in a zone the runtime does not know, as an older browser with t
     expect(
       formatDateTime("en", instant, { ...unheard, calendar: "hijri_gregorian" })
     ).toBe("Rab. I 29, 1448 AH (Sep 11, 2026), 06:49 UTC");
+  });
+});
+
+describe("an Arabic zone label where the engine has its own name for the zone", () => {
+  const { DateTimeFormat } = Intl;
+
+  /** As WebKit names Dubai's, and Bun 1.5 UTC's: a word in place of the offset. */
+  class OwnNames extends DateTimeFormat {
+    override formatToParts(at?: number | Date): Intl.DateTimeFormatPart[] {
+      return super
+        .formatToParts(at)
+        .map((part) =>
+          part.type === "timeZoneName" ? { ...part, value: "GST" } : part
+        );
+    }
+  }
+
+  afterEach(() => {
+    Reflect.set(Intl, "DateTimeFormat", DateTimeFormat);
+  });
+
+  test("is the zone's offset, and UTC's is UTC", () => {
+    Reflect.set(Intl, "DateTimeFormat", OwnNames);
+    expect(zoneLabel("en", instant, "Asia/Dubai")).toBe("GST");
+    const label = (zone: string) => zoneLabel("ar", instant, zone);
+    expect(label("Asia/Dubai")).toBe("غرينتش+4");
+    expect(label("Europe/London")).toBe("غرينتش+1");
+    expect(label("Africa/Abidjan")).toBe("غرينتش+0");
+    expect(label("America/New_York")).toBe("غرينتش-4");
+    expect(label("Asia/Kolkata")).toBe("غرينتش+5:30");
+    expect(label("America/St_Johns")).toBe("غرينتش-2:30");
+    // The server accepts a stored zone in any case.
+    for (const utc of ["UTC", "utc", "Etc/UTC", "America/Unheard"]) {
+      expect(label(utc)).toBe("UTC");
+    }
+    // Its offset is one hour or none, by the runtime's zone data; the label says what the clock does. 6:49 in UTC.
+    const hour = Number(wallTime(instant, "Africa/Casablanca").slice(11, 13));
+    expect(label("Africa/Casablanca")).toBe(`غرينتش+${hour - 6}`);
   });
 });

@@ -4,13 +4,13 @@
  * al-Qura calendar, a 12- or 24-hour clock, relative time under a
  * day, units and ISO output for machine surfaces. Every form comes from the
  * runtime's Intl objects, never from hand-written text, save one spelling of
- * CLDR's corrected in relative time and the brackets that put a Gregorian
- * date beside a Hijri one; the time zone, the clock, the calendar and `now`
+ * CLDR's corrected in relative time, the Arabic zone label and the brackets
+ * that put a Gregorian date beside a Hijri one; the time zone, the clock, the calendar and `now`
  * are parameters, so nothing here reads a setting or the wall clock.
  */
 import type { Calendar, Clock } from "@/shared/schemas/clock.ts";
 import type { Locale } from "./locale.ts";
-import { zonedFormat } from "./timezone.ts";
+import { isTimeZone, zonedFormat, zoneOffsetMs } from "./timezone.ts";
 
 export interface TimeOptions {
   /** The calendar a date is written in; a time alone reads the same in each. */
@@ -295,12 +295,29 @@ export function formatDaysAgo(locale: Locale, days: number): string {
   }).format(-days, "day");
 }
 
+/** The names UTC goes by, in any case, as the server accepts them. */
+const utcNames = /^(?:Etc\/)?(?:UCT|UTC|Universal|Zulu)$/i;
+
+/** Written from the offset: engines name some zones each its own way in Arabic (Dubai `GST` in WebKit, UTC `التوقيت العالمي` in Bun 1.5), and the server's words must be the browser's. */
+function arabicZoneLabel(ms: number, timeZone: string): string {
+  if (utcNames.test(timeZone) || !isTimeZone(timeZone)) {
+    return "UTC";
+  }
+  const offset = Math.round(zoneOffsetMs(ms, timeZone) / minuteMs);
+  const hours = Math.floor(Math.abs(offset) / 60);
+  const minutes = Math.abs(offset) % 60;
+  return `غرينتش${offset < 0 ? "-" : "+"}${hours}${minutes === 0 ? "" : `:${String(minutes).padStart(2, "0")}`}`;
+}
+
 /** The zone label of an instant in a zone: `غرينتش+3`, `GMT+3`. */
 export function zoneLabel(
   locale: Locale,
   ms: number,
   timeZone: string
 ): string {
+  if (locale === "ar") {
+    return arabicZoneLabel(ms, timeZone);
+  }
   return (
     zonedFormat(intlLocale(locale), {
       timeZone,

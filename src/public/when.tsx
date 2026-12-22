@@ -65,7 +65,14 @@ export function When({
       ? (relativeTime(locale, ms, time.visitor.now) ?? absolute)
       : absolute;
   return (
-    <time dateTime={at} title={absolute}>
+    <time
+      dateTime={at}
+      // A new element once the visitor's zone is known, since React never corrects text it was told to leave.
+      key={time.visitor ? "visitor" : "install"}
+      // The server's zone data can differ from the browser's. Only here: it hides every mismatch of the element it is on.
+      suppressHydrationWarning
+      title={absolute}
+    >
       {shown}
     </time>
   );

@@ -20,6 +20,8 @@ describe("a time on a status page", () => {
     expect(html.replaceAll("\u00A0", " ")).toContain(
       "29 ربيع الأول 1448 هـ، 9:49 ص (غرينتش+3)"
     );
+    // A browser test cannot see this one go wrong: the element's mismatch is left alone.
+    expect(html).toContain('dateTime="2026-09-11T06:49:00.000Z"');
   });
 
   test("is written in UTC, and says so, where the browser does not know the install's zone", () => {
