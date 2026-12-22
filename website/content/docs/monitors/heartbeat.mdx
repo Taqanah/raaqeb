@@ -41,28 +41,28 @@ https://status.example.com/api/heartbeat/<token>
 
 لا محتوى لإجابة `HEAD`، ولا تُخزَّن أي إجابة مؤقتًا. يحفظ راقب وقت وصول كل نبضة وعنوان مصدرها ومدة تشغيل مهمتها، ولنبضة الفشل رمز خروجها ورسالتها أيضًا، ولا يحفظ أي جزء آخر من الطلب أبدًا. وعنوان المصدر هو عنوان المستدعي خلف [الوكلاء الموثوقين](/docs/operate/reverse-proxy) لديك. تحتفظ كل مراقبة بآخر 100 نبضة. وتواصل المراقبة المُعلَّقة حفظها.
 
-استدعِ الرابط في نهاية المهمة، وحين تنجح فقط. السطر الذي تعرضه اللوحة يفشل عند رمز حالة يدل على خطأ، ويصمت في غير ذلك، ويعيد المحاولة 3 مرات، ويتوقف بعد 10 ثوانٍ:
+استدعِ الرابط في نهاية المهمة، وحين تنجح فقط. السطر الذي تعرضه اللوحة يفشل عند رمز حالة يدل على خطأ، ويصمت في غير ذلك، ويمهل كل محاولة 10 ثوانٍ، ويعيد المحاولة 5 مرات خلال نصف دقيقة تقريبًا:
 
 ```sh
-curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/heartbeat/<token>
+curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null https://status.example.com/api/heartbeat/<token>
 ```
 
 وفي crontab، ضعه بعد المهمة مع `&&`، فلا ترسل المهمة الفاشلة نبضة:
 
 ```text
-30 2 * * * /usr/local/bin/backup.sh && curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/heartbeat/<token>
+30 2 * * * /usr/local/bin/backup.sh && curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null https://status.example.com/api/heartbeat/<token>
+```
+
+في Windows 10 وWindows Server 2019 وما بعدهما، تشغّل المهمة المجدولة `curl.exe` المضمّن في Windows. لم يُجرَّب هذا السطر على Windows:
+
+```text
+curl.exe -fsS -m 10 --retry 5 --retry-connrefused -o NUL https://status.example.com/api/heartbeat/<token>
 ```
 
 ويعمل `POST` بالطريقة نفسها، ويُتجاهل محتواه ما لم تكن النبضة إبلاغًا بفشل:
 
 ```sh
-curl -fsS -m 10 --retry 3 -o /dev/null -X POST https://status.example.com/api/heartbeat/<token>
-```
-
-وعلى Windows:
-
-```powershell
-Invoke-WebRequest -Uri https://status.example.com/api/heartbeat/<token> -Method Post -UseBasicParsing | Out-Null
+curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null -X POST https://status.example.com/api/heartbeat/<token>
 ```
 
 ## الإبلاغ عن فشل
@@ -88,14 +88,14 @@ https://status.example.com/api/heartbeat/<token>?status=fail
 في crontab، أبلغ بالنتيجة في الحالتين. و`$?` في الصدفة هو رمز خروج المهمة:
 
 ```text
-30 2 * * * /usr/local/bin/backup.sh; curl -fsS -m 10 --retry 3 -o /dev/null "https://status.example.com/api/heartbeat/<token>?exit=$?"
+30 2 * * * /usr/local/bin/backup.sh; curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null "https://status.example.com/api/heartbeat/<token>?exit=$?"
 ```
 
 ولإرسال ناتج المهمة نفسه رسالةً، أرسله بـ`POST`:
 
 ```sh
-out=$(/usr/local/bin/backup.sh 2>&1) && curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/heartbeat/<token> \
-  || curl -fsS -m 10 --retry 3 -o /dev/null --data-raw "$out" https://status.example.com/api/heartbeat/<token>/fail
+out=$(/usr/local/bin/backup.sh 2>&1) && curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null https://status.example.com/api/heartbeat/<token> \
+  || curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null --data-raw "$out" https://status.example.com/api/heartbeat/<token>/fail
 ```
 
 بعد نحو ثانية من وصول الفشل تتعطّل المراقبة بالسبب «أبلغت المهمة عن فشلها»، ويُحفظ رمز الخروج وتُحفظ الرسالة في تفاصيل الفحص، ويُرسل إشعار التعطّل ومعه رمز الخروج والرسالة. ولا تنتظر نهاية المدة، والفشل الذي تلته بعد لحظة نبضة تقول إن المهمة عملت يفتح الانقطاع أيضًا، ثم تغلقه تلك النبضة. وتعافيها يكون بأول نبضة تقول إن المهمة عملت، فورًا أيضًا. وما دامت المراقبة متعطّلة يُحكم على الإخفاقات التالية عند نهاية كل نافذة، فالمهمة التي تواصل الفشل تضيف فحصًا واحدًا في النافذة لا فحصًا لكل استدعاء.
@@ -105,7 +105,7 @@ out=$(/usr/local/bin/backup.sh 2>&1) && curl -fsS -m 10 --retry 3 -o /dev/null h
 استدعِ الرابط مع `/start` بعد الرمز عند بدء المهمة، والرابط المعتاد عند انتهائها. فتحمل النبضة التالية، نجحت المهمة أم فشلت، المدة بين الاستدعاءين:
 
 ```text
-30 2 * * * curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/heartbeat/<token>/start; /usr/local/bin/backup.sh; curl -fsS -m 10 --retry 3 -o /dev/null "https://status.example.com/api/heartbeat/<token>?exit=$?"
+30 2 * * * curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null https://status.example.com/api/heartbeat/<token>/start; /usr/local/bin/backup.sh; curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null "https://status.example.com/api/heartbeat/<token>?exit=$?"
 ```
 
 والمهمة التي تقيس مدتها بنفسها لا تحتاج إلى بداية: أضف `duration` إلى نبضتها بالثواني، بكسور عشرية أو دونها، مثل `?duration=$SECONDS`. وهي تُقدَّم على المدة منذ البداية. ولا تُحفظ قيمة ليست عدد ثوانٍ، ولا مدة تزيد على 7 أيام.
@@ -121,7 +121,7 @@ out=$(/usr/local/bin/backup.sh 2>&1) && curl -fsS -m 10 --retry 3 -o /dev/null h
 
 تتأخر النبضة حين تمضي المدة المتوقعة مع فترة السماح منذ آخر نبضة، أو منذ حفظت المراقبة إن لم تصل أي نبضة. ويتحقق راقب من ذلك كل ثانية.
 
-يحكم راقب على مراقبة النبض في نوافذ زمنية. تُفتح النافذة الزمنية عند آخر نبضة، وكذلك حين تحفظ المراقبة، وحين تستأنفها، وحين يبدأ راقب. ويحكم راقب على النافذة مرة واحدة، عند الموعد المتوقع التالي مضافًا إليه فترة السماح، ويسجّل فحصًا واحدًا:
+يحكم راقب على مراقبة النبض في نوافذ زمنية. تُفتح النافذة الزمنية عند آخر نبضة، وكذلك حين تحفظ المراقبة وحين تستأنفها. ويحكم راقب على النافذة مرة واحدة، عند الموعد المتوقع التالي مضافًا إليه فترة السماح، ويسجّل فحصًا واحدًا:
 
 - **يعمل**: وصلت نبضة منذ فُتحت النافذة. وتُحسب النبضات المبكرة.
 - **متعطّل**: لم تصل أي نبضة. والسبب «تأخرت النبضة»، مع فترة السماح، وليس للفحص مدة تشغيل.
@@ -132,7 +132,9 @@ out=$(/usr/local/bin/backup.sh 2>&1) && curl -fsS -m 10 --retry 3 -o /dev/null h
 
 ما دامت المراقبة متعطّلة، تُنتج النبضة التي تقول إن المهمة عملت فحصًا يعمل فورًا، بعد نحو ثانية من وصولها، لا عند نهاية النافذة. فيُغلق الانقطاع ويُرسل إشعار التعافي حينئذ.
 
-قبل الفحص الأول، تعرض القائمة المراقبة بحالة **بانتظار أول نبضة**، ثم بعد وصول نبضة بحالة **بانتظار أول فحص** حتى يُحكم على النافذة. لا يستطيع راقب استقبال النبضات وهو متوقف، فتفتح إعادة التشغيل نافذة جديدة بدل الحكم على الوقت الذي توقف فيه. ولحساب نسبة التوفّر، الفجوة في الفحوص الأطول من ضعف المدة المتوقعة مع فترة السماح تُعدّ بلا بيانات.
+قبل الفحص الأول، تعرض القائمة المراقبة بحالة **بانتظار أول نبضة**، ثم بعد وصول نبضة بحالة **بانتظار أول فحص** حتى يُحكم على النافذة. ولحساب نسبة التوفّر، الفجوة في الفحوص الأطول من ضعف المدة المتوقعة مع فترة السماح تُعدّ بلا بيانات.
+
+الاستدعاء الذي يُرسل وراقب متوقف لا يصل إليه، فتُعدّ المهمة التي عملت حينها فائتة ويُرسل إشعارها: عند انتهاء فترة السماح، وإن حلّ موعدها قبل أن يبدأ راقب فليس قبل مضي دقيقة على بدئه، وفقط إذا لم يصل استدعاء حتى ذلك الحين. وما دام راقب يُعاد تشغيله قبل مضي دقيقة، فالتثبيت الذي ليست فيه مراقبة أخرى يفحصها لا يرسله إلا حين يستمر راقب دقيقة. ولهذا تعيد الأسطر في هذه الصفحة المحاولة: يستمر `--retry 5 --retry-connrefused` نحو نصف دقيقة، حتى حين لا يجيب شيء على العنوان، وهذا يكفي لإعادة تشغيل قصيرة. ويحتاج الخيار الثاني إلى curl 7.52، الصادر عام 2016، أو أحدث: احذفه على CentOS 7، فإصدار curl فيه يرفضه ولا يرسل شيئًا.
 
 ## مثال
 

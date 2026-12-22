@@ -1918,6 +1918,315 @@ describe("heartbeat monitors", () => {
     expect(await h.storage.changeCounter()).toBeGreaterThan(c0);
   });
 
+  /** A moment as its day and its time, in minutes. */
+  const on = (day: number, hours: number, minutes = 0) =>
+    (day * 24 + hours) * 60 + minutes;
+
+  /**
+   * What was sent and when, in minutes from the midnight the monitor was saved at: a tick each `step`
+   * minutes and one a minute after a start, but none, and no call taken in, while Raaqeb is stopped.
+   */
+  async function overRestarts(
+    config: Omit<HeartbeatConfig, "type">,
+    calls: readonly number[],
+    stops: readonly (readonly [from: number, to: number])[],
+    end: number,
+    step = 10
+  ) {
+    const h = await harness();
+    await h.storage.settings.set(timeZone, "UTC");
+    h.advance(86_400_000 - (h.io.now() % 86_400_000));
+    const savedAt = h.io.now();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Backup", { ...config, type: "heartbeat" }, { channels: [channel] })
+    );
+    const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+    let s = scheduler(h);
+    const times = new Set([
+      ...Array.from({ length: end / step + 1 }, (_, index) => index * step),
+      ...stops.map(([, to]) => to + 1),
+    ]);
+    for (const at of [...times].toSorted((one, other) => one - other)) {
+      h.advance(savedAt + at * 60_000 - h.io.now());
+      if (stops.some(([from]) => from === at)) {
+        // biome-ignore lint/performance/noAwaitInLoops: one moment after another
+        await s.stop();
+        s = scheduler(h);
+      }
+      if (stops.some(([from, to]) => at >= from && at < to)) {
+        continue;
+      }
+      if (calls.includes(at)) {
+        await h.storage.heartbeats.record(token, h.io.now(), "203.0.113.7");
+      }
+      await s.tick();
+      await s.idle();
+    }
+    await s.stop();
+    return (await queuedFor(h, channel)).map(
+      ({ payload, queuedAt }): [string, number] => [
+        payload.type,
+        (queuedAt - savedAt) / 60_000,
+      ]
+    );
+  }
+
+  describe.each([
+    ["every 24 hours", { everyMs: 86_400_000, kind: "every" }, 20],
+    ["cron at 02:00", { expression: "0 2 * * *", kind: "cron" }, 0],
+  ] as const)(
+    "a daily job, %s with an hour of grace, over a restart",
+    (_kind, schedule, graceEnds) => {
+      const sent = (
+        calls: readonly number[],
+        stops: readonly (readonly [from: number, to: number])[],
+        end: number
+      ) => overRestarts({ graceMs: 3_600_000, schedule }, calls, stops, end);
+
+      const first = [on(0, 2, 10), on(1, 2, 10)];
+      const back = on(3, 2, 10);
+      const recovered: [string, number] = ["monitor.recovered", back + 10];
+
+      test("one run missed, a restart inside its grace: told when the grace ends", async () => {
+        expect(
+          await sent([...first, back], [[on(2, 2, 30), on(2, 2, 40)]], on(3, 6))
+        ).toEqual([["monitor.down", on(2, 3, graceEnds)], recovered]);
+      });
+
+      test("one run missed, its grace over while Raaqeb is stopped: told a minute after the start", async () => {
+        expect(
+          await sent([...first, back], [[on(2, 2, 30), on(2, 5)]], on(3, 6))
+        ).toEqual([["monitor.down", on(2, 5, 1)], recovered]);
+      });
+
+      test("five runs missed in one long stop: told once", async () => {
+        expect(await sent(first, [[on(1, 12), on(6, 12)]], on(9, 0))).toEqual([
+          ["monitor.down", on(6, 12, 1)],
+        ]);
+      });
+
+      test("a miss told, then two restarts: not told again", async () => {
+        const stops = [on(2, 4), on(3, 1)].map((at) => [at, at + 10] as const);
+        expect(await sent(first, stops, on(4, 0))).toEqual([
+          ["monitor.down", on(2, 3, graceEnds)],
+        ]);
+      });
+
+      test("a job that called, then a restart inside its grace: nothing", async () => {
+        const calls = [...first, on(2, 2, 10), back, on(4, 1, 50)];
+        const stops = [2, 3, 4].map(
+          (day) => [on(day, 2, 30), on(day, 2, 40)] as const
+        );
+        expect(await sent(calls, stops, on(4, 12))).toEqual([]);
+      });
+
+      test("a job that calls just before its time, stopped each night as its grace ends: nothing", async () => {
+        const nights = [2, 3, 4, 5];
+        const calls = nights.map((day) => on(day, 1, 50));
+        const stops = nights.map(
+          (day) => [on(day, 2, 50), on(day, 3, 10)] as const
+        );
+        expect(await sent([...first, ...calls], stops, on(5, 12))).toEqual([]);
+      });
+
+      test("a call just before its time, a restart in its grace, days after a stop over one: nothing", async () => {
+        const calls = [...first, on(2, 2, 10), on(3, 1, 50)];
+        const stops = [
+          [on(2, 2, 40), on(2, 3, 10)],
+          [on(3, 2, 20), on(3, 2, 30)],
+        ] as const;
+        expect(await sent(calls, stops, on(3, 12))).toEqual([]);
+      });
+
+      test("a call just before its time, a restart after it was judged: nothing", async () => {
+        const calls = [...first, on(2, 1, 50)];
+        const stops = [[on(2, 4), on(2, 4, 10)]] as const;
+        expect(await sent(calls, stops, on(2, 23))).toEqual([]);
+      });
+
+      test("a job that never called, a restart inside its first grace: told when it ends", async () => {
+        const due = schedule.kind === "cron" ? on(0, 3) : on(1, 1);
+        expect(await sent([], [[due - 30, due - 20]], due + 60)).toEqual([
+          ["monitor.down", due],
+        ]);
+      });
+    }
+  );
+
+  test("a cron job with a grace longer than its period, one run missed: told over a restart too", async () => {
+    const config = {
+      graceMs: 25 * 60_000,
+      schedule: { expression: "*/20 * * * *", kind: "cron" },
+    } as const;
+    // Called for each run from 00:20 on, but for the one of 02:40.
+    const calls = [21, 41, 61, 86, 108, 126, 145];
+    const told: [string, number][] = [["monitor.down", on(0, 3, 5)]];
+    expect(await overRestarts(config, calls, [], 200, 1)).toEqual(told);
+    await closeOpen();
+    expect(await overRestarts(config, calls, [[164, 165]], 200, 1)).toEqual(
+      told
+    );
+  });
+
+  /** When a job saved at midnight that never calls is told, in seconds; Raaqeb runs from and to these, beside a site it checks. */
+  async function deadJobTold(
+    schedule: HeartbeatConfig["schedule"],
+    graceMs: number | undefined,
+    runs: readonly (readonly [from: number, to: number])[]
+  ) {
+    const h = await harness();
+    await h.storage.settings.set(timeZone, "UTC");
+    h.advance(86_400_000 - (h.io.now() % 86_400_000));
+    const savedAt = h.io.now();
+    const channel = await webhookChannel(h);
+    await h.storage.monitors.create(input("Site", http(h.port)));
+    await h.storage.monitors.create(
+      input(
+        "Backup",
+        { schedule, type: "heartbeat", ...(graceMs && { graceMs }) },
+        { channels: [channel] }
+      )
+    );
+    for (const [from, to] of runs) {
+      const s = scheduler(h);
+      for (let at = from; at < to; at += 1) {
+        // The start, each check of the site and the end of a grace; between them nothing is due.
+        if (at === from || at % 4 === 0) {
+          h.advance(savedAt + at * 1000 - h.io.now());
+          // biome-ignore lint/performance/noAwaitInLoops: one moment after another
+          await s.tick();
+          await s.idle();
+        }
+      }
+      await s.stop();
+    }
+    return (await queuedFor(h, channel)).map(
+      ({ queuedAt }) => (queuedAt - savedAt) / 1000
+    );
+  }
+
+  test.each([
+    [
+      "up 50 seconds, down 3",
+      [
+        [0, 60],
+        [63, 113],
+        [116, 166],
+        [169, 219],
+        [222, 272],
+      ],
+      169,
+    ],
+    [
+      "up 20 seconds, down 5",
+      [
+        [0, 60],
+        [65, 85],
+        [90, 110],
+        [115, 135],
+        [140, 160],
+        [165, 185],
+        [190, 210],
+      ],
+      165,
+    ],
+  ] as const)(
+    "a dead job due as Raaqeb stopped, a crash loop, %s: told within two minutes",
+    async (_loop, runs, told) => {
+      // Due at 60, late at 72; a check of the site from 132 on says an earlier run gave it its minute.
+      expect(
+        await deadJobTold({ everyMs: 60_000, kind: "every" }, undefined, runs)
+      ).toEqual([told]);
+    }
+  );
+
+  test("a dead cron job, a restart every 55 seconds: told a minute after its grace", async () => {
+    const runs = Array.from(
+      { length: 20 },
+      (_, index) => [index * 55, (index + 1) * 55] as const
+    );
+    // Due at 00:10, late at 00:15; the run from 00:15:35 checks the site past 00:16, the next one tells.
+    expect(
+      await deadJobTold(
+        { expression: "10 0 * * *", kind: "cron" },
+        300_000,
+        runs
+      )
+    ).toEqual([18 * 55]);
+  });
+
+  test("a dead job due just after a start: told when its grace ends, not held", async () => {
+    expect(
+      await deadJobTold({ everyMs: 60_000, kind: "every" }, undefined, [
+        [0, 12],
+        [15, 100],
+      ])
+    ).toEqual([72]);
+  });
+
+  test("sixty jobs that call every minute, Raaqeb stopped for ten seconds: none is told late", async () => {
+    const h = await harness();
+    const jobs = await Promise.all(
+      Array.from({ length: 60 }, () => beat(h, everyMinute))
+    );
+    let s = scheduler(h);
+    await s.tick();
+    for (let at = 0; at <= 170; at += 1) {
+      const up = at < 90 || at >= 100;
+      if (at === 90) {
+        // biome-ignore lint/performance/noAwaitInLoops: one second after another
+        await s.stop();
+        s = scheduler(h);
+      }
+      if (up) {
+        await jobs[at % 60]?.send();
+      }
+      h.advance(1000);
+      // Up to the stop only the calls matter; after it, every second does.
+      if (up && (at % 10 === 9 || at >= 100)) {
+        await s.tick();
+        await s.idle();
+      }
+    }
+    expect(
+      (await h.storage.checks.latest()).map(({ result }) => result)
+    ).toEqual(Array.from({ length: 60 }, () => "up"));
+    expect(h.events).toEqual([]);
+  });
+
+  test("sixty jobs, Raaqeb stopped for five minutes, one calls while the first tick reads: none is down", async () => {
+    const h = await harness();
+    const jobs = await Promise.all(
+      Array.from({ length: 60 }, () => beat(h, everyMinute))
+    );
+    const before = scheduler(h);
+    await before.tick();
+    await Promise.all(jobs.map((job) => job.send()));
+    h.advance(window);
+    await before.tick();
+    await before.idle();
+    await before.stop();
+    h.advance(5 * 60_000);
+    const racing: Storage = {
+      ...h.storage,
+      heartbeats: {
+        ...h.storage.heartbeats,
+        latest: async (ids, bound) => {
+          await jobs[0]?.send();
+          return h.storage.heartbeats.latest(ids, bound);
+        },
+      },
+    };
+    const s = scheduler({ ...h, storage: racing });
+    await s.tick();
+    await s.idle();
+    expect(
+      (await h.storage.checks.latest()).map(({ result }) => result)
+    ).toEqual(Array.from({ length: 60 }, () => "up"));
+    expect(h.events).toEqual([]);
+  });
+
   describe("a daily job with an hour of grace", () => {
     const { hour, day } = rollupSpanMs;
     const daily: MonitorInput["config"] = {
@@ -8813,13 +9122,19 @@ describe("the machine's clock being set", () => {
     if (token === undefined) {
       throw new Error("a heartbeat monitor without a token");
     }
+    const checks = () => h.storage.checks.range(id, 0, Number.MAX_SAFE_INTEGER);
+    let before: readonly number[] = [];
     return {
       call: () => h.storage.heartbeats.record(token, h.io.now(), "203.0.113.7"),
       heard: async () => (await h.storage.heartbeats.recent(id, 10)).length,
+      /** What its checks said since `started`, which leaves out the one the start wrote for the window it found ended. */
       results: async () =>
-        (await h.storage.checks.range(id, 0, Number.MAX_SAFE_INTEGER)).map(
-          (check) => check.result
-        ),
+        (await checks())
+          .filter(({ startedAt }) => !before.includes(startedAt))
+          .map(({ result }) => result),
+      started: async () => {
+        before = (await checks()).map(({ startedAt }) => startedAt);
+      },
     };
   }
   const minute = 60_000;
@@ -8831,9 +9146,12 @@ describe("the machine's clock being set", () => {
     test(`a job is no later for the clock being set ${name}: its window keeps the time it had left`, async () => {
       const h = await harness();
       const job = await hourlyJob(h);
-      h.advance(2 * 24 * hour);
+      h.advance(2 * 24 * hour - 1);
+      await job.call();
+      h.advance(1);
       const s = scheduler(h);
       await run(s);
+      await job.started();
       h.advance(30 * minute);
       h.step(step);
       await run(s);
@@ -8846,12 +9164,37 @@ describe("the machine's clock being set", () => {
     });
   }
 
+  for (const [name, step] of [
+    ["on", hour],
+    ["back", -hour],
+  ] as const) {
+    test(`set ${name} an hour just after a start: a job missed by then is told a minute after it`, async () => {
+      const h = await harness();
+      const job = await hourlyJob(h);
+      h.advance(2 * 24 * hour);
+      const s = scheduler(h);
+      await run(s);
+      h.advance(30_000);
+      h.step(step);
+      await run(s);
+      h.advance(29_999);
+      await run(s);
+      expect(await job.results()).toEqual([]);
+      h.advance(1);
+      await run(s);
+      expect(await job.results()).toEqual(["down"]);
+    });
+  }
+
   test("a job heard before the clock is set back a day: not late, and heard for no later window", async () => {
     const h = await harness();
     const job = await hourlyJob(h);
-    h.advance(2 * 24 * hour);
+    h.advance(2 * 24 * hour - 1);
+    await job.call();
+    h.advance(1);
     const s = scheduler(h);
     await run(s);
+    await job.started();
     h.advance(50 * minute);
     await job.call();
     h.advance(minute);

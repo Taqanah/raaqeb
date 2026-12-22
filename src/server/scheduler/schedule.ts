@@ -87,10 +87,8 @@ function windowEntry<M extends Scheduled>(
 }
 
 /**
- * The schedule at boot: every schedulable monitor. The first checks are
- * spread evenly over the window from `bootAt`, each no later than its own
- * interval; a heartbeat monitor's first window opens at boot, since nothing
- * could arrive while Raaqeb was stopped, and takes no slot of the spread.
+ * The schedule at boot. The first checks are spread evenly over the window from `bootAt`, each no
+ * later than its own interval; a heartbeat monitor takes no slot, and `resumeWindows` sets its own.
  */
 export function spreadFirstRuns<M extends Scheduled>(
   monitors: readonly M[],
@@ -113,6 +111,53 @@ export function spreadFirstRuns<M extends Scheduled>(
       return [
         monitor.id,
         { graceMs: 0, monitor, nextDueAt: bootAt + offset, since: bootAt },
+      ];
+    })
+  );
+}
+
+/** A miss whose job was due before the start is told once this long has passed since: a call that found Raaqeb stopped comes again, by its `curl` retries within half a minute or by the job's next run. */
+export const startHoldMs = 60_000;
+
+/**
+ * Heartbeat windows after a restart, as if Raaqeb had run on: one that ended meanwhile is judged at the
+ * first tick, so every window leaves its check. `judged` is the last call before each latest check.
+ */
+export function resumeWindows(
+  schedule: Schedule,
+  latest: ReadonlyMap<string, Pick<Check, "result" | "startedAt">>,
+  judged: ReadonlyMap<string, number>,
+  timeZone: string
+): Schedule {
+  return new Map(
+    [...schedule].map(([id, entry]) => {
+      const { monitor, since: bootAt } = entry;
+      const check = latest.get(id);
+      if (monitor.config.type !== "heartbeat") {
+        return [id, entry];
+      }
+      // A clock set back since leaves no window that opens later than now.
+      const from = (at: number) =>
+        windowEntry(monitor, Math.min(at, bootAt), timeZone);
+      // A check from before the monitor was last saved or resumed judged a window that is gone.
+      if (!check || check.startedAt < monitor.updatedAt) {
+        return [id, from(monitor.updatedAt)];
+      }
+      if (check.result === "down") {
+        // Told already: the next call recovers it, whatever its window.
+        return [id, entry];
+      }
+      const heardAt = judged.get(id);
+      if (heardAt === undefined || heardAt < monitor.updatedAt) {
+        return [id, from(check.startedAt)];
+      }
+      const next = from(heardAt + 1);
+      // Judged by then, so a cron job's call came just before that time and was for it.
+      return [
+        id,
+        isCron(monitor) && next.nextDueAt <= check.startedAt
+          ? from(next.nextDueAt - next.graceMs)
+          : next,
       ];
     })
   );
@@ -166,6 +211,9 @@ export function dueMonitors<M extends Scheduled>(
     .map(({ monitor }) => monitor);
 }
 
+const isCron = ({ config }: Scheduled): boolean =>
+  config.type === "heartbeat" && config.schedule.kind === "cron";
+
 /**
  * From the last call and not from the evaluation, which would add its own delay to every window: a
  * daily job that stopped was called late up to a day after its grace. A call since still counts.
@@ -178,10 +226,8 @@ function nextOpening(
   if (heardAt < since) {
     return startedAt;
   }
-  const { config } = monitor;
-  const isCron = config.type === "heartbeat" && config.schedule.kind === "cron";
   // A cron job's call from just before its time was for that time, or it would be late the same day.
-  return isCron && nextDueAt <= startedAt
+  return isCron(monitor) && nextDueAt <= startedAt
     ? Math.max(heardAt + 1, nextDueAt - graceMs)
     : heardAt + 1;
 }

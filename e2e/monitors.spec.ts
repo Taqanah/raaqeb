@@ -829,7 +829,7 @@ test("a heartbeat monitor's detail page shows its URL in place of the chart, and
   await page.click("[data-copy=heartbeat-command]");
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`curl -fsS -m 10 --retry 3 -o /dev/null ${url}`);
+    .toBe(`curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null ${url}`);
 });
 
 test("a refused field shows its message beside it and nothing is saved", async ({

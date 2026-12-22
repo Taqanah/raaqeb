@@ -107,11 +107,13 @@ import {
   type OutageEvent,
   reconcileSchedule,
   refreshPeriodMs,
+  resumeWindows,
   type Schedule,
   type ScheduleEntry,
   type SeenFrom,
   type Settlement,
   spreadFirstRuns,
+  startHoldMs,
   tickPeriodMs,
 } from "./schedule.ts";
 
@@ -348,6 +350,8 @@ export function createScheduler(
   let pullBackAt = Number.NEGATIVE_INFINITY;
   /** The first tick's time: the held states start empty there. */
   let bootAt: number | undefined;
+  /** The same on the monotonic clock. */
+  let bootOn: number | undefined;
   /** When the tick last moved the counter for the figures that follow the clock alone. */
   let refreshedAt: number | undefined;
   let stopped = false;
@@ -377,6 +381,10 @@ export function createScheduler(
   /** The state before the next check of each monitor, seeded once from the latest checks. */
   const states = new Map<string, CheckResult>();
   let statesSeeded = false;
+  /** Whether the heartbeat windows stand where they did before the restart; only the boot moves them. */
+  let windowsResumed = false;
+  /** The jobs whose miss an earlier run already gave its minute. */
+  const waitedOut = new Set<string>();
   const inFlight = new Map<string, Promise<void>>();
   /** When each check in flight started, by monitor; its row starts then or later. */
   const flightStarts = new Map<string, number>();
@@ -591,10 +599,76 @@ export function createScheduler(
     return opened;
   }
 
+  /** The last call each job's latest check judged, for those with both. */
+  async function judgedCalls(
+    checks: ReadonlyMap<string, Check>,
+    arrivals: ReadonlyMap<string, Heartbeat>
+  ): Promise<ReadonlyMap<string, number>> {
+    const judged = new Map<string, number>();
+    for (const [id, { arrivedAt }] of arrivals) {
+      const judgedAt = checks.get(id)?.startedAt;
+      const config = schedule?.get(id)?.monitor.config;
+      if (judgedAt === undefined || config?.type !== "heartbeat") {
+        continue;
+      }
+      let heardAt: number | undefined = arrivedAt;
+      if (config.schedule.kind === "cron" && arrivedAt >= judgedAt) {
+        // With a grace longer than the period, the check alone does not say which run it judged.
+        // biome-ignore lint/performance/noAwaitInLoops: one seek, for a cron job alone that called since its check
+        const before = await storage.heartbeats.latest([id], judgedAt);
+        heardAt = before.get(id)?.arrivedAt;
+      }
+      if (heardAt !== undefined && heardAt < judgedAt) {
+        judged.set(id, heardAt);
+      }
+    }
+    return judged;
+  }
+
+  /** Puts each heartbeat monitor's window where it stood before the restart. */
+  async function resumeHeartbeats(latest: readonly Check[]): Promise<void> {
+    if (!schedule) {
+      return;
+    }
+    const checks = new Map(latest.map((check) => [check.monitorId, check]));
+    const ids = [...schedule.values()].flatMap(({ monitor }) =>
+      monitor.config.type === "heartbeat" ? [monitor.id] : []
+    );
+    const arrivals =
+      ids.length > 0
+        ? await storage.heartbeats.latest(ids)
+        : new Map<string, Heartbeat>();
+    schedule = resumeWindows(
+      schedule,
+      checks,
+      await judgedCalls(checks, arrivals),
+      timeZone
+    );
+    // What an earlier run stored a minute past a grace's end says it was up for the call to come
+    // again. A call can be stored since this start: the server listens while the first tick reads.
+    const startedAt = bootAt ?? 0;
+    const upAt = Math.max(
+      ...[
+        ...latest.map((check) => check.startedAt),
+        ...[...arrivals.values()].map(({ arrivedAt }) => arrivedAt),
+      ].filter((at) => at < startedAt)
+    );
+    for (const [id, { nextDueAt }] of schedule) {
+      if (nextDueAt + startHoldMs <= upAt) {
+        waitedOut.add(id);
+      }
+    }
+    windowsResumed = true;
+  }
+
   /** Seeds the state of each monitor the scheduler does not know yet before its next check; a failed read is tried again next tick, a row this version cannot read is logged and given up on. */
   async function seedStates(): Promise<boolean> {
     try {
-      for (const check of await storage.checks.latest()) {
+      const latest = await storage.checks.latest();
+      if (!windowsResumed) {
+        await resumeHeartbeats(latest);
+      }
+      for (const check of latest) {
         if (!states.has(check.monitorId)) {
           states.set(check.monitorId, check.result);
         }
@@ -1636,6 +1710,28 @@ export function createScheduler(
     return running;
   }
 
+  /**
+   * The jobs due before this start and not heard since: a call that found Raaqeb stopped may come again.
+   * The hold is timed on the monotonic clock, which no clock being set makes longer or shorter; that a
+   * job was due by the start is a wall time, and moves with `bootAt` when the clock is set.
+   */
+  function heldAtStart(latest: ReadonlyMap<string, Heartbeat>): string[] {
+    const startedAt = bootAt;
+    if (startedAt === undefined || monotonic() - (bootOn ?? 0) >= startHoldMs) {
+      return [];
+    }
+    return [...(schedule?.values() ?? [])]
+      .filter(
+        ({ graceMs, monitor, nextDueAt, since }) =>
+          monitor.config.type === "heartbeat" &&
+          nextDueAt - graceMs < startedAt &&
+          !waitedOut.has(monitor.id) &&
+          (latest.get(monitor.id)?.arrivedAt ?? Number.NEGATIVE_INFINITY) <
+            since
+      )
+      .map(({ monitor }) => monitor.id);
+  }
+
   /** The tick's reads: the counter, the monitors when the operator moved it, the states once. Answers whether checks may start. */
   async function ready(now: number): Promise<boolean> {
     let counter: number;
@@ -1653,7 +1749,7 @@ export function createScheduler(
     ) {
       known = counter;
     }
-    if (!statesSeeded) {
+    if (!statesSeeded && schedule !== undefined) {
       // No check starts before the states are known, or a restart could repeat a degraded event.
       statesSeeded = await seedStates();
     }
@@ -1793,6 +1889,7 @@ export function createScheduler(
     const sinceLastTick = on - (lastTickAt ?? on);
     lastTickAt = on;
     bootAt ??= now;
+    bootOn ??= on;
     await followClock(now, now - sinceLastTick);
     await pullBack(now);
     // Notifications go out whether or not the monitors could be read.
@@ -1828,7 +1925,7 @@ export function createScheduler(
     // The schedule as startHeard left it: its evaluations opened their next windows.
     for (const monitor of dueMonitors(
       schedule,
-      new Set([...inFlight.keys(), ...waiting]),
+      new Set([...inFlight.keys(), ...waiting, ...heldAtStart(latest)]),
       now
     )) {
       start(monitor, now, { heardAt: latest.get(monitor.id)?.arrivedAt });

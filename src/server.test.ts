@@ -23,7 +23,12 @@ import { saveGeneralSettings } from "./server/settings/general.ts";
 import { trustedProxies } from "./server/settings/proxies.ts";
 import { requestLogEnabled } from "./server/settings/request-log.ts";
 import { closeConnection, executor } from "./server/storage/connection.ts";
-import { connectTo, runSql } from "./server/storage/fixture.ts";
+import {
+  connectTo,
+  fixtureBackend,
+  runSql,
+  scratchDatabase,
+} from "./server/storage/fixture.ts";
 import { runMigrator } from "./server/storage/migrate.ts";
 import {
   localMigrations,
@@ -49,17 +54,21 @@ import {
   type StrangerPace,
   strangerPace,
 } from "./server.ts";
+import { heartbeatPathPrefix } from "./shared/schemas/heartbeat.ts";
 import { monitorEventKinds } from "./shared/schemas/monitor.ts";
 import { statusPageHeader } from "./shared/schemas/page.ts";
 import { reasons } from "./shared/schemas/reason.ts";
 
 /** A new heartbeat monitor's token, which the entry admits a report carrying a body by. */
-async function heartbeatToken(storage: Storage | undefined): Promise<string> {
+async function heartbeatToken(
+  storage: Storage | undefined,
+  everyMs = 300_000
+): Promise<string> {
   const { id } =
     (await storage?.monitors.create({
       channels: [],
       config: {
-        schedule: { everyMs: 300_000, kind: "every" },
+        schedule: { everyMs, kind: "every" },
         type: "heartbeat",
       },
       events: [...monitorEventKinds],
@@ -3724,6 +3733,107 @@ describe("the raaqeb command", () => {
       }
     );
   });
+
+  test.if(fixtureBackend() === "postgres")(
+    "ten jobs, a stop of five minutes, one calls while the first tick still reads: none is down",
+    async () => {
+      const scratch = await scratchDatabase({ migrated: true });
+      const holder = await connectTo(scratch.location);
+      if (
+        scratch.location.backend !== "postgres" ||
+        holder.backend !== "postgres"
+      ) {
+        throw new Error("expected a Postgres database");
+      }
+      const stoppedAt = Date.now() - 5 * 60_000;
+      const earlier = await openStorage(scratch.location, {
+        now: () => stoppedAt - 60_000,
+      });
+      if (!earlier.ok) {
+        throw new Error(earlier.message);
+      }
+      const tokens = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          heartbeatToken(earlier.storage, 60_000)
+        )
+      );
+      await Promise.all(
+        tokens.map((token) =>
+          earlier.storage.heartbeats.record(token, stoppedAt - 1000, undefined)
+        )
+      );
+      await Promise.all(
+        (await earlier.storage.monitors.list()).map(({ id }) =>
+          earlier.storage.checks.record({
+            capture: undefined,
+            check: {
+              attempts: 1,
+              bytes: 0,
+              monitorId: id,
+              reason: reasons.ok,
+              responseMs: undefined,
+              result: "up",
+              startedAt: stoppedAt,
+              statusCode: undefined,
+            },
+            detail: undefined,
+          })
+        )
+      );
+      await earlier.storage.close();
+      const dir = await serverBuild({
+        "server/handler.js": `export default { fetch: async (r, { context }) => {
+          await context.storage.heartbeats.record(new URL(r.url).pathname.split("/").at(-1), Date.now(), undefined);
+          return new Response("ok");
+        } };`,
+      });
+      // The scheduler's first tick reads the latest checks, so this lock holds it there.
+      const lock = await holder.client.reserve();
+      await lock`BEGIN`;
+      await lock`LOCK TABLE checks IN ACCESS EXCLUSIVE MODE`;
+      const running = await main(
+        ["--port", "0", "--data-dir", await clientBuild({})],
+        { DATABASE_URL: scratch.location.url },
+        dir
+      );
+      if (typeof running === "number" || !running.storage) {
+        throw new Error("expected a server over a database");
+      }
+      try {
+        const called = await fetch(
+          `http://127.0.0.1:${running.server.port}${heartbeatPathPrefix}${tokens[0]}`
+        );
+        expect(await called.text()).toBe("ok");
+        await lock`COMMIT`;
+        const { checks } = running.storage;
+        const deadline = Date.now() + 5000;
+        let latest = await checks.latest();
+        while (
+          latest.every(({ startedAt }) => startedAt === stoppedAt) &&
+          Date.now() < deadline
+        ) {
+          // biome-ignore lint/performance/noAwaitInLoops: each read waits for the one before
+          await Bun.sleep(50);
+          latest = await checks.latest();
+        }
+        // Two more ticks, for a down that the first one started.
+        await Bun.sleep(2000);
+        latest = await checks.latest();
+        expect(latest.map(({ result }) => result)).toEqual(
+          Array.from({ length: 10 }, () => "up")
+        );
+        expect(latest.some(({ startedAt }) => startedAt > stoppedAt)).toBe(
+          true
+        );
+      } finally {
+        lock.release();
+        await closeConnection(holder);
+        await running.stop();
+        await scratch.cleanup();
+      }
+    },
+    20_000
+  );
 
   test("a database opened through the entry's opener starts the scheduler for every later request", async () => {
     const dataDir = await clientBuild({});

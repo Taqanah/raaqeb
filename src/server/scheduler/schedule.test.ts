@@ -19,6 +19,7 @@ import {
   failedWhileUp,
   movesCounter,
   reconcileSchedule,
+  resumeWindows,
   type Schedule,
   type Settlement,
   schedulable,
@@ -362,6 +363,36 @@ describe("what is due", () => {
       nextDueAt: evaluatedAt + 3_600_000 + 720_000,
       since: evaluatedAt,
     });
+  });
+});
+
+describe("a heartbeat monitor's window after a restart", () => {
+  const { hour } = rollupSpanMs;
+  /** When the window ends of a monitor saved, last checked and started again at these times. */
+  const dueAfter = (
+    updatedAt: number,
+    last: Pick<Check, "result" | "startedAt">
+  ) => {
+    const boot = spreadFirstRuns(
+      [monitor("h", { config: heartbeat, updatedAt })],
+      t0,
+      "UTC"
+    );
+    const latest = new Map([["h", last]]);
+    return dueAt(resumeWindows(boot, latest, new Map(), "UTC"), "h");
+  };
+  // An hour and a fifth of grace.
+  const window = 72 * 60_000;
+
+  test("down before it was resumed, silent since: judged from the resume, not from the restart", () => {
+    const resumedAt = t0 - 2 * hour;
+    const last = { result: "down", startedAt: resumedAt - hour } as const;
+    expect(dueAfter(resumedAt, last)).toBe(resumedAt + window);
+  });
+
+  test("a last check later than now, the clock set back while stopped: judged from the start", () => {
+    const last = { result: "up", startedAt: t0 + 5 * hour } as const;
+    expect(dueAfter(t0 - 48 * hour, last)).toBe(t0 + window);
   });
 });
 

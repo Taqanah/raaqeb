@@ -2195,7 +2195,7 @@ describe("a heartbeat monitor's fields", () => {
 describe("the line a job runs", () => {
   test("calls the URL with curl, failing on an error status, quiet otherwise, retrying, within ten seconds", () => {
     expect(curlLine("https://status.example.test/api/heartbeat/abc")).toBe(
-      "curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.test/api/heartbeat/abc"
+      "curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null https://status.example.test/api/heartbeat/abc"
     );
   });
 });

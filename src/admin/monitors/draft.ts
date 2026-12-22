@@ -629,9 +629,9 @@ export function withChannel(
   };
 }
 
-/** The shell line a job runs to send a heartbeat: fails on an error status, quiet otherwise, retries, gives up after ten seconds. */
+/** The shell line a job runs to send a heartbeat: its retries, half a minute in all, outlast a short restart of Raaqeb, when nothing listens. */
 export function curlLine(url: string): string {
-  return `curl -fsS -m 10 --retry 3 -o /dev/null ${url}`;
+  return `curl -fsS -m 10 --retry 5 --retry-connrefused -o /dev/null ${url}`;
 }
 
 function fieldsDraft(monitor: StoredMonitor | undefined) {
