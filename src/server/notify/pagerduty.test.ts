@@ -171,6 +171,23 @@ describe("the PagerDuty channel", () => {
     expect(closed.dedup_key).toBe(opened.dedup_key);
   });
 
+  test("checks not recorded are a critical alert of the install's own, and recorded again resolves it", async () => {
+    const failing: NotificationPayload = {
+      data: { lastRecordedAt: "2026-09-25T18:47:00.000Z" },
+      timestamp,
+      type: "checks.failing",
+    };
+    const opened = (await posted(failing)).body;
+    expect(opened.event_action).toBe("trigger");
+    expect(opened.payload.severity).toBe("critical");
+    expect(opened.dedup_key).toBe("raaqeb:checks");
+    const closed = (await posted({ ...failing, type: "checks.recovered" }))
+      .body;
+    expect(closed.event_action).toBe("resolve");
+    expect(closed.payload.severity).toBe("info");
+    expect(closed.dedup_key).toBe(opened.dedup_key);
+  });
+
   test("an outdated probe: an alert apart from its silence, resolved by its upgrade", async () => {
     const outdated: NotificationPayload = {
       data: {

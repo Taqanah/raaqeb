@@ -8,7 +8,11 @@ export const Route = createFileRoute("/health")({
     handlers: {
       GET: async ({ context }) =>
         healthResponse(
-          await healthReport(context.storage, context.scheduler, Date.now())
+          await healthReport(
+            context.storage,
+            context.scheduler,
+            performance.now()
+          )
         ),
     },
   },

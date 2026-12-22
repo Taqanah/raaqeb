@@ -158,7 +158,9 @@ function planOf(seed: number): Plan {
       steps && chance(0.7)
         ? list(pick(1, 2), () => ({
             at: moment(),
-            by: pick(-60, -180, -10, -1, 10, 60) * minute,
+            by:
+              pick(-1440, -180, -60, -10, -1, -1 / 60, 1 / 60, 10, 60, 1440) *
+              minute,
           }))
         : [],
     end: faultsEnd + quiet,
@@ -451,7 +453,7 @@ async function live(plan: Plan): Promise<Day> {
         now,
         sleep: () => Promise.resolve(),
       },
-      { installKey: key }
+      { installKey: key, monotonic: () => startsAt + at }
     );
     return {
       stop: scheduler.stop,
@@ -476,8 +478,7 @@ async function live(plan: Plan): Promise<Day> {
               responseMs: 1,
               result: down ? "down" : "up",
               statusCode: undefined,
-            })),
-            now()
+            }))
           );
           await scheduler.tick();
           await scheduler.idle();
@@ -692,27 +693,67 @@ const clockOf = (at: number) =>
     : "now";
 
 /**
- * Each way the day breaks a rule: (1) an outage longer than an interval is recorded, and told within
- * a minute while the channel answers; (2) no "recovered" without a "down"; (3) no monitor goes
- * unchecked while the process runs; (4) sealed days equal the raw checks.
+ * Each way the day breaks a rule: (1) an outage is recorded, and told in a minute if the channel
+ * answers; (2) no "recovered" without "down"; (3) no monitor goes unchecked; (4) sealed days equal the
+ * raw checks; (5) no reporting probe is silent.
  */
 function broken(lived: Day): string[] {
-  const { checks, lives, outages, plan, received, sealing, spun, struck } =
-    lived;
+  const { checks, lives, plan, received, sealing, spun, struck } = lived;
   if (spun !== undefined) {
     return [`a tick at ${clockOf(spun)} never ended`];
   }
-  const wrong = sealing.map((each) => `rule 4: ${each}`);
+  const wrong = [
+    ...sealing.map((each) => `rule 4: ${each}`),
+    // The probe reports before each tick.
+    ...received
+      .filter(({ type }) => type === "probe.silent")
+      .map(
+        ({ at }) => `rule 5: a probe that reports was silent at ${clockOf(at)}`
+      ),
+  ];
   const checksOf = plan.monitors.map((_, index) =>
     checks.filter(({ monitor }) => monitor === index)
   );
+  // A clock set back moves an open outage's start to that moment, or to the boot after it; it began with the failing checks before.
+  const moved = new Set(
+    plan.clock
+      .filter(({ by }) => by < 0)
+      .flatMap(({ at }) => [
+        at,
+        Math.max(at, lives.find(({ to }) => to > at)?.from ?? at),
+      ])
+  );
+  const outages = lived.outages.map((outage) => {
+    if (!moved.has(outage.from)) {
+      return outage;
+    }
+    const before = (checksOf[outage.monitor] ?? []).filter(
+      ({ at }) => at < outage.from
+    );
+    const sound = before.findLastIndex(({ failing }) => !failing);
+    return { ...outage, from: before[sound + 1]?.at ?? outage.from };
+  });
+  // A window's times are times of day, so a clock step moves them; one begun or over stays so.
+  const windows = plan.windows.map((window) => {
+    const first = (reached: number, since: number) => {
+      for (let at = since; at <= plan.end; at += step) {
+        const steps = plan.clock.filter((each) => each.at <= at);
+        if (steps.reduce((sum, { by }) => sum + by, at) >= reached) {
+          return at;
+        }
+      }
+      return Number.POSITIVE_INFINITY;
+    };
+    const from = first(window.from, 0);
+    return { ...window, from, to: first(window.to, from) };
+  });
   const covered = (monitor: number, at: number) =>
-    plan.windows.some(
+    windows.some(
       (window) => within(window, at) && window.monitors.includes(monitor)
     );
   /** Whether nothing holds the monitor's notifications at any check of its own or of a parent from one moment to another. */
   const free = (monitor: number, from: number, to: number) =>
-    !plan.windows.some(
+    !windows.some(
       (window) =>
         window.monitors.includes(monitor) && overlaps(window, from, to)
     ) &&
@@ -936,10 +977,7 @@ const shapesOf = (wrong: readonly string[]) =>
   ].toSorted();
 
 const alone = 'rule 2: c got "recovered" of m at T with no "down"';
-const endless = "a tick at T never ended";
 const late = "rule 1: the outage of m from T to T on c was told late";
-const unchecked = "rule 3: m was not checked from T to T";
-const unrecorded = "rule 1: m was failing at T with no outage recorded";
 const untold = "rule 1: the outage of m from T to T on c was never told";
 
 /** The day breaks these rules and no other: a defect not fixed yet, whose fix empties the list. */
@@ -952,14 +990,14 @@ const seeds: Readonly<Record<number, readonly string[]>> = {
   2: [late, alone],
   5: [untold, alone],
   9: [],
-  15: [endless],
-  24: [unchecked],
+  15: [untold, alone],
+  24: [],
   25: [],
   34: [],
   42: [],
   // The only one that a refused notification forgotten turns red.
   50: [],
-  56: [unrecorded],
+  56: [],
   // A reminder as its monitor recovers is not the down that was lost.
   396: [alone],
 };
@@ -1026,9 +1064,8 @@ const rows: Readonly<
       ],
     },
   },
-  // A notification whose outcome cannot be written is sent again at once, over and over.
   "a database that refuses the notifications' writes for ten minutes": {
-    known: [endless],
+    known: [],
     plan: {
       ...plain,
       channels: [[{ from: hour, kind: "unavailable", to: hour + 2 * minute }]],
@@ -1041,14 +1078,31 @@ const rows: Readonly<
       ],
     },
   },
-  // Due times are wall-clock times, so nothing is due until the clock is back where it was.
   "a clock set back one hour": {
-    known: [unchecked],
+    known: [],
     plan: { ...plain, clock: [{ at: 30 * minute, by: -hour }] },
   },
-  // An outage opens only once its check is stored, and nothing says that checks are not.
+  // The four attempts are over before the channel is back, as without the step.
+  "a clock set back between two outages, a restart, and a channel dead as the second opens":
+    {
+      known: [untold, alone],
+      plan: {
+        ...plain,
+        channels: [
+          [{ from: 110 * minute, kind: "unreachable", to: 125 * minute }],
+        ],
+        clock: [{ at: 80 * minute, by: -10 * minute }],
+        monitors: [
+          site([
+            { from: hour, to: 70 * minute },
+            { from: 110 * minute, to: 200 * minute },
+          ]),
+        ],
+        strikes: [{ at: 90 * minute, backAfter: 0, calls: 1, lands: true }],
+      },
+    },
   "a database that refuses the checks for an hour": {
-    known: [unrecorded],
+    known: [],
     plan: {
       ...plain,
       refusals: [{ from: 50 * minute, table: "checks", to: 110 * minute }],

@@ -310,6 +310,14 @@ describe("the size guard before a check's row is written", () => {
     expect(measurePeriodMs).toBe(10_000);
   });
 
+  test("set back an hour, the clock does not keep the guard from measuring", async () => {
+    const { asked, bump, storage } = fakes({ used: () => mb });
+    const guard = createSizeGuard(storage, { bump });
+    await guard.admit(t0);
+    await guard.admit(t0 - 3_600_000);
+    expect(asked.measures).toBe(2);
+  });
+
   test("two rows written at once share one measurement and its answer", async () => {
     const { asked, bump, storage } = fakes({
       free: () => 10 * mb,

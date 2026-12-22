@@ -1,6 +1,6 @@
 /**
  * The JSON body of `GET /health`: onboarding, or
- * whether the database answered and the scheduler ticked. No version
+ * whether the database answered, the scheduler ticked and the checks are recorded. No version
  * number. The OpenAPI document reads the same schema.
  */
 import { z } from "zod";
@@ -13,6 +13,11 @@ export const healthReportSchema = z.union([
       .describe("The install is in onboarding: no database is open yet."),
   }),
   z.object({
+    checks: z
+      .enum(["ok", "failing"])
+      .describe(
+        "Whether the checks are recorded: failing once no due check could be recorded for two minutes. The answer stays 200."
+      ),
     database: z
       .enum(["ok", "unreachable"])
       .describe("Whether the database answered one question."),

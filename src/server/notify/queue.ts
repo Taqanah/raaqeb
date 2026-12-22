@@ -1,20 +1,7 @@
 /**
- * The notification queue's drain: every notification is stored
- * before it is sent, so it survives a restart and needs no queue service, and tried again three times with backoff, 30 seconds,
- * 2 minutes and 10 minutes after each failure, so four attempts over about
- * 12.5 minutes. It runs on the scheduler's tick, on
- * the one event loop. It keeps the next due time in memory, so an empty
- * queue costs no query: it reads it once at its first run and again after
- * each delivery it settles, and queuing lowers it. At most four
- * deliveries run at once, one per lane, oldest queued first, so a lane's
- * notifications arrive in order; a lane is a channel, or a subscriber's
- * subscription, whose notification its subscription may no
- * longer take by the time it goes, which drops it. Under a notification
- * hold nothing is queued but a subscription's confirmation, and nothing is
- * kept to send once the hold ends. Delivery is at least once: a
- * delivery still in flight when the scheduler stops is not settled and is
- * sent again at the next boot, with the same `webhook-id`. A read of the
- * queue that fails is tried again a minute later.
+ * Delivery is at least once: an attempt still out when the scheduler stops is sent again at the next
+ * boot under the same `webhook-id`. One whose settlement the database refuses is not sent again in
+ * this run: only the settlement is tried again.
  */
 
 import type { InstallKey } from "@/server/boot/installkey.ts";
@@ -76,6 +63,8 @@ export interface QueueOptions {
 }
 
 export interface NotificationQueue {
+  /** The clock was set, or its future times are in doubt after a boot: a retry waits its backoff at most, never until the clock catches up. */
+  clockSet: (now: number) => Promise<void>;
   /** Queues an operator notification for each channel, due at `now`. */
   enqueue: (
     channelIds: readonly string[],
@@ -94,6 +83,12 @@ export interface NotificationQueue {
   idle: () => Promise<void>;
   /** On the tick: starts what is due, up to the cap. Never waits for it and never throws; a failure is logged. */
   run: (now: number) => void;
+  /** One attempt at a channel with nothing stored, for what the database refuses to queue; answers whether it went, or a hold drops it. Never throws. */
+  sendNow: (
+    channelId: string,
+    id: string,
+    payload: NotificationPayload
+  ) => Promise<boolean>;
 }
 
 export function createNotificationQueue(
@@ -113,6 +108,8 @@ export function createNotificationQueue(
   let movedDuringRead = false;
   /** The delivery on the network for each channel. */
   const inFlight = new Map<string, Promise<void>>();
+  /** What each attempt left whose settlement the database refused, by notification id. */
+  const unsettled = new Map<string, SendOutcome | "dropped">();
   /** Settlements being written. */
   const writes = new Set<Promise<unknown>>();
 
@@ -148,6 +145,7 @@ export function createNotificationQueue(
       }
       const delivery = attempt(notification)
         .catch((error: unknown) => {
+          readAgainAt = io.now() + readRetryMs;
           logError(
             `the notification ${notification.id} could not be settled: ${reasonOf(error)}`
           );
@@ -164,16 +162,20 @@ export function createNotificationQueue(
 
   /** One attempt of one notification and its settlement; nothing is settled once the scheduler stopped. */
   async function attempt(notification: QueuedNotification): Promise<void> {
+    const { id } = notification;
     const outcome =
-      notification.kind === "subscriber"
+      unsettled.get(id) ??
+      (notification.kind === "subscriber"
         ? await sendToSubscriber(storage, options.installKey, io, notification)
-        : await send(notification);
+        : await send(notification));
     if (options.isStopped()) {
       return;
     }
+    unsettled.set(id, outcome);
     if (outcome === "dropped") {
       // Its subscription no longer takes it: nothing to retry and nothing to show.
-      await track(storage.notifications.drop(notification.id));
+      await track(storage.notifications.drop(id));
+      unsettled.delete(id);
       return;
     }
     const at = io.now();
@@ -181,9 +183,8 @@ export function createNotificationQueue(
     if (!outcome.ok) {
       logFailure(notification, outcome.failure, settlement, at);
     }
-    const stored = await track(
-      storage.notifications.settle(notification.id, settlement)
-    );
+    const stored = await track(storage.notifications.settle(id, settlement));
+    unsettled.delete(id);
     // A channel or subscription deleted meanwhile took the notification with it; after stop the settlement is the last write.
     if (stored && settlement.status !== "pending" && !options.isStopped()) {
       const kept =
@@ -193,7 +194,9 @@ export function createNotificationQueue(
   }
 
   /** The attempt's outcome; a channel that cannot be read fails the attempt, which then waits like any other. */
-  async function send(notification: Notification): Promise<SendOutcome> {
+  async function send(
+    notification: Pick<Notification, "channelId" | "id" | "payload">
+  ): Promise<SendOutcome> {
     try {
       const found = await storage.channels.findSealed(notification.channelId);
       if (!found) {
@@ -276,6 +279,17 @@ export function createNotificationQueue(
   }
 
   return {
+    clockSet: async (now) => {
+      readAgainAt = undefined;
+      await storage.notifications.pullBack(
+        now,
+        now + Math.max(...retryDelaysMs)
+      );
+      if (reading !== undefined) {
+        movedDuringRead = true;
+      }
+      known = false;
+    },
     enqueue: async (channelIds, payload, now) => {
       if (await held(payload)) {
         return;
@@ -316,6 +330,23 @@ export function createNotificationQueue(
       }
     },
     run,
+    sendNow: async (channelId, id, payload) => {
+      try {
+        if (await held(payload)) {
+          return true;
+        }
+      } catch {
+        // Whether a hold lasts cannot be read, so nothing may go yet.
+        return false;
+      }
+      const outcome = await send({ channelId, id, payload });
+      if (!outcome.ok) {
+        logError(
+          `the notification ${id} to the channel ${channelId} failed (${outcome.failure.reason})`
+        );
+      }
+      return outcome.ok;
+    },
   };
 }
 

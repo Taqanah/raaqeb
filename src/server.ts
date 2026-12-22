@@ -343,6 +343,7 @@ async function keepSignInMail(
 function startScheduler(storage: Storage, installKey: InstallKey): Scheduler {
   const scheduler = createScheduler(storage, liveIo(), {
     installKey,
+    monotonic: () => performance.now(),
     onEvent: (event) => logInfo(eventLine(event)),
     onMaintenance: (window) => logInfo(maintenanceLine(window)),
     onStale: (sinceMs) => {

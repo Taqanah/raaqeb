@@ -165,7 +165,7 @@ export function createSizeGuard(
       if (pending !== undefined) {
         return pending;
       }
-      if (measuredAt !== undefined && now - measuredAt < period) {
+      if (measuredAt !== undefined && Math.abs(now - measuredAt) < period) {
         return Promise.resolve(admitting);
       }
       measuredAt = now;

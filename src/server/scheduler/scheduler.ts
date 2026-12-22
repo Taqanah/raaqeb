@@ -1,20 +1,6 @@
 /**
- * The scheduler (CONTEXT.md "Check", "Outage"): on the
- * one event loop, once a tick, it picks up what the operator changed, starts
- * the checks that are due, and settles each as it ends: records the row, the
- * failure detail and the capture, opens or closes the outage, raises the
- * monitor events, and moves the change counter on a transition and on
- * every failing check while down. Six parts own their state and timing
- * and are handed the tick's time: the maintenance pass (`maintenance.ts`)
- * moves the windows at their edges before the checks start; the
- * certificate reader's pass (`certificates.ts`), the registration pass
- * (`registrations.ts`), the nightly job (`nightly.ts`) and the
- * notification queue's drain (`notify/queue.ts`) run beside the checks; and before a check's row is written the size
- * guard (`budget.ts`) holds the history under the size budget and the
- * reserve.
- * Every check and timer stays on this loop;
- * no worker threads. The watchdog judges the last tick and asks the entry
- * to exit when it is five minutes old.
+ * One event loop, no worker threads. Due times are times of day, so each tick compares the wall
+ * clock with the monotonic one and moves them when the clock was set.
  */
 
 import { purgeAudit } from "@/server/audit/audit.ts";
@@ -27,7 +13,7 @@ import type { LiveIo } from "@/server/checks/io.ts";
 import { createRegistrationReader } from "@/server/checks/registration.ts";
 import { runCheck } from "@/server/checks/run.ts";
 import { evaluateAlerts } from "@/server/checks/webhook.ts";
-import { error as logError, reasonOf } from "@/server/log.ts";
+import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
 import { openCredentials } from "@/server/monitors/credentials.ts";
 import { createOperatorNotifications } from "@/server/notify/operator.ts";
 import { createNotificationQueue } from "@/server/notify/queue.ts";
@@ -86,11 +72,14 @@ import {
 } from "./locations.ts";
 import { createMaintenancePass } from "./maintenance.ts";
 import { createNightlyJob } from "./nightly.ts";
+import { createRecording } from "./recording.ts";
 import { createRegistrationPass } from "./registrations.ts";
 import {
   afterCheck,
+  afterClockSet,
   arrivedWhileDown,
   bringForward,
+  clockStepMs,
   downOf,
   dueMonitors,
   eventsOf,
@@ -187,6 +176,12 @@ function ranTooLong(heartbeat: Heartbeat, monitor: Monitor | undefined) {
 /** A check the reserve refuses is logged at most this often. */
 const refusedLogPeriodMs = 60_000;
 
+/** A heartbeat dated this far ahead of the tick is still taken as new. */
+const pullBackMarginMs = 60_000;
+
+/** Times later than now that could not be brought back are tried again this long after. */
+const pullBackRetryMs = 60_000;
+
 /** The watchdog looks at the last tick this often. */
 export const watchdogPeriodMs = 30_000;
 
@@ -197,6 +192,8 @@ export interface SchedulerOptions {
   readonly installKey: InstallKey;
   /** How often the size guard measures before a check's row is written. */
   readonly measurePeriodMs?: number;
+  /** Milliseconds that only ever go forward, `performance.now`: how the scheduler knows the time of day was set. */
+  readonly monotonic: () => number;
   /** Called with every monitor event, raised by a settled check, the certificate pass or the registration pass; the entry logs them. Their notifications go to the queue whatever this does. */
   readonly onEvent?: (event: MonitorEvent) => void;
   /** Called with each maintenance window the scheduler moved, in its new stage; the entry logs them. */
@@ -255,12 +252,8 @@ export interface LocationRequests {
     monitorId: string,
     startedAt: number
   ) => number | undefined;
-  /** Takes a probe's results as received at `receivedAt`: one for a monitor not assigned to it, or older than the state held, is dropped; one that would change the monitor's verdict brings its next run to the next tick. */
-  readonly report: (
-    probeId: string,
-    results: readonly ProbeResult[],
-    receivedAt: number
-  ) => void;
+  /** Takes a probe's results as received now: one for a monitor not assigned to it, or older than the state held, is dropped; one that would change the monitor's verdict brings its next run to the next tick. */
+  readonly report: (probeId: string, results: readonly ProbeResult[]) => void;
 }
 
 export interface Scheduler
@@ -290,6 +283,7 @@ export function createScheduler(
   const tickPeriod = options.tickPeriodMs ?? tickPeriodMs;
   const watchdogPeriod = options.watchdogPeriodMs ?? watchdogPeriodMs;
   const refreshPeriod = options.refreshPeriodMs ?? refreshPeriodMs;
+  const { monotonic } = options;
 
   let schedule: Schedule | undefined;
   /** Every monitor as last read, paused ones included, for the certificate pass and the nightly job. */
@@ -304,7 +298,14 @@ export function createScheduler(
   let publicAddress: string | undefined;
   /** The change counter as the scheduler last saw it; a value it did not expect means the operator changed something. */
   let known: number | undefined;
+  /** On the monotonic clock. */
   let lastTickAt: number | undefined;
+  /** The wall clock less the monotonic one, as the schedule was last set by. */
+  let clockOffset: number | undefined;
+  /** Whether storage may hold times the clock has yet to reach: from boot, and once it is set, until they are pulled back. */
+  let timesInDoubt = true;
+  /** After pulling them back failed, the next try waits until then, on the monotonic clock. */
+  let pullBackAt = Number.NEGATIVE_INFINITY;
   /** The first tick's time: the held states start empty there. */
   let bootAt: number | undefined;
   /** When the tick last moved the counter for the figures that follow the clock alone. */
@@ -454,7 +455,7 @@ export function createScheduler(
     own: CheckOutcome | undefined
   ): Settled | undefined {
     const results = heldOf(monitor.id);
-    const now = io.now();
+    const now = clock();
     const verdict = verdictOf(monitor, results, now);
     if (!verdict) {
       return;
@@ -504,6 +505,7 @@ export function createScheduler(
         if (!states.has(check.monitorId)) {
           states.set(check.monitorId, check.result);
         }
+        recording.seed(check.startedAt);
       }
       return true;
     } catch (error) {
@@ -522,7 +524,7 @@ export function createScheduler(
     }
     // A probe-run parent holds until its own run settles: its verdict may turn up a tick before its dependents are released.
     return probesOnly(monitor)
-      ? verdictOf(monitor, heldOf(monitorId), io.now()) !== undefined
+      ? verdictOf(monitor, heldOf(monitorId), clock()) !== undefined
       : (checkedAt.get(monitorId) ?? Number.NEGATIVE_INFINITY) >=
           monitor.updatedAt;
   }
@@ -687,6 +689,13 @@ export function createScheduler(
     }
   }
 
+  /** Now, by the clock the times held here are in: one written after a step would be moved twice. */
+  function clock(): number {
+    const now = io.now();
+    const step = now - monotonic() - (clockOffset ?? now - monotonic());
+    return Math.abs(step) < clockStepMs ? now : now - step;
+  }
+
   function bump(): Promise<void> {
     bumps = bumps
       .then(async () => {
@@ -713,6 +722,12 @@ export function createScheduler(
   /** The notification queue's drain, on the same tick. */
   const queue = createNotificationQueue(storage, io, {
     installKey: options.installKey,
+    isStopped,
+  });
+
+  /** Whether the checks are recorded, and its two notifications. */
+  const recording = createRecording(queue, {
+    channels: () => channelsOf(monitors.filter((each) => !each.paused)),
     isStopped,
   });
 
@@ -845,6 +860,26 @@ export function createScheduler(
     }
   }
 
+  /** Writes the check's row. One the database refuses is logged, and its outage and its events still run, as they do under the reserve. */
+  async function record(outcome: CheckOutcome, now: number): Promise<void> {
+    try {
+      await storage.checks.record(outcome);
+      recording.recorded(now, monotonic());
+    } catch (error) {
+      const { monitorId } = outcome.check;
+      const deleted = await storage.monitors.find(monitorId).then(
+        (found) => !found,
+        () => false
+      );
+      if (!deleted) {
+        recording.missed(monotonic());
+      }
+      logError(
+        `the check of the monitor ${outcome.check.monitorId} could not be recorded: ${reasonOf(error)}`
+      );
+    }
+  }
+
   async function settle(monitor: Monitor, settled: Settled): Promise<void> {
     if (stopped) {
       return;
@@ -853,22 +888,25 @@ export function createScheduler(
     const { check } = outcome;
     const now = io.now();
     if (await guard.admit(now)) {
-      await storage.checks.record(outcome);
-    } else if (
-      refusedLoggedAt === undefined ||
-      now - refusedLoggedAt >= refusedLogPeriodMs
-    ) {
-      refusedLoggedAt = now;
-      logError(
-        `the check of the monitor ${monitor.id} was not recorded: ${guard.refusal()}`
-      );
+      await record(outcome, now);
+    } else {
+      recording.missed(monotonic());
+      if (
+        refusedLoggedAt === undefined ||
+        now - refusedLoggedAt >= refusedLogPeriodMs
+      ) {
+        refusedLoggedAt = now;
+        logError(
+          `the check of the monitor ${monitor.id} was not recorded: ${guard.refusal()}`
+        );
+      }
     }
     const previous = states.get(monitor.id);
     states.set(monitor.id, check.result);
     checkedAt.set(monitor.id, check.startedAt);
     if (previous === "down" && check.result !== "down") {
       // Before anything is awaited, so a dependent settling beside it is already released or still held, never between.
-      releaseDependents(monitor.id, now);
+      releaseDependents(monitor.id, clock());
     }
     const opened =
       check.result === "down" &&
@@ -957,9 +995,11 @@ export function createScheduler(
       // Checked from probes alone: the run is their verdict as it stands.
       return Promise.resolve(confirmed(monitor, now, undefined));
     }
+    // The time of day is read once, so a clock set while the check runs is no response time.
+    const offset = io.now() - monotonic();
     const run = runCheck(
       { ...monitor, credentials: credentials.get(monitor.id) },
-      io
+      { ...io, now: () => Math.round(offset + monotonic()) }
     );
     if (monitor.locations === undefined) {
       return run?.then((outcome) => ({ outcome }));
@@ -976,6 +1016,10 @@ export function createScheduler(
       (monitor) => !monitor.paused && monitor.locations?.includes(probeId)
     );
 
+  const channelsOf = (about: readonly Monitor[]) => [
+    ...new Set(about.flatMap((each) => each.channels)),
+  ];
+
   /** Queues a probe's silence or its return for the channels of these monitors, `outdated` when its build is the cause; a refusal is logged. */
   function tellProbe(
     type: "probe.reporting" | "probe.silent",
@@ -985,7 +1029,7 @@ export function createScheduler(
     now: number,
     outdated?: true
   ): void {
-    const channels = [...new Set(about.flatMap((each) => each.channels))];
+    const channels = channelsOf(about);
     if (channels.length === 0) {
       return;
     }
@@ -1041,11 +1085,8 @@ export function createScheduler(
     }
   }
 
-  function report(
-    probeId: string,
-    results: readonly ProbeResult[],
-    receivedAt: number
-  ): void {
+  function report(probeId: string, results: readonly ProbeResult[]): void {
+    const receivedAt = clock();
     hear(probeId, receivedAt);
     for (const result of results) {
       const monitor = monitors.find((each) => each.id === result.monitorId);
@@ -1106,7 +1147,7 @@ export function createScheduler(
       monitor.config.type === "http" &&
       monitor.config.assertions.some(({ kind }) => kind === "json_matches");
     if (probeNames.has(probeId)) {
-      hear(probeId, io.now());
+      hear(probeId, clock());
       withhold(
         probeId,
         monitors.filter(
@@ -1146,7 +1187,7 @@ export function createScheduler(
     }
     const results = held.get(monitorId);
     const freshFor = freshForMs(monitor);
-    const now = io.now();
+    const now = clock();
     return monitor.locations.map((location) => {
       const state = results?.get(location);
       const fresh =
@@ -1376,6 +1417,96 @@ export function createScheduler(
     return statesSeeded && schedule !== undefined && !stopped;
   }
 
+  /** Moves what the scheduler holds in times of day when the clock was set, or the machine slept, since the last tick, which the clock as it is now puts at `since`: the schedule, and every time it compares with now. */
+  async function followClock(now: number, since: number): Promise<void> {
+    const offset = now - monotonic();
+    clockOffset ??= offset;
+    const step = offset - clockOffset;
+    if (Math.abs(step) < clockStepMs) {
+      return;
+    }
+    clockOffset = offset;
+    timesInDoubt = true;
+    pullBackAt = Number.NEGATIVE_INFINITY;
+    logInfo(
+      `the clock moved ${step < 0 ? "back" : "on"} by ${Math.round(Math.abs(step) / 1000)} seconds; the checks go on at their intervals`
+    );
+    // A running job is timed from its start, which the step made older or later than it is.
+    await storage.heartbeats
+      .moveStarts(step, since, now)
+      .catch((error: unknown) => {
+        logError(
+          `the starts of the running jobs were not moved with the clock: ${reasonOf(error)}`
+        );
+      });
+    const arrivals = await storage.heartbeats
+      .latest(
+        monitors
+          .filter((monitor) => monitor.config.type === "heartbeat")
+          .map((monitor) => monitor.id)
+      )
+      .catch((error: unknown) => {
+        logError(
+          `the scheduler could not read the heartbeats: ${reasonOf(error)}`
+        );
+        return new Map<string, Heartbeat>();
+      });
+    schedule &&= afterClockSet(
+      schedule,
+      step,
+      now,
+      timeZone,
+      new Map([...arrivals].map(([id, { arrivedAt }]) => [id, arrivedAt]))
+    );
+    for (const times of [
+      heard,
+      checkedAt,
+      freedAt,
+      flightStarts,
+      firstStarts,
+    ]) {
+      for (const [id, at] of times) {
+        times.set(id, at + step);
+      }
+    }
+    for (const results of held.values()) {
+      for (const [location, result] of results) {
+        results.set(location, {
+          ...result,
+          startedAt: result.startedAt + step,
+        });
+      }
+    }
+    bootAt = bootAt === undefined ? undefined : bootAt + step;
+    refreshedAt = refreshedAt === undefined ? undefined : refreshedAt + step;
+  }
+
+  /**
+   * Brings back what storage dates later than now, at boot and once the clock was set. Left ahead, a
+   * monitor's last change keeps its outages shut, and an open outage's start leaves it no downtime.
+   */
+  async function pullBack(now: number): Promise<void> {
+    if (!timesInDoubt || monotonic() < pullBackAt) {
+      return;
+    }
+    try {
+      await queue.clockSet(now);
+      // A heartbeat arriving as this runs is dated a moment after the tick.
+      await storage.heartbeats.pullBack(now + pullBackMarginMs);
+      const outages = await storage.outages.pullBack(now);
+      operator.clockSet(now);
+      if ((await storage.monitors.pullBack()) + outages > 0) {
+        await storage.bump();
+      }
+      timesInDoubt = false;
+    } catch (error) {
+      pullBackAt = monotonic() + pullBackRetryMs;
+      logError(
+        `times later than now could not be brought back: ${reasonOf(error)}`
+      );
+    }
+  }
+
   /** Resumes the monitors whose pause has reached its end. The database's word decides which, and the bump brings the next tick to read them running. */
   async function resumeDue(now: number): Promise<void> {
     if (
@@ -1400,11 +1531,26 @@ export function createScheduler(
       return;
     }
     const now = io.now();
-    lastTickAt = now;
+    const on = monotonic();
+    const sinceLastTick = on - (lastTickAt ?? on);
+    lastTickAt = on;
     bootAt ??= now;
+    await followClock(now, now - sinceLastTick);
+    await pullBack(now);
     // Notifications go out whether or not the monitors could be read.
     queue.run(now);
-    if (!((await ready(now)) && schedule)) {
+    const starts = await ready(now);
+    if (schedule?.size === 0) {
+      recording.nothingDue();
+    } else if (
+      !starts &&
+      (schedule === undefined ||
+        dueMonitors(schedule, new Set(), now).length > 0)
+    ) {
+      recording.missed(monotonic());
+    }
+    recording.watch(now, monotonic());
+    if (!(starts && schedule)) {
       return;
     }
     await resumeDue(now);
@@ -1442,7 +1588,7 @@ export function createScheduler(
   }
 
   function watch(): void {
-    const now = io.now();
+    const now = monotonic();
     if (lastTickAt !== undefined && tickVerdict(lastTickAt, now) === "dead") {
       options.onStale?.(now - lastTickAt);
     }
@@ -1515,12 +1661,14 @@ export function createScheduler(
         nightly.idle(),
         operator.idle(),
         subscribers.idle(),
+        recording.idle(),
         queue.idle(),
         telling,
       ]);
       await bumps;
     },
     lastTickAt: () => lastTickAt,
+    recording: recording.now,
     start: () => {
       stopped = false;
       halt = Promise.withResolvers<void>();
@@ -1545,6 +1693,7 @@ export function createScheduler(
         subscribers.idle(),
         certificates.flush(),
         registrations.flush(),
+        recording.flush(),
         queue.flush(),
         telling,
       ]);

@@ -41,6 +41,8 @@ type Payload = ChannelPayload["notification"];
 const subjects: Readonly<
   Record<Exclude<Payload["type"], "channel.test">, MessageId>
 > = {
+  "checks.failing": "channel_subject_checks_failing",
+  "checks.recovered": "channel_subject_checks_recovered",
   "monitor.certificate_expiring": "channel_subject_certificate_expiring",
   "monitor.degraded_ended": "channel_subject_degraded_ended",
   "monitor.degraded_started": "channel_subject_degraded_started",
@@ -138,6 +140,11 @@ function seenBy(
   };
 }
 
+const recordingSentences = {
+  "checks.failing": "channel_text_checks_failing",
+  "checks.recovered": "channel_text_checks_recovered",
+} as const;
+
 const probeSentences = {
   "probe.reporting": "channel_text_probe_reporting",
   "probe.silent": "channel_text_probe_silent",
@@ -146,6 +153,17 @@ const outdatedWording = {
   sentence: "channel_text_probe_outdated",
   subject: "channel_subject_probe_outdated",
 } as const;
+
+/** When the last check was recorded, a line unless none ever was. */
+function lastRecordedLines(
+  lastRecordedAt: string | null,
+  line: (label: MessageId, value: string) => string,
+  when: (iso: string) => string
+): string[] {
+  return lastRecordedAt === null
+    ? []
+    : [line("channel_line_last_recorded", when(lastRecordedAt))];
+}
 
 /** What a probe's notice says: one too old for some monitors asks for an upgrade, and did not go silent. */
 const probeWording = ({
@@ -174,6 +192,22 @@ function failureLines(
   return lines;
 }
 
+/** How long the monitor has been down, or was. */
+function durationLines(
+  { data }: Payload,
+  locale: Locale,
+  line: (label: MessageId, value: string) => string
+): string[] {
+  if ("downForMs" in data) {
+    return [
+      line("channel_line_down_for", formatDuration(locale, data.downForMs)),
+    ];
+  }
+  return "downtimeMs" in data
+    ? [line("channel_line_downtime", formatDuration(locale, data.downtimeMs))]
+    : [];
+}
+
 /** The text of one notification in the payload's language. */
 export async function notificationText(
   payload: ChannelPayload
@@ -193,6 +227,21 @@ export async function notificationText(
       links: [],
       sentence: messages._("channel_text_test"),
       subject: messages._("channel_subject_test"),
+    };
+  }
+  if (
+    notification.type === "checks.failing" ||
+    notification.type === "checks.recovered"
+  ) {
+    const { lastRecordedAt } = notification.data;
+    return {
+      lines: [
+        ...lastRecordedLines(lastRecordedAt, line, when),
+        line("channel_line_time", when(notification.timestamp)),
+      ],
+      links: [],
+      sentence: messages._(recordingSentences[notification.type]),
+      subject: messages._(subjects[notification.type]),
     };
   }
   if (
@@ -237,22 +286,7 @@ export async function notificationText(
   if ("failure" in notification.data) {
     lines.push(...failureLines(notification.data.failure, line));
   }
-  if ("downForMs" in notification.data) {
-    lines.push(
-      line(
-        "channel_line_down_for",
-        formatDuration(locale, notification.data.downForMs)
-      )
-    );
-  }
-  if ("downtimeMs" in notification.data) {
-    lines.push(
-      line(
-        "channel_line_downtime",
-        formatDuration(locale, notification.data.downtimeMs)
-      )
-    );
-  }
+  lines.push(...durationLines(notification, locale, line));
   /** Under a day the hours say more than "0 days"; what has expired has no time left to give. */
   const timeLeft = (daysLeft: number, endsAt: string) => {
     const left = Date.parse(endsAt) - Date.parse(notification.timestamp);

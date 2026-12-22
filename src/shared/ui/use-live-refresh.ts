@@ -5,7 +5,7 @@
  */
 import { isNotFound, isRedirect, useRouter } from "@tanstack/react-router";
 import { useLayoutEffect } from "react";
-import { healthReportSchema } from "@/shared/schemas/health.ts";
+import { z } from "zod";
 
 /** A tab coming back fires both focus and visibility, and each switch of windows fires them again. */
 const returnFloorMs = 5000;
@@ -32,16 +32,17 @@ export function createAhead<Data>(): Ahead<Data> {
   };
 }
 
+/** The one field it needs: a page left open over an upgrade asks a server that names more, or fewer. */
+const databaseAway = z.object({ database: z.literal("unreachable") });
+
 /** Whether the router should hear of the failure. The redirect to sign-in also answers a database that is away, so `/health` tells the two apart. */
 async function settles(failure: unknown): Promise<boolean> {
   if (!isRedirect(failure)) {
     return isNotFound(failure);
   }
   const answer = await fetch("/health");
-  const report = healthReportSchema.safeParse(
-    await answer.json().catch(() => undefined)
-  ).data;
-  return !(report && "database" in report && report.database === "unreachable");
+  return !databaseAway.safeParse(await answer.json().catch(() => undefined))
+    .success;
 }
 
 export function useLiveRefresh<Data>({

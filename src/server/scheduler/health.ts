@@ -1,18 +1,20 @@
 /**
- * Liveness: the scheduler's last tick, judged against two
- * bounds, and `GET /health` over it. The endpoint answers 200 with a small
- * JSON body when the database answers and the scheduler ticked within the
- * stale bound, 503 otherwise, and 200 during onboarding, when there is
- * nothing to tick yet and a load balancer must still let the operator in. `raaqeb health` calls the endpoint and exits 0 or
- * 1, which is what the Docker HEALTHCHECK runs.
+ * 200 in onboarding, when nothing ticks yet, and while checks are not recorded: a load balancer
+ * must still let the operator in and go on serving the status page.
  */
 
+import { error as logError } from "@/server/log.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import type { HealthReport } from "@/shared/schemas/health.ts";
+import {
+  type HealthReport,
+  healthReportSchema,
+} from "@/shared/schemas/health.ts";
+import type { CheckRecording } from "./recording.ts";
 
-/** What the endpoint reads of the scheduler: when it last ticked, or nothing before the first tick. */
+/** What the endpoint reads of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; and whether its checks are recorded. */
 export interface Liveness {
   readonly lastTickAt: () => number | undefined;
+  readonly recording: () => CheckRecording;
 }
 
 /** A tick older than this makes `/health` answer 503: two default check intervals. */
@@ -38,7 +40,7 @@ export function tickVerdict(
   return since >= staleAfterMs ? "stale" : "ok";
 }
 
-/** The report now: onboarding without a storage; otherwise the database is asked one question and the last tick is judged. */
+/** The report at `now` on the monotonic clock: onboarding without a storage; otherwise the database is asked one question, the last tick is judged, and checks that are not recorded are named, which leaves the answer 200. */
 export async function healthReport(
   storage: Pick<Storage, "changeCounter"> | undefined,
   liveness: Liveness | undefined,
@@ -53,7 +55,12 @@ export async function healthReport(
   );
   const scheduler =
     tickVerdict(liveness?.lastTickAt(), now) === "ok" ? "ok" : "stale";
-  return { database, ok: database === "ok" && scheduler === "ok", scheduler };
+  return {
+    checks: liveness?.recording().failing ? "failing" : "ok",
+    database,
+    ok: database === "ok" && scheduler === "ok",
+    scheduler,
+  };
 }
 
 /** The response for a report: 200 or 503, JSON, never cached. */
@@ -82,7 +89,7 @@ export function healthUrl(host: string, port: number): string {
   return `http://${literal}:${port}/health`;
 }
 
-/** Calls the endpoint and answers the exit code: 0 on a 200, 1 on anything else, including no answer. */
+/** Calls the endpoint and answers the exit code: 0 on a 200, 1 on anything else, including no answer. Checks that are not recorded are said in a line and stay a 0, since restarting would not record them. */
 export async function healthCommand(
   url: string,
   fetchFn: typeof fetch
@@ -90,7 +97,20 @@ export async function healthCommand(
   try {
     // This machine's own process, never through the install's outbound proxy, which would send the probe to the proxy's loopback.
     const response = await fetchFn(url, { proxy: false });
-    return response.status === 200 ? 0 : 1;
+    if (response.status !== 200) {
+      return 1;
+    }
+    const report = healthReportSchema.safeParse(
+      await response.json().catch(() => undefined)
+    );
+    if (
+      report.success &&
+      "checks" in report.data &&
+      report.data.checks === "failing"
+    ) {
+      logError("no check could be recorded for two minutes; see the log");
+    }
+    return 0;
   } catch {
     return 1;
   }

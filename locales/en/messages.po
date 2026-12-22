@@ -999,6 +999,10 @@ msgid "app_hold_end"
 msgstr "Resume notifications"
 
 #. js-lingui-explicit-id
+msgid "app_checks_failing_banner"
+msgstr "Checks are not being recorded, so an outage may be missed. Look at the database and its disk."
+
+#. js-lingui-explicit-id
 msgid "app_hold_end_failed"
 msgstr "Notifications could not be resumed. Try again."
 
@@ -7689,6 +7693,34 @@ msgstr "Probe silent"
 #. js-lingui-explicit-id
 msgid "channel_event_probe_reporting"
 msgstr "Probe reporting again"
+
+#. js-lingui-explicit-id
+msgid "channel_text_checks_failing"
+msgstr "Raaqeb cannot record its checks, so it may miss an outage. Look at the database and its disk."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_checks_failing"
+msgstr "Checks are not being recorded"
+
+#. js-lingui-explicit-id
+msgid "channel_text_checks_recovered"
+msgstr "Raaqeb records its checks again."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_checks_recovered"
+msgstr "Checks are being recorded again"
+
+#. js-lingui-explicit-id
+msgid "channel_line_last_recorded"
+msgstr "Last recorded check: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_checks_failing"
+msgstr "Checks not recorded"
+
+#. js-lingui-explicit-id
+msgid "channel_event_checks_recovered"
+msgstr "Checks recorded again"
 
 #. js-lingui-explicit-id
 msgid "monitor_state_unknown"

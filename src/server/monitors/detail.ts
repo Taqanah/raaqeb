@@ -28,7 +28,7 @@ import {
   uptimeReadings,
   uptimeWindowMs,
 } from "@/shared/domain/uptime.ts";
-import type { FailureDetail } from "@/shared/schemas/check.ts";
+import type { Check, FailureDetail } from "@/shared/schemas/check.ts";
 import {
   type AcknowledgeInput,
   type AcknowledgeResult,
@@ -120,6 +120,15 @@ export function shapeError(error: unknown): string | undefined {
   }
 }
 
+/** The check recorded last: a clock set back leaves earlier ones dated later. */
+function recordedLast(
+  storage: DetailStorage,
+  id: string,
+  [newest]: readonly Check[]
+): Check | undefined {
+  return newest && (storage.checks.lastRecorded(id) ?? newest);
+}
+
 export async function readMonitorDetail(
   storage: DetailStorage,
   id: string,
@@ -196,7 +205,8 @@ export async function readMonitorDetail(
       range,
       to: chartTo,
     });
-    const stale = noRecentResult(monitor, newest[0]?.startedAt, now);
+    const last = recordedLast(storage, id, newest);
+    const stale = noRecentResult(monitor, last?.startedAt, now);
     // A check before the raw window waits only for the nightly purge; the list never shows it.
     const kept = newest.filter((each) => each.startedAt >= rawStartsAt);
     const { components, windows } = reach;
@@ -230,7 +240,7 @@ export async function readMonitorDetail(
           kept: true,
           more: kept.length > recentChecksShown,
         },
-        state: stale ? undefined : recent[0]?.result,
+        state: stale ? undefined : last?.result,
         tellsNoOne: tellingNoOne.includes(id),
         ...(stale && { unknown: true }),
         uptime: uptimeReadings({

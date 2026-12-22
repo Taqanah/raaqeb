@@ -43,7 +43,11 @@ const alerts: Readonly<
   Record<
     Exclude<
       NotificationPayload["type"],
-      "channel.test" | "probe.reporting" | "probe.silent"
+      | "channel.test"
+      | "checks.failing"
+      | "checks.recovered"
+      | "probe.reporting"
+      | "probe.silent"
     >,
     {
       readonly action: AlertEvent["action"];
@@ -86,6 +90,18 @@ function alertOf(
       action: "trigger",
       key: `raaqeb:${notification.data.channel.id}:test`,
       severity: "info",
+      source: "Raaqeb",
+    };
+  }
+  if (
+    notification.type === "checks.failing" ||
+    notification.type === "checks.recovered"
+  ) {
+    const failing = notification.type === "checks.failing";
+    return {
+      action: failing ? "trigger" : "resolve",
+      key: "raaqeb:checks",
+      severity: failing ? "critical" : "info",
       source: "Raaqeb",
     };
   }

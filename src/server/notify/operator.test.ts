@@ -505,6 +505,7 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
           return ongoing;
         },
         open: () => Promise.resolve(false),
+        pullBack: () => Promise.resolve(0),
       },
     },
     {
@@ -752,6 +753,7 @@ describe("edges of the reminders", () => {
           since: () => Promise.resolve(new Map()),
           ongoing: () => Promise.resolve([opened]),
           open: () => Promise.resolve(false),
+          pullBack: () => Promise.resolve(0),
         },
       },
       {
@@ -788,6 +790,7 @@ describe("edges of the reminders", () => {
               : Promise.resolve([]);
           },
           open: () => Promise.resolve(false),
+          pullBack: () => Promise.resolve(0),
         },
       },
       { enqueue: () => Promise.resolve() },
@@ -1276,6 +1279,7 @@ describe("a window's end whose open outages cannot be read yet", () => {
               : Promise.resolve([opened]);
           },
           open: () => Promise.resolve(false),
+          pullBack: () => Promise.resolve(0),
         },
       },
       {

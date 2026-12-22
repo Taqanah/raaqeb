@@ -26,6 +26,7 @@ import {
   tagsMax,
 } from "@/shared/schemas/monitor.ts";
 import type { Executor } from "./connection.ts";
+import { endedFrom } from "./outages.ts";
 import { tellsNoOne } from "./told.ts";
 
 export interface MonitorsRepository {
@@ -67,6 +68,8 @@ export interface MonitorsRepository {
   organization: () => Promise<{ groups: string[]; tags: string[] }>;
   /** Stops the checks of these monitors, for `durationMs` or, with none, until a resume; answers how many rows changed. One already paused keeps when it was paused and takes the new end. Unknown ids are skipped. */
   pause: (ids: readonly string[], durationMs?: number) => Promise<number>;
+  /** Dates each change later than now to now, since no outage opens for a monitor changed after its check started: a clock set back would keep them shut until it caught up. Answers how many. */
+  pullBack: () => Promise<number>;
   /** Deletes these monitors and answers how many existed. Unknown ids are skipped. */
   remove: (ids: readonly string[]) => Promise<number>;
   /** Drops the channel from those of these monitors that select it; answers how many did. */
@@ -440,7 +443,7 @@ export function monitorsRepository(
       );
       // Paused time is never downtime: the open outage ends when the row says the monitor was paused, in the same write.
       await tx.run(
-        sql`UPDATE ${outages} SET ${column("ended_at")} = ${time} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
+        sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedFrom(outages.startedAt, time)} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
       );
       return changed.length;
     });
@@ -648,6 +651,12 @@ export function monitorsRepository(
       ids.length === 0
         ? Promise.resolve(0)
         : resume(inArray(monitors.id, [...ids])),
+    pullBack: () => {
+      const time = now();
+      return executor.run(
+        sql`UPDATE ${monitors} SET ${column("updated_at")} = ${time} WHERE ${monitors.updatedAt} > ${time}`
+      );
+    },
     resumeDue: () => resume(sql`${monitors.resumeAt} <= ${now()}`),
     setGroup: (ids, name, existing = false) =>
       executor.transaction(async (tx) => {

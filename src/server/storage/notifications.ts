@@ -9,7 +9,7 @@
  * every answer is a `Notification` or a `SubscriberNotification` of
  * shared/schemas.
  */
-import { inArray, sql } from "drizzle-orm";
+import { inArray, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
 import { eventOf } from "@/shared/domain/events.ts";
 import {
@@ -118,6 +118,8 @@ export interface NotificationsRepository {
   nextDueAt: () => Promise<number | undefined>;
   /** Deletes the lane's finished notifications past its newest `keep` finished ones; answers how many went. Pending ones stay. The lane is a channel or a subscription id. */
   prune: (laneId: string, keep: number) => Promise<number>;
+  /** Brings back each pending notification queued later than `now`, or due later than `latest`, one never tried than `now`: a clock set back would hold it until the clock caught up, and send what is queued next before it. */
+  pullBack: (now: number, latest: number) => Promise<void>;
   /** The channel's newest notifications, pending ones included, newest first. */
   recent: (channelId: string, limit: number) => Promise<Notification[]>;
   /** Stores a finished notification; answers it with its id. */
@@ -333,6 +335,13 @@ export function notificationsRepository(
       const inLane = sql`(${notifications.channelId} = ${laneId} OR ${notifications.subscriptionId} = ${laneId})`;
       return executor.run(
         sql`DELETE FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} AND ${notifications.id} NOT IN (SELECT ${sql.identifier("id")} FROM (SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} ${newest} LIMIT ${keep}) AS ${sql.identifier("kept")})`
+      );
+    },
+    pullBack: async (now, latest) => {
+      const atMost = (at: SQLWrapper, most: number) =>
+        sql`CASE WHEN ${at} > ${most} THEN ${most} ELSE ${at} END`;
+      await executor.run(
+        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${atMost(notifications.queuedAt, now)}, ${column("next_attempt_at")} = CASE WHEN ${notifications.attempts} = 0 THEN ${atMost(notifications.nextAttemptAt, now)} ELSE ${atMost(notifications.nextAttemptAt, latest)} END WHERE ${notifications.status} = ${"pending"} AND (${notifications.queuedAt} > ${now} OR ${notifications.nextAttemptAt} > ${latest})`
       );
     },
     recent: (channelId, limit) =>

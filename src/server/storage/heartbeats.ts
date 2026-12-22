@@ -24,8 +24,12 @@ export interface HeartbeatsRepository {
     monitorIds: readonly string[],
     before?: number
   ) => Promise<ReadonlyMap<string, Heartbeat>>;
+  /** Moves the start held for each running job by `step`, which the clock moved, and none past `now`; one from `since` to `now` is of the new time already. */
+  moveStarts: (step: number, since: number, now: number) => Promise<void>;
   /** Deletes every heartbeat of the monitor but the newest `keep`. */
   prune: (monitorId: string, keep: number) => Promise<void>;
+  /** Deletes every heartbeat dated after `latest`: a clock set back would count it for a window that has not opened yet. */
+  pullBack: (latest: number) => Promise<void>;
   /** The monitor's newest `limit` heartbeats, newest first. */
   recent: (monitorId: string, limit: number) => Promise<readonly Heartbeat[]>;
   /**
@@ -109,6 +113,11 @@ export function heartbeatsRepository(executor: Executor): HeartbeatsRepository {
         sql`DELETE FROM ${heartbeats} WHERE ${heartbeats.monitorId} = ${monitorId} AND ${heartbeats.arrivedAt} <= (SELECT ${column("arrived_at")} FROM ${heartbeats} WHERE ${heartbeats.monitorId} = ${monitorId} ORDER BY ${column("arrived_at")} DESC LIMIT 1 OFFSET ${keep})`
       );
     },
+    pullBack: async (latest) => {
+      await executor.run(
+        sql`DELETE FROM ${heartbeats} WHERE ${heartbeats.arrivedAt} > ${latest}`
+      );
+    },
     lastFailures: async (monitorIds, before) => {
       if (monitorIds.length === 0) {
         return new Map();
@@ -159,6 +168,12 @@ export function heartbeatsRepository(executor: Executor): HeartbeatsRepository {
         sql`UPDATE ${monitors} SET ${column("heartbeat_started_at")} = ${at} WHERE ${monitors.heartbeatToken} = ${token} AND ${monitors.checkType} = ${"heartbeat"} RETURNING ${monitors.id} AS id`
       );
       return rows[0]?.id;
+    },
+    moveStarts: async (step, since, now) => {
+      const moved = sql`${monitors.heartbeatStartedAt} + ${step}`;
+      await executor.run(
+        sql`UPDATE ${monitors} SET ${column("heartbeat_started_at")} = CASE WHEN ${moved} > ${now} THEN ${now} ELSE ${moved} END WHERE ${monitors.heartbeatStartedAt} NOT BETWEEN ${since} AND ${now}`
+      );
     },
     started: async (monitorIds) => {
       if (monitorIds.length === 0) {

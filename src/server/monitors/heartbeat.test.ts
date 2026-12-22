@@ -118,6 +118,8 @@ describe("a call to a heartbeat monitor's URL", () => {
         },
         latest: () => Promise.resolve(new Map()),
         prune: () => Promise.resolve(),
+        moveStarts: () => Promise.resolve(),
+        pullBack: () => Promise.resolve(),
         lastFailures: () => Promise.resolve(new Map()),
         recent: () => Promise.resolve([]),
         record: () => {

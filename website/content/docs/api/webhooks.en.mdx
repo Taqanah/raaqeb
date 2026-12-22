@@ -51,6 +51,16 @@ Sent once when a [probe](/en/docs/monitors/locations) has not been heard from fo
 
 <ApiWebhook name="probe.reporting" />
 
+### Checks not recorded
+
+Sent once when no due check could be recorded for two minutes, as when the database refuses writes, to the channels of every monitor that is not paused. Raaqeb may miss an outage until the next one below.
+
+<ApiWebhook name="checks.failing" />
+
+### Checks recorded again
+
+<ApiWebhook name="checks.recovered" />
+
 ### Test
 
 <ApiWebhook name="channel.test" />

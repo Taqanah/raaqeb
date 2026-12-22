@@ -20,6 +20,8 @@ import {
 import { OperatorCalendarProvider } from "@/admin/shell/calendar.tsx";
 import { InstallLanguageProvider } from "@/admin/shell/content.tsx";
 import { HoldBanner } from "@/admin/shell/hold-banner.tsx";
+import { IdentitiesBanner } from "@/admin/shell/identities-banner.tsx";
+import { RecordingBanner } from "@/admin/shell/recording-banner.tsx";
 import { FormGate, RoleProvider, useCan } from "@/admin/shell/role.tsx";
 import { AdminShell } from "@/admin/shell/shell.tsx";
 import { ssoIssuerOf } from "@/server/auth/auth.ts";
@@ -66,6 +68,8 @@ const guard = createIsomorphicFn()
 interface ShellData {
   /** The calendar the operator reads dates in, for the pages that load no clock. */
   readonly calendar: Calendar;
+  /** Whether no check could be recorded for two minutes. */
+  readonly checksFailing: boolean;
   /** Whether an import's notification hold lasts. */
   readonly held: boolean;
   /** Whose text install-wide content requires. */
@@ -97,6 +101,7 @@ const readShell = createServerFn({ method: "GET" })
       (await refusalOf(context.storage, context.operator, "read")) ===
       "second_step";
     return {
+      checksFailing: context.scheduler?.recording().failing ?? false,
       calendar: (
         await readOperatorClock(context.storage, context.operator.preferences)
       ).calendar,
@@ -155,6 +160,7 @@ function Hold(): ReactNode {
 function AdminLayout() {
   const {
     calendar,
+    checksFailing,
     held,
     installLanguage,
     markedIdentities,
@@ -176,8 +182,15 @@ function AdminLayout() {
   return (
     <RoleProvider pending={pending} role={operator.role}>
       <AdminShell
-        hold={held ? <Hold /> : null}
-        markedIdentities={markedIdentities}
+        banners={
+          <>
+            <RecordingBanner failing={checksFailing} />
+            {held ? <Hold /> : null}
+            {markedIdentities > 0 ? (
+              <IdentitiesBanner count={markedIdentities} />
+            ) : null}
+          </>
+        }
         operatorEmail={operator.email}
         readMonitors={readMonitors}
         release={release}

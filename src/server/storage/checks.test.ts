@@ -245,20 +245,54 @@ describe("the head table", () => {
   });
 
   test("the three records land together or not at all", async () => {
+    const { checks, monitors } = await repositories();
+    const a = await monitors.create(site);
+    const outcome = down(a.id, t0);
+    // The capture's row, the last written, is refused: it names no monitor.
+    await expect(
+      checks.record({
+        ...outcome,
+        capture: outcome.capture && { ...outcome.capture, monitorId: "none" },
+      })
+    ).rejects.toThrow();
+    expect(await checks.range(a.id, 0, t0 + 1)).toEqual([]);
+    expect(await checks.detail(a.id, t0)).toBeUndefined();
+  });
+
+  test("a check at a time already written takes the place of the one there, its detail and its capture", async () => {
     const { checks, location, monitors } = await repositories();
     const a = await monitors.create(site);
     const outcome = down(a.id, t0);
     await checks.record(outcome);
-    // The same key again refuses at the head row; the detail and the capture of the second write must not land either.
-    const second = down(a.id, t0);
-    await expect(
-      checks.record({
-        ...second,
-        detail: second.detail && { ...second.detail, error: "second" },
-      })
-    ).rejects.toThrow();
-    expect(await checks.detail(a.id, t0)).toEqual(outcome.detail);
+    const second = {
+      ...outcome,
+      capture: outcome.capture && {
+        ...outcome.capture,
+        body: new Uint8Array([7]),
+      },
+      check: { ...outcome.check, attempts: 3, responseMs: 77 },
+      detail: outcome.detail && { ...outcome.detail, error: "second" },
+    };
+    await checks.record(second);
+    expect(await checks.range(a.id, 0, t0 + 1)).toEqual([second.check]);
+    expect(await checks.detail(a.id, t0)).toEqual(second.detail);
+    expect(await checks.capture(a.id, t0)).toMatchObject({
+      body: new Uint8Array([7]),
+    });
     expect(await rowCount(location, "captures")).toBe(1);
+  });
+
+  test("the latest check is the one recorded last, though the clock was set back after an earlier one", async () => {
+    const { checks, monitors } = await repositories();
+    const a = await monitors.create(site);
+    await checks.record({
+      capture: undefined,
+      check: up(a.id, t0 + 3_600_000),
+      detail: undefined,
+    });
+    const after = down(a.id, t0);
+    await checks.record(after);
+    expect(await checks.latest()).toEqual([after.check]);
   });
 
   test("deleting a monitor deletes its checks, details and captures", async () => {
@@ -1360,7 +1394,12 @@ describe("sealed days", () => {
     await checks.seal(a.id, d, limit, []);
     // Written late into the day before, after d was sealed.
     await recorded(checks, [up(a.id, d - dayMs + hourMs)]);
-    expect(await checks.latest()).toEqual(sealedRows.slice(3));
+    if (!open) {
+      throw new Error("no database");
+    }
+    // Read as after a restart: this repository recorded none of them.
+    const restarted = checksRepository(executor(open.connection));
+    expect(await restarted.latest()).toEqual(sealedRows.slice(3));
   });
 
   /** The repository over an executor whose first statement runs, then `meanwhile` runs to its end, then every later statement. */

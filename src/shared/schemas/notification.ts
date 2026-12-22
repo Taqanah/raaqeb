@@ -87,6 +87,23 @@ function probeEvent<Type extends string>(type: Type, when: string) {
   });
 }
 
+/** The checks no longer being recorded, or recorded again: sent to the channels of every unpaused monitor. */
+function recordingEvent<Type extends string>(type: Type, when: string) {
+  return z.object({
+    data: z
+      .object({
+        lastRecordedAt: instant
+          .nullable()
+          .describe(
+            "When the last check was recorded before they stopped being recorded, in UTC; null when none ever was."
+          ),
+      })
+      .describe("What the event is about."),
+    timestamp: instant.describe(when),
+    type: z.literal(type).describe("The notification's type."),
+  });
+}
+
 const timeMs = z.int().min(0).optional();
 
 /** What the check behind an outage expected and saw, where its reason carries values. */
@@ -227,6 +244,14 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
   probeEvent(
     "probe.reporting",
     "When the probe was heard again after it went silent, or was given every monitor again after it was outdated; in UTC."
+  ),
+  recordingEvent(
+    "checks.failing",
+    "When no due check could be recorded for two minutes, in UTC."
+  ),
+  recordingEvent(
+    "checks.recovered",
+    "When a check was recorded again, in UTC."
   ),
   z.object({
     data: z

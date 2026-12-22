@@ -124,7 +124,9 @@ export interface ChecksRepository {
    * Answers what it took, or nothing when no tier has a day before `before`.
    */
   dropOldest: (before: number) => Promise<DroppedDay | undefined>;
-  /** The newest check of every monitor that has one; the most frequent read. It reads the head, and a sealed day only for a monitor with no head row. */
+  /** The check of the monitor this process recorded last, from memory; nothing before the first. */
+  lastRecorded: (monitorId: string) => Check | undefined;
+  /** The newest check of every monitor that has one; the most frequent read. It reads the head, and a sealed day only for a monitor with no head row. The check this process recorded last is the newest whatever its time, since the clock may have been set back after an earlier one. */
   latest: () => Promise<Check[]>;
   /**
    * Deletes one monitor's history past its retention as one transaction:
@@ -142,7 +144,7 @@ export interface ChecksRepository {
   ) => Promise<Map<string, Check[]>>;
   /** The newest checks of one monitor, newest first, at most `limit`; with a span, only those with `from <= startedAt < to`. */
   recent: (monitorId: string, limit: number, span?: Span) => Promise<Check[]>;
-  /** Stores a check with its detail and capture as one write. */
+  /** Stores a check with its detail and capture as one write, in the place of one already stored at the same time, which only a clock set back leaves. */
   record: (outcome: CheckOutcome) => Promise<void>;
   /** The rollups of one monitor over one span with `from <= at < to`, oldest first. */
   rollups: (
@@ -319,6 +321,8 @@ export function checksRepository(executor: Executor): ChecksRepository {
     monitors,
     sealedDays,
   } = executor.tables;
+  /** The check this process recorded last for each monitor. */
+  const recorded = new Map<string, Check>();
   const columns = sql`${checks.monitorId} AS monitor_id, ${checks.startedAt} AS started_at, ${checks.result} AS result, ${checks.responseMs} AS response_ms, ${checks.statusCode} AS status_code, ${checks.reason} AS reason, ${checks.attempts} AS attempts, ${checks.bytes} AS bytes`;
   // RETURNING names the modified table's columns bare, which both dialects accept.
   const returned = sql`${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("result")}, ${sql.identifier("response_ms")}, ${sql.identifier("status_code")}, ${sql.identifier("reason")}, ${sql.identifier("attempts")}, ${sql.identifier("bytes")}`;
@@ -691,6 +695,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
         startedAt,
       };
     },
+    lastRecorded: (monitorId) => recorded.get(monitorId),
     latest: async () => {
       // Driven from the monitors table through a row-value IN, so both planners loop over the monitors and seek the key once each, never scanning the head table (probed with EXPLAIN on both).
       const head = (
@@ -709,7 +714,9 @@ export function checksRepository(executor: Executor): ChecksRepository {
           newest.set(check.monitorId, check);
         }
       }
-      return [...newest.values()];
+      return [...newest.values()].map(
+        (check) => recorded.get(check.monitorId) ?? check
+      );
     },
     dropOldest: (before) =>
       executor.transaction(async (tx) => {
@@ -811,22 +818,24 @@ export function checksRepository(executor: Executor): ChecksRepository {
       }
       return union(sealed, head).toReversed().slice(0, limit);
     },
-    record: ({ capture, check, detail }) =>
-      executor.transaction(async (tx) => {
+    record: async ({ capture, check, detail }) => {
+      await executor.transaction(async (tx) => {
         await tx.run(
-          sql`INSERT INTO ${checks} (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("result")}, ${sql.identifier("response_ms")}, ${sql.identifier("status_code")}, ${sql.identifier("reason")}, ${sql.identifier("attempts")}, ${sql.identifier("bytes")}) VALUES (${check.monitorId}, ${check.startedAt}, ${resultCode(check.result)}, ${check.responseMs ?? null}, ${check.statusCode ?? null}, ${check.reason}, ${check.attempts}, ${check.bytes})`
+          sql`INSERT INTO ${checks} (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("result")}, ${sql.identifier("response_ms")}, ${sql.identifier("status_code")}, ${sql.identifier("reason")}, ${sql.identifier("attempts")}, ${sql.identifier("bytes")}) VALUES (${check.monitorId}, ${check.startedAt}, ${resultCode(check.result)}, ${check.responseMs ?? null}, ${check.statusCode ?? null}, ${check.reason}, ${check.attempts}, ${check.bytes}) ${replacing("result", "response_ms", "status_code", "reason", "attempts", "bytes")}`
         );
         if (detail) {
           await tx.run(
-            sql`INSERT INTO ${failureDetails} (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("assertion")}, ${sql.identifier("params")}, ${sql.identifier("error")}) VALUES (${detail.monitorId}, ${detail.startedAt}, ${detail.assertion === undefined ? null : JSON.stringify(detail.assertion)}, ${JSON.stringify(detail.params)}, ${detail.error ?? null})`
+            sql`INSERT INTO ${failureDetails} (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("assertion")}, ${sql.identifier("params")}, ${sql.identifier("error")}) VALUES (${detail.monitorId}, ${detail.startedAt}, ${detail.assertion === undefined ? null : JSON.stringify(detail.assertion)}, ${JSON.stringify(detail.params)}, ${detail.error ?? null}) ${replacing("assertion", "params", "error")}`
           );
         }
         if (capture) {
           await tx.run(
-            sql`INSERT INTO ${captures} (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("headers")}, ${sql.identifier("body")}) VALUES (${capture.monitorId}, ${capture.startedAt}, ${JSON.stringify(capture.headers)}, ${capture.body})`
+            sql`INSERT INTO ${captures} (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}, ${sql.identifier("headers")}, ${sql.identifier("body")}) VALUES (${capture.monitorId}, ${capture.startedAt}, ${JSON.stringify(capture.headers)}, ${capture.body}) ${replacing("headers", "body")}`
           );
         }
-      }),
+      });
+      recorded.set(check.monitorId, check);
+    },
     ranges: rangesOf,
     rollups: async (monitorId, span, from, to) =>
       (await rollupsOf([monitorId], span, from, to)).get(monitorId) ?? [],
@@ -974,6 +983,16 @@ export function checksRepository(executor: Executor): ChecksRepository {
   function rollupColumns(span: RollupSpan) {
     return sql`${sql.identifier("monitor_id")}, ${sql.identifier(span)}, ${sql.identifier("checks")}, ${sql.identifier("observed_ms")}, ${sql.identifier("average_ms")}, ${sql.identifier("min_ms")}, ${sql.identifier("max_ms")}, ${sql.identifier("failed")}, ${sql.identifier("degraded")}`;
   }
+}
+
+/** An insert under a check's key that takes the place of the row already there. */
+function replacing(...columns: readonly string[]): SQL {
+  return sql`ON CONFLICT (${sql.identifier("monitor_id")}, ${sql.identifier("started_at")}) DO UPDATE SET ${sql.join(
+    columns.map(
+      (name) => sql`${sql.identifier(name)} = excluded.${sql.identifier(name)}`
+    ),
+    sql`, `
+  )}`;
 }
 
 function rollupValues(rollup: Rollup) {

@@ -6,7 +6,7 @@
  * stops its reminders. Never deleted by retention or the size budget;
  * only with its monitor. Rows never leave this file.
  */
-import { and, sql } from "drizzle-orm";
+import { and, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { type ReasonCode, reasonName } from "@/shared/schemas/reason.ts";
 import type { Executor } from "./connection.ts";
@@ -54,6 +54,8 @@ export interface OutagesRepository {
     startedAt: number,
     reason: ReasonCode
   ) => Promise<boolean>;
+  /** Lets each open outage that begins later than now begin now, as only a clock set back leaves it; answers how many did. */
+  pullBack: (now: number) => Promise<number>;
   /** The outages of many monitors still open or ended after `since`, newest first, by monitor id, in one read. A monitor with none is left out. */
   since: (
     monitorIds: readonly string[],
@@ -107,7 +109,7 @@ export function outagesRepository(executor: Executor): OutagesRepository {
     },
     close: async (monitorId, endedAt) => {
       const rows = await executor.rows<OutageRow>(
-        sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedAt} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.endedAt} IS NULL RETURNING ${columns}`
+        sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedFrom(outages.startedAt, endedAt)} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.endedAt} IS NULL RETURNING ${columns}`
       );
       const [row] = rows;
       return row ? outageOf(row) : undefined;
@@ -185,7 +187,16 @@ export function outagesRepository(executor: Executor): OutagesRepository {
       );
       return rows.length === 1;
     },
+    pullBack: (now) =>
+      executor.run(
+        sql`UPDATE ${outages} SET ${column("started_at")} = ${now} WHERE ${outages.endedAt} IS NULL AND ${outages.startedAt} > ${now}`
+      ),
   };
+}
+
+/** When an outage closed at `at` ended: never before it started, which a clock set back in between would say. */
+export function endedFrom(startedAt: SQLWrapper, at: number): SQL {
+  return sql`CASE WHEN ${startedAt} > ${at} THEN ${startedAt} ELSE ${at} END`;
 }
 
 function outageOf(row: OutageRow): Outage {

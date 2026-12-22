@@ -999,6 +999,10 @@ msgid "app_hold_end"
 msgstr "استئناف الإشعارات"
 
 #. js-lingui-explicit-id
+msgid "app_checks_failing_banner"
+msgstr "الفحوص لا تُسجَّل، فقد يفوتك انقطاع. راجع قاعدة البيانات وقرصها."
+
+#. js-lingui-explicit-id
 msgid "app_hold_end_failed"
 msgstr "تعذّر استئناف الإشعارات. حاول مرة أخرى."
 
@@ -7689,6 +7693,34 @@ msgstr "صمت المسبار"
 #. js-lingui-explicit-id
 msgid "channel_event_probe_reporting"
 msgstr "عودة المسبار"
+
+#. js-lingui-explicit-id
+msgid "channel_text_checks_failing"
+msgstr "لا يستطيع راقب تسجيل فحوصه، فقد يفوته انقطاع. راجع قاعدة البيانات وقرصها."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_checks_failing"
+msgstr "الفحوص لا تُسجَّل"
+
+#. js-lingui-explicit-id
+msgid "channel_text_checks_recovered"
+msgstr "عاد راقب يسجّل فحوصه."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_checks_recovered"
+msgstr "عادت الفحوص تُسجَّل"
+
+#. js-lingui-explicit-id
+msgid "channel_line_last_recorded"
+msgstr "آخر فحص مسجَّل: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_checks_failing"
+msgstr "توقّف تسجيل الفحوص"
+
+#. js-lingui-explicit-id
+msgid "channel_event_checks_recovered"
+msgstr "عودة تسجيل الفحوص"
 
 #. js-lingui-explicit-id
 msgid "monitor_state_unknown"

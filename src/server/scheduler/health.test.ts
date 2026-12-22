@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   setProxyEnvironment,
   startProxy,
@@ -48,7 +48,8 @@ const answering = { changeCounter: () => Promise.resolve(3) };
 const failing = {
   changeCounter: () => Promise.reject(new Error("database gone")),
 };
-const fresh = { lastTickAt: () => t0 };
+const recorded = { failing: false, lastRecordedAt: t0 };
+const fresh = { lastTickAt: () => t0, recording: () => recorded };
 
 describe("the health report", () => {
   test("during onboarding the process is healthy and says so: nothing to tick yet", async () => {
@@ -60,6 +61,7 @@ describe("the health report", () => {
 
   test("with the database answering and a fresh tick, ok", async () => {
     expect(await healthReport(answering, fresh, t0 + 1000)).toEqual({
+      checks: "ok",
       database: "ok",
       ok: true,
       scheduler: "ok",
@@ -68,6 +70,7 @@ describe("the health report", () => {
 
   test("a database that does not answer makes the report not ok, naming the database", async () => {
     expect(await healthReport(failing, fresh, t0 + 1000)).toEqual({
+      checks: "ok",
       database: "unreachable",
       ok: false,
       scheduler: "ok",
@@ -88,18 +91,37 @@ describe("the health report", () => {
         fresh,
         t0 + 1000
       )
-    ).toEqual({ database: "unreachable", ok: false, scheduler: "ok" });
+    ).toEqual({
+      checks: "ok",
+      database: "unreachable",
+      ok: false,
+      scheduler: "ok",
+    });
     expect(performance.now() - started).toBeLessThan(500);
   });
 
   test("a stale tick makes the report not ok, naming the scheduler", async () => {
     expect(await healthReport(answering, fresh, t0 + staleAfterMs + 1)).toEqual(
-      { database: "ok", ok: false, scheduler: "stale" }
+      { checks: "ok", database: "ok", ok: false, scheduler: "stale" }
     );
+  });
+
+  test("checks that are not recorded are named, and the answer stays ok", async () => {
+    const unrecorded = {
+      ...fresh,
+      recording: () => ({ ...recorded, failing: true }),
+    };
+    expect(await healthReport(answering, unrecorded, t0 + 1000)).toEqual({
+      checks: "failing",
+      database: "ok",
+      ok: true,
+      scheduler: "ok",
+    });
   });
 
   test("a database with no scheduler beside it reads as stale", async () => {
     expect(await healthReport(answering, undefined, t0)).toEqual({
+      checks: "ok",
       database: "ok",
       ok: false,
       scheduler: "stale",
@@ -110,6 +132,7 @@ describe("the health report", () => {
 describe("the health response", () => {
   test("an ok report is 200 with the report as JSON, never cached", async () => {
     const response = healthResponse({
+      checks: "ok",
       database: "ok",
       ok: true,
       scheduler: "ok",
@@ -118,6 +141,7 @@ describe("the health response", () => {
     expect(response.headers.get("content-type")).toBe("application/json");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({
+      checks: "ok",
       database: "ok",
       ok: true,
       scheduler: "ok",
@@ -126,12 +150,14 @@ describe("the health response", () => {
 
   test("a report that is not ok is 503 with the same body shape", async () => {
     const response = healthResponse({
+      checks: "ok",
       database: "ok",
       ok: false,
       scheduler: "stale",
     });
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
+      checks: "ok",
       database: "ok",
       ok: false,
       scheduler: "stale",
@@ -170,6 +196,27 @@ describe("the health command", () => {
 
   test("exits 0 on a 200", async () => {
     expect(await healthCommand(url, answersWith(200))).toBe(0);
+  });
+
+  test("exits 0 when checks are not recorded, which a restart would not mend, and says so on standard error", async () => {
+    const said: string[] = [];
+    const stderr = spyOn(process.stderr, "write").mockImplementation((text) => {
+      said.push(String(text));
+      return true;
+    });
+    const answers = (checks: "failing" | "ok") =>
+      (() =>
+        Promise.resolve(
+          healthResponse({ checks, database: "ok", ok: true, scheduler: "ok" })
+        )) as unknown as typeof fetch;
+    try {
+      expect(await healthCommand(url, answers("ok"))).toBe(0);
+      expect(said).toEqual([]);
+      expect(await healthCommand(url, answers("failing"))).toBe(0);
+      expect(said).toHaveLength(1);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 
   test("exits 1 on a 503", async () => {

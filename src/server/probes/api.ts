@@ -328,7 +328,7 @@ export function answerResults(
     }
     const taken = takenResults(pushed.results);
     context.gate.pushed(probe.id, false);
-    scheduler.report(probe.id, taken.results, context.now);
+    scheduler.report(probe.id, taken.results);
     const receipt: ProbeReceipt = {
       assignments: tagged(assignments).tag,
       dropped: taken.dropped,

@@ -11,6 +11,7 @@ import { type ReasonCode, reasons } from "@/shared/schemas/reason.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import {
   afterCheck,
+  afterClockSet,
   arrivedWhileDown,
   bringForward,
   dueMonitors,
@@ -709,5 +710,71 @@ describe("failedWhileUp", () => {
         new Set(["k"])
       )
     ).toEqual([]);
+  });
+});
+
+describe("the schedule once the clock is set", () => {
+  const hourMs = 3_600_000;
+
+  test("a job heard as its window opened has its window open again now", () => {
+    const schedule = spreadFirstRuns(
+      [monitor("h", { config: heartbeat })],
+      t0,
+      "UTC"
+    );
+    const now = t0 - hourMs;
+    const set = afterClockSet(
+      schedule,
+      -hourMs,
+      now,
+      "UTC",
+      new Map([["h", t0]])
+    );
+    expect(set.get("h")?.since).toBe(now);
+  });
+
+  for (const [name, step] of [
+    ["on", hourMs],
+    ["back", -hourMs],
+  ] as const) {
+    test(`the clock set ${name} 20 hours after a daily job ran: it is late a day after it ran`, () => {
+      const daily = monitor("d", {
+        config: {
+          graceMs: 600_000,
+          schedule: { everyMs: 24 * hourMs, kind: "every" },
+          type: "heartbeat",
+        },
+      });
+      const now = t0 + 20 * hourMs + step;
+      const set = afterClockSet(
+        spreadFirstRuns([daily], t0 - hourMs, "UTC"),
+        step,
+        now,
+        "UTC",
+        new Map([["d", t0]])
+      );
+      const dueOn = dueAt(set, "d");
+      expect(dueOn).toBeGreaterThan(now + 4 * hourMs);
+      expect(dueOn).toBeLessThanOrEqual(now + 5 * hourMs + 600_001);
+    });
+  }
+
+  test("a cron job's hour the clock jumped over is not a late job: it is expected at its next time", () => {
+    const boot = Date.UTC(2026, 8, 23, 23, 30);
+    const nightly = monitor("b", {
+      config: {
+        graceMs: 600_000,
+        schedule: { expression: "0 0 * * *", kind: "cron" },
+        type: "heartbeat",
+      },
+    });
+    const set = afterClockSet(
+      spreadFirstRuns([nightly], boot, "UTC"),
+      hourMs,
+      boot + hourMs,
+      "UTC",
+      new Map()
+    );
+    expect(dueAt(set, "b")).toBe(Date.UTC(2026, 8, 25) + 600_000);
   });
 });

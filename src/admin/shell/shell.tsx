@@ -1,10 +1,3 @@
-/**
- * The admin shell: the floating sidebar with the
- * palette button and the grouped navigation, the release banner, the
- * notification hold's banner, and the
- * page below, whose own row holds the sidebar trigger. It owns the keyboard
- * map's handlers, the command palette and the shortcut sheet.
- */
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import {
   type ReactNode,
@@ -39,7 +32,6 @@ import {
   useSidebar,
 } from "@/shared/ui/sidebar.tsx";
 import { websiteDocs } from "@/shared/ui/website.ts";
-import { IdentitiesBanner } from "./identities-banner.tsx";
 import { keyLabel } from "./keyboard.ts";
 import { navIcons } from "./nav-icons.ts";
 import { navigationFor, type PaletteItem } from "./navigation.ts";
@@ -56,11 +48,9 @@ const newMonitorPath = "/admin/monitors/new";
 const signOutPath = "/sign-out";
 
 export interface AdminShellProps {
+  /** What the install's state asks the operator to know, a line each: checks not being recorded, a notification hold. */
+  readonly banners: ReactNode;
   readonly children: ReactNode;
-  /** The notification hold's banner while one lasts, else nothing. */
-  readonly hold: ReactNode;
-  /** How many linked identities the operator, an owner, should look at. */
-  readonly markedIdentities: number;
   readonly operatorEmail: string;
   /** The palette's read of every monitor's name and target; nothing when the session check redirected. */
   readonly readMonitors: () => Promise<MonitorChoicesResult | undefined>;
@@ -70,9 +60,8 @@ export interface AdminShellProps {
 }
 
 export function AdminShell({
+  banners,
   children,
-  hold,
-  markedIdentities,
   operatorEmail,
   readMonitors,
   release,
@@ -82,8 +71,7 @@ export function AdminShell({
     <Toasts>
       <SidebarProvider defaultOpen={sidebarOpen}>
         <ShellInner
-          hold={hold}
-          markedIdentities={markedIdentities}
+          banners={banners}
           operatorEmail={operatorEmail}
           readMonitors={readMonitors}
           release={release}
@@ -96,9 +84,8 @@ export function AdminShell({
 }
 
 function ShellInner({
+  banners,
   children,
-  hold,
-  markedIdentities,
   operatorEmail,
   readMonitors,
   release,
@@ -325,10 +312,7 @@ function ShellInner({
       {/* A container, so a page's width steps follow the space beside the sidebar, not the screen. */}
       <SidebarInset className="@container">
         {release ? <ReleaseBanner release={release} /> : null}
-        {hold}
-        {markedIdentities > 0 ? (
-          <IdentitiesBanner count={markedIdentities} />
-        ) : null}
+        {banners}
         {children}
       </SidebarInset>
       <Palette

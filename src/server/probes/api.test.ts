@@ -67,7 +67,6 @@ async function install() {
   }
   const reports: {
     probeId: string;
-    receivedAt: number;
     results: readonly ProbeResult[];
   }[] = [];
   let now = 1_700_000_000_000;
@@ -78,8 +77,8 @@ async function install() {
     scheduler: {
       assignmentsOf: (probeId) =>
         probeId === made.probe.id ? assignments : undefined,
-      report: (probeId, results, receivedAt) => {
-        reports.push({ probeId, receivedAt, results });
+      report: (probeId, results) => {
+        reports.push({ probeId, results });
       },
     },
     storage,
@@ -175,9 +174,7 @@ describe("the probe API", () => {
       assignments: tag ?? "",
       dropped: 0,
     });
-    expect(it.reports).toEqual([
-      { probeId: it.probe.id, receivedAt: 1_700_000_000_000, results: [saw] },
-    ]);
+    expect(it.reports).toEqual([{ probeId: it.probe.id, results: [saw] }]);
   });
 
   test("a push whose body is no list of results is 400 and reports nothing", async () => {

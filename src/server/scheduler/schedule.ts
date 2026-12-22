@@ -23,6 +23,9 @@ import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 /** The scheduler looks for due monitors this often. */
 export const tickPeriodMs = 1000;
 
+/** The wall clock leaving the monotonic one by this much between two ticks is the clock being set, or the machine waking; less is drift, which adds up until it is this much. */
+export const clockStepMs = 500;
+
 /** How often the tick moves the change counter with nothing else changed, so the figures that grow with the clock alone (today's cell, a window's uptime) reach a memoised page within five minutes. */
 export const refreshPeriodMs = 5 * 60_000;
 
@@ -219,6 +222,37 @@ export function afterCheck<M extends Scheduled>(
     since: startedAt,
   });
   return next;
+}
+
+/**
+ * The schedule after the clock moved by `step` while no such time passed. A heartbeat monitor's
+ * window keeps the time it had left, or opens again when its call already came, never so early that
+ * the call counts twice: neither a clock being set nor a machine asleep is a late job.
+ */
+export function afterClockSet<M extends Scheduled>(
+  schedule: Schedule<M>,
+  step: number,
+  now: number,
+  timeZone: string,
+  lastArrivals: ReadonlyMap<string, number>
+): Schedule<M> {
+  return new Map(
+    [...schedule].map(([id, entry]) => {
+      if (entry.monitor.config.type !== "heartbeat") {
+        return [
+          id,
+          { ...entry, nextDueAt: entry.nextDueAt + Math.min(step, 0) },
+        ];
+      }
+      const heardAt = lastArrivals.get(id) ?? Number.NEGATIVE_INFINITY;
+      const opened =
+        entry.monitor.config.schedule.kind === "every"
+          ? Math.min(now, heardAt + Math.max(step, 0) + 1)
+          : now;
+      const since = heardAt >= entry.since ? opened : entry.since + step;
+      return [id, windowEntry(entry.monitor, since, timeZone)];
+    })
+  );
 }
 
 /** The schedule with each of these monitors due now, for "check now": its next run comes at this tick and the cadence continues one interval after it. A heartbeat monitor, or one not on the schedule, is left as it is. */

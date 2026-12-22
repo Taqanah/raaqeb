@@ -124,6 +124,43 @@ describe("the outages repository", () => {
     expect(await outages.list(id)).toHaveLength(1);
   });
 
+  test("closed or paused before it began, after a clock set back: an outage ends where it began", async () => {
+    const { monitors, outages } = await repositories();
+    const ahead = 1_700_000_000_000 + 3_600_000;
+    const closed = await monitors.create(site);
+    const paused = await monitors.create(site);
+    for (const { id } of [closed, paused]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one write after the other
+      await outages.open(id, ahead, reasons.timeout);
+    }
+    await outages.close(closed.id, ahead - 1);
+    await monitors.pause([paused.id]);
+    for (const { id } of [closed, paused]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one read after the other
+      expect((await outages.list(id))[0]?.endedAt).toBe(ahead);
+    }
+  });
+
+  test("brought back: an open outage that begins later than now begins now, and no other one moves", async () => {
+    const { monitors, outages } = await repositories();
+    const now = t0 + 10_000;
+    const starts = { ahead: now + 5000, before: now - 5000, ended: now + 5000 };
+    const ids = new Map<string, string>();
+    for (const [name, startedAt] of Object.entries(starts)) {
+      // biome-ignore lint/performance/noAwaitInLoops: one write after the other
+      const { id } = await monitors.create(site);
+      ids.set(name, id);
+      await outages.open(id, startedAt, reasons.timeout);
+    }
+    await outages.close(ids.get("ended") ?? "", now + 6000);
+    expect(await outages.pullBack(now)).toBe(1);
+    const began = async (name: string) =>
+      (await outages.list(ids.get(name) ?? ""))[0]?.startedAt;
+    expect(await began("ahead")).toBe(now);
+    expect(await began("before")).toBe(now - 5000);
+    expect(await began("ended")).toBe(now + 5000);
+  });
+
   test("a paused monitor gets no outage: paused time is never downtime", async () => {
     const { monitors, outages } = await repositories();
     const { id } = await monitors.create(site);

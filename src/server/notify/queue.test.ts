@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
 import { timeZone } from "@/server/settings/clock.ts";
+import { notificationHold } from "@/server/settings/hold.ts";
 import {
   landingAfterRead,
   runSql,
@@ -333,6 +334,162 @@ describe("the queue's drain", () => {
       "monitor.down",
       "monitor.recovered",
     ]);
+  });
+
+  test("a settlement the database refuses: tried again a minute later, and nothing sent twice", async () => {
+    const store = await storage();
+    const net = network();
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const database: { refuses: boolean } = { refuses: true };
+    const queue = queueOver(
+      {
+        ...store,
+        notifications: {
+          ...store.notifications,
+          settle: (id, settlement) =>
+            database.refuses
+              ? Promise.reject(new Error("read-only"))
+              : store.notifications.settle(id, settlement),
+        },
+      },
+      net.io
+    );
+    await queue.enqueue([channel], down, t0);
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await tickAt(queue, net, t0);
+      await tickAt(queue, net, t0 + 60_000);
+      expect(quiet).toHaveBeenCalledTimes(2);
+    } finally {
+      quiet.mockRestore();
+    }
+    database.refuses = false;
+    await tickAt(queue, net, t0 + 119_999);
+    expect((await store.notifications.recent(channel, 1))[0]?.status).toBe(
+      "pending"
+    );
+    await tickAt(queue, net, t0 + 120_000);
+    expect(net.seen).toHaveLength(1);
+    expect((await store.notifications.recent(channel, 1))[0]).toMatchObject({
+      attempts: 1,
+      status: "sent",
+    });
+  });
+
+  test("with the clock set back: a retry comes within the longest backoff, before what is queued later", async () => {
+    const store = await storage();
+    const net = network((_url, call) => (call === 1 ? "refuse" : "ok"));
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const database: { answers: boolean } = { answers: true };
+    const queue = queueOver(
+      {
+        ...store,
+        notifications: {
+          ...store.notifications,
+          due: (...asked) =>
+            database.answers
+              ? store.notifications.due(...asked)
+              : Promise.reject(new Error("no answer")),
+        },
+      },
+      net.io
+    );
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    await queue.enqueue([channel], down, t0);
+    await tickAt(queue, net, t0);
+    database.answers = false;
+    await tickAt(queue, net, t0 + 30_000);
+    database.answers = true;
+    quiet.mockRestore();
+    const back = t0 - 3_600_000;
+    net.set(back);
+    await queue.clockSet(back);
+    const recovered: NotificationPayload = {
+      data: { downtimeMs: 60_000, monitor: down.data.monitor },
+      timestamp: "2025-09-25T09:00:01.000Z",
+      type: "monitor.recovered",
+    };
+    await queue.enqueue([channel], recovered, back + 1000);
+    await tickAt(queue, net, back + 599_999);
+    expect(net.seen).toHaveLength(1);
+    await tickAt(queue, net, back + 600_000);
+    expect(
+      net.seen.map(
+        (request) => (JSON.parse(request.body) as NotificationPayload).type
+      )
+    ).toEqual(["monitor.down", "monitor.down", "monitor.recovered"]);
+  });
+
+  test("queued just before the clock is set back: one never tried goes at once, not after a backoff", async () => {
+    const store = await storage();
+    const net = network();
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    await queue.enqueue([channel], down, t0);
+    const back = t0 - 3_600_000;
+    net.set(back);
+    await queue.clockSet(back);
+    await tickAt(queue, net, back);
+    expect(net.seen).toHaveLength(1);
+  });
+
+  test("with the clock set back during a read: the retry the queue already knows of is read again", async () => {
+    const store = await storage();
+    const net = network((_url, call) => (call === 1 ? "refuse" : "ok"));
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const slow: { read?: Promise<void> } = {};
+    const queue = queueOver(
+      {
+        ...store,
+        notifications: {
+          ...store.notifications,
+          nextDueAt: async () => {
+            const due = await store.notifications.nextDueAt();
+            await slow.read;
+            return due;
+          },
+        },
+      },
+      net.io
+    );
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    await queue.enqueue([channel], down, t0);
+    await tickAt(queue, net, t0);
+    quiet.mockRestore();
+    // The queue holds the retry's time now; the clock set back, that time is an hour away.
+    await queue.clockSet(t0 - 3_600_000);
+    const answer = Promise.withResolvers<void>();
+    slow.read = answer.promise;
+    net.set(t0 - 7_200_000);
+    queue.run(t0 - 7_200_000);
+    await nextTurn();
+    await queue.clockSet(t0 - 7_200_000);
+    answer.resolve();
+    await queue.idle();
+    await tickAt(queue, net, t0 - 7_200_000 + 600_000);
+    expect(net.seen).toHaveLength(2);
+  });
+
+  test("sent without the queue, one a hold drops is done with, and one is kept while the hold cannot be read", async () => {
+    const store = await storage();
+    const net = network();
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    await store.settings.set(notificationHold, t0);
+    expect(await queueOver(store, net.io).sendNow(channel, "n1", down)).toBe(
+      true
+    );
+    const unread = queueOver(
+      {
+        ...store,
+        settings: {
+          ...store.settings,
+          get: () => Promise.reject(new Error("no answer")),
+        },
+      },
+      net.io
+    );
+    expect(await unread.sendNow(channel, "n1", down)).toBe(false);
+    expect(net.seen).toEqual([]);
   });
 
   test("a notification on the network is never started again while it is out", async () => {

@@ -160,6 +160,7 @@ function broken(store: Storage): Storage {
       removeChannel: failing,
       removeTag: failing,
       resume: failing,
+      pullBack: failing,
       resumeDue: failing,
       setGroup: failing,
       update: failing,

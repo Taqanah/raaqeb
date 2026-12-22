@@ -2,7 +2,7 @@
 // minute and when its tab comes back. Each test has an install of its own, a
 // clock it moves by hand, and a second tab that changes what the list shows.
 
-import type { Page, Request } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 import { gettingStartedClosed } from "@/server/settings/getting-started.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
@@ -337,6 +337,80 @@ for (const [name, open, shown] of [
   });
 }
 
+/** The banner that says checks are not recorded names the answer it takes; the list's own question does not. */
+const isOfBanner = (request: Request) =>
+  request.headers().accept === "application/json";
+
+test("a page of the new version keeps the list while an old server, which names no checks, has no database", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await page.route("**/_serverFn/**", async (route) => {
+      const { cookie: _, ...headers } = await route.request().allHeaders();
+      const answer = await fetch(route.request().url(), { headers });
+      await route.fulfill({
+        body: await answer.text(),
+        headers: Object.fromEntries(answer.headers),
+        status: answer.status,
+      });
+    });
+    await page.route("**/health", (route) =>
+      route.fulfill({
+        json: { database: "unreachable", ok: false, scheduler: "ok" },
+        status: 503,
+      })
+    );
+    const answered = page.waitForResponse("**/health");
+    await page.clock.fastForward(minute);
+    await answered;
+    await page.waitForTimeout(500);
+    await expect(page.locator("[data-slot=monitor-list]")).toBeVisible();
+  });
+});
+
+test("the banner of checks not recorded shows only when the health answer says so, and moves no one", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    const banner = page.locator("[data-slot=recording-banner]");
+    const well = { database: "ok", ok: true, scheduler: "ok" };
+    const next = async (answer: (route: Route) => Promise<void>) => {
+      await page.unroute("**/health");
+      const asked = Promise.withResolvers<void>();
+      await page.route("**/health", async (route) => {
+        await answer(route);
+        asked.resolve();
+      });
+      await page.clock.fastForward(minute);
+      await asked.promise;
+      await page.waitForTimeout(300);
+      await expect(page.locator("[data-slot=monitor-list]")).toBeVisible();
+    };
+    const unknown = [
+      (route: Route) => route.fulfill({ json: well }),
+      (route: Route) =>
+        route.fulfill({ body: "<h1>Bad gateway</h1>", status: 502 }),
+      (route: Route) => route.abort(),
+    ];
+    for (const answer of unknown) {
+      // biome-ignore lint/performance/noAwaitInLoops: one minute after the other
+      await next(answer);
+      await expect(banner).toHaveCount(0);
+    }
+    await next((route) =>
+      route.fulfill({ json: { ...well, checks: "failing" } })
+    );
+    await expect(banner).toBeVisible();
+    for (const answer of unknown) {
+      // biome-ignore lint/performance/noAwaitInLoops: one minute after the other
+      await next(answer);
+      await expect(banner).toBeVisible();
+    }
+    await next((route) => route.fulfill({ json: { ...well, checks: "ok" } }));
+    await expect(banner).toHaveCount(0);
+  });
+});
+
 test("a refresh while the database is away stays on the list, though it reads as no session", async ({
   page,
 }) => {
@@ -355,9 +429,16 @@ test("a refresh while the database is away stays on the list, though it reads as
     });
     let asked = 0;
     await page.route("**/health", async (route) => {
-      asked += 1;
+      if (!isOfBanner(route.request())) {
+        asked += 1;
+      }
       await route.fulfill({
-        json: { database: "unreachable", ok: false, scheduler: "ok" },
+        json: {
+          checks: "ok",
+          database: "unreachable",
+          ok: false,
+          scheduler: "ok",
+        },
         status: 503,
       });
     });

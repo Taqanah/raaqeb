@@ -206,6 +206,26 @@ describe("the monitor detail's read", () => {
     expect(alone.ok && alone.detail.locations).toBeUndefined();
   });
 
+  test("the state is the check's recorded last, though the clock was set back after an earlier one", async () => {
+    const store = await storage();
+    const probe = await store.probes.create("Frankfurt", "f".repeat(64));
+    const monitor = await store.monitors.create({
+      ...site,
+      locations: [probe.id],
+    });
+    const now = monitor.updatedAt + hour;
+    await store.checks.record(check(monitor.id, now + 30 * minute, "down"));
+    await store.checks.record(check(monitor.id, now - minute, "up"));
+    const result = await readMonitorDetail(store, monitor.id, options(now));
+    expect(result.ok && result.detail.state).toBe("up");
+    const later = await readMonitorDetail(
+      store,
+      monitor.id,
+      options(now + 31 * minute)
+    );
+    expect(later.ok && later.detail.unknown).toBe(true);
+  });
+
   test("uptime is one minus the outage time over the observed time, in every window", async () => {
     const store = await storage();
     const monitor = await store.monitors.create(site);

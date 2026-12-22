@@ -284,6 +284,8 @@ export interface OperatorNotifications {
   acknowledge: (outage: Outage) => void;
   /** Monitors appeared with their history, as an import writes them: the next pass reads the open outages again and takes up the ones it does not know. */
   adopt: () => void;
+  /** The clock was set, and storage brought each open outage that began later than `now` back to it: reminders count from no later time. */
+  clockSet: (now: number) => void;
   /** What withholds the monitor's notifications now; nothing when they go. */
   holdOf: (monitorId: string) => Hold | undefined;
   /** Resolves once no reminder pass is under way; tests wait on it, and stop does. */
@@ -831,6 +833,24 @@ export function createOperatorNotifications(
     },
     adopt: () => {
       seeded = false;
+    },
+    clockSet: (now) => {
+      for (const [id, entry] of down) {
+        const { outage } = entry;
+        down.set(id, {
+          ...entry,
+          outage:
+            outage.startedAt > now ? { ...outage, startedAt: now } : outage,
+          sentAt: Math.min(entry.sentAt, now),
+        });
+      }
+      // Its outage is closed, and stays as it was recorded.
+      for (const [id, trouble] of recovering) {
+        recovering.set(id, {
+          ...trouble,
+          sentAt: Math.min(trouble.sentAt, now),
+        });
+      }
     },
     holdOf: (monitorId) => holdOf(heldOf(monitorId)),
     idle: async () => {

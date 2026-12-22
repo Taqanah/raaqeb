@@ -61,7 +61,7 @@ import {
 } from "@/shared/schemas/probe.ts";
 import { reasonName, reasons } from "@/shared/schemas/reason.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
-import { exitAfterMs } from "./health.ts";
+import { exitAfterMs, healthReport, healthResponse } from "./health.ts";
 import {
   type MonitorEvent,
   refreshPeriodMs,
@@ -96,6 +96,7 @@ interface Harness {
   events: MonitorEvent[];
   io: LiveIo;
   location: DatabaseLocation;
+  monotonic: () => number;
   port: number;
   /** Lets the held requests answer, those still on their way included, so the check in flight settles. */
   release: () => void;
@@ -103,6 +104,8 @@ interface Harness {
   seen: Headers[];
   /** Sets how the target answers; a slow answer takes `slowMs`, past any degraded threshold under it. */
   setMode: (mode: Mode, slowMs?: number) => void;
+  /** Sets the machine's clock on or back by this much, while no time passes. */
+  step: (ms: number) => void;
   storage: Storage;
 }
 
@@ -115,11 +118,15 @@ let open:
   | undefined;
 
 /** A local target whose answer the test flips, the open storage, and the live I/O on a clock the test moves. */
-async function harness(options: OpenStorageOptions = {}): Promise<Harness> {
+async function harness(
+  options: OpenStorageOptions = {},
   // A fixed base, so time moves only when the test advances it; the checks and the storage share it.
-  const base = Date.now();
+  base = Date.now()
+): Promise<Harness> {
   let offset = 0;
-  const now = () => base + offset;
+  /** How far the machine's clock was set from the time that passed. */
+  let set = 0;
+  const now = () => base + offset + set;
   const scratch = await scratchDatabase();
   const opened = await openStorage(scratch.location, { ...options, now });
   if (!opened.ok) {
@@ -167,12 +174,17 @@ async function harness(options: OpenStorageOptions = {}): Promise<Harness> {
     events: [],
     io,
     location: scratch.location,
+    // The base too, so a tick's time on it reads as the time of day until the clock is set.
+    monotonic: () => base + offset,
     port,
     release: () => hold.resolve(undefined),
     seen,
     setMode: (next, slowMs = 10) => {
       mode = next;
       slow = slowMs;
+    },
+    step: (ms) => {
+      set += ms;
     },
     storage: opened.storage,
   };
@@ -240,6 +252,7 @@ async function threeMonitors(h: Harness) {
 function scheduler(h: Harness, options: Partial<SchedulerOptions> = {}) {
   return createScheduler(h.storage, h.io, {
     installKey: key,
+    monotonic: h.monotonic,
     onEvent: (event) => h.events.push(event),
     // The five-minute refresh has its own tests; the counts of the others stay exact across long advances.
     refreshPeriodMs: Number.POSITIVE_INFINITY,
@@ -707,7 +720,7 @@ describe("the scheduler over three monitors and a local target", () => {
         },
       },
       h.io,
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     const stderr = spyOn(process.stderr, "write").mockImplementation(
       () => true
@@ -782,7 +795,7 @@ describe("the scheduler over three monitors and a local target", () => {
         },
       },
       h.io,
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     h.setMode("error");
     await s.tick();
@@ -809,7 +822,7 @@ describe("the scheduler over three monitors and a local target", () => {
         },
       },
       h.io,
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     const logged = spyOn(process.stderr, "write").mockImplementation(
       () => true
@@ -852,7 +865,7 @@ describe("the scheduler over three monitors and a local target", () => {
           };
         },
       },
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     await s.tick();
     await reading.promise;
@@ -887,7 +900,7 @@ describe("the scheduler over three monitors and a local target", () => {
           };
         },
       },
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     await s.tick();
     await s.idle();
@@ -934,7 +947,7 @@ describe("the scheduler over three monitors and a local target", () => {
             valid_to: "Jan  1 00:00:00 2027 GMT",
           }),
       },
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     await s.tick();
     await writing.promise;
@@ -980,7 +993,11 @@ describe("the scheduler over three monitors and a local target", () => {
         },
       },
       h.io,
-      { installKey: key, onEvent: (event) => h.events.push(event) }
+      {
+        installKey: key,
+        monotonic: h.monotonic,
+        onEvent: (event) => h.events.push(event),
+      }
     );
     h.setMode("slow");
     const stderr = spyOn(process.stderr, "write").mockImplementation(
@@ -1010,7 +1027,7 @@ describe("the scheduler over three monitors and a local target", () => {
         changeCounter: () => Promise.reject(new Error("database gone")),
       },
       h.io,
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     const stderr = spyOn(process.stderr, "write").mockImplementation(
       () => true
@@ -1362,7 +1379,7 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
       input("API", http(h.port), bearer("tok-1"))
     );
     expect(created.ok).toBe(true);
-    const s = scheduler(h, { installKey: key });
+    const s = scheduler(h, { installKey: key, monotonic: h.monotonic });
     await firstChecks(h, s);
     expect(h.seen.at(-1)?.get("authorization")).toBe("Bearer tok-1");
     await s.stop();
@@ -1449,6 +1466,7 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
     );
     const s = createScheduler({ ...h.storage, monitors }, h.io, {
       installKey: key,
+      monotonic: h.monotonic,
     });
     await s.tick();
     await s.idle();
@@ -1506,7 +1524,7 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
     if (!created.ok) {
       throw new Error(created.reason);
     }
-    const s = scheduler(h, { installKey: key });
+    const s = scheduler(h, { installKey: key, monotonic: h.monotonic });
     await firstChecks(h, s);
     await editMonitor(
       h.storage,
@@ -1531,7 +1549,7 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
     if (!created.ok) {
       throw new Error(created.reason);
     }
-    const s = scheduler(h, { installKey: key });
+    const s = scheduler(h, { installKey: key, monotonic: h.monotonic });
     const stderr = spyOn(process.stderr, "write").mockImplementation(
       () => true
     );
@@ -2429,6 +2447,7 @@ describe("heartbeat monitors", () => {
     };
     const s = createScheduler(racing, h.io, {
       installKey: key,
+      monotonic: h.monotonic,
       onEvent: (event) => h.events.push(event),
     });
     await s.tick();
@@ -2496,7 +2515,11 @@ describe("webhook monitors", () => {
     const token = await h.storage.monitors.heartbeatTokenOf(monitor.id);
     const says = async (action: string, monitorID = "CabI3w142069etTgd0") => {
       const response = await receiveAlertCall(
-        { boot: { installKey: key }, scheduler: s, storage: h.storage },
+        {
+          boot: { installKey: key },
+          scheduler: s,
+          storage: h.storage,
+        },
         token ?? "",
         new Request("http://raaqeb.test/", {
           body: JSON.stringify({
@@ -2690,7 +2713,10 @@ describe("the nightly sealing job on the scheduler's loop", () => {
         },
       },
     };
-    const s = createScheduler(storage, h.io, { installKey: key });
+    const s = createScheduler(storage, h.io, {
+      installKey: key,
+      monotonic: h.monotonic,
+    });
     await s.tick();
     await sealing.promise;
     await s.stop();
@@ -2797,7 +2823,10 @@ describe("retention and the reserve on the scheduler's loop", () => {
           Promise.resolve(order.includes("delete") ? 1 : 65 * 1024 * 1024),
       },
     };
-    const s = createScheduler(storage, h.io, { installKey: key });
+    const s = createScheduler(storage, h.io, {
+      installKey: key,
+      monotonic: h.monotonic,
+    });
     await s.tick();
     await s.idle();
     expect(order).toEqual(["delete", "record"]);
@@ -2973,7 +3002,7 @@ describe("the notification queue beside a failing monitors read", () => {
         monitors: { ...h.storage.monitors, listSealed: failing },
       },
       h.io,
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
@@ -3089,6 +3118,19 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     lost.mockImplementation(announce);
     return Promise.resolve();
   };
+  const hourMs = 3_600_000;
+  const move =
+    (ms: number) =>
+    ({ h }: Play) => {
+      h.step(ms);
+      return Promise.resolve();
+    };
+  const refuseRows = ({ h }: Play) => {
+    spyOn(h.storage.checks, "record").mockImplementation(() =>
+      Promise.reject(new Error("read-only"))
+    );
+    return Promise.resolve();
+  };
   const refuseChecks = ({ h }: Play) => {
     spyOn(h.storage.checks, "record").mockResolvedValue(undefined);
     return Promise.resolve();
@@ -3168,6 +3210,38 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       ["xx.xx.xx."],
       "xDx.R40xDx.R40xDx.R40",
       "xx.xx.xx.",
+    ],
+    [
+      "a clock set back in a run of failures: the run goes on, and its outage counts from the step",
+      ["xx", move(-hourMs), "xx.."],
+      "xDx xx.R40.",
+      "xx xDx..R40",
+    ],
+    [
+      "a clock set on in a run of failures: the run goes on",
+      ["xx", move(hourMs), "xx.."],
+      "xDx xx.R3680.",
+      "xx xDx..R3680",
+    ],
+    [
+      "a clock set back and on in a run of good checks: one recovered, at the second in a row",
+      ["xxx.", move(-hourMs), ".", "xxx.", move(hourMs), ".."],
+      "xDxx.R60 .xDxx.R60 ..",
+      "xxxD. .R60xxxD. .R60.",
+    ],
+    [
+      "checks the database refuses in a run of failures: each counts once",
+      ["xx", refuseRows, "xx.."],
+      "xDx xx.R80.",
+      "xx xDx..R80",
+    ],
+    [
+      "a trouble over a clock set back: told once, and its reminders go on",
+      ["xxx.", move(-hourMs), "xxxxxx"],
+      "xDxx.rR60 xDxxxrxx",
+      "xxxD. xxrxxxrx",
+      threeTwo,
+      60_000,
     ],
     [
       "one down and one recovered for a trouble that flaps, over its whole length",
@@ -3436,6 +3510,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       await run(
         createScheduler(target.storage, h.io, {
           installKey: target.key,
+          monotonic: h.monotonic,
           refreshPeriodMs: Number.POSITIVE_INFINITY,
         }),
         after
@@ -4068,6 +4143,7 @@ describe("the scheduler hands monitor events to the operator notifications", () 
       for (let boot = 0; boot < 2; boot += 1) {
         const s = createScheduler(h.storage, io, {
           installKey: key,
+          monotonic: h.monotonic,
           onEvent: (event) => h.events.push(event),
           refreshPeriodMs: Number.POSITIVE_INFINITY,
         });
@@ -4159,6 +4235,7 @@ describe("a monitor that depends on another", () => {
         { ...h.io, fetch: fetchByName },
         {
           installKey: key,
+          monotonic: h.monotonic,
           onEvent: (event) => h.events.push(event),
           refreshPeriodMs: Number.POSITIVE_INFINITY,
         }
@@ -4240,6 +4317,31 @@ describe("a monitor that depends on another", () => {
       windowOver,
     };
   }
+
+  test("a parent back up between the clock being set on and the next tick: its dependent is told at once", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, slow } = await service(h);
+    const database = await make("database");
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    dead.delete("database");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    slow.set("database", promise);
+    h.advance(60_000);
+    await s.tick();
+    h.step(3_600_000);
+    resolve();
+    await s.idle();
+    await after(1000);
+    await after(1000);
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+      "monitor.down site",
+    ]);
+  });
 
   test("a dependent that fails before its parent sends nothing: the parent is checked first", async () => {
     const h = await harness();
@@ -4595,9 +4697,9 @@ describe("a monitor that depends on another", () => {
     await make("site", [database], 20_000);
     await settled();
     h.advance(1000);
-    s.report(probe.id, [probeSaw(database, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(database, "up")]);
     await after(20_000);
-    s.report(probe.id, [probeSaw(database, "down")], h.io.now());
+    s.report(probe.id, [probeSaw(database, "down")]);
     await after(1000);
     dead.add("site");
     await after(20_000);
@@ -4623,7 +4725,7 @@ describe("a monitor that depends on another", () => {
     await make("site", [database], 20_000);
     await settled();
     h.advance(1000);
-    s.report(probe.id, [probeSaw(database, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(database, "up")]);
     await after(1000);
     const checks = await h.count(database);
     dead.add("site");
@@ -4665,7 +4767,7 @@ describe("a monitor that depends on another", () => {
     });
     await settled();
     const saw = (result: "up" | "down") =>
-      s.report(probe.id, [probeSaw(site, result)], h.io.now());
+      s.report(probe.id, [probeSaw(site, result)]);
     h.advance(1000);
     saw("up");
     await after(60_000);
@@ -4862,7 +4964,7 @@ describe("a monitor that depends on another", () => {
     });
     await settled();
     const saw = (result: "up" | "down") =>
-      s.report(probe.id, [probeSaw(site, result)], h.io.now());
+      s.report(probe.id, [probeSaw(site, result)]);
     h.advance(1000);
     saw("up");
     await after(1000);
@@ -4946,7 +5048,7 @@ describe("a monitor that depends on another", () => {
     await make("site", [database], 20_000);
     await settled();
     const saw = (result: "up" | "down") =>
-      s.report(probe.id, [probeSaw(database, result)], h.io.now());
+      s.report(probe.id, [probeSaw(database, result)]);
     h.advance(1000);
     saw("up");
     await after(1000);
@@ -5538,7 +5640,7 @@ describe("a certificate warning whose notification cannot be queued", () => {
         notifications: { ...h.storage.notifications, enqueue: failing },
       },
       h.io,
-      { installKey: key }
+      { installKey: key, monotonic: h.monotonic }
     );
     const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
@@ -5656,7 +5758,11 @@ describe("an expiry warning no selected channel takes", () => {
     const s = createScheduler(
       h.storage,
       { ...h.io, fetch: answers },
-      { certificatePeriodMs: 60_000, installKey: key }
+      {
+        certificatePeriodMs: 60_000,
+        installKey: key,
+        monotonic: h.monotonic,
+      }
     );
     const pass = async () => {
       await s.tick();
@@ -5895,7 +6001,10 @@ describe("maintenance windows on the scheduler", () => {
         },
       },
     };
-    const s = createScheduler(flaky, h.io, { installKey: key });
+    const s = createScheduler(flaky, h.io, {
+      installKey: key,
+      monotonic: h.monotonic,
+    });
     const stderr = spyOn(process.stderr, "write").mockImplementation(
       () => true
     );
@@ -5958,7 +6067,10 @@ describe("maintenance windows on the scheduler", () => {
         },
       },
     };
-    const s = createScheduler(gated, h.io, { installKey: key });
+    const s = createScheduler(gated, h.io, {
+      installKey: key,
+      monotonic: h.monotonic,
+    });
     await schedule(h, web.id, h.io.now(), 60_000);
     const ticking = s.tick();
     await until(() => advancing);
@@ -6080,6 +6192,7 @@ describe("the five-minute refresh of the public figures", () => {
     };
     const s = createScheduler(counting, h.io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: 60_000,
     });
     await s.tick();
@@ -6261,6 +6374,7 @@ describe("subscriber notifications on the scheduler", () => {
     const io = { ...h.io, fetch: net.fetch, lookup: internet };
     const s = createScheduler(h.storage, io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: Number.POSITIVE_INFINITY,
     });
     const announce = (event: SubscriberEvent) =>
@@ -6341,6 +6455,7 @@ describe("subscriber notifications on the scheduler", () => {
     const io = { ...h.io, fetch: net.fetch, lookup: internet };
     const s = createScheduler(h.storage, io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: Number.POSITIVE_INFINITY,
     });
     await s.tick();
@@ -6380,6 +6495,7 @@ describe("subscriber notifications on the scheduler", () => {
     const io = { ...h.io, fetch: net.fetch, lookup: internet };
     const s = createScheduler(h.storage, io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: Number.POSITIVE_INFINITY,
     });
     await s.tick();
@@ -6424,6 +6540,7 @@ describe("subscriber notifications on the scheduler", () => {
     const io = { ...h.io, fetch: net.fetch, lookup: internet };
     const s = createScheduler(h.storage, io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: Number.POSITIVE_INFINITY,
     });
     await s.tick();
@@ -6457,6 +6574,7 @@ describe("subscriber notifications on the scheduler", () => {
     const io = { ...h.io, fetch: net.fetch, lookup: internet };
     const s = createScheduler(h.storage, io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: Number.POSITIVE_INFINITY,
     });
     await s.tick();
@@ -6489,6 +6607,7 @@ describe("subscriber notifications on the scheduler", () => {
     const io = { ...h.io, fetch: net.fetch, lookup: internet };
     const s = createScheduler(h.storage, io, {
       installKey: key,
+      monotonic: h.monotonic,
       refreshPeriodMs: Number.POSITIVE_INFINITY,
     });
     const [pending] = (
@@ -6586,7 +6705,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const s = scheduler(h);
     await run(s);
     h.setMode("error");
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up")]);
     h.advance(20_000);
     await run(s);
     const checks = await h.storage.checks.range(
@@ -6606,11 +6725,11 @@ describe("the scheduler over a monitor checked from several locations", () => {
     await run(s);
     h.setMode("error");
     h.advance(20_000);
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up")]);
     await run(s);
     expect(await h.storage.outages.ongoing()).toEqual([]);
     h.advance(1000);
-    s.report(probe.id, [probeSaw(site.id, "down")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "down")]);
     await run(s);
     const [outage] = await h.storage.outages.ongoing();
     expect(outage?.monitorId).toBe(site.id);
@@ -6628,7 +6747,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     await run(s);
     h.setMode("error");
     h.advance(20_000);
-    s.report(probe.id, [probeSaw(site.id, "down")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "down")]);
     await run(s);
     expect((await h.storage.outages.ongoing()).length).toBe(1);
     h.setMode("ok");
@@ -6648,7 +6767,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     expect(h.events.filter((event) => event.kind === "down")).toEqual([]);
     // The probe answers within its interval and disagrees: still no outage.
     h.advance(5000);
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up")]);
     h.advance(20_000);
     await run(s);
     expect(await h.storage.outages.ongoing()).toEqual([]);
@@ -6681,7 +6800,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const s = scheduler(h);
     await run(s);
     expect(await h.count(site.id)).toBe(0);
-    s.report(probe.id, [probeSaw(site.id, "down", 3000)], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "down", 3000)]);
     await run(s);
     expect(h.seen.length).toBe(0);
     const [check] = await h.storage.checks.range(
@@ -6702,7 +6821,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const other = await h.storage.probes.create("Riyadh", "e".repeat(64));
     const s = scheduler(h);
     await run(s);
-    s.report(other.id, [probeSaw(site.id, "down")], h.io.now());
+    s.report(other.id, [probeSaw(site.id, "down")]);
     expect(
       s.locationStates(site.id)?.find((state) => state.location === other.id)
     ).toBeUndefined();
@@ -6726,7 +6845,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     };
     await run(s);
     h.advance(20_000);
-    s.report(probe.id, [probeSaw(site.id, "up", 5000)], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up", 5000)]);
     const probed = h.io.now() - 5000;
     await run(s);
     const first = await read();
@@ -6742,8 +6861,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     expect(asked.latest?.startedAt).toBeGreaterThanOrEqual(from);
     expect(asked.measured).toBe(probed);
     h.advance(1000);
-    const again = h.io.now();
-    s.report(probe.id, [probeSaw(site.id, "down")], again);
+    s.report(probe.id, [probeSaw(site.id, "down")]);
     await run(s);
     const seen = await read();
     expect(seen.latest?.result).toBe("down");
@@ -6755,7 +6873,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const { probe, site } = await located(h);
     const alone = await h.storage.monitors.create(input("Alone", http(h.port)));
     const s = scheduler(h);
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up")]);
     await run(s);
     const [latest] = await h.storage.checks.recent(site.id, 1);
     const startedAt = latest?.startedAt ?? 0;
@@ -6772,9 +6890,9 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const s = scheduler(h);
     await run(s);
     const now = h.io.now();
-    s.report(probe.id, [probeSaw(site.id, "up", 1000)], now);
-    s.report(probe.id, [probeSaw(site.id, "down", 5000)], now);
-    s.report(probe.id, [probeSaw(site.id, "down", 1000)], now);
+    s.report(probe.id, [probeSaw(site.id, "up", 1000)]);
+    s.report(probe.id, [probeSaw(site.id, "down", 5000)]);
+    s.report(probe.id, [probeSaw(site.id, "down", 1000)]);
     expect(
       s.locationStates(site.id)?.find((state) => state.location === probe.id)
     ).toMatchObject({ result: "up", startedAt: now - 1000 });
@@ -6789,7 +6907,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const s = scheduler(h);
     await run(s);
     const now = h.io.now();
-    s.report(probe.id, [probeSaw(site.id, "up", now - site.updatedAt)], now);
+    s.report(probe.id, [probeSaw(site.id, "up", now - site.updatedAt)]);
     expect(
       s.locationStates(site.id)?.find((state) => state.location === probe.id)
         ?.result
@@ -6801,7 +6919,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const { probe, site } = await located(h);
     const s = scheduler(h);
     await run(s);
-    s.report(probe.id, [probeSaw(site.id, "up", 2000)], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up", 2000)]);
     const states = s.locationStates(site.id);
     expect(
       states?.map((state) => [state.location, state.name, state.result])
@@ -6965,7 +7083,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const { probe, site } = await located(h, { channels: [channel] });
     const s = scheduler(h);
     await run(s);
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up")]);
     h.advance(probeSilentAfterMs + 1000);
     await run(s);
     h.advance(10_000);
@@ -6975,7 +7093,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     expect((await types()).filter((type) => type === "probe.silent")).toEqual([
       "probe.silent",
     ]);
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "up")]);
     await run(s);
     expect(
       (await types()).filter((type) => type === "probe.reporting")
@@ -7135,7 +7253,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const s = scheduler(h);
     await run(s);
     h.advance(1000);
-    s.report(probe.id, [probeSaw(site.id, "down")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "down")]);
     await run(s);
     expect((await h.storage.outages.ongoing()).length).toBe(1);
     h.advance(1000);
@@ -7155,10 +7273,1016 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const { probe, site } = await located(h, { confirmations: 1 });
     const s = scheduler(h);
     await run(s);
-    s.report(probe.id, [probeSaw(site.id, "down")], h.io.now());
+    s.report(probe.id, [probeSaw(site.id, "down")]);
     await h.storage.probes.remove(probe.id);
     await h.storage.bump();
     await run(s);
     expect(await h.storage.outages.ongoing()).toEqual([]);
+  });
+});
+
+describe("the machine's clock being set", () => {
+  const hour = 3_600_000;
+
+  for (const [name, step] of [
+    ["a second", 1000],
+    ["an hour", hour],
+    ["a day", 24 * hour],
+  ] as const) {
+    test(`set back ${name}, the next check still runs one interval after the last`, async () => {
+      const h = await harness();
+      const { id } = await h.storage.monitors.create(
+        input("Site", http(h.port))
+      );
+      h.advance(2 * 24 * hour);
+      const s = scheduler(h);
+      await s.tick();
+      await s.idle();
+      h.step(-step);
+      h.advance(19_999);
+      await s.tick();
+      await s.idle();
+      expect(await h.count(id)).toBe(1);
+      h.advance(1);
+      await s.tick();
+      await s.idle();
+      expect(await h.count(id)).toBe(2);
+    });
+  }
+
+  test("set forward ten minutes, the watchdog does not take the last tick for an old one", async () => {
+    const h = await harness();
+    const stale: number[] = [];
+    const s = scheduler(h, { onStale: (since) => stale.push(since) });
+    await s.tick();
+    h.step(600_000);
+    s.watch();
+    expect(stale).toEqual([]);
+  });
+
+  /** One tick and everything it started. */
+  const run = async (s: ReturnType<typeof scheduler>) => {
+    await s.tick();
+    await s.idle();
+  };
+
+  test("set on by an hour and back again, the checks go on at their interval", async () => {
+    const h = await harness();
+    const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    await run(s);
+    h.step(hour);
+    h.advance(20_000);
+    await run(s);
+    expect(await h.count(id)).toBe(2);
+    h.step(-hour);
+    h.advance(19_999);
+    await run(s);
+    expect(await h.count(id)).toBe(2);
+    h.advance(1);
+    await run(s);
+    expect(await h.count(id)).toBe(3);
+  });
+
+  test("drift that adds up to half a second is followed like a step", async () => {
+    const h = await harness();
+    const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
+    h.advance(hour);
+    const s = scheduler(h);
+    await run(s);
+    for (const ms of [499, 1]) {
+      h.step(-ms);
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await run(s);
+    }
+    h.advance(20_000);
+    await run(s);
+    expect(await h.count(id)).toBe(2);
+  });
+
+  for (const [name, step] of [
+    ["back", -hour],
+    ["on", hour],
+  ] as const) {
+    test(`set ${name} an hour while a check runs, the hour is no response time`, async () => {
+      const h = await harness();
+      const { id } = await h.storage.monitors.create(
+        input("Site", http(h.port), { degradedMs: 1000 })
+      );
+      h.advance(2 * hour);
+      const s = scheduler(h);
+      h.setMode("held");
+      await s.tick();
+      h.step(step);
+      h.advance(70);
+      h.release();
+      await s.idle();
+      const [check] = await h.storage.checks.latest();
+      expect(check).toMatchObject({
+        monitorId: id,
+        responseMs: 70,
+        result: "up",
+      });
+    });
+  }
+
+  test("set back an hour: a monitor changed inside that hour still opens its outage and is told", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel] })
+    );
+    const s = scheduler(h);
+    await run(s);
+    h.step(-hour);
+    h.setMode("error");
+    h.advance(20_000);
+    await run(s);
+    expect(
+      (await h.storage.outages.ongoing()).map((outage) => outage.monitorId)
+    ).toEqual([id]);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload.type)
+    ).toEqual(["monitor.down"]);
+  });
+
+  test("started after the clock was set back, a monitor changed later than now still opens its outage", async () => {
+    const h = await harness();
+    await h.storage.monitors.create(input("Site", http(h.port)));
+    h.step(-hour);
+    h.setMode("error");
+    await run(scheduler(h));
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+
+  test("an hour that happened twice: both passes kept, the status the second's, no outage ending early", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel], intervalMs: 60_000 })
+    );
+    h.advance(2 * hour);
+    const first = h.io.now();
+    const s = scheduler(h);
+    for (let minute = 0; minute < 60; minute += 1) {
+      if (minute === 59) {
+        h.setMode("error");
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await run(s);
+      h.advance(60_000);
+    }
+    expect(await h.count(id)).toBe(60);
+    // To the same milliseconds, so each check of the second pass meets one of the first.
+    h.step(-hour);
+    h.setMode("ok");
+    for (let minute = 0; minute < 30; minute += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await run(s);
+      h.advance(60_000);
+    }
+    const times = (await h.storage.checks.range(id, first, first + hour)).map(
+      (check) => check.startedAt
+    );
+    expect(times).toEqual(
+      Array.from({ length: 60 }, (_, index) => first + index * 60_000)
+    );
+    expect((await h.storage.checks.latest())[0]).toMatchObject({
+      result: "up",
+      startedAt: first + 29 * 60_000,
+    });
+    const [outage] = await h.storage.outages.list(id);
+    expect(outage).toMatchObject({ endedAt: first, startedAt: first });
+    expect((await queuedFor(h, channel)).at(-1)?.payload).toMatchObject({
+      data: { downtimeMs: 0 },
+      type: "monitor.recovered",
+    });
+  });
+
+  test("set back over a sealed midnight: the new checks join the sealed ones, each time once", async () => {
+    const day = 24 * hour;
+    const midnight = Math.ceil(Date.now() / day) * day + day;
+    const h = await harness({}, midnight - 2 * hour);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: 600_000 })
+    );
+    const s = scheduler(h);
+    const tickTo = async (time: number) => {
+      while (h.io.now() < time) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+        await run(s);
+        h.advance(600_000);
+      }
+      await run(s);
+    };
+    await tickTo(midnight + 20 * 60_000);
+    expect(await h.storage.checks.unsealed(midnight)).toEqual([]);
+    const before = await h.storage.checks.range(id, midnight - day, midnight);
+    h.step(-hour + 1000);
+    await tickTo(midnight + 20 * 60_000);
+    expect(await h.storage.checks.unsealed(midnight)).toEqual([]);
+    const after = (
+      await h.storage.checks.range(id, midnight - day, midnight)
+    ).map((check) => check.startedAt);
+    expect(after.length).toBeGreaterThan(before.length);
+    expect(new Set(after).size).toBe(after.length);
+    const [daily] = await h.storage.checks.rollups(
+      id,
+      "day",
+      midnight - day,
+      midnight
+    );
+    expect(daily?.checks).toBe(after.length);
+    expect(daily?.observedMs).toBeLessThanOrEqual(2 * hour);
+  });
+
+  test("over the end of daylight saving nothing happens: the checks go on at their interval", async () => {
+    // Twenty minutes before Berlin's clocks go back, on 25 October 2026 at 01:00 UTC.
+    const h = await harness({}, Date.UTC(2026, 9, 25, 0, 40));
+    await h.storage.settings.set(timeZone, "Europe/Berlin");
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: 600_000 })
+    );
+    const s = scheduler(h);
+    const stdout = spyOn(process.stdout, "write").mockImplementation(
+      () => true
+    );
+    try {
+      for (let index = 0; index < 6; index += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+        await run(s);
+        h.advance(600_000);
+      }
+      expect(stdout).not.toHaveBeenCalled();
+    } finally {
+      stdout.mockRestore();
+    }
+    expect(await h.count(id)).toBe(6);
+  });
+
+  test("a probe: not told silent when the clock is set on, and its results count once it is set back", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const site = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        locations: [probe.id],
+      })
+    );
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    await run(s);
+    s.report(probe.id, [probeSaw(site.id, "up")]);
+    h.step(hour);
+    h.advance(20_000);
+    await run(s);
+    expect(await queuedFor(h, channel)).toEqual([]);
+    expect(s.locationStates(site.id)?.[0]?.result).toBe("up");
+    h.step(-hour);
+    h.advance(20_000);
+    await run(s);
+    s.report(probe.id, [probeSaw(site.id, "down")]);
+    await run(s);
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+
+  /** A monitor checked from one probe alone, two hours after the monitor was made. */
+  async function probed() {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const site = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        locations: [probe.id],
+      })
+    );
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    await run(s);
+    const saw = (result: "down" | "up") =>
+      s.report(probe.id, [probeSaw(site.id, result)]);
+    return { channel, h, probe, s, saw };
+  }
+
+  test("a probe's result between the clock being set on and the next tick: the next one still counts", async () => {
+    const { h, s, saw } = await probed();
+    h.step(hour);
+    saw("up");
+    h.advance(1000);
+    await run(s);
+    h.advance(20_000);
+    saw("down");
+    await run(s);
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+
+  for (const heard of ["a result", "a pull"] as const) {
+    test(`${heard} of a probe between the clock being set back and the next tick: it is not told silent`, async () => {
+      const { channel, h, probe, s, saw } = await probed();
+      saw("up");
+      h.step(-hour);
+      if (heard === "a pull") {
+        s.assignmentsOf(probe.id, true);
+      } else {
+        saw("up");
+      }
+      h.advance(1000);
+      await run(s);
+      expect(await queuedFor(h, channel)).toEqual([]);
+    });
+  }
+
+  test("an old probe's pull as the clock is set back: its monitor is withheld, and it is not told silent", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const config = http(h.port);
+    await h.storage.monitors.create(
+      input(
+        "Site",
+        {
+          ...config,
+          assertions: [
+            ...config.assertions,
+            { kind: "json_matches", path: "$.a", pattern: "^b$" },
+          ],
+        },
+        { channels: [channel], locations: [probe.id] }
+      )
+    );
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    await run(s);
+    h.step(-hour);
+    expect(s.assignmentsOf(probe.id, false)?.monitors).toEqual([]);
+    h.advance(1000);
+    await run(s);
+    h.advance(1000);
+    await run(s);
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => [
+        payload.type,
+        "outdated" in payload.data && payload.data.outdated,
+      ])
+    ).toEqual([["probe.silent", true]]);
+  });
+
+  test("an outage open when the clock is set back: its downtime counts from then, and it reminds again", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        intervalMs: 60_000,
+        reminderMs: 900_000,
+      })
+    );
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    const pass = async (minutes: number) => {
+      for (let index = 0; index < minutes; index += 1) {
+        h.advance(60_000);
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+        await run(s);
+      }
+    };
+    h.setMode("error");
+    await run(s);
+    await pass(10);
+    h.step(-hour);
+    const from = h.io.now() + 60_000;
+    await pass(44);
+    expect(await h.storage.outages.ongoing()).toMatchObject([
+      { startedAt: from },
+    ]);
+    h.setMode("ok");
+    await pass(1);
+    expect(await h.storage.outages.list(id)).toMatchObject([
+      { endedAt: from + 44 * 60_000, startedAt: from },
+    ]);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload)
+    ).toMatchObject([
+      { type: "monitor.down" },
+      { data: { downForMs: 900_000 }, type: "monitor.reminder" },
+      { data: { downForMs: 1_800_000 }, type: "monitor.reminder" },
+      { data: { downtimeMs: 44 * 60_000 }, type: "monitor.recovered" },
+    ]);
+  });
+
+  test("an outage's start brought back to now: the pages read it, though no check is due", async () => {
+    const h = await harness();
+    await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: 300_000 })
+    );
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    h.setMode("error");
+    await run(s);
+    const counter = await h.storage.changeCounter();
+    h.step(-hour);
+    await run(s);
+    expect(await h.storage.changeCounter()).toBe(counter + 1);
+  });
+
+  test("an outage older than the step back: it keeps its start, and its next reminder comes in one interval", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        reminderMs: 900_000,
+      })
+    );
+    h.advance(24 * hour);
+    const startedAt = h.io.now();
+    const s = scheduler(h);
+    h.setMode("error");
+    await run(s);
+    h.advance(3 * hour);
+    await run(s);
+    h.step(-2 * hour);
+    h.advance(1000);
+    await run(s);
+    h.advance(900_000);
+    await run(s);
+    expect((await h.storage.outages.ongoing())[0]?.startedAt).toBe(startedAt);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload.type)
+    ).toEqual(["monitor.down", "monitor.reminder", "monitor.reminder"]);
+  });
+
+  /** An hourly job's monitor, looked at 72 minutes after its window opens; its job's calls, and its checks so far. */
+  async function hourlyJob(h: Harness) {
+    const { id } = await h.storage.monitors.create(
+      input("Backup", {
+        schedule: { everyMs: hour, kind: "every" },
+        type: "heartbeat",
+      })
+    );
+    const token = await h.storage.monitors.heartbeatTokenOf(id);
+    if (token === undefined) {
+      throw new Error("a heartbeat monitor without a token");
+    }
+    return {
+      call: () => h.storage.heartbeats.record(token, h.io.now(), "203.0.113.7"),
+      heard: async () => (await h.storage.heartbeats.recent(id, 10)).length,
+      results: async () =>
+        (await h.storage.checks.range(id, 0, Number.MAX_SAFE_INTEGER)).map(
+          (check) => check.result
+        ),
+    };
+  }
+  const minute = 60_000;
+
+  for (const [name, step] of [
+    ["on by a day", 24 * hour],
+    ["back by an hour", -hour],
+  ] as const) {
+    test(`a job is no later for the clock being set ${name}: its window keeps the time it had left`, async () => {
+      const h = await harness();
+      const job = await hourlyJob(h);
+      h.advance(2 * 24 * hour);
+      const s = scheduler(h);
+      await run(s);
+      h.advance(30 * minute);
+      h.step(step);
+      await run(s);
+      h.advance(42 * minute - 1);
+      await run(s);
+      expect(await job.results()).toEqual([]);
+      h.advance(1);
+      await run(s);
+      expect(await job.results()).toEqual(["down"]);
+    });
+  }
+
+  test("a job heard before the clock is set back a day: not late, and heard for no later window", async () => {
+    const h = await harness();
+    const job = await hourlyJob(h);
+    h.advance(2 * 24 * hour);
+    const s = scheduler(h);
+    await run(s);
+    h.advance(50 * minute);
+    await job.call();
+    h.advance(minute);
+    h.step(-24 * hour);
+    await run(s);
+    h.advance(72 * minute - 1);
+    await run(s);
+    expect(await job.results()).toEqual([]);
+    h.advance(1);
+    await run(s);
+    expect(await job.results()).toEqual(["down"]);
+  });
+
+  for (const [name, step] of [
+    ["on", hour],
+    ["back", -hour],
+  ] as const) {
+    test(`set ${name} an hour while a job runs: its run is timed by neither clock but its own`, async () => {
+      const h = await harness();
+      const { id } = await h.storage.monitors.create(
+        input("Backup", {
+          maxRunMs: 20 * minute,
+          schedule: { everyMs: 24 * hour, kind: "every" },
+          type: "heartbeat",
+        })
+      );
+      const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+      h.advance(3 * hour);
+      const s = scheduler(h);
+      await run(s);
+      await h.storage.heartbeats.start(token, h.io.now());
+      h.advance(10 * minute);
+      await run(s);
+      h.step(step);
+      h.advance(5 * minute);
+      await run(s);
+      expect(await h.storage.outages.ongoing()).toEqual([]);
+      await h.storage.heartbeats.record(token, h.io.now(), undefined);
+      const [heartbeat] = await h.storage.heartbeats.recent(id, 1);
+      expect(heartbeat?.durationMs).toBe(15 * minute);
+      h.advance(1000);
+      await run(s);
+      expect(await h.storage.outages.ongoing()).toEqual([]);
+      // One that never ends is still caught at its limit.
+      await h.storage.heartbeats.start(token, h.io.now());
+      h.step(step);
+      h.advance(19 * minute);
+      await run(s);
+      expect(await h.storage.outages.ongoing()).toEqual([]);
+      h.advance(minute);
+      await run(s);
+      expect(await h.storage.outages.ongoing()).toHaveLength(1);
+    });
+
+    test(`a job that starts between the clock set ${name} an hour and the next tick: is timed from its start`, async () => {
+      const h = await harness();
+      const { id } = await h.storage.monitors.create(
+        input("Backup", {
+          maxRunMs: 20 * minute,
+          schedule: { everyMs: 24 * hour, kind: "every" },
+          type: "heartbeat",
+        })
+      );
+      const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+      h.advance(3 * hour);
+      const s = scheduler(h);
+      await run(s);
+      h.advance(2 * hour);
+      await run(s);
+      h.step(step);
+      h.advance(400);
+      await h.storage.heartbeats.start(token, h.io.now());
+      h.advance(600);
+      await run(s);
+      h.advance(5 * minute - 600);
+      await run(s);
+      expect(await h.storage.outages.ongoing()).toEqual([]);
+      await h.storage.heartbeats.record(token, h.io.now(), undefined);
+      const [heartbeat] = await h.storage.heartbeats.recent(id, 1);
+      expect(heartbeat?.durationMs).toBe(5 * minute);
+    });
+  }
+
+  test("a start with nothing dated later than now: writes nothing and keeps the latest heartbeat", async () => {
+    const h = await harness();
+    const job = await hourlyJob(h);
+    await job.call();
+    h.advance(1000);
+    const counter = await h.storage.changeCounter();
+    const pullBack = spyOn(h.storage.heartbeats, "pullBack");
+    const s = scheduler(h);
+    await run(s);
+    await run(s);
+    expect(await job.heard()).toBe(1);
+    expect(await h.storage.changeCounter()).toBe(counter);
+    expect(pullBack).toHaveBeenCalledTimes(1);
+  });
+
+  test("set back an hour, the figures that follow the clock still reach the pages within five minutes", async () => {
+    const h = await harness();
+    h.advance(2 * hour);
+    const s = scheduler(h, { refreshPeriodMs });
+    await run(s);
+    const counter = await h.storage.changeCounter();
+    h.step(-hour);
+    h.advance(refreshPeriodMs - 1);
+    await run(s);
+    expect(await h.storage.changeCounter()).toBe(counter);
+    h.advance(1);
+    await run(s);
+    expect(await h.storage.changeCounter()).toBe(counter + 1);
+  });
+
+  test("set back after a start: one location seeing down waits for the silent one no longer", async () => {
+    const h = await harness();
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        confirmations: 2,
+        locations: [mainLocation, probe.id],
+      })
+    );
+    h.advance(2 * hour);
+    const s = scheduler(h);
+    h.setMode("error");
+    await run(s);
+    h.step(-hour);
+    h.advance(20_000);
+    await run(s);
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    h.advance(5 * minute);
+    await run(s);
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+
+  test("a database refusing writes: later dates are brought back once it takes them, tried each minute", async () => {
+    const h = await harness();
+    await h.storage.monitors.create(input("Site", http(h.port)));
+    const s = scheduler(h);
+    await run(s);
+    const pullBack = spyOn(h.storage.monitors, "pullBack");
+    const accept = await refuseWrites(h, ["monitors"]);
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    h.step(-hour);
+    h.setMode("error");
+    try {
+      h.advance(20_000);
+      await run(s);
+      h.advance(minute - 1);
+      await run(s);
+      expect(await h.storage.outages.ongoing()).toEqual([]);
+      expect(pullBack).toHaveBeenCalledTimes(1);
+    } finally {
+      quiet.mockRestore();
+    }
+    await accept();
+    h.advance(1);
+    await run(s);
+    h.advance(20_000);
+    await run(s);
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+});
+
+/** Makes the database refuse each new row and change of these tables, as one that reads but takes no write does. */
+async function refuseWrites(h: Harness, tables: readonly string[]) {
+  const triggers = tables.flatMap((table) =>
+    ["INSERT", "UPDATE"].map((event) => ({
+      event,
+      name: `refuse_${table}_${event.toLowerCase()}`,
+      table,
+    }))
+  );
+  if (h.location.backend === "postgres") {
+    await runSql(
+      h.location,
+      "CREATE OR REPLACE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'read-only'; END $$"
+    );
+  }
+  for (const { event, name, table } of triggers) {
+    // biome-ignore lint/performance/noAwaitInLoops: one statement after the other
+    await runSql(
+      h.location,
+      h.location.backend === "postgres"
+        ? `CREATE TRIGGER ${name} BEFORE ${event} ON ${table} FOR EACH ROW EXECUTE FUNCTION refuse()`
+        : `CREATE TRIGGER ${name} BEFORE ${event} ON ${table} BEGIN SELECT RAISE(ABORT, 'read-only'); END`
+    );
+  }
+  return async () => {
+    for (const { name, table } of triggers) {
+      // biome-ignore lint/performance/noAwaitInLoops: one statement after the other
+      await runSql(
+        h.location,
+        h.location.backend === "postgres"
+          ? `DROP TRIGGER ${name} ON ${table}`
+          : `DROP TRIGGER ${name}`
+      );
+    }
+  };
+}
+
+describe("checks the database refuses", () => {
+  /** A receiver of webhooks, which refuses the first `refused` posts, and the types it took with the id each carried. */
+  function receiver(refused = 0) {
+    const taken: { id: string | null; type: string }[] = [];
+    let left = refused;
+    const server = Bun.serve({
+      fetch: async (request) => {
+        const { type }: { type: string } = await request.json();
+        if (left > 0) {
+          left -= 1;
+          return new Response(null, { status: 503 });
+        }
+        taken.push({ id: request.headers.get("webhook-id"), type });
+        return new Response(null, { status: 204 });
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    return {
+      port: server.port ?? 0,
+      stop: () => server.stop(true),
+      taken,
+      types: () => taken.map((each) => each.type),
+    };
+  }
+
+  /** A monitor checked every 20 s with a channel at the receiver, its first check recorded; `check` is one tick after `ms`, its errors kept off the screen. */
+  async function watched(refused = 0) {
+    const h = await harness();
+    const hook = receiver(refused);
+    const channel = await webhookChannel({ ...h, port: hook.port });
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel] })
+    );
+    const s = scheduler(h);
+    const check = async (ms: number) => {
+      h.advance(ms);
+      const quiet = [
+        spyOn(process.stderr, "write").mockImplementation(() => true),
+        spyOn(process.stdout, "write").mockImplementation(() => true),
+      ];
+      try {
+        await s.tick();
+        await s.idle();
+      } finally {
+        for (const each of quiet) {
+          each.mockRestore();
+        }
+      }
+    };
+    await check(0);
+    return { channel, check, h, hook, id, s };
+  }
+
+  /** Every table a check, its events and the queue write to. */
+  const everything = [
+    "checks",
+    "outages",
+    "notifications",
+    "change_counter",
+  ] as const;
+
+  test("two minutes with none recorded: /health says so, still 200, until two minutes of them are", async () => {
+    const { check, h, hook, s } = await watched();
+    const health = async () => {
+      const response = healthResponse(
+        await healthReport(h.storage, s, h.monotonic())
+      );
+      return [response.status, (await response.json()).checks];
+    };
+    expect(await health()).toEqual([200, "ok"]);
+    const recordedAt = h.io.now();
+    const accept = await refuseWrites(h, ["checks"]);
+    await check(20_000);
+    await check(119_999);
+    expect(await health()).toEqual([200, "ok"]);
+    await check(20_000);
+    expect(await health()).toEqual([200, "failing"]);
+    expect(s.recording()).toEqual({
+      failing: true,
+      lastRecordedAt: recordedAt,
+    });
+    await accept();
+    await check(20_000);
+    expect(await health()).toEqual([200, "failing"]);
+    await check(120_000);
+    expect(await health()).toEqual([200, "ok"]);
+    expect(s.recording().lastRecordedAt).toBe(h.io.now());
+    await hook.stop();
+  });
+
+  test("the channels: told once when it begins and once when it ends, with the last check before it", async () => {
+    const { channel, check, h, hook } = await watched();
+    const lastRecordedAt = new Date(h.io.now()).toISOString();
+    const accept = await refuseWrites(h, ["checks"]);
+    for (let index = 0; index < 20; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await check(20_000);
+    }
+    await accept();
+    for (let index = 0; index < 9; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await check(20_000);
+    }
+    expect(hook.types()).toEqual(["checks.failing", "checks.recovered"]);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload.data)
+    ).toEqual([{ lastRecordedAt }, { lastRecordedAt }]);
+    await hook.stop();
+  });
+
+  test("a monitor going down is still told while only the checks are refused", async () => {
+    const { check, h, hook, id } = await watched();
+    await refuseWrites(h, ["checks"]);
+    h.setMode("error");
+    await check(20_000);
+    await check(1000);
+    expect(hook.types()).toEqual(["monitor.down"]);
+    expect((await h.storage.outages.ongoing())[0]?.monitorId).toBe(id);
+    await hook.stop();
+  });
+
+  test("with every write refused, the channels are told once without the queue, and of the end through it", async () => {
+    const { channel, check, h, hook } = await watched();
+    const accept = await refuseWrites(h, everything);
+    for (let index = 0; index < 60; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await check(20_000);
+    }
+    expect(hook.types()).toEqual(["checks.failing"]);
+    await accept();
+    await check(20_000);
+    await check(120_000);
+    await check(1000);
+    await check(1000);
+    expect(hook.types()).toEqual(["checks.failing", "checks.recovered"]);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload.type)
+    ).toEqual(["checks.recovered"]);
+    await hook.stop();
+  });
+
+  test("sent without the queue: a refused attempt is tried again at the queue's backoff, four times", async () => {
+    const { check, h, hook } = await watched(3);
+    await refuseWrites(h, everything);
+    await check(20_000);
+    await check(120_000);
+    await check(1000);
+    await check(29_999);
+    await check(1);
+    await check(120_000);
+    expect(hook.types()).toEqual([]);
+    await check(599_999);
+    expect(hook.types()).toEqual([]);
+    await check(1);
+    expect(hook.types()).toEqual(["checks.failing"]);
+    await hook.stop();
+  });
+
+  test("a notification hold keeps it from being sent without the queue too", async () => {
+    const { check, h, hook } = await watched();
+    await h.storage.settings.set(notificationHold, h.io.now());
+    await refuseWrites(h, everything);
+    await check(20_000);
+    await check(120_000);
+    await check(30_000);
+    expect(hook.types()).toEqual([]);
+    await hook.stop();
+  });
+
+  test("one check recorded within the two minutes starts them over", async () => {
+    const { check, h, hook, s } = await watched();
+    const accept = await refuseWrites(h, ["checks"]);
+    await check(20_000);
+    await check(60_000);
+    await accept();
+    await check(20_000);
+    await refuseWrites(h, ["checks"]);
+    await check(20_000);
+    await check(119_999);
+    expect(s.recording().failing).toBe(false);
+    await check(20_000);
+    expect(s.recording().failing).toBe(true);
+    await hook.stop();
+  });
+
+  test("one refused write on a five-minute monitor: nobody is told, and a second one tells", async () => {
+    const { check, h, hook, id, s } = await watched();
+    const site = await h.storage.monitors.find(id);
+    if (!site) {
+      throw new Error("no monitor");
+    }
+    await h.storage.monitors.update(id, { ...site, intervalMs: 300_000 });
+    await h.storage.bump();
+    await check(20_000);
+    const accept = await refuseWrites(h, ["checks"]);
+    await check(300_000);
+    await check(299_000);
+    expect(s.recording().failing).toBe(false);
+    await accept();
+    await check(1000);
+    await check(1000);
+    expect(hook.types()).toEqual([]);
+    await refuseWrites(h, ["checks"]);
+    await check(300_000);
+    await check(300_000);
+    await check(1000);
+    await check(1000);
+    expect(hook.types()).toEqual(["checks.failing"]);
+    await hook.stop();
+  });
+
+  test("a monitor deleted while its check runs: its unwritten check is no refused one", async () => {
+    const { check, h, hook, id, s } = await watched();
+    h.setMode("held");
+    const asked = h.seen.length;
+    const running = check(20_000);
+    await until(() => h.seen.length > asked);
+    await h.storage.monitors.remove([id]);
+    h.release();
+    await running;
+    h.setMode("ok");
+    await h.storage.monitors.create(input("Other", http(h.port)));
+    await h.storage.bump();
+    await refuseWrites(h, ["checks"]);
+    await check(120_000);
+    expect(s.recording().failing).toBe(false);
+    await hook.stop();
+  });
+
+  test("writes refused and accepted by turns: one pair of messages, however many the turns", async () => {
+    const { check, h, hook } = await watched();
+    for (let turn = 0; turn < 3; turn += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one turn after the other
+      const accept = await refuseWrites(h, ["checks"]);
+      for (let index = 0; index < 7; index += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+        await check(20_000);
+      }
+      await accept();
+      await check(20_000);
+    }
+    expect(hook.types()).toEqual(["checks.failing"]);
+    for (let index = 0; index < 8; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await check(20_000);
+    }
+    expect(hook.types()).toEqual(["checks.failing", "checks.recovered"]);
+    await hook.stop();
+  });
+
+  test("a due check that cannot start for want of a read counts, and none is missed while none is due", async () => {
+    const { check, h, hook, s } = await watched();
+    const failing = spyOn(h.storage, "changeCounter").mockImplementation(() =>
+      Promise.reject(new Error("no answer"))
+    );
+    await check(19_999);
+    await check(1);
+    await check(119_999);
+    expect(s.recording().failing).toBe(false);
+    await check(1);
+    expect(s.recording().failing).toBe(true);
+    failing.mockRestore();
+    await hook.stop();
+  });
+
+  test("with the last monitor paused, no check is missed any more", async () => {
+    const { check, h, hook, id, s } = await watched();
+    await refuseWrites(h, ["checks"]);
+    await check(20_000);
+    await check(120_000);
+    expect(s.recording().failing).toBe(true);
+    await pauseMonitors(h.storage, [id]);
+    await check(1000);
+    expect(s.recording().failing).toBe(false);
+    await hook.stop();
+  });
+
+  test("a check the free-disk reserve refuses is not recorded either", async () => {
+    const h = await harness({ freeBytes: () => Promise.resolve(1024) });
+    if (h.location.backend === "postgres") {
+      return;
+    }
+    await h.storage.monitors.create(input("Site", http(h.port)));
+    const s = scheduler(h);
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      for (const ms of [0, 60_000, 60_000]) {
+        h.advance(ms);
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+        await s.tick();
+        await s.idle();
+      }
+    } finally {
+      quiet.mockRestore();
+    }
+    expect(s.recording()).toEqual({ failing: true, lastRecordedAt: undefined });
+  });
+
+  test("after a restart the last check recorded is the one the database holds", async () => {
+    const { h, hook } = await watched();
+    const before = h.io.now();
+    h.advance(5000);
+    const again = scheduler(h);
+    h.storage.checks.record = () => Promise.reject(new Error("read-only"));
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await again.tick();
+      await again.idle();
+    } finally {
+      quiet.mockRestore();
+    }
+    expect(again.recording()).toEqual({
+      failing: false,
+      lastRecordedAt: before,
+    });
+    await hook.stop();
   });
 });

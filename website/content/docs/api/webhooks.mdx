@@ -51,6 +51,16 @@ import { ApiWebhook } from "../../../docs/api/view.tsx";
 
 <ApiWebhook name="probe.reporting" />
 
+### توقّف تسجيل الفحوص
+
+يُرسل مرة واحدة حين يتعذّر تسجيل أي فحص حان موعده منذ دقيقتين، كأن ترفض قاعدة البيانات الكتابة، إلى قنوات كل مراقبة غير مُعلَّقة. وقد يفوت راقبًا انقطاع حتى يصل الإشعار التالي أدناه.
+
+<ApiWebhook name="checks.failing" />
+
+### عودة تسجيل الفحوص
+
+<ApiWebhook name="checks.recovered" />
+
 ### الرسالة التجريبية
 
 <ApiWebhook name="channel.test" />

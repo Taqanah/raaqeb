@@ -186,26 +186,21 @@ describe("a notification as text", () => {
     expect(back.sentence).toBe("The probe is reporting again.");
   });
 
-  test("a probe too old for some monitors says to upgrade it, not that it went silent", async () => {
-    const outdated: NotificationPayload = {
-      data: {
-        lastHeardAt: "2026-09-25T18:49:00.000Z",
-        outdated: true,
-        probe: { id: "p1", name: "Frankfurt" },
-      },
+  test("checks not recorded name the last one that was, and nothing when none ever was", async () => {
+    const failing: NotificationPayload = {
+      data: { lastRecordedAt: "2026-09-25T18:47:00.000Z" },
       timestamp,
-      type: "probe.silent",
+      type: "checks.failing",
     };
-    const text = await notificationText(sent(outdated, "en", utc));
-    expect(text.subject).toBe("Frankfurt: upgrade needed");
-    const silent = await notificationText(
-      sent(
-        { ...outdated, data: { ...outdated.data, outdated: undefined } },
-        "en",
-        utc
-      )
+    const text = await notificationText(sent(failing, "en", utc));
+    expect(text.lines).toEqual([
+      "Last recorded check: Sep 25, 2026, 18:47 (UTC)",
+      "Time: Sep 25, 2026, 18:49 (UTC)",
+    ]);
+    const never = await notificationText(
+      sent({ ...failing, data: { lastRecordedAt: null } }, "en", utc)
     );
-    expect(text.sentence).not.toBe(silent.sentence);
+    expect(never.lines).toEqual(["Time: Sep 25, 2026, 18:49 (UTC)"]);
   });
 
   test("a failure's exit code and message are lines, in each language, and its message ends the subject", async () => {
@@ -231,6 +226,28 @@ describe("a notification as text", () => {
     const arabic = await notificationText(sent(failed, "ar", utc));
     expect(arabic.lines).toContain("رمز الخروج: 28");
     expect(arabic.lines).toContain("الرسالة: no space left on device");
+  });
+
+  test("a probe too old for some monitors says to upgrade it, not that it went silent", async () => {
+    const outdated: NotificationPayload = {
+      data: {
+        lastHeardAt: "2026-09-25T18:49:00.000Z",
+        outdated: true,
+        probe: { id: "p1", name: "Frankfurt" },
+      },
+      timestamp,
+      type: "probe.silent",
+    };
+    const text = await notificationText(sent(outdated, "en", utc));
+    expect(text.subject).toBe("Frankfurt: upgrade needed");
+    const silent = await notificationText(
+      sent(
+        { ...outdated, data: { ...outdated.data, outdated: undefined } },
+        "en",
+        utc
+      )
+    );
+    expect(text.sentence).not.toBe(silent.sentence);
   });
 
   test("a failure with only an exit code, or only a message, has only that line", async () => {

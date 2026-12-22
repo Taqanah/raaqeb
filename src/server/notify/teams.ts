@@ -37,6 +37,8 @@ const colours: Readonly<
   "monitor.down": "Attention",
   "monitor.recovered": "Good",
   "monitor.reminder": "Attention",
+  "checks.failing": "Attention",
+  "checks.recovered": "Good",
   "probe.reporting": "Good",
   "probe.silent": "Warning",
 };
