@@ -152,11 +152,11 @@ afterAll(async () => {
 
 const pathParameter = /\{(\w+)\}/g;
 
-/** The operation called with a key of the role, or with none. */
-async function ask(
+/** The operation called with the key, or with none. */
+function send(
   { method, path }: ManagementOperation,
   { body, params = {}, query = {}, raw = JSON.stringify(body) }: Call,
-  role: Role | undefined
+  key: string | undefined
 ): Promise<Response> {
   const url = new URL(
     path.replaceAll(pathParameter, (_, name: string) =>
@@ -166,28 +166,41 @@ async function ask(
   );
   url.search = new URLSearchParams(query).toString();
   const headers = new Headers({ "content-type": "application/json" });
-  // A key for this call alone: a key takes 120 calls at once, and an account holds 50 keys.
-  const key = crypto.randomUUID();
-  if (role !== undefined) {
-    await storage.apiKeys.create({
-      accountId: "owner",
-      createdAt: Date.now(),
-      expiresAt: null,
-      id: key,
-      name: role,
-      role,
-      tokenHash: hashApiKey(key),
-    });
+  if (key !== undefined) {
     headers.set("authorization", `Bearer ${key}`);
   }
-  const response = await fetch(url, {
-    body: raw,
-    headers,
-    method: method.toUpperCase(),
-  });
-  await storage.apiKeys.revoke(key);
-  return response;
+  return fetch(url, { body: raw, headers, method: method.toUpperCase() });
 }
+
+/** What `use` does with a key of the role, gone after it: a key takes 120 calls at once, and an account holds 50 keys. */
+async function withKey<Done>(
+  role: Role,
+  use: (key: string) => Promise<Done>
+): Promise<Done> {
+  const key = crypto.randomUUID();
+  await storage.apiKeys.create({
+    accountId: "owner",
+    createdAt: Date.now(),
+    expiresAt: null,
+    id: key,
+    name: role,
+    role,
+    tokenHash: hashApiKey(key),
+  });
+  const done = await use(key);
+  await storage.apiKeys.revoke(key);
+  return done;
+}
+
+/** The operation called with a key of the role for this call alone, or with none. */
+const ask = (
+  operation: ManagementOperation,
+  call: Call,
+  role: Role | undefined
+): Promise<Response> =>
+  role === undefined
+    ? send(operation, call, undefined)
+    : withKey(role, (key) => send(operation, call, key));
 
 const withId = z.object({ id: z.string() });
 const idOf = (record: unknown) => withId.parse(record).id;
@@ -2631,40 +2644,62 @@ for (const [name, operation] of operations) {
   if (!(isRow(name) && operation.body)) {
     continue;
   }
-  test(`${name} refuses each part of its body sent as another JSON kind, and never fails`, async () => {
-    const { body, params } = await rows[name].accepted();
-    const schema = bodyOf(operation);
-    const faults: string[] = [];
-    const send = async (at: Path, sent: unknown, what: string) => {
-      const response = await ask(operation, { body: sent, params }, "owner");
-      const answer = await response.text();
+  const schema = bodyOf(operation);
+  // The row's own body, then the others: a test for each kind, so none sends more than a key takes.
+  const cases = [undefined, ...(moreBodies[name] ?? [])].flatMap((more, at) =>
+    kinds.map((kind) => ({ at, kind, more, what: JSON.stringify(kind) }))
+  );
+
+  test.each(cases)(
+    `${name} body $at, each part sent as $what: refused, and never fails`,
+    async ({ kind, more, what }) => {
+      const { body, params } = await rows[name].accepted();
+      const whole = z.record(z.string(), z.unknown()).parse(more ?? body);
+      const every = Object.fromEntries(
+        Object.keys(whole).map((part) => [part, kind])
+      );
+      const sent: [Path, unknown][] = [
+        ...partsOf(whole).map((at): [Path, unknown] => [
+          at,
+          replaced(whole, at, kind),
+        ]),
+        [["every part"], every],
+      ];
       // A value the document allows may be taken, or refused for a rule of its own.
-      const right =
-        schema.safeParse(sent).success || operation.bodyOptional
-          ? response.status < 500
-          : response.status === 422;
-      if (!right) {
-        faults.push(`${at.join(".")} as ${what}: ${response.status} ${answer}`);
-      }
-    };
-    const wholes = z
-      .array(z.record(z.string(), z.unknown()))
-      .parse([body, ...(moreBodies[name] ?? [])]);
-    for (const whole of wholes) {
-      for (const kind of kinds) {
-        const what = JSON.stringify(kind);
-        for (const at of partsOf(whole)) {
-          // biome-ignore lint/performance/noAwaitInLoops: one change at a time to one record
-          await send(at, replaced(whole, at, kind), what);
-        }
-        const every = Object.fromEntries(
-          Object.keys(whole).map((part) => [part, kind])
+      const allows = ([, changed]: [Path, unknown]) =>
+        operation.bodyOptional || schema.safeParse(changed).success;
+      const allowed = sent.filter(allows);
+      const refused = sent.filter((each) => !allows(each));
+      const faults: string[] = [];
+      await withKey("owner", async (key) => {
+        const judge = async (
+          [at, changed]: [Path, unknown],
+          right: (status: number) => boolean
+        ) => {
+          const response = await send(
+            operation,
+            { body: changed, params },
+            key
+          );
+          const answer = await response.text();
+          if (!right(response.status)) {
+            faults.push(
+              `${at.join(".")} as ${what}: ${response.status} ${answer}`
+            );
+          }
+        };
+        // Together, since a refused body writes nothing.
+        await Promise.all(
+          refused.map((each) => judge(each, (status) => status === 422))
         );
-        await send(["every part"], every, what);
-      }
+        for (const each of allowed) {
+          // biome-ignore lint/performance/noAwaitInLoops: one change at a time to one record
+          await judge(each, (status) => status < 500);
+        }
+      });
+      expect(faults).toEqual([]);
     }
-    expect(faults).toEqual([]);
-  });
+  );
 }
 
 /** What a test's title says of an answer beside the document. */
