@@ -149,6 +149,25 @@ async function ssoAuth(
   return auth;
 }
 
+/** The storage's auth adapter, on which `change` lands whole between a sign-in's checks and its session. */
+function beforeSession(
+  s: Scratch,
+  change: () => Promise<unknown>
+): AuthDatabase {
+  return (options) => {
+    const adapter = s.storage.authDatabase(options);
+    return {
+      ...adapter,
+      create: async (row) => {
+        if (row.model === "session") {
+          await change();
+        }
+        return adapter.create(row);
+      },
+    };
+  };
+}
+
 /** The browser's whole sign-in through the provider as the person: where Raaqeb sends it at the end, and the cookies it set. */
 async function ssoSignIn(
   auth: Auth,
@@ -652,24 +671,14 @@ describe("signing in through the provider", () => {
     const owner = await accountIdOf(s.storage);
     const before = await runSql(s.location, "SELECT id FROM auth_session");
     expect(before).toHaveLength(3);
-    // The removal lands whole between the sign-in's look at the link and its session.
-    const authDatabase: AuthDatabase = (options) => {
-      const adapter = s.storage.authDatabase(options);
-      return {
-        ...adapter,
-        create: async (row) => {
-          if (row.model === "session") {
-            await removeIdentity(
-              s.storage,
-              { id: owner, role: "owner" },
-              { id: owner, subject: "the-stranger" },
-              () => Promise.resolve("right")
-            );
-          }
-          return adapter.create(row);
-        },
-      };
-    };
+    const authDatabase = beforeSession(s, () =>
+      removeIdentity(
+        s.storage,
+        { id: owner, role: "owner" },
+        { id: owner, subject: "the-stranger" },
+        () => Promise.resolve("right")
+      )
+    );
     const auth = ssoInstance(
       { ...s, storage: { ...s.storage, authDatabase } },
       ssoOf()
@@ -967,6 +976,67 @@ describe("the password under single sign-on", () => {
     });
     expect(wrong.status).toBe(401);
   });
+
+  const overtaking: readonly [
+    string,
+    string,
+    (s: Scratch) => Promise<unknown>,
+  ][] = [
+    [
+      "an owner requires single sign-on",
+      "editor@example.com",
+      (s) => saveSso(s.storage, s.boot.installKey, input({ requireSso: true })),
+    ],
+    [
+      "an owner under required single sign-on hands ownership on",
+      testEmail,
+      async (s) => {
+        await saveSso(
+          s.storage,
+          s.boot.installKey,
+          input({ requireSso: true })
+        );
+        await transferOwnership(
+          s.storage,
+          { id: await accountIdOf(s.storage), role: "owner" },
+          {
+            id: await accountIdOf(s.storage, "editor@example.com"),
+            password: testPassword,
+          },
+          () => Promise.resolve("right")
+        );
+      },
+    ],
+  ];
+  for (const [when, email, change] of overtaking) {
+    test(`a password sign-in in progress when ${when} opens no session`, async () => {
+      const s = await scratch();
+      const made = await authFor(s.storage, s.boot);
+      for (const one of [testEmail, "editor@example.com"]) {
+        // biome-ignore lint/performance/noAwaitInLoops: the first account is the owner
+        await made.api.signUpEmail({
+          body: { email: one, name: operatorName, password: testPassword },
+        });
+      }
+      const auth = await authFor(
+        { ...s.storage, authDatabase: beforeSession(s, () => change(s)) },
+        s.boot
+      );
+      const answer = await call(auth, "/sign-in/email", {
+        body: { email, password: testPassword },
+      });
+      const id = await accountIdOf(s.storage, email);
+      expect(
+        await runSql(
+          s.location,
+          `SELECT method FROM auth_session WHERE user_id = '${id}'`
+        )
+      ).toEqual([]);
+      expect(answer.status).toBe(403);
+      expect(await answer.json()).toMatchObject({ code: "SSO_REQUIRED" });
+      expect(setsSession(answer)).toBe(false);
+    });
+  }
 
   test("still signs an owner in, the way back in when the provider is down", async () => {
     const s = await scratch();

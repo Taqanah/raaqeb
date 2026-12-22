@@ -56,6 +56,7 @@ import {
   ssoCallbackPath,
   ssoPlugin,
   ssoRequiredCode,
+  ssoRequired as ssoRequiredStored,
   testDiscovery,
 } from "./sso.ts";
 
@@ -161,6 +162,8 @@ export interface CreateAuthInput {
   readonly sso?: SsoProvider;
   /** Whether only an owner signs in with a password: the owner's stored decision, in force whether or not `sso` is there. */
   readonly ssoRequired?: boolean;
+  /** Whether it is stored as required at this moment, for a sign-in the owner's save overtook. */
+  readonly ssoRequiredNow?: () => Promise<boolean>;
 }
 
 const day = 24 * 60 * 60;
@@ -620,6 +623,44 @@ export function createAuth(input: CreateAuthInput) {
       throw ssoRequiredRefusal();
     }
   };
+  /** The refusal of a provider session whose identity is no longer linked to the account. */
+  const identityGone = async (
+    session: { readonly userId: string },
+    ctx: Pick<HookContext, "context" | "request">
+  ): Promise<APIError | undefined> => {
+    const subject = ctx.request && providerSubjects.get(ctx.request);
+    if (!subject) {
+      return;
+    }
+    const linked = await ctx.context.internalAdapter.findAccounts(
+      session.userId
+    );
+    return linked.some((one) => one.accountId === subject)
+      ? undefined
+      : new APIError("FORBIDDEN", {
+          code: identityRemovedCode,
+          message: "the identity was removed from the account meanwhile",
+        });
+  };
+  /** The refusal of a password session whose account single sign-on is required of by now. */
+  const overtaken = async (
+    session: { readonly userId: string },
+    ctx: Pick<HookContext, "context">
+  ): Promise<APIError | undefined> => {
+    if (
+      !(
+        "method" in session &&
+        session.method === "password" &&
+        (await input.ssoRequiredNow?.())
+      )
+    ) {
+      return;
+    }
+    const user = await ctx.context.internalAdapter.findUserById(session.userId);
+    return user && "role" in user && passwordRefused(true, String(user.role))
+      ? ssoRequiredRefusal()
+      : undefined;
+  };
   /** Refuses what an endpoint outside `knownPaths` makes, in the log and the audit log: a Better Auth upgrade that adds a way in, or has an old endpoint sign in, is told of and never let through. */
   const refuseUnknown = async (
     makes: keyof typeof knownPaths,
@@ -767,22 +808,16 @@ export function createAuth(input: CreateAuthInput) {
       },
       session: {
         create: {
-          // An owner may remove the identity while it signs in. Read once the session is stored: the removal unlinks first and ends the sessions after, so one of the two always meets the other.
+          // An owner may remove the identity, or require single sign-on, while a sign-in is in progress. Asked once the session is stored: both changes are stored before they end the sessions, so one side always meets the other.
           after: async (session, ctx) => {
-            const subject = ctx?.request && providerSubjects.get(ctx.request);
-            if (!(ctx && subject)) {
-              return;
+            const refusal =
+              ctx &&
+              ((await identityGone(session, ctx)) ??
+                (await overtaken(session, ctx)));
+            if (refusal) {
+              await ctx.context.internalAdapter.deleteSession(session.token);
+              throw refusal;
             }
-            const adapter = ctx.context.internalAdapter;
-            const linked = await adapter.findAccounts(session.userId);
-            if (linked.some((one) => one.accountId === subject)) {
-              return;
-            }
-            await adapter.deleteSession(session.token);
-            throw new APIError("FORBIDDEN", {
-              code: identityRemovedCode,
-              message: "the identity was removed from the account meanwhile",
-            });
           },
           // A deactivated account makes no session, whichever way it signs in; the password was checked before this.
           before: async (session, ctx) => {
@@ -1163,6 +1198,7 @@ async function buildFor(storage: Storage, boot: AuthBoot): Promise<Auth> {
     secrets: resolved.secrets,
     sso,
     ssoRequired: required,
+    ssoRequiredNow: () => ssoRequiredStored(storage),
   });
   if (sso) {
     withSso.add(auth);
