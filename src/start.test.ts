@@ -473,11 +473,17 @@ test("an error that escapes the handler: the call throws, never answers with its
 describe("a read made for a page that fails on another build", () => {
   type Listener = (event: { readonly pathChanged: boolean }) => void;
   /** A router with nothing on its way, which a test moves by hand. */
-  const routerAt = (state: { status?: string; fetching?: boolean } = {}) => {
+  const routerAt = (
+    state: { status?: string; fetching?: boolean; to?: string } = {}
+  ) => {
     const listeners = new Set<Listener>();
+    const invalidate = mock(() => Promise.resolve());
     const router = {
+      invalidate,
       state: {
+        location: { pathname: state.to ?? "/here" },
         matches: [{ isFetching: state.fetching ? "loader" : false }],
+        resolvedLocation: { pathname: "/here" },
         status: state.status ?? "idle",
       },
       subscribe: (_: string, listener: Listener) => {
@@ -490,7 +496,7 @@ describe("a read made for a page that fails on another build", () => {
         listener({ pathChanged });
       }
     };
-    return { go, listeners, router };
+    return { go, invalidate, listeners, router };
   };
   const outcomeOf = async (waiting: Promise<void>) =>
     await Promise.race([
@@ -511,13 +517,44 @@ describe("a read made for a page that fails on another build", () => {
   });
 
   test("under the mouse: a filter keeps it waiting, and a click to another page ends the wait", async () => {
-    const { go, listeners, router } = routerAt();
+    const { go, invalidate, listeners, router } = routerAt();
     const waiting = pageWaits(router, new AbortController().signal);
     go(false);
     expect(await outcomeOf(waiting)).toBe("waiting");
     go(true);
     expect(await outcomeOf(waiting)).toBe("resolved");
+    expect(invalidate).not.toHaveBeenCalled();
     expect(listeners.size).toBe(0);
+  });
+
+  test("of the page on screen, with typed text: it waits for the operator to leave, then is asked again", async () => {
+    const release = holdPage();
+    try {
+      const { go, invalidate, router } = routerAt({
+        fetching: true,
+        status: "pending",
+      });
+      const waiting = pageWaits(router, new AbortController().signal);
+      go(false);
+      expect(await outcomeOf(waiting)).toBe("waiting");
+      expect(invalidate).not.toHaveBeenCalled();
+      go(true);
+      expect(await outcomeOf(waiting)).toBe("released");
+      expect(invalidate).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+    }
+  });
+
+  test("of a page on its way, from one that holds typed text: it is waited for", async () => {
+    const release = holdPage();
+    try {
+      const { router } = routerAt({ status: "pending", to: "/there" });
+      const { signal } = new AbortController();
+      expect(await outcomeOf(pageWaits(router, signal))).toBe("resolved");
+    } finally {
+      release();
+    }
   });
 
   test("no longer wanted: its wait is released and leaves nothing behind", async () => {

@@ -188,13 +188,20 @@ export const Route = createRootRoute({
   // The parameter is annotated by hand: reading the typed search here would
   // make the registered router's type depend on this route, and TypeScript
   // then infers the loader as nothing.
-  loader: ({ location }: { location: { pathname: string; search: unknown } }) =>
+  loader: ({
+    abortController: { signal },
+    location,
+  }: {
+    abortController: AbortController;
+    location: { pathname: string; search: unknown };
+  }) =>
     readDocument({
       data: {
         admin: isAdminPath(location.pathname),
         locale: requestedLocale(location.pathname, location.search),
         subscription: subscriptionTokenOf(location.pathname),
       },
+      signal,
     }),
   shellComponent: RootDocument,
   // In the browser the root's loader would read the document through a

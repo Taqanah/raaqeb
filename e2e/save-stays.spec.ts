@@ -44,13 +44,13 @@ const onWrites = (page: Page, answer: (route: Route) => Promise<void>) =>
       : answer(route));
   });
 
-/** The server's answer to the page's write from a caller with no session, which changes nothing. */
+/** The server's answer to the page's call from a caller with no session, which changes nothing. */
 async function refusedCall(route: Route): Promise<Response> {
   const { cookie: _, ...headers } = await route.request().allHeaders();
   return await fetch(route.request().url(), {
     body: route.request().postData(),
     headers,
-    method: "POST",
+    method: route.request().method(),
   });
 }
 
@@ -169,6 +169,18 @@ const seeded = async (storage: Storage) => {
     name: "Member",
     password: operatorPassword,
     role: "viewer",
+  });
+};
+
+/** Those, and an email channel nobody chose for sign-in mail. */
+const withMail = async (storage: Storage) => {
+  await seeded(storage);
+  await storage.channels.create({
+    appliesToNew: false,
+    config: {},
+    locale: undefined,
+    name: "Mail",
+    type: "email",
   });
 };
 
@@ -574,6 +586,7 @@ const besides = {
       await page.click(places["new API key"].send);
       await page.click("[data-slot=api-key-done]");
     },
+    row: "[data-slot=api-key-revoke]",
     place: places["new API key"],
     press: async (page: Page) => {
       await page.click("[data-slot=api-key-revoke]");
@@ -586,6 +599,7 @@ const besides = {
       await page.click(places["new location"].send);
       await page.click("[data-slot=probe-token-done]");
     },
+    row: "[data-slot=probe-delete]",
     place: places["new location"],
     press: async (page: Page) => {
       await page.click("[data-slot=probe-delete]");
@@ -594,6 +608,7 @@ const besides = {
   },
   "the search opened": {
     make: () => Promise.resolve(),
+    row: "[data-slot=api-key-form]",
     place: places["new API key"],
     press: async (page: Page) => {
       const read = page.waitForResponse("**/_serverFn/**");
@@ -604,7 +619,7 @@ const besides = {
   },
 } as const;
 
-for (const [name, { make, place, press }] of Object.entries(besides)) {
+for (const [name, { make, place, press, row }] of Object.entries(besides)) {
   // The search only reads, and the stand-in for an update answers writes.
   for (const stop of name === "the search opened"
     ? (["signed_out"] as const)
@@ -615,6 +630,8 @@ for (const [name, { make, place, press }] of Object.entries(besides)) {
       await halfFilled(page, "channel", async (install) => {
         await page.goto(install.origin + place.path);
         await make(page);
+        // What it acts on; a session that ends before the page has read it is a test of its own, below.
+        await expect(page.locator(row)).toBeVisible();
         await page.fill(place.typed, written);
         await stops[stop](page, install);
         await press(page);
@@ -632,6 +649,253 @@ for (const [name, { make, place, press }] of Object.entries(besides)) {
     });
   }
 }
+
+/** What the page's own read is answered with, once the operator has typed. */
+const readAnswers = {
+  "a failure": async (route: Route) => {
+    const { headers } = await refusedCall(route);
+    await giveBack(
+      route,
+      answerTo("the handler failed"),
+      headers.get(buildHeader) ?? undefined
+    );
+  },
+  "an ended session": async (route: Route) =>
+    await giveBack(route, await refusedCall(route)),
+  "an update": async (route: Route) =>
+    await giveBack(route, new Response("Not Found", { status: 404 }), "next"),
+};
+
+/** Holds the page's reads, or `only` those of one function, until `answer` is called, which gives each the same answer. */
+async function heldReads(page: Page, only = "") {
+  const answered = Promise.withResolvers<(route: Route) => Promise<void>>();
+  const reading = Promise.withResolvers<void>();
+  await page.route(writes, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET" && request.url().includes(only)) {
+      reading.resolve();
+      const give = await answered.promise;
+      await give(route);
+    } else {
+      await route.continue();
+    }
+  });
+  return {
+    answer: async (give: (route: Route) => Promise<void>) => {
+      await reading.promise;
+      answered.resolve(give);
+      // Whatever would have moved the page has its time.
+      await page.waitForTimeout(1000);
+      await page.unrouteAll({ behavior: "wait" });
+    },
+    asked: reading.promise,
+  };
+}
+
+for (const [what, { make, place }, record] of [
+  ["a location made", besides["another location deleted"], "probe"],
+  ["an API key made", besides["another API key revoked"], "api-key"],
+] as const) {
+  for (const [ended, give] of Object.entries(readAnswers)) {
+    test(`${what}, the next one typed while the page reads itself, and ${ended} answers: the text stays`, async ({
+      page,
+    }) => {
+      await halfFilled(page, "channel", async (install) => {
+        await page.goto(install.origin + place.path);
+        // Done, the last press, has the page read itself again.
+        const reads = await heldReads(page);
+        await make(page);
+        await page.fill(place.typed, written);
+        await reads.answer(give);
+        await expect(page.locator(place.typed)).toHaveValue(written);
+        await expectPath(page, place.path);
+        // Why is said beside the button the operator presses next.
+        const cookies = await page.context().cookies();
+        await stops.signed_out(page, install);
+        await page.click(place.send);
+        await expect(page.locator("[data-stop]")).toHaveAttribute(
+          "data-stop",
+          "signed_out"
+        );
+        // Signed in again, the save goes through, and the page reads itself as before.
+        await page.context().addCookies(cookies);
+        await page.click(place.send);
+        await page.click(
+          `[data-slot=${record}-done], [data-slot=${record}-token-done]`
+        );
+        await expect(page.getByText(written, { exact: true })).toBeVisible();
+        await expect(page.getByText("Old", { exact: true })).toBeVisible();
+      });
+    });
+  }
+}
+
+// The router shows what it read together, so one read that fails decides for all of them.
+for (const only of ["readDocument", "readShell", "readOperatorClockFn"]) {
+  test(`a name typed while the page reads itself, and only ${only} fails: the text stays`, async ({
+    page,
+  }) => {
+    const { make, place } = besides["another location deleted"];
+    await halfFilled(page, "channel", async (install) => {
+      await page.goto(install.origin + place.path);
+      const reads = await heldReads(page, only);
+      await make(page);
+      await page.fill(place.typed, written);
+      await reads.answer(readAnswers["a failure"]);
+      await expect(page.locator(place.typed)).toHaveValue(written);
+      await expectPath(page, place.path);
+    });
+  });
+}
+
+// The router shares what it asks between pages, so the next one must not be given what this one was refused.
+for (const ended of ["an ended session", "a failure"] as const) {
+  test(`a link followed from a typed name once ${ended} is over: it opens its own page`, async ({
+    page,
+  }) => {
+    const { make, place } = besides["another location deleted"];
+    await halfFilled(page, "channel", async (install) => {
+      await page.goto(install.origin + place.path);
+      const reads = await heldReads(page);
+      await make(page);
+      await page.fill(place.typed, written);
+      await stops.signed_out(page, install);
+      await reads.answer(readAnswers[ended]);
+      await expect(page.locator(place.typed)).toHaveValue(written);
+      const other = await page.context().newPage();
+      await other.goto(`${install.origin}/sign-in`);
+      await signIn(other);
+      await other.close();
+      await page.click("a[data-nav=incidents]");
+      // What the list offers an install with no component.
+      await expect(
+        page.locator("main a[href='/admin/components/new']")
+      ).toBeVisible();
+      await expectPath(page, "/admin/incidents");
+    });
+  });
+}
+
+/** Pages with text typed after a change that has them read themselves again: the change, the text, and a table the read needs. */
+const unread = {
+  "a component's name": {
+    change: async (page: Page) => {
+      await page.fill("input[name=name-en]", "Old");
+      await page.click("[data-slot=save-component]");
+    },
+    open: makeComponent,
+    table: "components",
+    type: (page: Page) => page.fill("input[name=name-en]", written),
+    typed: "input[name=name-en]",
+  },
+  "a location's name": {
+    change: besides["another location deleted"].make,
+    open: (page: Page, origin: string) =>
+      page.goto(origin + places["new location"].path),
+    table: "probes",
+    type: places["new location"].fill,
+    typed: places["new location"].typed,
+  },
+  "a password on the sign-in settings": {
+    // Sent or not, a test message has the page read itself again.
+    change: (page: Page) => page.click("[data-slot=auth-email-test]"),
+    open: (page: Page, origin: string) =>
+      page.goto(`${origin}/admin/settings/sign-in`),
+    table: "channels",
+    type: (page: Page) =>
+      page.fill("[data-slot=authenticator-form] [name=password]", written),
+    typed: "[data-slot=authenticator-form] [name=password]",
+  },
+  "an invitation's address": {
+    change: async (page: Page) => {
+      await page
+        .locator("[data-slot=team-member]", { hasText: member })
+        .locator("[data-slot=team-role]")
+        .selectOption("editor");
+      await page.click("[data-slot=team-role-change] [data-slot=team-confirm]");
+      await expect(page.locator("[data-slot=team-role-change]")).toHaveCount(0);
+    },
+    open: (page: Page, origin: string) =>
+      page.goto(origin + places.invitation.path),
+    table: "invitations",
+    type: async (page: Page) => {
+      await places.invitation.fill(page);
+      await page.fill(places.invitation.typed, written);
+    },
+    typed: places.invitation.typed,
+  },
+};
+
+for (const [
+  name,
+  { change, open, table, type, typed: field },
+] of Object.entries(unread)) {
+  test(`${name} typed while the page reads itself, and its table is away: the text stays`, async ({
+    page,
+  }) => {
+    await halfFilled(
+      page,
+      "channel",
+      async (install) => {
+        await open(page, install.origin);
+        const { pathname } = new URL(page.url());
+        const reads = await heldReads(page);
+        await change(page);
+        // The change is stored by then, so only the read finds the table away.
+        await reads.asked;
+        await type(page);
+        await inDatabase(install, `ALTER TABLE ${table} RENAME TO away`);
+        await reads.answer((route) => route.continue());
+        await expect(page.locator(field)).toHaveValue(written);
+        await expectPath(page, pathname);
+      },
+      withMail
+    );
+  });
+}
+
+test("a tag typed in the bulk change while the list refreshes, and an ended session answers: it stays", async ({
+  page,
+}) => {
+  await halfFilled(
+    page,
+    "channel",
+    async (install) => {
+      await page.clock.install();
+      await page.goto(`${install.origin}/admin/monitors`);
+      const reads = await heldReads(page);
+      await page.clock.fastForward(61_000);
+      await places["bulk change"].fill(page);
+      await reads.answer(readAnswers["an ended session"]);
+      await page.clock.runFor(1000);
+      await expect(page.locator(places["bulk change"].typed)).toHaveValue(
+        written
+      );
+      await expectPath(page, "/admin/monitors");
+    },
+    seeded
+  );
+});
+
+test("a link passed over beside a typed name when signed out: the name stays, and the click still leaves", async ({
+  page,
+}) => {
+  const place = places["new location"];
+  await halfFilled(page, "channel", async (install) => {
+    await page.goto(install.origin + place.path);
+    await page.fill(place.typed, written);
+    await stops.signed_out(page, install);
+    const link = page.locator("a[data-nav=incidents]");
+    const read = page.waitForResponse("**/_serverFn/**");
+    await link.hover();
+    await read;
+    await page.waitForTimeout(500);
+    await expect(page.locator(place.typed)).toHaveValue(written);
+    // Leaving is the operator's to choose.
+    await link.click();
+    await expectPath(page, "/sign-in");
+  });
+});
 
 /** Makes a component and opens its page. */
 async function makeComponent(page: Page, origin: string): Promise<void> {

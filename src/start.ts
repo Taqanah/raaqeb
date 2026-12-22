@@ -184,19 +184,39 @@ async function stopIn(thrown: unknown): Promise<Stop | undefined> {
   return build !== undefined && served !== build ? "updated" : undefined;
 }
 
+/** Whether a read answered that the database is away, by its reason or with nothing: its page then drops the form. */
+function saysAway(answer: object): boolean {
+  // Start's type for the answer leaves the result out.
+  const result: unknown = Reflect.get(answer, "result");
+  return (
+    result === undefined ||
+    (typeof result === "object" &&
+      result !== null &&
+      "reason" in result &&
+      result.reason === "unavailable")
+  );
+}
+
 /**
  * A save never takes the operator off the page: what went wrong is said beside Save, and leaving is
  * theirs to choose. So while a page holds what nobody stored, no answer moves or reloads it
- * (`reloadingFetch` too), except to a read made for a page, which carries a signal.
+ * (`reloadingFetch` too); a read made for a page, which carries a signal, is dropped as they leave.
  */
 const staying = createMiddleware({ type: "function" }).client(
   async ({ method, next, signal }) => {
-    if (method === "GET" && signal) {
-      return await next();
-    }
     try {
-      return await next();
+      const answer = await next();
+      if (method === "GET" && signal && isPageHeld() && saysAway(answer)) {
+        await untilPageWaits(signal);
+      }
+      return answer;
     } catch (thrown) {
+      if (method === "GET" && signal) {
+        if (isPageHeld()) {
+          await untilPageWaits(signal);
+        }
+        throw thrown;
+      }
       const stop = isPageHeld() ? await stopIn(thrown) : undefined;
       throw stop === undefined ? thrown : new Stopped(stop, { cause: thrown });
     }
@@ -365,24 +385,26 @@ const routerNow = async (): Promise<AnyRouter | undefined> =>
 
 /**
  * Resolves once a page waits for the read with this signal: at once for the page on screen or the one
- * a click opens, at the next click for a link the mouse only passed over, whose reload would lose a
- * half-filled form. The router keeps such a link's failure and shows it at the click, asking nothing.
+ * a click opens; at the next click for a link the mouse only passed over, and for the page on screen
+ * once it holds typed text, when it rejects. Until then the router keeps what it shows.
  */
 export function pageWaits(
-  router: Pick<AnyRouter, "state" | "subscribe"> | undefined,
+  router: Pick<AnyRouter, "invalidate" | "state" | "subscribe"> | undefined,
   signal: AbortSignal
 ): Promise<void> {
-  if (
-    !router ||
-    router.state.status === "pending" ||
-    router.state.matches.some((match) => match.isFetching) ||
-    isRefresh(signal)
-  ) {
+  const waits = ({ state }: Pick<AnyRouter, "state">) =>
+    isPageHeld()
+      ? state.location.pathname !== state.resolvedLocation?.pathname
+      : state.status === "pending" ||
+        state.matches.some((match) => match.isFetching) ||
+        isRefresh(signal);
+  if (!router || waits(router)) {
     return Promise.resolve();
   }
   if (signal.aborted) {
     return Promise.reject(signal.reason);
   }
+  const held = isPageHeld();
   return new Promise((resolve, reject) => {
     const leave = () => {
       stop();
@@ -394,8 +416,15 @@ export function pageWaits(
     };
     // A filter changes the address too, and leaves the page where it is.
     const stop = router.subscribe("onBeforeLoad", ({ pathChanged }) => {
-      if (pathChanged) {
-        leave();
+      if (!pathChanged) {
+        return;
+      }
+      leave();
+      if (held) {
+        // The router hands the next page the reads both share, so it would be shown this answer.
+        reject(new DOMException("the page was left", "AbortError"));
+        router.invalidate().catch(() => undefined);
+      } else {
         resolve();
       }
     });
