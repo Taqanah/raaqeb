@@ -898,6 +898,30 @@ describe("an import", () => {
     ).toMatchObject({ ok: true });
   });
 
+  test("a file written before incidents had a start: its incidents import with none", async () => {
+    const from = await source();
+    const into = await target();
+    const lines = await exportLines(from, "configuration");
+    const header = JSON.parse(lines[0] ?? "{}");
+    expect(header.configuration.incidents[0]).toHaveProperty("beganAt");
+    header.configuration.incidents = header.configuration.incidents.map(
+      ({ beganAt: _, ...incident }: Record<string, unknown>) => incident
+    );
+    expect(
+      await importInstall(
+        into.storage,
+        into.key,
+        fileOf([JSON.stringify(header)]),
+        now
+      )
+    ).toMatchObject({ ok: true });
+    const written = await from.storage.incidents.list();
+    expect(written.some((each) => each.beganAt !== undefined)).toBe(true);
+    expect(await into.storage.incidents.list()).toEqual(
+      written.map(({ beganAt: _, ...incident }) => incident)
+    );
+  });
+
   test("of a file of another version is refused as such", async () => {
     const from = await source();
     const into = await target();

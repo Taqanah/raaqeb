@@ -4577,6 +4577,30 @@ msgid "incident_prefilled_unlinked"
 msgstr "فُتحت من تنبيه تعطّل المراقبة، ولا مكوّن مرتبط بها. اختر المكوّنات المتأثرة."
 
 #. js-lingui-explicit-id
+msgid "incident_field_began_earlier"
+msgstr "بدأت المشكلة قبل أول تحديث"
+
+#. js-lingui-explicit-id
+msgid "incident_field_began"
+msgstr "البداية"
+
+#. js-lingui-explicit-id
+msgid "incident_field_ended"
+msgstr "النهاية"
+
+#. js-lingui-explicit-id
+msgid "incident_refused_began"
+msgstr "اختر وقتًا لا يتجاوز وقت أول تحديث."
+
+#. js-lingui-explicit-id
+msgid "incident_refused_ended"
+msgstr "اختر وقتًا لا يتجاوز الآن."
+
+#. js-lingui-explicit-id
+msgid "incident_column_published"
+msgstr "النشر"
+
+#. js-lingui-explicit-id
 msgid "incident_create"
 msgstr "نشر الحادثة"
 
@@ -4590,7 +4614,7 @@ msgstr "حُلّت هذه الحادثة، فلا تقبل تحديثات أخر
 
 #. js-lingui-explicit-id
 msgid "incident_section_edit"
-msgstr "العنوان والتأثير"
+msgstr "العنوان والتأثير والبداية"
 
 #. js-lingui-explicit-id
 msgid "incident_saved"
@@ -4969,6 +4993,14 @@ msgid "public_detected_next"
 msgstr "ستظهر التحديثات هنا."
 
 #. js-lingui-explicit-id
+msgid "public_began"
+msgstr "بدأت"
+
+#. js-lingui-explicit-id
+msgid "public_published"
+msgstr "النشر"
+
+#. js-lingui-explicit-id
 msgid "public_preview_banner"
 msgstr "غير منشورة: لا يرى هذه الصفحة غيرك ما دمت مسجّل الدخول."
 
@@ -5095,6 +5127,10 @@ msgstr "استمرت {duration}"
 #. js-lingui-explicit-id
 msgid "public_started"
 msgstr "البداية"
+
+#. js-lingui-explicit-id
+msgid "public_ended"
+msgstr "النهاية"
 
 #. js-lingui-explicit-id
 msgid "public_resolved"
@@ -5230,6 +5266,14 @@ msgstr "البداية: {value}"
 
 #. js-lingui-explicit-id
 msgid "subscription_line_ends"
+msgstr "النهاية: {value}"
+
+#. js-lingui-explicit-id
+msgid "subscription_line_started"
+msgstr "البداية: {value}"
+
+#. js-lingui-explicit-id
+msgid "subscription_line_ended"
 msgstr "النهاية: {value}"
 
 #. js-lingui-explicit-id

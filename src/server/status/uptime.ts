@@ -13,6 +13,7 @@
  * Different from a monitor's uptime (shared/domain/uptime.ts), which this
  * never mixes with. Pure: `now` and every record are parameters.
  */
+import { incidentStart } from "@/shared/domain/incidents.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import {
   type CheckCoverage,
@@ -90,29 +91,27 @@ export const downLevels: ReadonlySet<StatusLevel> = new Set([
 ]);
 
 /**
- * The spans incidents held each component they affect at partial or major
- * outage, by component id: downtime on its bar.
- * Degraded performance never is, as a degraded monitor is never down. An
- * update's status holds from its time to the incident's next update; the
- * latest update of an open incident holds on, and resolving ends every
- * hold, whatever status the operator keeps.
+ * An update's status holds until the next update, the first one's from when the problem began.
+ * Resolving ends every hold, whatever status the operator keeps. Degraded performance is not downtime.
  */
 export function incidentDowntime(
   incidents: readonly Incident[]
 ): Map<string, OutageSpan[]> {
   const spans = new Map<string, OutageSpan[]>();
-  for (const { updates } of incidents) {
+  for (const incident of incidents) {
+    const { updates } = incident;
     updates.forEach((update, index) => {
-      if (update.stage === "resolved") {
+      const over = update.stage === "resolved";
+      if (over && index > 0) {
         return;
       }
-      const next = updates[index + 1];
+      const span = {
+        endedAt: over ? incident.resolvedAt : updates[index + 1]?.createdAt,
+        startedAt: index > 0 ? update.createdAt : incidentStart(incident),
+      };
       for (const { componentId, status } of update.statuses) {
         if (downLevels.has(status)) {
-          spans.set(componentId, [
-            ...(spans.get(componentId) ?? []),
-            { endedAt: next?.createdAt, startedAt: update.createdAt },
-          ]);
+          spans.set(componentId, [...(spans.get(componentId) ?? []), span]);
         }
       }
     });
@@ -171,7 +170,7 @@ export interface DayNotice {
   readonly title: Content;
 }
 
-/** A notice with the time it ran: an incident from its creation to its resolution, a window from its start to its end; an open one runs on. */
+/** A notice with the time it ran: an incident from its start to its resolution, a window from its start to its end; an open one runs on. */
 export interface NoticeSpan extends DayNotice, OutageSpan {}
 
 /** A monitor's response times on one UTC day: the mean of its up and degraded checks and how many it averages. */

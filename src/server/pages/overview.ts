@@ -80,6 +80,8 @@ function incidentCards(
     .map(({ components, incident }) => {
       const latest = incident.updates.at(-1);
       return {
+        beganAt:
+          incident.beganAt === undefined ? undefined : iso(incident.beganAt),
         components,
         id: incident.id,
         impact: incident.impact,

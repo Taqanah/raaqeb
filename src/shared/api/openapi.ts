@@ -29,7 +29,7 @@ import {
 } from "@/shared/schemas/heartbeat.ts";
 import {
   incidentCreateSchema,
-  incidentFieldsSchema,
+  incidentEditInputSchema,
   incidentUpdateSchema,
 } from "@/shared/schemas/incident.ts";
 import {
@@ -1106,7 +1106,7 @@ for (const [id, schema] of [
   ["ComponentInput", componentInputSchema],
   ["GroupMonitors", groupMonitorsSchema],
   ["IncidentCreate", incidentCreateSchema],
-  ["IncidentFields", incidentFieldsSchema],
+  ["IncidentFields", incidentEditInputSchema],
   ["IncidentUpdateInput", incidentUpdateSchema],
   ["MaintenanceEdit", maintenanceEditInputSchema],
   ["MaintenanceInput", maintenanceInputSchema],

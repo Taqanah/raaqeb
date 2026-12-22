@@ -1,0 +1,1 @@
+ALTER TABLE `incidents` ADD `began_at` integer;

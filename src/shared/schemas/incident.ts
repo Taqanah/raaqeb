@@ -9,9 +9,10 @@
  * too, so the admin never imports the server.
  */
 import { z } from "zod";
-import { type Content, contentSchema } from "./content.ts";
+import { minuteMs } from "@/shared/domain/maintenance.ts";
+import { type Content, contentOrNoneSchema, contentSchema } from "./content.ts";
 import type { Invalid } from "./issue.ts";
-import { rule } from "./rule.ts";
+import { refuse, rule } from "./rule.ts";
 import {
   type HandSetLevel,
   handSetLevelSchema,
@@ -60,7 +61,7 @@ export interface IncidentUpdate {
   readonly author: string;
   readonly createdAt: number;
   readonly id: string;
-  /** Plain text in each locale; each paragraph picks its own direction. */
+  /** Plain text in each locale; each paragraph picks its own direction. No text in any on an incident published already resolved with none. */
   readonly message: Content;
   readonly stage: IncidentStage;
   /** Each affected component's status, in the components' creation order. */
@@ -72,10 +73,17 @@ export interface IncidentFields {
   readonly title: Content;
 }
 
+/** What an edit replaces: the title, the impact level and, when named, when the problem began; none takes it back. */
+export interface IncidentEdit extends IncidentFields {
+  readonly beganAt?: number | null;
+}
+
 export interface Incident extends IncidentFields {
+  /** When the problem began, where the operator wrote it: never later than the first update. Nothing on an incident that began as it was opened. */
+  readonly beganAt?: number;
   readonly createdAt: number;
   readonly id: string;
-  /** Its resolving update's time; nothing while it is open. */
+  /** When it ended: its resolving update's time, or the end written on one published already resolved. */
   readonly resolvedAt: number | undefined;
   readonly updatedAt: number;
   /** Oldest first; the first is the one it was created with. */
@@ -101,21 +109,58 @@ const statusesSchema = z.array(
     .transform(({ componentId, status }) => ({ componentId, status }))
 );
 
-export const incidentFieldsSchema = z.object({
+const incidentFieldsSchema = z.object({
   impact: impactLevelSchema,
   title: titleSchema,
 });
 
-/** A new incident: its fields and its first update, which starts it at an open stage with at least one affected component. */
-const incidentCreate = incidentFieldsSchema.extend({
-  message: messageSchema,
+/** When the problem began. It adds the time before the first update to its components' downtime and never takes any away. */
+const beganAtSchema = z
+  .int()
+  .nonnegative()
+  .describe(
+    "When the problem began, in Unix milliseconds: never later than the incident's first update."
+  );
+
+/** Loose, so an incident read is sent back whole: left out, `beganAt` stays, and `null` takes it back. */
+export const incidentEditInputSchema = incidentFieldsSchema.extend({
+  beganAt: beganAtSchema.nullable().optional(),
+});
+
+/** What every new incident carries: its fields, whether its subscribers are told, and at least one affected component. */
+const newIncidentSchema = incidentFieldsSchema.extend({
   notify: notifySchema,
-  stage: openStageSchema,
   statuses: statusesSchema.refine(
     (statuses) => statuses.length > 0,
     rule("no_component")
   ),
 });
+
+/** A new incident with its first update: at an open stage with its text, or already over, which says when it began and ended and may say nothing more. */
+const incidentCreate = z.discriminatedUnion("stage", [
+  newIncidentSchema.extend({
+    beganAt: beganAtSchema.optional(),
+    message: messageSchema,
+    stage: openStageSchema,
+  }),
+  newIncidentSchema
+    .extend({
+      beganAt: beganAtSchema,
+      message: contentOrNoneSchema(incidentMessageMaxLength),
+      resolvedAt: z
+        .int()
+        .nonnegative()
+        .describe(
+          "When the problem ended, in Unix milliseconds: at least a minute after it began, and never later than now."
+        ),
+      stage: z.literal("resolved"),
+    })
+    .superRefine(({ beganAt, resolvedAt }, context) => {
+      if (resolvedAt - beganAt < minuteMs) {
+        refuse(context, "end_order", ["resolvedAt"]);
+      }
+    }),
+]);
 /** Dropped, here and in an update, a misspelled `notify` would mail every subscriber. */
 export const incidentCreateSchema = strict(incidentCreate);
 export type IncidentCreateInput = z.infer<typeof incidentCreateSchema>;
@@ -145,7 +190,7 @@ export const incidentIdSchema = z.object({ id: z.string().min(1) });
 
 export const incidentEditSchema = z.object({
   id: z.string().min(1),
-  input: incidentFieldsSchema,
+  input: incidentEditInputSchema,
 });
 
 export const incidentPostSchema = z.object({
@@ -177,6 +222,7 @@ export interface IncidentComponent {
 
 /** One incident as the list shows it. */
 export interface IncidentListItem {
+  readonly beganAt?: number;
   /** The affected components, in the order they were first named. */
   readonly components: readonly {
     readonly id: string;
@@ -203,9 +249,10 @@ export interface IncidentList {
 export interface NewIncident {
   /** Every component, in creation order. */
   readonly components: readonly IncidentComponent[];
-  /** From the "open incident" link: the monitor's name as the title and the components linked to it at their status now. */
+  /** From the "open incident" link: the monitor's name as the title, the components linked to it at their status now, and when its open outage began. */
   readonly prefill:
     | {
+        readonly beganAt?: number;
         readonly statuses: readonly IncidentStatus[];
         readonly title: string;
       }

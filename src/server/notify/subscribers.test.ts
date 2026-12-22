@@ -1134,6 +1134,53 @@ describe("a subscriber's email", () => {
     expect((await updatedMail()).text).toContain(resolvedSentence);
   });
 
+  test("an incident published already resolved: its email says so, and when it started and ended", async () => {
+    const w = await world();
+    w.s.at(now);
+    const published = async (over: boolean) => {
+      const shared = {
+        beganAt: now - 7 * hour,
+        impact: "major",
+        message: { ar: "Payments failed." },
+        statuses: [{ componentId: w.pay, status: "major_outage" }],
+        title: { ar: "Payments down" },
+      } satisfies Partial<IncidentCreateInput>;
+      const created = await createIncident(
+        w.s.storage,
+        over
+          ? { ...shared, resolvedAt: now - 6 * hour, stage: "resolved" }
+          : { ...shared, stage: "investigating" },
+        author
+      );
+      if (!created.ok) {
+        throw new Error(created.reason);
+      }
+      const payloads = await subscriberPayloads(w.s.storage, {
+        incidentId: created.incident.id,
+        type: "incident.published",
+      });
+      const api = defined(payloads.find((each) => each.pageId === w.api));
+      return (await subscriberMail(api.payload, "en", time, links)).text;
+    };
+    const en = createMessages("en", await loadCatalog("en"));
+    const words = { page: "API status" };
+    const at = (ms: number) => ({
+      value: formatDateTimeWithZone("en", ms, time),
+    });
+    const past = await published(true);
+    expect(past).toContain(en._("subscription_text_resolved", words));
+    expect(past).toContain(
+      en._("subscription_line_started", at(now - 7 * hour))
+    );
+    expect(past).toContain(en._("subscription_line_ended", at(now - 6 * hour)));
+    const open = await published(false);
+    expect(open).toContain(en._("subscription_text_published", words));
+    expect(open).toContain(
+      en._("subscription_line_started", at(now - 7 * hour))
+    );
+    expect(open).not.toContain("Ended:");
+  });
+
   test("a window's email gives its start and end on the install's clock with the zone label", async () => {
     const w = await world();
     const start = now + day;

@@ -47,6 +47,9 @@ const affected = z
   .describe("The page's components it affects, in the page's order.");
 export type ViewComponent = z.infer<typeof viewComponentSchema>;
 
+const startedAt =
+  "When it started, in UTC: when the problem began where the operator wrote it, else when it was opened.";
+
 /** One entry of a month's history: a resolved incident or a completed maintenance window. */
 export const historyEntrySchema = z.discriminatedUnion("kind", [
   z.object({
@@ -55,7 +58,7 @@ export const historyEntrySchema = z.discriminatedUnion("kind", [
     impact: impactLevelSchema.describe("The incident's impact level."),
     kind: z.literal("incident").describe("A resolved incident."),
     resolvedAt: timestampSchema.describe("When it was resolved, in UTC."),
-    startedAt: timestampSchema.describe("When it started, in UTC."),
+    startedAt: timestampSchema.describe(startedAt),
     title: contentShapeSchema.describe(`The incident's title, ${perLocale}.`),
   }),
   z.object({
@@ -97,7 +100,7 @@ export const incidentDocumentSchema = viewDocumentSchema.extend({
         .optional()
         .describe("When it was resolved, in UTC; absent while it is open."),
       stage: incidentStageSchema.describe("The incident's stage."),
-      startedAt: timestampSchema.describe("When it started, in UTC."),
+      startedAt: timestampSchema.describe(startedAt),
       title: contentShapeSchema.describe(`The incident's title, ${perLocale}.`),
       updates: z
         .array(

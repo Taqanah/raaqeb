@@ -130,6 +130,11 @@ export type OverviewItem = z.infer<typeof overviewItemSchema>;
 
 /** An open incident's card: its impact first, its latest update, and the page's components it affects in the page's order. */
 export const overviewIncidentSchema = z.object({
+  beganAt: timestampSchema
+    .optional()
+    .describe(
+      "When the problem began, in UTC, where the operator wrote it; absent for an incident that began as it was opened."
+    ),
   components: z
     .array(z.string())
     .describe(

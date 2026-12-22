@@ -339,12 +339,19 @@ export const incidentUpdateRecordSchema = z.object({
   ),
 });
 
+const beganAt = time(
+  "When the problem began, where the operator wrote it"
+).optional();
+
 /** An incident with every update, oldest first. */
 export const incidentRecordSchema = z.object({
+  beganAt,
   createdAt,
   id,
   impact: impactLevelSchema,
-  resolvedAt: time("Its resolving update's time").optional(),
+  resolvedAt: time(
+    "When it ended: its resolving update's time, or the end written on one published already resolved"
+  ).optional(),
   title: contentShapeSchema,
   updatedAt,
   updates: z.array(incidentUpdateRecordSchema),
@@ -352,13 +359,16 @@ export const incidentRecordSchema = z.object({
 
 /** An incident on the list. */
 export const incidentItemSchema = z.object({
+  beganAt,
   components: z
     .array(named)
     .describe("The affected components, in the order they were first named."),
   createdAt,
   id,
   impact: impactLevelSchema,
-  resolvedAt: time("Its resolving update's time").optional(),
+  resolvedAt: time(
+    "When it ended: its resolving update's time, or the end written on one published already resolved"
+  ).optional(),
   stage: incidentStageSchema,
   title: contentShapeSchema,
 });

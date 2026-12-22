@@ -18,7 +18,9 @@ import {
   type IncidentCreateInput,
   type IncidentSaveResult,
   incidentCreateSchema,
+  type OpenStage,
 } from "@/shared/schemas/incident.ts";
+import { reasons } from "@/shared/schemas/reason.ts";
 import type { HandSetLevel } from "@/shared/schemas/status.ts";
 import {
   createIncident,
@@ -69,7 +71,7 @@ async function component(
 
 function opening(
   statuses: IncidentCreateInput["statuses"],
-  overrides: Partial<IncidentCreateInput> = {}
+  overrides: Partial<Extract<IncidentCreateInput, { stage: OpenStage }>> = {}
 ): IncidentCreateInput {
   return {
     impact: "major",
@@ -472,6 +474,22 @@ describe("the new-incident page", () => {
       ],
       title: "بوابة الدفع",
     });
+  });
+
+  test("the link of a down monitor: the incident begins when its open outage did", async () => {
+    const { storage } = await opened();
+    const down = await storage.monitors.create({ ...site, name: "Site" });
+    await storage.outages.open(down.id, d0 + minute, reasons.timeout);
+    const read = async () => {
+      const result = await readNewIncident(storage, down.id);
+      return result.ok ? result.form.prefill : undefined;
+    };
+    expect(await read()).toMatchObject({
+      beganAt: d0 + minute,
+      title: "Site",
+    });
+    await storage.outages.close(down.id, d0 + hour);
+    expect(await read()).toEqual({ statuses: [], title: "Site" });
   });
 
   test("a monitor that no longer exists prefills nothing", async () => {
@@ -1099,6 +1117,137 @@ describe("fixing an update's text", () => {
         reason: "not_found",
       }
     );
+  });
+});
+
+describe("when an incident began", () => {
+  test("a start later than the first update: refused, and the very time of it kept", async () => {
+    const { at, storage } = await opened();
+    const web = await component(storage, "الموقع");
+    at(d0 + 2 * hour);
+    const open = (beganAt: number) =>
+      createIncident(
+        storage,
+        opening([{ componentId: web, status: "major_outage" }], { beganAt }),
+        author
+      );
+    expect(saved(await open(d0 + hour))).toMatchObject({
+      beganAt: d0 + hour,
+      createdAt: d0 + 2 * hour,
+      updates: [{ createdAt: d0 + 2 * hour }],
+    });
+    expect(saved(await open(d0 + 2 * hour)).beganAt).toBe(d0 + 2 * hour);
+    const before = await storage.changeCounter();
+    expect(await open(d0 + 2 * hour + 1)).toEqual(
+      refusedAt("began_late", ["beganAt"])
+    );
+    expect(await storage.incidents.list()).toHaveLength(2);
+    expect(await storage.changeCounter()).toBe(before);
+  });
+
+  test("an edit: a named start replaces the stored one, null clears it, and leaving it out keeps it", async () => {
+    const { at, storage } = await opened();
+    const web = await component(storage, "الموقع");
+    at(d0 + 2 * hour);
+    const { id } = saved(
+      await createIncident(
+        storage,
+        opening([{ componentId: web, status: "major_outage" }]),
+        author
+      )
+    );
+    const edit = (beganAt?: number | null) =>
+      editIncident(storage, id, {
+        ...(beganAt === undefined ? {} : { beganAt }),
+        impact: "minor",
+        title: { ar: "بطء" },
+      });
+    expect(saved(await edit(d0 + hour)).beganAt).toBe(d0 + hour);
+    expect(saved(await edit()).beganAt).toBe(d0 + hour);
+    expect(await edit(d0 + 2 * hour + 1)).toEqual(
+      refusedAt("began_late", ["beganAt"])
+    );
+    expect((await storage.incidents.find(id))?.beganAt).toBe(d0 + hour);
+    expect(saved(await edit(d0 + 2 * hour)).beganAt).toBe(d0 + 2 * hour);
+    expect(saved(await edit(null)).beganAt).toBeUndefined();
+  });
+
+  test("an incident published already resolved: no component is held, and a hand-set status stays", async () => {
+    const { at, storage } = await opened();
+    const web = await component(storage, "الموقع", [], "degraded_performance");
+    at(d0 + 2 * hour);
+    const announced: SubscriberEvent[] = [];
+    const over = saved(
+      await createIncident(
+        storage,
+        {
+          beganAt: d0 + hour,
+          impact: "major",
+          message: {},
+          resolvedAt: d0 + hour + 40 * minute,
+          stage: "resolved",
+          statuses: [{ componentId: web, status: "major_outage" }],
+          title: { ar: "توقف الدفع" },
+        },
+        author,
+        (event) => {
+          announced.push(event);
+          return Promise.resolve();
+        }
+      )
+    );
+    expect(over).toMatchObject({
+      beganAt: d0 + hour,
+      createdAt: d0 + 2 * hour,
+      resolvedAt: d0 + hour + 40 * minute,
+      updates: [{ createdAt: d0 + 2 * hour, message: {}, stage: "resolved" }],
+    });
+    expect(await storage.incidents.open()).toEqual([]);
+    expect((await storage.components.find(web))?.status).toBe(
+      "degraded_performance"
+    );
+    expect(announced).toEqual([
+      { incidentId: over.id, type: "incident.published" },
+    ]);
+    const edit = (beganAt: number | null) =>
+      editIncident(storage, over.id, {
+        beganAt,
+        impact: "major",
+        title: { ar: "توقف الدفع" },
+      });
+    // Without its start it would have lasted no time at all.
+    expect(await edit(null)).toEqual(refusedAt("required", ["beganAt"]));
+    expect(await edit(d0 + hour + 39 * minute + 1)).toEqual(
+      refusedAt("end_order", ["beganAt"])
+    );
+    expect(saved(await edit(d0 + hour + 39 * minute)).beganAt).toBe(
+      d0 + hour + 39 * minute
+    );
+  });
+
+  test("an incident published already resolved: an end that has not come is refused", async () => {
+    const { at, storage } = await opened();
+    const web = await component(storage, "الموقع");
+    at(d0 + 2 * hour);
+    const publish = (resolvedAt: number) =>
+      createIncident(
+        storage,
+        {
+          beganAt: d0 + hour,
+          impact: "major",
+          message: {},
+          resolvedAt,
+          stage: "resolved",
+          statuses: [{ componentId: web, status: "major_outage" }],
+          title: { ar: "توقف الدفع" },
+        },
+        author
+      );
+    expect(await publish(d0 + 2 * hour + 1)).toEqual(
+      refusedAt("end_future", ["resolvedAt"])
+    );
+    expect(await storage.incidents.list()).toEqual([]);
+    expect(saved(await publish(d0 + 2 * hour)).resolvedAt).toBe(d0 + 2 * hour);
   });
 });
 

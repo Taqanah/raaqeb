@@ -1,10 +1,3 @@
-/**
- * The new-incident page: the title, the impact level, the
- * starting stage, the affected components with the status the incident sets
- * on each, and the first update's text. Opened from a down notification's
- * "open incident" link, it starts with the monitor's name and the
- * components linked to it. Publishing opens the incident's page.
- */
 import { Link } from "@tanstack/react-router";
 import {
   type ReactNode,
@@ -13,13 +6,16 @@ import {
   useRef,
   useState,
 } from "react";
+import { TimeField } from "@/admin/maintenance/time-field.tsx";
 import { ContentField, useInstallLanguage } from "@/admin/shell/content.tsx";
 import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import type { TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { wallTime } from "@/shared/i18n/timezone.ts";
 import type { ContentDraft } from "@/shared/schemas/content.ts";
 import {
   type ImpactLevel,
@@ -30,9 +26,9 @@ import {
   type IncidentStatus,
   impactLevels,
   incidentMessageMaxLength,
+  incidentStages,
   incidentTitleMaxLength,
   type NewIncident,
-  openStages,
 } from "@/shared/schemas/incident.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { StatusDot } from "@/shared/ui/badge.tsx";
@@ -54,7 +50,9 @@ import {
 } from "@/shared/ui/field.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
+import { BeganField } from "./began-field.tsx";
 import {
+  atStage,
   type IncidentFieldErrors,
   type NewIncidentDraft,
   newIncidentDraftOf,
@@ -71,6 +69,8 @@ import { StageSteps } from "./stage-steps.tsx";
 const listPath = "/admin/incidents";
 
 export interface NewIncidentFormProps {
+  /** The operator's calendar, clock and zone, which the start is written in. */
+  readonly clock: TimeOptions;
   readonly create: (
     input: IncidentCreateInput
   ) => Promise<IncidentSaveResult | undefined>;
@@ -82,6 +82,7 @@ export interface NewIncidentFormProps {
 }
 
 export function NewIncidentForm({
+  clock,
   create,
   form,
   onCreated,
@@ -89,16 +90,23 @@ export function NewIncidentForm({
 }: NewIncidentFormProps): ReactNode {
   const { t } = useMessages();
   const language = useInstallLanguage();
-  const [draft, setDraft] = useState(() => newIncidentDraftOf(form, language));
+  const [draft, setDraft] = useState(() =>
+    newIncidentDraftOf(form, language, clock.timeZone)
+  );
   // Until the operator chooses the impact it follows the components. The schema refuses a key it does not know, so this stays out of the draft.
   const [impactChosen, setImpactChosen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const judge = useCallback(
     (current: NewIncidentDraft): IncidentFieldErrors => {
-      const parsed = newIncidentInputOf(current, language);
+      const parsed = newIncidentInputOf(
+        current,
+        language,
+        clock.timeZone,
+        Date.now()
+      );
       return parsed.ok ? {} : parsed.errors;
     },
-    [language]
+    [clock.timeZone, language]
   );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<NewIncidentDraft, IncidentRefusal>(draft);
@@ -135,14 +143,24 @@ export function NewIncidentForm({
       setDraft((current) => ({ ...current, impact: chosen }));
     }
   }, []);
-  const onStage = useCallback((value: unknown) => {
-    const chosen = openStages.find((stage) => stage === value);
-    if (chosen) {
-      setDraft((current) => ({ ...current, stage: chosen }));
-    }
-  }, []);
+  const onStage = useCallback(
+    (value: unknown) => {
+      const chosen = incidentStages.find((stage) => stage === value);
+      if (chosen) {
+        const now = wallTime(Date.now(), clock.timeZone);
+        setDraft((current) => atStage(current, chosen, now));
+      }
+    },
+    [clock.timeZone]
+  );
   const onNotify = useCallback((notify: boolean) => {
     setDraft((current) => ({ ...current, notify }));
+  }, []);
+  const onBegan = useCallback((began: string | undefined) => {
+    setDraft((current) => ({ ...current, began }));
+  }, []);
+  const onEnded = useCallback((_: string, ended: string) => {
+    setDraft((current) => ({ ...current, ended }));
   }, []);
   const onStatuses = useCallback(
     (statuses: IncidentStatus[]) => {
@@ -154,7 +172,12 @@ export function NewIncidentForm({
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = newIncidentInputOf(draft, language);
+      const parsed = newIncidentInputOf(
+        draft,
+        language,
+        clock.timeZone,
+        Date.now()
+      );
       if (!parsed.ok) {
         refuse(parsed.errors);
         report({ draft, kind: "failed", reason: "invalid" });
@@ -181,12 +204,11 @@ export function NewIncidentForm({
     },
     [
       clear,
+      clock.timeZone,
       create,
       draft,
-
       language,
       onCreated,
-
       refuse,
       report,
       tookOut,
@@ -249,10 +271,30 @@ export function NewIncidentForm({
               <StageSteps
                 label={t("incident_field_stage")}
                 onStage={onStage}
-                stages={openStages}
+                stages={incidentStages}
                 value={draft.stage}
               />
             </Field>
+            <BeganField
+              clock={clock}
+              error={errors.began && t(errors.began.id)}
+              latest={Date.now}
+              onBegan={onBegan}
+              over={draft.stage === "resolved"}
+              value={draft.began}
+            />
+            {draft.ended === undefined ? null : (
+              <TimeField
+                clock={clock}
+                error={errors.ended && t(errors.ended.id)}
+                label={t("incident_field_ended")}
+                name="ended"
+                // The Hijri years offered start at this one's, and an end may lie in the year before.
+                now={Date.parse(draft.ended) - 366 * 86_400_000}
+                onChange={onEnded}
+                value={draft.ended}
+              />
+            )}
             <ContentField
               description={t("incident_field_message_hint")}
               error={
@@ -263,6 +305,7 @@ export function NewIncidentForm({
               max={incidentMessageMaxLength}
               multiline={5}
               onChange={onMessage}
+              optional={draft.stage === "resolved"}
               required={language}
               value={draft.message}
             />

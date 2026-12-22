@@ -17,7 +17,7 @@ import { componentInputSchema } from "@/shared/schemas/component.ts";
 import { acknowledgeSchema } from "@/shared/schemas/detail.ts";
 import {
   incidentCreateSchema,
-  incidentFieldsSchema,
+  incidentEditInputSchema,
   incidentUpdateSchema,
   updateFixSchema,
 } from "@/shared/schemas/incident.ts";
@@ -495,7 +495,7 @@ export const managementOperations = {
     answer: incidentRecordSchema,
     body: incidentCreateSchema,
     description:
-      "Publishes an incident with its first update, which names each affected component and the status it sets, and is refused when one of them does not exist; the pages' subscribers are told unless `notify` is false.",
+      "Publishes an incident with its first update, which names each affected component and the status it sets, and is refused when one of them does not exist; the pages' subscribers are told unless `notify` is false. `beganAt` says when the problem began, no later than now, and adds the time since to the components' downtime. An incident that is over may be published at the resolved stage, with `beganAt`, `resolvedAt` and a message or none.",
     example: {
       impact: "minor",
       message: { en: "We are looking into slow page loads." },
@@ -522,9 +522,9 @@ export const managementOperations = {
   },
   editIncident: {
     answer: incidentRecordSchema,
-    body: incidentFieldsSchema,
+    body: incidentEditInputSchema,
     description:
-      "Changes the incident's title and impact; its updates stay as they are.",
+      "Changes the incident's title and impact, and when it began: left out, `beganAt` stays, and `null` takes it back. Its updates stay as they are.",
     example: { impact: "major", title: { en: "Slow page loads" } },
     method: "put",
     path: "/api/v1/incidents/{incidentId}",

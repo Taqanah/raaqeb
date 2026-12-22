@@ -1458,6 +1458,21 @@ const breaches: Breaches = {
     operation: "editMaintenance",
     params: { windowId: await makeWindow() },
   }),
+  began_late: async () => ({
+    at: ["beganAt"],
+    body: { ...incident(await makeComponent()), beganAt: Date.now() + hour },
+    operation: "createIncident",
+  }),
+  end_future: async () => ({
+    at: ["resolvedAt"],
+    body: {
+      ...incident(await makeComponent()),
+      beganAt: Date.now() - hour,
+      resolvedAt: Date.now() + hour,
+      stage: "resolved",
+    },
+    operation: "createIncident",
+  }),
   no_channel: monitorWith({ channels: ["gone"] }, "channels", 0),
   no_location: monitorWith({ locations: ["gone"] }, "locations", 0),
   no_monitor: monitorWith({ dependsOn: ["gone"] }, "dependsOn", 0),
@@ -3380,6 +3395,20 @@ const shapes: { readonly [Name in PutName]: () => Record<string, Shape> } = {
   editIncident: () => ({
     open: async () => ({ incidentId: await makeIncident() }),
     resolved: async () => ({ incidentId: await resolvedIncident() }),
+    "with a start": async () => ({
+      incidentId: await made("createIncident", {
+        ...incident(await makeComponent()),
+        beganAt: Date.now() - hour,
+      }),
+    }),
+    "published already resolved": async () => ({
+      incidentId: await made("createIncident", {
+        ...incident(await makeComponent()),
+        beganAt: Date.now() - 2 * hour,
+        resolvedAt: Date.now() - hour,
+        stage: "resolved",
+      }),
+    }),
   }),
   editMaintenance: () => ({
     scheduled: async () => ({ windowId: await makeWindow() }),

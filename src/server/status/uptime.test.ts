@@ -403,6 +403,30 @@ describe("the time incidents held a component down", () => {
     ]);
   });
 
+  test("an earlier start: the first update's components are held from it, a later one's are not", () => {
+    const incident = incidentOf("i", [
+      [d0 + 3 * hour, "investigating", [major("web")]],
+      [d0 + 4 * hour, "identified", [major("web"), major("api")]],
+      [d0 + 5 * hour, "resolved", []],
+    ]);
+    const spans = incidentDowntime([{ ...incident, beganAt: d0 + hour }]);
+    expect(spans.get("web")).toEqual([
+      { endedAt: d0 + 4 * hour, startedAt: d0 + hour },
+      { endedAt: d0 + 5 * hour, startedAt: d0 + 4 * hour },
+    ]);
+    expect(spans.get("api")).toEqual([
+      { endedAt: d0 + 5 * hour, startedAt: d0 + 4 * hour },
+    ]);
+  });
+
+  test("an incident published already resolved: its components were held from its start to its end", () => {
+    const over = incidentOf("i", [[d0 + 3 * hour, "resolved", [major("web")]]]);
+    const ended = { ...over, beganAt: d0 + hour, resolvedAt: d0 + 2 * hour };
+    expect(incidentDowntime([ended]).get("web")).toEqual([
+      { endedAt: d0 + 2 * hour, startedAt: d0 + hour },
+    ]);
+  });
+
   test("the latest update of an open incident holds on, with no end", () => {
     const spans = incidentDowntime([
       incidentOf("i", [[d0 + hour, "investigating", [major("web")]]]),

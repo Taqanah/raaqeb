@@ -20,6 +20,7 @@ import {
 } from "@/shared/schemas/page.ts";
 import { channelDraftOf, channelInputOf } from "./channels/draft.ts";
 import {
+  atStage,
   fieldsDraftOf,
   fieldsInputOf,
   fixInputOf,
@@ -112,21 +113,28 @@ const saves: Record<string, () => Iterable<Parse>> = {
   },
   "a monitor": () => monitorDrafts().map(inputOf),
   "a new incident": () => {
+    const zone = "Asia/Riyadh";
     const blank: NewIncident = { components: [], prefill: undefined };
     const typed = {
-      ...newIncidentDraftOf(blank, "en"),
+      ...newIncidentDraftOf(blank, "en", zone),
       message: text,
       title: text,
     };
+    const open = withStatuses(typed, [web]);
+    // A quarter to and a quarter past the hour, both before `now`.
+    const [began, ended] = ["2026-09-25T10:45", "2026-09-25T11:15"];
+    const resolved = atStage(open, "resolved", ended);
     return [
-      newIncidentInputOf(withStatuses(typed, [web]), "en"),
+      open,
       ...impactLevels.map((impact) =>
-        newIncidentInputOf(
-          withStatuses({ ...typed, impact }, [web], true),
-          "en"
-        )
+        withStatuses({ ...typed, impact }, [web], true)
       ),
-    ];
+      { ...open, began },
+      { ...resolved, began },
+      { ...resolved, began, message: { ar: "", en: "" } },
+      atStage(resolved, "monitoring", ended),
+      atStage({ ...resolved, began }, "identified", ended),
+    ].map((draft) => newIncidentInputOf(draft, "en", zone, now));
   },
   "a new page": () => [
     newPageInputOf({ locale: "en", slug: undefined, title: "Acme status" }, [
@@ -149,7 +157,14 @@ const saves: Record<string, () => Iterable<Parse>> = {
     ...incidentStages.map((stage) =>
       updateInputOf({ ...updateDraftOf(incident), message: text, stage }, "en")
     ),
-    fieldsInputOf(fieldsDraftOf(incident), "en"),
+    ...[undefined, "2026-09-25T10:45"].map((began) =>
+      fieldsInputOf(
+        { ...fieldsDraftOf(incident, "UTC"), began },
+        incident,
+        "en",
+        "UTC"
+      )
+    ),
     fixInputOf(text, "en"),
   ],
 };

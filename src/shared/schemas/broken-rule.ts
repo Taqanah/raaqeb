@@ -33,6 +33,8 @@ export const ruleMessages = {
   end_past: "maintenance_refused_end_past",
   end_order: "maintenance_refused_end_order",
   end_without_start: "rule_end_without_start",
+  began_late: "incident_refused_began",
+  end_future: "incident_refused_ended",
   no_channel: "rule_no_channel",
   no_location: "rule_no_location",
   no_monitor: "rule_no_monitor",

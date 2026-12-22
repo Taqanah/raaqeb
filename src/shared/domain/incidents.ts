@@ -11,6 +11,18 @@ import type {
   IncidentStatus,
 } from "@/shared/schemas/incident.ts";
 
+/** When it started: when the problem began where the operator wrote it, else when it was opened. */
+export function incidentStart(
+  incident: Pick<Incident, "beganAt" | "createdAt">
+): number {
+  return incident.beganAt ?? incident.createdAt;
+}
+
+/** Whether it was published already resolved: a resolving update came first. */
+export function publishedOver(incident: Pick<Incident, "updates">): boolean {
+  return incident.updates[0]?.stage === "resolved";
+}
+
 /** The stage its latest update moved it to. */
 export function incidentStage(incident: Incident): IncidentStage {
   // Every incident is written with its first update, so there is always one.

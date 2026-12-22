@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Content } from "@/shared/schemas/content.ts";
 import { render, september, viewIn } from "./fixture.tsx";
-import { History, MaintenanceView } from "./views.tsx";
+import { History, IncidentView, MaintenanceView } from "./views.tsx";
 
 describe("a history view's month", () => {
   test("names the Hijri months the month spans, with the Gregorian month in brackets, in the install's calendar", () => {
@@ -33,6 +33,94 @@ describe("a history view's landmarks", () => {
     for (const nav of navs) {
       expect(nav).toContain("aria-label=");
     }
+  });
+});
+
+describe("an incident's view", () => {
+  const first = "2026-09-10T10:32:00.000Z";
+  const shown = (startedAt: string) =>
+    render(
+      "en",
+      <IncidentView
+        document={{
+          calendar: september.calendar,
+          clock: september.clock,
+          confirmedAt: september.confirmedAt,
+          incident: {
+            components: [],
+            id: "i",
+            impact: "major",
+            stage: "identified",
+            startedAt,
+            title: { en: "Slow checkout" },
+            updates: [
+              {
+                at: "2026-09-10T10:50:00.000Z",
+                message: { en: "Found it." },
+                stage: "identified",
+              },
+              {
+                at: first,
+                message: { en: "Looking." },
+                stage: "investigating",
+              },
+            ],
+          },
+          page: september.page,
+          timeZone: september.timeZone,
+        }}
+        view={viewIn("en")}
+      />
+    );
+
+  test("says when it was published only beside a start that came before", () => {
+    const [, published = ""] = shown("2026-09-10T10:02:00.000Z").split(
+      'data-slot="incident-published"'
+    );
+    expect(published.split("</dd>")[0]).toContain(`dateTime="${first}"`);
+    expect(shown(first)).toContain('data-slot="incident-started"');
+    expect(shown(first)).not.toContain('data-slot="incident-published"');
+  });
+
+  test("one published already resolved: how long it lasted, and when it was published after it ended", () => {
+    const at = {
+      ended: "2026-09-10T05:40:00.000Z",
+      published: "2026-09-10T12:40:00.000Z",
+      started: "2026-09-10T05:00:00.000Z",
+    };
+    const html = render(
+      "en",
+      <IncidentView
+        document={{
+          ...september,
+          incident: {
+            components: [],
+            id: "i",
+            impact: "major",
+            resolvedAt: at.ended,
+            stage: "resolved",
+            startedAt: at.started,
+            title: { en: "Payments down" },
+            updates: [{ at: at.published, message: {}, stage: "resolved" }],
+          },
+        }}
+        view={viewIn("en")}
+      />
+    );
+    const [times = ""] = html.split("<dl")[1]?.split("</dl>") ?? [];
+    const said = times.matchAll(
+      /<dt[^>]*>([^<]*)<|dateTime="([^"]*)"|view-duration">([^<]*)</g
+    );
+    expect([...said].map(([, ...found]) => found.find(Boolean))).toEqual([
+      "Started",
+      at.started,
+      "Ended",
+      at.ended,
+      "Duration",
+      "40 min",
+      "Published",
+      at.published,
+    ]);
   });
 });
 

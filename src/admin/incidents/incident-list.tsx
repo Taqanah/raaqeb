@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { ContentList, ContentText } from "@/admin/shell/content.tsx";
 import { Page } from "@/admin/shell/page.tsx";
 import { useCan } from "@/admin/shell/role.tsx";
+import { incidentStart } from "@/shared/domain/incidents.ts";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
@@ -177,17 +178,17 @@ function Row({
         className="whitespace-nowrap"
         label={t("incident_column_started")}
       >
-        <When at={item.createdAt} clock={clock} now={now} />
+        <When at={incidentStart(item)} clock={clock} now={now} />
       </TableCell>
       <TableCell className="whitespace-nowrap text-sm tabular-nums">
         {item.resolvedAt === undefined
           ? t("incident_open_for", {
-              duration: formatDuration(locale, now - item.createdAt),
+              duration: formatDuration(locale, now - incidentStart(item)),
             })
           : t("incident_lasted", {
               duration: formatDuration(
                 locale,
-                item.resolvedAt - item.createdAt
+                item.resolvedAt - incidentStart(item)
               ),
             })}
       </TableCell>

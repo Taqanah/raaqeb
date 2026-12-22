@@ -19,6 +19,7 @@ import {
 import {
   affectedComponents,
   incidentStage,
+  incidentStart,
 } from "@/shared/domain/incidents.ts";
 import {
   type OverviewPage,
@@ -198,10 +199,10 @@ async function historyEntries(
           impact: incident.impact,
           kind: "incident",
           resolvedAt: iso(incident.resolvedAt),
-          startedAt: iso(incident.createdAt),
+          startedAt: iso(incidentStart(incident)),
           title: incident.title,
         },
-        start: incident.createdAt,
+        start: incidentStart(incident),
       });
     }
   }
@@ -294,7 +295,7 @@ export function readIncidentView(
             ? undefined
             : iso(incident.resolvedAt),
         stage: incidentStage(incident),
-        startedAt: iso(incident.createdAt),
+        startedAt: iso(incidentStart(incident)),
         title: incident.title,
         updates: incident.updates.toReversed().map((update) => ({
           at: iso(update.createdAt),

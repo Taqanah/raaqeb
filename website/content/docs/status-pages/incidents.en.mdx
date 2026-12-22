@@ -13,7 +13,7 @@ An incident names the components it affects, so at least one [component](/en/doc
 
 1. In the admin area, open **Incidents** and select **Add incident**.
 2. Fill in **Title** and choose the **Impact level**.
-3. Choose the **Stage**: **Investigating**, **Identified** or **Monitoring**.
+3. Choose the **Stage**: **Investigating**, **Identified** or **Monitoring**, or **Resolved** for [a problem that is already over](#already-over).
 4. Write the first **Update**: what visitors should know now.
 5. Under **Affected components**, tick each component the problem touches and choose the status the incident sets on it.
 6. Select **Publish incident**.
@@ -29,7 +29,19 @@ The incident is public as soon as it is published, and its subscribers are notif
 
 ### From a down notification
 
-When the install has a [public address](/en/docs/get-started#onboarding), a monitor's down notification carries an **Open an incident** link. It opens **New incident** with the monitor's name as the title and the components linked to that monitor already ticked, at their status now. Change anything before you publish.
+When the install has a [public address](/en/docs/get-started#onboarding), a monitor's down notification carries an **Open an incident** link. It opens **New incident** with the monitor's name as the title and the components linked to that monitor already ticked, at their status now, and with the time the monitor's open outage started. Change anything before you publish.
+
+### When the problem started [#when-it-began]
+
+An incident starts when you publish it. When the problem is older than that, tick **The problem started before the first update** and set **Started**, which is never later than the first update. You can also set or change it later, under **Title, impact and start** on the incident's page.
+
+The page then shows both times: when the problem started and when you published it. The status the first update sets on each component counts from when the problem started, so the time before it joins the components' downtime. It only ever adds downtime: a start never takes away what a monitor recorded.
+
+### A problem that is already over [#already-over]
+
+To publish an incident that is already over, choose the stage **Resolved** and set **Started** and **Ended**. The end is at least a minute after the start and never later than now. The **Update** may stay empty. The incident goes straight to the page's history and sets no status now.
+
+The page shows how long the problem lasted, and when you published it beside it. A component you give **Partial outage** or **Major outage** counts as down from the start to the end, and no longer. The end cannot be changed later: if it is wrong, delete the incident and publish it again with **Notify subscribers** off.
 
 ## Impact level
 
@@ -83,7 +95,7 @@ Resolved is final. A resolved incident takes no more updates; if the problem ret
 
 ## Edit, fix and delete
 
-- **Title and impact** changes the incident's title and impact level. Select **Save**.
+- **Title, impact and start** changes the incident's title, its impact level and when the problem started. Select **Save**.
 - **Fix the text** on an update in the **Updates** timeline changes only that update's text. Its time, stage and statuses stay.
 - **Delete incident** removes it and all its updates from every status page, and its time leaves the components' day bars and uptime. A delete cannot be undone.
 

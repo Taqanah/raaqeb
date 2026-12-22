@@ -712,7 +712,7 @@ export const pageImages = sqliteTable(
   (table) => [primaryKey({ columns: [table.pageId, table.kind] })]
 );
 
-/** A human-written record of a problem (CONTEXT.md "Incident"); `resolved_at` is its resolving update's time, null while it is open. */
+/** A human-written record of a problem (CONTEXT.md "Incident"); `resolved_at` is when it ended, null while it is open. */
 export const incidents = sqliteTable("incidents", {
   id: text().primaryKey(),
   title: text().notNull(),
@@ -720,6 +720,7 @@ export const incidents = sqliteTable("incidents", {
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
   resolvedAt: integer("resolved_at"),
+  beganAt: integer("began_at"),
 });
 
 /** One timestamped message on an incident with the stage it moves to (CONTEXT.md "Incident update"); its author is the operator's email when written. */

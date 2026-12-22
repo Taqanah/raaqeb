@@ -361,6 +361,8 @@ export function IncidentView({
     url: incidentUrl(document.page.id, document.incident.id),
   });
   const { incident } = document;
+  // The updates are newest first.
+  const firstUpdate = incident.updates.at(-1);
   return (
     <PageFrame
       page={document.page}
@@ -398,7 +400,12 @@ export function IncidentView({
             {incident.resolvedAt ? (
               <>
                 <dt className="text-muted-foreground">
-                  {t("public_resolved")}
+                  {/* The update below says when it was published as resolved, which is later. */}
+                  {t(
+                    firstUpdate?.stage === "resolved"
+                      ? "public_ended"
+                      : "public_resolved"
+                  )}
                 </dt>
                 <dd>
                   <When at={incident.resolvedAt} relative time={time} />
@@ -407,6 +414,16 @@ export function IncidentView({
                   end={incident.resolvedAt}
                   start={incident.startedAt}
                 />
+              </>
+            ) : null}
+            {firstUpdate && firstUpdate.at !== incident.startedAt ? (
+              <>
+                <dt className="text-muted-foreground">
+                  {t("public_published")}
+                </dt>
+                <dd data-slot="incident-published">
+                  <When at={firstUpdate.at} relative time={time} />
+                </dd>
               </>
             ) : null}
           </dl>

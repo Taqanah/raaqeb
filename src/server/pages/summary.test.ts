@@ -668,6 +668,79 @@ describe("the Statuspage-compatible summary", () => {
   });
 });
 
+describe("an incident that began before anyone wrote", () => {
+  test("an incident with a start: started_at is the start, and created_at the opening", async () => {
+    scratch = await scratchPages(d0);
+    const s = scratch;
+    const web = await component(s, "الموقع");
+    const pageId = await page(s, [{ componentId: web, kind: "component" }]);
+    s.at(now - hour);
+    const publish = async (over: boolean) => {
+      const shared = {
+        beganAt: now - 3 * hour,
+        impact: "major",
+        message: { ar: "نحقق." },
+        statuses: [{ componentId: web, status: "major_outage" }],
+        title: { ar: "توقف" },
+      } as const;
+      const created = await createIncident(
+        s.storage,
+        over
+          ? {
+              ...shared,
+              resolvedAt: now - 2 * hour,
+              stage: "resolved",
+              statuses: [...shared.statuses],
+            }
+          : {
+              ...shared,
+              stage: "investigating",
+              statuses: [...shared.statuses],
+            },
+        author
+      );
+      if (!created.ok) {
+        throw new Error(created.reason);
+      }
+      return created.incident;
+    };
+    const past = await readIncidentEvent(
+      s.storage,
+      pageId,
+      paths,
+      await publish(true)
+    );
+    expect(past?.incident).toMatchObject({
+      created_at: iso(now - hour),
+      incident_updates: [
+        {
+          affected_components: [
+            { new_status: "operational", old_status: "major_outage" },
+          ],
+        },
+      ],
+      resolved_at: iso(now - 2 * hour),
+      started_at: iso(now - 3 * hour),
+      status: "resolved",
+    });
+    await publish(false);
+    const summary = await readSummary(s.storage, pageId, paths);
+    expect(summary.ok && summary.document.incidents).toMatchObject([
+      {
+        created_at: iso(now - hour),
+        incident_updates: [
+          {
+            affected_components: [
+              { new_status: "major_outage", old_status: "operational" },
+            ],
+          },
+        ],
+        started_at: iso(now - 3 * hour),
+      },
+    ]);
+  });
+});
+
 describe("the summary's content", () => {
   /** An Arabic page showing one component written in both locales and one in English alone, with an open incident on both. */
   async function bilingual() {

@@ -117,7 +117,7 @@ const count = z.number().int().min(0);
 const plain = z.string();
 /** Content: one text per locale, an object in the file and its JSON text in storage; one with no text in any locale refuses the line. */
 const content = jsonTextCodec(contentSchema(Number.MAX_SAFE_INTEGER));
-/** A maintenance window's or series' message: the same, where no text in any locale is a window without one. */
+/** A maintenance window's or series' message, or an incident update's: the same, where no text in any locale is one without a message. */
 const contentOrNone = jsonTextCodec(
   contentOrNoneSchema(Number.MAX_SAFE_INTEGER)
 );
@@ -267,6 +267,8 @@ export const configurationSchema = z.object({
       createdAt: timeCodec,
       updatedAt: timeCodec,
       resolvedAt: timeCodec.nullable(),
+      // A file written before an incident could say when it began has none.
+      beganAt: timeCodec.nullable().default(null),
     })
   ),
   incidentUpdates: z.array(
@@ -274,7 +276,7 @@ export const configurationSchema = z.object({
       id,
       incidentId: id,
       stage: incidentStageSchema,
-      message: content,
+      message: contentOrNone,
       author: plain,
       createdAt: timeCodec,
     })
@@ -393,7 +395,10 @@ export type Header = z.output<typeof headerSchema>;
 /** The versions an import reads: this one; version 2, which only lacks what a monitor may hold since; and version 1, written before maintenance series, an HTTP monitor's own proxy, domain expiry (whose option is on when absent) and probes. */
 export const readableExportVersions: readonly number[] = [1, 2, exportVersion];
 
-/** A first line of an earlier version as this version reads it. Version 2 reads as it is. Version 1 has no maintenance series, and every window of none; no probes, and every monitor checked from the main location alone with one confirmation; its monitors carry no proxy, which reads as none; each monitor with an event on gets domain expiring after its own, as the migration did, and a silenced one stays silent; its oldest email channel is the sign-in mail choice. Anything that is not such a line comes back as it came, for the header's schema to refuse. */
+/**
+ * Version 2 reads as it is; version 1 is filled in as the migrations fill a stored install.
+ * A line that is neither comes back as it came, for the header's schema to refuse.
+ */
 export function fromEarlierVersion(first: unknown): unknown {
   const second = version2Schema.safeParse(first);
   if (second.success) {

@@ -24,7 +24,10 @@ import {
 } from "@/server/status/report.ts";
 import { componentDays, incidentDowntime } from "@/server/status/uptime.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { affectedComponents } from "@/shared/domain/incidents.ts";
+import {
+  affectedComponents,
+  incidentStart,
+} from "@/shared/domain/incidents.ts";
 import { errorBudget, reportPeriod } from "@/shared/domain/report.ts";
 import {
   displayedUptime,
@@ -236,7 +239,7 @@ interface Records {
 
 /** Whether the incident began before the range ended; the read already left out the ones resolved before it began. */
 function ranIn(incident: Incident, range: Span): boolean {
-  return incident.createdAt < range.to;
+  return incidentStart(incident) < range.to;
 }
 
 /** The degraded time the monitors' days give: each day's most, since the monitors' time is not told apart. */

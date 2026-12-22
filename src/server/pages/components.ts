@@ -29,6 +29,7 @@ import { PageShapeError } from "@/server/storage/pages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   affectedComponents,
+  incidentStart,
   latestStatuses,
 } from "@/shared/domain/incidents.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
@@ -203,12 +204,12 @@ function noticesOf(
     return each;
   };
   for (const incident of incidents) {
-    const { createdAt, id, resolvedAt, title } = incident;
+    const { id, resolvedAt, title } = incident;
     for (const componentId of affectedComponents(incident)) {
       of(componentId).incidents.push({
         endedAt: resolvedAt,
         id,
-        startedAt: createdAt,
+        startedAt: incidentStart(incident),
         title,
       });
     }

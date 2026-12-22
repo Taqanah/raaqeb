@@ -303,7 +303,11 @@ export async function sourceInstall(): Promise<Install & { ids: SourceIds }> {
   );
   source.at(now - hour);
   await storage.incidents.create(
-    { impact: "minor", title: { en: "Slow pages" } },
+    {
+      beganAt: now - 2 * hour,
+      impact: "minor",
+      title: { en: "Slow pages" },
+    },
     {
       author: "operator@example.test",
       message: {

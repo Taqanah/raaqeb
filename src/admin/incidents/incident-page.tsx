@@ -1,10 +1,5 @@
 /**
- * An incident's page: its impact level, stage, affected
- * components and duration; the update editor above the timeline while it
- * is open, where choosing "resolved" swaps the statuses for the keep
- * choice; the updates newest first, each with its
- * statuses and a fix of its text; the title and impact edit; and delete.
- * Messages are plain text; each paragraph picks its own direction. Every write reads the page again.
+ * Every write on this page reads it again, so the timeline and the held statuses are never stale.
  */
 import {
   type ReactNode,
@@ -33,7 +28,9 @@ import {
 import {
   affectedComponents,
   incidentStage,
+  incidentStart,
   latestStatuses,
+  publishedOver,
 } from "@/shared/domain/incidents.ts";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -43,10 +40,10 @@ import {
   contentDraftOf,
 } from "@/shared/schemas/content.ts";
 import {
-  type ImpactLevel,
+  type Incident,
   type IncidentComponent,
   type IncidentDeleteResult,
-  type IncidentFields,
+  type IncidentEdit,
   type IncidentPage as IncidentPageRead,
   type IncidentRefusal,
   type IncidentSaveResult,
@@ -83,6 +80,7 @@ import { PencilIcon, TrashIcon } from "@/shared/ui/icons.tsx";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
+import { BeganField } from "./began-field.tsx";
 import {
   type FieldsDraft,
   fieldsDraftOf,
@@ -120,7 +118,7 @@ function outcomeOf(
 export interface IncidentPageProps {
   readonly clock: TimeOptions;
   readonly edit: (
-    fields: IncidentFields
+    fields: IncidentEdit
   ) => Promise<IncidentSaveResult | undefined>;
   readonly fix: (
     updateId: string,
@@ -168,10 +166,10 @@ export function IncidentPage({
         </div>
         <div className="flex flex-col gap-6">
           <EditFields
+            clock={clock}
             edit={edit}
-            impact={incident.impact}
+            incident={incident}
             onChanged={onChanged}
-            title={incident.title}
           />
           <DeleteIncident onRemoved={onRemoved} remove={remove} />
         </div>
@@ -206,23 +204,46 @@ function Summary({
             {t("incident_column_started")}
           </dt>
           <dd>
-            <When at={incident.createdAt} clock={clock} now={now} />
+            <When at={incidentStart(incident)} clock={clock} now={now} />
           </dd>
+          {incident.resolvedAt === undefined ? null : (
+            <>
+              <dt className="text-muted-foreground">
+                {t("incident_field_ended")}
+              </dt>
+              <dd data-slot="incident-ended">
+                <When at={incident.resolvedAt} clock={clock} now={now} />
+              </dd>
+            </>
+          )}
           <dt className="text-muted-foreground">
             {t("incident_column_duration")}
           </dt>
           <dd data-slot="incident-duration">
             {incident.resolvedAt === undefined
               ? t("incident_open_for", {
-                  duration: formatDuration(locale, now - incident.createdAt),
+                  duration: formatDuration(
+                    locale,
+                    now - incidentStart(incident)
+                  ),
                 })
               : t("incident_lasted", {
                   duration: formatDuration(
                     locale,
-                    incident.resolvedAt - incident.createdAt
+                    incident.resolvedAt - incidentStart(incident)
                   ),
                 })}
           </dd>
+          {incident.beganAt === undefined ? null : (
+            <>
+              <dt className="text-muted-foreground">
+                {t("incident_column_published")}
+              </dt>
+              <dd>
+                <When at={incident.createdAt} clock={clock} now={now} />
+              </dd>
+            </>
+          )}
         </dl>
         {affected.length === 0 ? (
           <p className="text-muted-foreground text-sm">
@@ -724,30 +745,32 @@ function FixText({
   );
 }
 
-/** The title and the impact level, open or resolved. */
+/** The title, the impact level and when the problem began, open or resolved. */
 function EditFields({
+  clock,
   edit,
-  impact,
+  incident,
   onChanged,
-  title,
 }: {
+  readonly clock: TimeOptions;
   readonly edit: (
-    fields: IncidentFields
+    fields: IncidentEdit
   ) => Promise<IncidentSaveResult | undefined>;
-  readonly impact: ImpactLevel;
+  readonly incident: Incident;
   readonly onChanged: () => void;
-  readonly title: Content;
 }): ReactNode {
   const { t } = useMessages();
   const language = useInstallLanguage();
-  const [draft, setDraft] = useState(() => fieldsDraftOf({ impact, title }));
+  const [draft, setDraft] = useState(() =>
+    fieldsDraftOf(incident, clock.timeZone)
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const judge = useCallback(
     (current: FieldsDraft): IncidentFieldErrors => {
-      const parsed = fieldsInputOf(current, language);
+      const parsed = fieldsInputOf(current, incident, language, clock.timeZone);
       return parsed.ok ? {} : parsed.errors;
     },
-    [language]
+    [clock.timeZone, incident, language]
   );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<FieldsDraft, IncidentRefusal>(draft);
@@ -764,7 +787,7 @@ function EditFields({
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = fieldsInputOf(draft, language);
+      const parsed = fieldsInputOf(draft, incident, language, clock.timeZone);
       if (!parsed.ok) {
         refuse(parsed.errors);
         report({ draft, kind: "failed", reason: "invalid" });
@@ -782,7 +805,24 @@ function EditFields({
         onChanged();
       }
     },
-    [clear, draft, edit, language, onChanged, refuse, report]
+    [
+      clear,
+      clock.timeZone,
+      draft,
+      edit,
+      incident,
+      language,
+      onChanged,
+      refuse,
+      report,
+    ]
+  );
+  const onBegan = useCallback((began: string | undefined) => {
+    setDraft((current) => ({ ...current, began }));
+  }, []);
+  const firstUpdate = useCallback(
+    () => incident.createdAt,
+    [incident.createdAt]
   );
   return (
     <form
@@ -807,6 +847,14 @@ function EditFields({
             value={draft.title}
           />
           <ImpactChoice impact={draft.impact} onImpact={onImpact} />
+          <BeganField
+            clock={clock}
+            error={errors.began && t(errors.began.id)}
+            latest={firstUpdate}
+            onBegan={onBegan}
+            over={publishedOver(incident)}
+            value={draft.began}
+          />
         </CardContent>
         <SaveFooter
           pendingLabel={t("incident_saving")}

@@ -19,20 +19,25 @@ import {
   readComponentStatuses,
 } from "@/server/pages/components.ts";
 import { languageRefusal } from "@/server/settings/language.ts";
-import { NoAffectedComponentError } from "@/server/storage/incidents.ts";
+import {
+  LaterThanNowError,
+  NoAffectedComponentError,
+} from "@/server/storage/incidents.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   affectedComponents,
   incidentStage,
   latestStatuses,
+  publishedOver,
 } from "@/shared/domain/incidents.ts";
-import type { Content } from "@/shared/schemas/content.ts";
+import { minuteMs } from "@/shared/domain/maintenance.ts";
+import { type Content, hasAny } from "@/shared/schemas/content.ts";
 import type {
   Incident,
   IncidentComponent,
   IncidentCreateInput,
   IncidentDeleteResult,
-  IncidentFields,
+  IncidentEdit,
   IncidentListItem,
   IncidentListResult,
   IncidentPageResult,
@@ -62,6 +67,10 @@ const noComponentNamed = invalidAt({
   code: "no_component",
   path: ["statuses"],
 });
+const beganLater = invalidAt({ code: "began_late", path: ["beganAt"] });
+const endsLater = invalidAt({ code: "end_future", path: ["resolvedAt"] });
+const tooShort = invalidAt({ code: "end_order", path: ["beganAt"] });
+const beganNeeded = invalidAt({ code: "required", path: ["beganAt"] });
 const resolved = { ok: false, reason: "resolved" } as const;
 const changed = { ok: false, reason: "changed" } as const;
 
@@ -116,6 +125,7 @@ export async function listIncidents(
           const name = names.get(id);
           return name === undefined ? [] : [{ id, name }];
         }),
+        beganAt: incident.beganAt,
         createdAt: incident.createdAt,
         id: incident.id,
         impact: incident.impact,
@@ -141,7 +151,6 @@ export async function listIncidents(
   }
 }
 
-/** The new-incident page's read: every component with its status now, and from a monitor's "open incident" link its name and the components linked to it. */
 export async function readNewIncident(
   storage: IncidentStorage,
   monitorId: string | undefined
@@ -152,10 +161,16 @@ export async function readNewIncident(
       monitorId === undefined
         ? undefined
         : await storage.monitors.find(monitorId);
+    const outage = monitor
+      ? (await storage.outages.ongoing()).find(
+          (each) => each.monitorId === monitor.id
+        )
+      : undefined;
     return {
       form: {
         components: components.map((each) => each.offered),
         prefill: monitor && {
+          ...(outage ? { beganAt: outage.startedAt } : {}),
           statuses: components
             .filter((each) => each.monitorIds.includes(monitor.id))
             .map((each) => ({
@@ -214,14 +229,19 @@ export async function createIncident(
 ): Promise<IncidentSaveResult> {
   try {
     const wrong = await languageRefusal(storage, {
-      message: input.message,
+      message: hasAny(input.message) ? input.message : undefined,
       title: input.title,
     });
     if (wrong) {
       return wrong;
     }
     const incident = await storage.incidents.create(
-      { impact: input.impact, title: input.title },
+      {
+        beganAt: input.beganAt,
+        impact: input.impact,
+        resolvedAt: input.stage === "resolved" ? input.resolvedAt : undefined,
+        title: input.title,
+      },
       {
         author,
         before: await statusesShown(storage),
@@ -236,6 +256,9 @@ export async function createIncident(
     }
     return { incident, ok: true };
   } catch (error) {
+    if (error instanceof LaterThanNowError) {
+      return error.field === "beganAt" ? beganLater : endsLater;
+    }
     return error instanceof NoAffectedComponentError
       ? missingAt(input.statuses, error.missing)
       : unavailable;
@@ -258,13 +281,29 @@ function missingAt(
       );
 }
 
-/** Replaces the title and the impact level, open or resolved. */
+/** The start is never taken back from an incident published already resolved: it would have lasted no time at all. */
 export async function editIncident(
   storage: IncidentStorage,
   id: string,
-  fields: IncidentFields
+  fields: IncidentEdit
 ): Promise<IncidentSaveResult> {
   try {
+    if (fields.beganAt !== undefined) {
+      const stored = await storage.incidents.find(id);
+      if (!stored) {
+        return notFound;
+      }
+      const end = publishedOver(stored) ? stored.resolvedAt : undefined;
+      if (fields.beganAt === null) {
+        if (end !== undefined) {
+          return beganNeeded;
+        }
+      } else if (fields.beganAt > stored.createdAt) {
+        return beganLater;
+      } else if (end !== undefined && end - fields.beganAt < minuteMs) {
+        return tooShort;
+      }
+    }
     const wrong = await languageRefusal(storage, { title: fields.title });
     if (wrong) {
       return wrong;

@@ -6,6 +6,7 @@ import { Page } from "@/admin/shell/page.tsx";
 import { FormSkeleton } from "@/admin/shell/page-skeleton.tsx";
 import { useSavedToast } from "@/admin/shell/toasts.tsx";
 import { createIncidentFn, readNewIncidentFn } from "@/routes/-incidents.ts";
+import { readOperatorClockFn } from "@/routes/-monitors.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type Incident,
@@ -22,14 +23,19 @@ export const Route = createFileRoute("/admin/incidents/new")({
   validateSearch: (search) => newIncidentSearchSchema.parse(search),
   // TanStack infers each option from the ones before it: search, then deps, then the loader.
   loaderDeps: ({ search }) => ({ monitor: search.monitor }),
-  loader: ({ abortController: { signal }, deps }) =>
-    readNewIncidentFn({ data: { monitor: deps.monitor }, signal }),
+  loader: async ({ abortController: { signal }, deps }) => {
+    const [form, clock] = await Promise.all([
+      readNewIncidentFn({ data: { monitor: deps.monitor }, signal }),
+      readOperatorClockFn({ signal }),
+    ]);
+    return { clock, form };
+  },
   component: NewIncidentPage,
   pendingComponent: FormSkeleton,
 });
 
 function NewIncidentPage() {
-  const form = Route.useLoaderData();
+  const { clock, form } = Route.useLoaderData();
   const router = useRouter();
   const { t } = useMessages();
   const toast = useSavedToast();
@@ -73,6 +79,7 @@ function NewIncidentPage() {
   }
   return (
     <NewIncidentForm
+      clock={clock}
       create={create}
       form={form.form}
       onCreated={created}

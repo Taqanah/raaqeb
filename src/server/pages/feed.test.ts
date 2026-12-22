@@ -350,6 +350,34 @@ describe('a status page\'s feed (CONTEXT.md "Feed")', () => {
     expect(entry).toContain("الفقرة الثانية.");
   });
 
+  test("an incident published already resolved: its entry says when it started and ended", async () => {
+    const w = await world();
+    w.s.at(d0 + 9 * hour);
+    const created = await createIncident(
+      w.s.storage,
+      {
+        beganAt: d0 + hour,
+        impact: "major",
+        message: {},
+        resolvedAt: d0 + 2 * hour,
+        stage: "resolved",
+        statuses: [{ componentId: w.web, status: "major_outage" }],
+        title: { ar: "توقف ليلي" },
+      },
+      author
+    );
+    if (!created.ok) {
+      throw new Error(created.reason);
+    }
+    const entry =
+      entries(await feedOf(w, "en")).find((each) =>
+        each.includes(created.incident.id)
+      ) ?? "";
+    const text = entry.replaceAll(/<[^>]*>/g, " ");
+    expect(text).toContain("Started   Sep 1, 2026, 1:00 AM");
+    expect(text).toContain("Ended   Sep 1, 2026, 2:00 AM");
+  });
+
   test("an entry's paragraphs are each their own paragraph, direction by their own text", async () => {
     const w = await world();
     const entry =

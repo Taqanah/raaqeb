@@ -10,7 +10,10 @@
 
 import { readClock } from "@/server/settings/clock.ts";
 import { loadCatalog } from "@/server/settings/language.ts";
-import { affectedComponents } from "@/shared/domain/incidents.ts";
+import {
+  affectedComponents,
+  publishedOver,
+} from "@/shared/domain/incidents.ts";
 import { nextOccurrencesOnly } from "@/shared/domain/series.ts";
 import { formatDateTimeWithZone, joinNames } from "@/shared/i18n/format.ts";
 import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
@@ -138,6 +141,12 @@ export async function readFeed(
           content: [
             `<p>${t("public_impact", { impact: messages._(`incident_impact_${incident.impact}`) })}</p>`,
             touched,
+            ...(incident.beganAt === undefined
+              ? []
+              : [line(t("public_started"), when(incident.beganAt))]),
+            ...(publishedOver(incident) && incident.resolvedAt !== undefined
+              ? [line(t("public_ended"), when(incident.resolvedAt))]
+              : []),
             ...incident.updates
               .toReversed()
               .flatMap((update) => [

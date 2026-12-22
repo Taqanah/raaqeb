@@ -16,7 +16,7 @@ import { readOperatorClockFn } from "@/routes/-monitors.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { Content } from "@/shared/schemas/content.ts";
 import type {
-  IncidentFields,
+  IncidentEdit,
   IncidentUpdateInput,
 } from "@/shared/schemas/incident.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
@@ -50,7 +50,7 @@ function IncidentRoute() {
   const fixFn = useServerFn(fixUpdateFn);
   const deleteFn = useServerFn(deleteIncidentFn);
   const edit = useCallback(
-    (input: IncidentFields) => editFn({ data: { id, input } }),
+    (input: IncidentEdit) => editFn({ data: { id, input } }),
     [editFn, id]
   );
   const post = useCallback(

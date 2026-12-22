@@ -4577,6 +4577,30 @@ msgid "incident_prefilled_unlinked"
 msgstr "Opened from the monitor's down notification, and no component is linked to it. Choose the affected components."
 
 #. js-lingui-explicit-id
+msgid "incident_field_began_earlier"
+msgstr "The problem started before the first update"
+
+#. js-lingui-explicit-id
+msgid "incident_field_began"
+msgstr "Started"
+
+#. js-lingui-explicit-id
+msgid "incident_field_ended"
+msgstr "Ended"
+
+#. js-lingui-explicit-id
+msgid "incident_refused_began"
+msgstr "Choose a time no later than the first update."
+
+#. js-lingui-explicit-id
+msgid "incident_refused_ended"
+msgstr "Choose a time no later than now."
+
+#. js-lingui-explicit-id
+msgid "incident_column_published"
+msgstr "Published"
+
+#. js-lingui-explicit-id
 msgid "incident_create"
 msgstr "Publish incident"
 
@@ -4590,7 +4614,7 @@ msgstr "This incident is resolved and takes no more updates."
 
 #. js-lingui-explicit-id
 msgid "incident_section_edit"
-msgstr "Title and impact"
+msgstr "Title, impact and start"
 
 #. js-lingui-explicit-id
 msgid "incident_saved"
@@ -4969,6 +4993,14 @@ msgid "public_detected_next"
 msgstr "Updates will appear here."
 
 #. js-lingui-explicit-id
+msgid "public_began"
+msgstr "Started"
+
+#. js-lingui-explicit-id
+msgid "public_published"
+msgstr "Published"
+
+#. js-lingui-explicit-id
 msgid "public_preview_banner"
 msgstr "Not published: only you see this page, while signed in."
 
@@ -5095,6 +5127,10 @@ msgstr "Lasted {duration}"
 #. js-lingui-explicit-id
 msgid "public_started"
 msgstr "Started"
+
+#. js-lingui-explicit-id
+msgid "public_ended"
+msgstr "Ended"
 
 #. js-lingui-explicit-id
 msgid "public_resolved"
@@ -5231,6 +5267,14 @@ msgstr "Starts: {value}"
 #. js-lingui-explicit-id
 msgid "subscription_line_ends"
 msgstr "Ends: {value}"
+
+#. js-lingui-explicit-id
+msgid "subscription_line_started"
+msgstr "Started: {value}"
+
+#. js-lingui-explicit-id
+msgid "subscription_line_ended"
+msgstr "Ended: {value}"
 
 #. js-lingui-explicit-id
 msgid "subscription_line_link"

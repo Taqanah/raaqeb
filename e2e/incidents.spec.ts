@@ -10,6 +10,7 @@ import {
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
+import { handComponent, publishedPage, runId } from "./support/status-page.ts";
 
 const run = Date.now().toString(36);
 const linkedName = `Checkout ${run}`;
@@ -62,6 +63,8 @@ test.describe("one incident, from the monitor's down notification to its deletio
     );
     await expect(page.locator("[data-slot=incident-prefilled]")).toBeVisible();
     await expect(page.locator("input[name=title-en]")).toHaveValue("Website");
+    // The monitor is down, so its outage's start is filled in.
+    await expect(page.locator("input[name=began-date]")).toBeVisible();
     await expect(
       page.locator(
         `[data-slot=incident-component][data-component="${linkedId}"]`
@@ -330,4 +333,55 @@ test("deleting a component names the incidents and the maintenance windows it is
   await expect(
     page.locator(`a[href="/admin/maintenance/${windowId}"]`)
   ).toHaveCount(0);
+});
+
+test("a problem already over: the form asks for its start and end, and the page says how long it lasted", async ({
+  page,
+}) => {
+  await signIn(page);
+  const slug = `over-${runId()}`;
+  const componentId = await handComponent(page, `Over ${slug}`);
+  await publishedPage(page, slug, [componentId]);
+
+  await page.goto(`${englishOrigin}/admin/incidents/new`);
+  await page.fill("input[name=title-en]", `Over ${slug}`);
+  await page.click(
+    "[data-slot=incident-stage-choice] [role=radio][data-value=resolved]"
+  );
+  await page.click(`[data-component="${componentId}"] [role=checkbox]`);
+  // Both times start at now, which is no length at all.
+  await page.click("[data-slot=create-incident]");
+  await expect(page.locator("input[name=ended-date]")).toHaveAttribute(
+    "aria-invalid",
+    "true"
+  );
+  const daysAgo = (days: number) =>
+    new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const [started, ended] = [daysAgo(3), daysAgo(2)];
+  await page.fill("input[name=began-date]", started);
+  await page.fill("input[name=ended-date]", ended);
+  await page.click("[data-slot=create-incident]");
+  const id = await idOf(page, incidentPath);
+  await expect(
+    page.locator("[data-slot=incident-resolved-note]")
+  ).toBeVisible();
+  await expect(page.locator("[data-slot=incident-ended] time")).toHaveAttribute(
+    "datetime",
+    new RegExp(`^${ended}`)
+  );
+
+  await page.goto(`${englishOrigin}/status/${slug}/incidents/${id}`);
+  await expect(
+    page.locator("[data-slot=incident-stage][data-stage=resolved]")
+  ).toBeVisible();
+  await expect(
+    page.locator("[data-slot=incident-started] time")
+  ).toHaveAttribute("datetime", new RegExp(`^${started}`));
+  await expect(
+    page.locator("[data-slot=incident-published] time")
+  ).toBeVisible();
+  await expect(page.locator("[data-slot=view-duration]")).toHaveText("1 day");
+  // The overview holds nothing open: it went straight to the history.
+  await page.goto(`${englishOrigin}/status/${slug}`);
+  await expect(page.locator("[data-slot=incident-card]")).toHaveCount(0);
 });

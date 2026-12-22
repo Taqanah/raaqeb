@@ -123,7 +123,9 @@ export const summaryIncidentSchema = z.object({
   reminder_intervals: z.null().describe(alwaysNull),
   resolved_at: z.null().describe("Null: the incident is open."),
   shortlink: z.string().describe("The incident's view on this page."),
-  started_at: timestampSchema.describe("When it was opened, in UTC."),
+  started_at: timestampSchema.describe(
+    "When the problem began, where the operator wrote it, else when it was opened, in UTC."
+  ),
   status: openStageSchema.describe("The incident's stage."),
   updated_at: timestampSchema.describe("When it last changed, in UTC."),
 });

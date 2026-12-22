@@ -12,6 +12,7 @@ import { inArray, type SQL, sql } from "drizzle-orm";
 import type { Content } from "@/shared/schemas/content.ts";
 import {
   type Incident,
+  type IncidentEdit,
   type IncidentFields,
   type IncidentStage,
   type IncidentStatus,
@@ -37,13 +38,20 @@ export interface UpdateFields {
   readonly statuses: readonly IncidentStatus[];
 }
 
+/** A new incident's own fields: `beganAt` is when the problem began, where the operator wrote it. */
+export interface NewIncidentFields extends IncidentFields {
+  readonly beganAt?: number;
+  /** When a problem already over ended; the time of the write for none. */
+  readonly resolvedAt?: number;
+}
+
 export interface IncidentsRepository {
   /** Every incident still open or resolved after `from`, in creation order. */
   activeSince: (from: number) => Promise<Incident[]>;
-  /** Stores a new incident with its first update and answers it with its id; throws `NoAffectedComponentError` and stores nothing when it names no component or one that does not exist. */
-  create: (fields: IncidentFields, first: UpdateFields) => Promise<Incident>;
-  /** Replaces the title and the impact level; nothing when the id is unknown. */
-  edit: (id: string, fields: IncidentFields) => Promise<Incident | undefined>;
+  /** Stores a new incident with its first update and answers it with its id; a resolving first update resolves it. Throws and stores nothing: `NoAffectedComponentError` when it names no component or one that does not exist, and `LaterThanNowError` when it would begin or end after that update. */
+  create: (fields: NewIncidentFields, first: UpdateFields) => Promise<Incident>;
+  /** Replaces the title, the impact level and, when named, when it began; nothing when the id is unknown. */
+  edit: (id: string, fields: IncidentEdit) => Promise<Incident | undefined>;
   /** The incident with that id, or nothing. */
   find: (id: string) => Promise<Incident | undefined>;
   /** Replaces one update's text; nothing when the incident or the update is unknown. */
@@ -82,6 +90,16 @@ export class NoAffectedComponentError extends Error {
   }
 }
 
+/** Thrown by `create` when the incident would begin or end later than its first update, whose time is the write's own; nothing is stored. */
+export class LaterThanNowError extends Error {
+  readonly field: "beganAt" | "resolvedAt";
+  constructor(field: "beganAt" | "resolvedAt") {
+    super(`the incident's ${field} is later than its first update`);
+    this.name = "LaterThanNowError";
+    this.field = field;
+  }
+}
+
 /** Thrown by a read when a stored impact level, stage or status is not one this version knows, or a title or an update's text is not content; the message names the incident. */
 export class IncidentShapeError extends Error {
   readonly incidentId: string;
@@ -94,6 +112,7 @@ export class IncidentShapeError extends Error {
 
 /** An incident row as the driver answers it. */
 interface IncidentRow {
+  began_at: number | null;
   created_at: number;
   id: string;
   impact: string;
@@ -133,7 +152,7 @@ export function incidentsRepository(
   // ponytail: every read carries each incident's whole history; a page of the list once installs hold thousands.
   const read = async (run: Executor, where: SQL): Promise<Incident[]> => {
     const rows = await run.rows<IncidentRow>(
-      sql`SELECT ${incidents.id} AS id, ${incidents.title} AS title, ${incidents.impact} AS impact, ${incidents.createdAt} AS created_at, ${incidents.updatedAt} AS updated_at, ${incidents.resolvedAt} AS resolved_at FROM ${incidents} ${where} ORDER BY ${incidents.createdAt}, ${incidents.id}`
+      sql`SELECT ${incidents.id} AS id, ${incidents.title} AS title, ${incidents.impact} AS impact, ${incidents.createdAt} AS created_at, ${incidents.updatedAt} AS updated_at, ${incidents.resolvedAt} AS resolved_at, ${incidents.beganAt} AS began_at FROM ${incidents} ${where} ORDER BY ${incidents.createdAt}, ${incidents.id}`
     );
     if (rows.length === 0) {
       return [];
@@ -189,8 +208,17 @@ export function incidentsRepository(
       executor.transaction(async (tx) => {
         const id = newId();
         const time = now();
+        const { beganAt = null } = fields;
+        if (beganAt !== null && beganAt > time) {
+          throw new LaterThanNowError("beganAt");
+        }
+        const resolvedAt =
+          first.stage === "resolved" ? (fields.resolvedAt ?? time) : null;
+        if (resolvedAt !== null && resolvedAt > time) {
+          throw new LaterThanNowError("resolvedAt");
+        }
         await tx.run(
-          sql`INSERT INTO ${incidents} (${column("id")}, ${column("title")}, ${column("impact")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${contentText(fields.title)}, ${fields.impact}, ${time}, ${time})`
+          sql`INSERT INTO ${incidents} (${column("id")}, ${column("title")}, ${column("impact")}, ${column("created_at")}, ${column("updated_at")}, ${column("resolved_at")}, ${column("began_at")}) VALUES (${id}, ${contentText(fields.title)}, ${fields.impact}, ${time}, ${time}, ${resolvedAt}, ${beganAt})`
         );
         // Checked in the write itself, so a component deleted a moment before is neither dropped unsaid nor leaves an incident on no page.
         const missing = await write(tx, id, first, time);
@@ -204,8 +232,12 @@ export function incidentsRepository(
         return created;
       }),
     edit: async (id, fields) => {
+      const began =
+        fields.beganAt === undefined
+          ? sql``
+          : sql`, ${column("began_at")} = ${fields.beganAt}`;
       const changed = await executor.run(
-        sql`UPDATE ${incidents} SET ${column("title")} = ${contentText(fields.title)}, ${column("impact")} = ${fields.impact}, ${column("updated_at")} = ${now()} WHERE ${incidents.id} = ${id}`
+        sql`UPDATE ${incidents} SET ${column("title")} = ${contentText(fields.title)}, ${column("impact")} = ${fields.impact}, ${column("updated_at")} = ${now()}${began} WHERE ${incidents.id} = ${id}`
       );
       return changed === 0 ? undefined : findOne(executor, id);
     },
@@ -288,6 +320,7 @@ function incidentOf(
     throw new IncidentShapeError(row.id);
   }
   return {
+    beganAt: row.began_at ?? undefined,
     createdAt: row.created_at,
     id: row.id,
     impact: impact.data,

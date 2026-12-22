@@ -4,9 +4,15 @@
  * and may add one, which can be taken out again before posting.
  */
 import type { z } from "zod";
-import { incidentStage, latestStatuses } from "@/shared/domain/incidents.ts";
+import {
+  incidentStage,
+  latestStatuses,
+  publishedOver,
+} from "@/shared/domain/incidents.ts";
+import { minuteMs } from "@/shared/domain/maintenance.ts";
 import { worstStatus } from "@/shared/domain/status.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
+import { fromWallTime, wallTime } from "@/shared/i18n/timezone.ts";
 import {
   type BrokenRule,
   broken,
@@ -22,25 +28,29 @@ import {
   type ImpactLevel,
   type Incident,
   type IncidentCreateInput,
-  type IncidentFields,
+  type IncidentEdit,
   type IncidentStage,
   type IncidentStatus,
   type IncidentUpdateInput,
   incidentCreateSchema,
-  incidentFieldsSchema,
+  incidentEditInputSchema,
   incidentUpdateSchema,
   type NewIncident,
-  type OpenStage,
   updateFixSchema,
 } from "@/shared/schemas/incident.ts";
 import type { StatusLevel } from "@/shared/schemas/status.ts";
 
 export interface NewIncidentDraft {
+  /** When the problem began, as `datetime-local` text in the operator's time zone; nothing when it began as the incident is published. */
+  readonly began: string | undefined;
+  /** When a problem already over ended, written the same way; nothing at an open stage. */
+  readonly ended: string | undefined;
   readonly impact: ImpactLevel;
   readonly message: ContentDraft;
   /** Whether the pages' subscribers are told. */
   readonly notify: boolean;
-  readonly stage: OpenStage;
+  /** Resolved for a problem that is already over, which needs when it began and ended. */
+  readonly stage: IncidentStage;
   /** The affected components with their status, in the order they were added. */
   readonly statuses: readonly IncidentStatus[];
   readonly title: ContentDraft;
@@ -58,7 +68,9 @@ export interface UpdateDraft {
 
 /** The refusal of each field that did not fit. */
 export type IncidentFieldErrors = Readonly<
-  Partial<Record<"components" | "message" | "title", BrokenRule>>
+  Partial<
+    Record<"began" | "components" | "ended" | "message" | "title", BrokenRule>
+  >
 >;
 
 export type DraftParse<Input> =
@@ -81,13 +93,16 @@ export function impactFor(level: StatusLevel): ImpactLevel {
   return suggested[level];
 }
 
-/** A new incident's draft: investigating, with the "open incident" link's title, written in the install language, and components when it came from one, and the impact their worst status suggests. */
+/** Filled from an "open incident" link when it came from one, with the impact its components' worst status suggests. */
 export function newIncidentDraftOf(
   form: NewIncident,
-  language: Locale
+  language: Locale,
+  timeZone: string
 ): NewIncidentDraft {
   const statuses = form.prefill?.statuses ?? [];
   return {
+    began: wallTimeOf(form.prefill?.beganAt, timeZone),
+    ended: undefined,
     impact: impactOf(statuses),
     message: emptyText,
     notify: true,
@@ -115,12 +130,82 @@ export function withStatuses(
   };
 }
 
-/** What the new-incident form posts, or the refusal of every field that does not fit; the title and the text need the install language's. */
+/** The draft at another stage. One already over shows its start and end at once, both now until the operator moves them. */
+export function atStage(
+  draft: NewIncidentDraft,
+  stage: IncidentStage,
+  now: string
+): NewIncidentDraft {
+  if (stage === "resolved") {
+    return {
+      ...draft,
+      began: draft.began ?? now,
+      ended: draft.ended ?? now,
+      stage,
+    };
+  }
+  // Times nobody moved go with the stage that asked for them.
+  const began = draft.began === draft.ended ? undefined : draft.began;
+  return { ...draft, began, ended: undefined, stage };
+}
+
+function timeOf(
+  written: string | undefined,
+  timeZone: string
+): number | undefined {
+  return written === undefined ? undefined : fromWallTime(written, timeZone);
+}
+
+function wallTimeOf(
+  ms: number | undefined,
+  timeZone: string
+): string | undefined {
+  return ms === undefined ? undefined : wallTime(ms, timeZone);
+}
+
+/** The title and the text need the install language's; a problem already over may be published with no text. */
 export function newIncidentInputOf(
   draft: NewIncidentDraft,
-  language: Locale
+  language: Locale,
+  timeZone: string,
+  now: number
 ): DraftParse<IncidentCreateInput> {
-  return parsed(incidentCreateSchema.safeParse(draft), draft, language);
+  const { began, ended, ...fields } = draft;
+  const over = draft.stage === "resolved";
+  const beganAt = timeOf(began, timeZone);
+  const resolvedAt = over ? timeOf(ended, timeZone) : undefined;
+  return parsed(
+    // The server refuses a key a stage does not have, even one with no value.
+    incidentCreateSchema.safeParse({
+      ...fields,
+      ...(began === undefined ? {} : { beganAt }),
+      ...(over ? { resolvedAt } : {}),
+    }),
+    draft,
+    language,
+    {
+      began: beganRefusal(began, beganAt, now, over),
+      ended:
+        over && (resolvedAt === undefined || resolvedAt > now)
+          ? broken("end_future")
+          : undefined,
+      optionalMessage: over,
+    }
+  );
+}
+
+function beganRefusal(
+  began: string | undefined,
+  beganAt: number | undefined,
+  firstUpdate: number,
+  needed: boolean
+): BrokenRule | undefined {
+  if (began === undefined) {
+    return needed ? broken("required") : undefined;
+  }
+  return beganAt === undefined || beganAt > firstUpdate
+    ? broken("began_late")
+    : undefined;
 }
 
 /** An update's draft: the incident's stage and its latest statuses, keeping nothing. */
@@ -160,23 +245,51 @@ export function updateInputOf(
   );
 }
 
-/** The title and impact edit as typed. */
 export interface FieldsDraft {
+  /** When the problem began, as on the new incident's draft. */
+  readonly began: string | undefined;
   readonly impact: ImpactLevel;
   readonly title: ContentDraft;
 }
 
-/** The title and impact edit's draft of the stored incident. */
-export function fieldsDraftOf(incident: IncidentFields): FieldsDraft {
-  return { impact: incident.impact, title: contentDraftOf(incident.title) };
+export function fieldsDraftOf(
+  incident: Pick<Incident, "beganAt" | "impact" | "title">,
+  timeZone: string
+): FieldsDraft {
+  return {
+    began: wallTimeOf(incident.beganAt, timeZone),
+    impact: incident.impact,
+    title: contentDraftOf(incident.title),
+  };
 }
 
-/** The title and impact edit's input, or the title's refusal. */
+/** The start is posted only once changed: the field holds whole minutes, and the stored time its seconds. */
 export function fieldsInputOf(
   draft: FieldsDraft,
-  language: Locale
-): DraftParse<IncidentFields> {
-  return parsed(incidentFieldsSchema.safeParse(draft), draft, language);
+  stored: Incident,
+  language: Locale,
+  timeZone: string
+): DraftParse<IncidentEdit> {
+  const { began, ...fields } = draft;
+  const beganAt = timeOf(began, timeZone);
+  const over = publishedOver(stored);
+  const changed = began !== wallTimeOf(stored.beganAt, timeZone);
+  return parsed(
+    incidentEditInputSchema.safeParse({
+      ...fields,
+      ...(changed ? { beganAt: beganAt ?? null } : {}),
+    }),
+    draft,
+    language,
+    {
+      began: changed
+        ? (beganRefusal(began, beganAt, stored.createdAt, over) ??
+          (over && (stored.resolvedAt ?? 0) - (beganAt ?? 0) < minuteMs
+            ? broken("end_order")
+            : undefined))
+        : undefined,
+    }
+  );
 }
 
 /** A fix of one update's text, or its refusal. */
@@ -230,12 +343,24 @@ export function withoutComponent(
 function parsed<Input>(
   result: z.ZodSafeParseResult<Input>,
   draft: { readonly message?: ContentDraft; readonly title?: ContentDraft },
-  language: Locale
+  language: Locale,
+  rules: {
+    readonly began?: BrokenRule;
+    readonly ended?: BrokenRule;
+    readonly optionalMessage?: boolean;
+  } = {}
 ): DraftParse<Input> {
-  const errors: Partial<Record<keyof IncidentFieldErrors, BrokenRule>> = {};
+  const errors: Partial<Record<keyof IncidentFieldErrors, BrokenRule>> = {
+    ...(rules.began ? { began: rules.began } : {}),
+    ...(rules.ended ? { ended: rules.ended } : {}),
+  };
   for (const issue of result.error?.issues ?? []) {
     const [part] = issue.path;
     const field = part === "statuses" ? "components" : part;
+    // The times are judged as they were typed; only the order of two that fit is the schema's.
+    if (part === "resolvedAt" && !(errors.began || errors.ended)) {
+      errors.ended = brokenRule(issue, draft);
+    }
     if (field === "components" || field === "message" || field === "title") {
       errors[field] ??= brokenRule(issue, draft);
     }
@@ -243,7 +368,10 @@ function parsed<Input>(
   if (draft.title && !draftWrittenIn(draft.title, language, true)) {
     errors.title ??= broken("install_language_text");
   }
-  if (draft.message && !draftWrittenIn(draft.message, language, true)) {
+  if (
+    draft.message &&
+    !draftWrittenIn(draft.message, language, !rules.optionalMessage)
+  ) {
     errors.message ??= broken("install_language_text");
   }
   return result.success && Object.keys(errors).length === 0

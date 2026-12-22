@@ -437,6 +437,61 @@ describe("one maintenance window as the page shows it", () => {
   });
 });
 
+describe("an incident that began before anyone wrote", () => {
+  test("an incident with a start: its view shows both times, and the history the month it began in", async () => {
+    scratch = await scratchPages(d0);
+    const s = scratch;
+    const web = await component(s, "الموقع");
+    const pageId = await page(s, [web]);
+    // Written up hours after it ended.
+    s.at(sep(1, 9));
+    const created = await createIncident(
+      s.storage,
+      {
+        beganAt: aug(31, 23),
+        impact: "major",
+        message: {},
+        resolvedAt: sep(1, 2),
+        stage: "resolved",
+        statuses: [{ componentId: web, status: "major_outage" }],
+        title: { ar: "توقف ليلي" },
+      },
+      author
+    );
+    if (!created.ok) {
+      throw new Error(created.reason);
+    }
+    const { id } = created.incident;
+    const view = await readIncidentView(s.storage, pageId, id, now);
+    expect(
+      view.ok && incidentDocumentSchema.parse(view.document).incident
+    ).toMatchObject({
+      resolvedAt: iso(sep(1, 2)),
+      startedAt: iso(aug(31, 23)),
+      updates: [{ at: iso(sep(1, 9)), message: {}, stage: "resolved" }],
+    });
+    const august = await readHistory(s.storage, pageId, "2026-08", now);
+    expect(august.ok && august.document.entries).toMatchObject([
+      { id, resolvedAt: iso(sep(1, 2)), startedAt: iso(aug(31, 23)) },
+    ]);
+    // It is named on the bar's day it began on, and its hold is that day's downtime.
+    const overview = await readOverview(s.storage, pageId, now);
+    const days =
+      overview.ok && overview.document.items[0]?.kind === "component"
+        ? (overview.document.items[0].component.days ?? [])
+        : [];
+    const shown = new Map(days.map((each) => [each.date, each]));
+    expect(shown.get("2026-08-31")).toMatchObject({
+      downtimeMs: hour,
+      incidents: [{ id }],
+    });
+    expect(shown.get("2026-09-01")).toMatchObject({
+      downtimeMs: 2 * hour,
+      incidents: [{ id }],
+    });
+  });
+});
+
 describe("the page's frame", () => {
   test("is what the overview shows of the page and the install's clock", async () => {
     const w = await world();

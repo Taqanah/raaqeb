@@ -22,10 +22,34 @@ describe("what the incident forms post", () => {
     ).toEqual([{ componentId: "web", status: "major_outage" }]);
   });
 
-  test("an incident cannot be opened resolved, nor set a component under maintenance", () => {
+  test("a new incident: a resolved one needs its start and end, and an open one its message", () => {
+    const { message: _, ...silent } = opening;
+    const over = {
+      ...silent,
+      beganAt: 1,
+      resolvedAt: 60_001,
+      stage: "resolved",
+    };
+    const refused = (input: object) =>
+      incidentCreateSchema
+        .safeParse(input)
+        .error?.issues.map(({ message, path }) => [path[0], message]);
     expect(
-      incidentCreateSchema.safeParse({ ...opening, stage: "resolved" }).success
-    ).toBe(false);
+      refused({ ...opening, stage: "resolved" })?.map(([at]) => at)
+    ).toEqual(["beganAt", "resolvedAt"]);
+    expect(refused({ ...over, resolvedAt: 60_000 })).toEqual([
+      ["resolvedAt", "end_order"],
+    ]);
+    expect(incidentCreateSchema.parse(over).message).toEqual({});
+    expect(
+      incidentCreateSchema.parse({ ...over, message: opening.message }).message
+    ).toEqual({ ar: "نحقق." });
+    expect(
+      refused({ ...over, stage: "investigating" })?.map(([at]) => at)
+    ).toEqual(["message"]);
+  });
+
+  test("an incident cannot set a component under maintenance", () => {
     expect(
       incidentCreateSchema.safeParse({
         ...opening,

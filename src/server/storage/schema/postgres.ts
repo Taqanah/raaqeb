@@ -733,7 +733,7 @@ export const pageImages = pgTable(
   (table) => [primaryKey({ columns: [table.pageId, table.kind] })]
 );
 
-/** A human-written record of a problem (CONTEXT.md "Incident"); `resolved_at` is its resolving update's time, null while it is open. */
+/** A human-written record of a problem (CONTEXT.md "Incident"); `resolved_at` is when it ended, null while it is open. */
 export const incidents = pgTable("incidents", {
   id: text().primaryKey(),
   title: text().notNull(),
@@ -741,6 +741,7 @@ export const incidents = pgTable("incidents", {
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   resolvedAt: bigint("resolved_at", { mode: "number" }),
+  beganAt: bigint("began_at", { mode: "number" }),
 });
 
 /** One timestamped message on an incident with the stage it moves to (CONTEXT.md "Incident update"); its author is the operator's email when written. */

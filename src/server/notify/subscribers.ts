@@ -429,8 +429,7 @@ export async function subscriberMail(
     };
   }
   const { incident } = payload;
-  const resolved =
-    payload.type === "incident.updated" && incident.status === "resolved";
+  const resolved = incident.status === "resolved";
   const sentence = messages._(
     sentences[resolved ? "incident.resolved" : payload.type],
     { page }
@@ -451,7 +450,14 @@ export async function subscriberMail(
           line("subscription_line_starts", when(incident.scheduled_for)),
           line("subscription_line_ends", when(incident.scheduled_until)),
         ]
-      : [];
+      : [
+          ...(incident.started_at === incident.created_at
+            ? []
+            : [line("subscription_line_started", when(incident.started_at))]),
+          ...(payload.type === "incident.published" && incident.resolved_at
+            ? [line("subscription_line_ended", when(incident.resolved_at))]
+            : []),
+        ];
   const days = await repeatsIn(payload, locale);
   const repeats = days ? [line("subscription_line_repeats", days)] : [];
   const text = incident.incident_updates[0]?.body ?? "";

@@ -10,6 +10,7 @@ import { summaryIndicator } from "@/server/status/status.ts";
 import {
   affectedComponents,
   incidentStage,
+  incidentStart,
 } from "@/shared/domain/incidents.ts";
 import { nextOccurrencesOnly } from "@/shared/domain/series.ts";
 import { worstStatus } from "@/shared/domain/status.ts";
@@ -138,7 +139,9 @@ function incidentOf(
 ): SummaryDocument["incidents"][number] {
   const names = new Map(components.map((each) => [each.id, each.name]));
   const held = new Map<string, StatusLevel>();
-  const updates = incident.updates.map((update) => {
+  const updates = incident.updates.map((update, index) => {
+    // Published already resolved: its statuses are what it held the components at, which ended as it was written.
+    const over = index === 0 && update.stage === "resolved";
     const affected = update.statuses.flatMap((each) => {
       const { componentId, status } = each;
       const name = names.get(componentId);
@@ -147,7 +150,14 @@ function incidentOf(
       held.set(componentId, status);
       return name === undefined
         ? []
-        : [{ code: componentId, name, new_status: status, old_status: before }];
+        : [
+            {
+              code: componentId,
+              name,
+              new_status: over ? before : status,
+              old_status: over ? status : before,
+            },
+          ];
     });
     const at = iso(update.createdAt);
     return {
@@ -180,7 +190,7 @@ function incidentOf(
     reminder_intervals: null,
     resolved_at: null,
     shortlink,
-    started_at: iso(incident.createdAt),
+    started_at: iso(incidentStart(incident)),
     // An open incident's latest update is never the resolving one.
     status: stage === "resolved" ? "monitoring" : stage,
     updated_at: iso(incident.updatedAt),

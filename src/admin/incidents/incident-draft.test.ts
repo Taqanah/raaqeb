@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Incident, NewIncident } from "@/shared/schemas/incident.ts";
 import {
+  atStage,
   fieldsDraftOf,
   fieldsInputOf,
   fixInputOf,
+  type IncidentFieldErrors,
   impactFor,
+  type NewIncidentDraft,
   newIncidentDraftOf,
   newIncidentInputOf,
   updateDraftOf,
@@ -15,6 +18,9 @@ import {
 } from "./incident-draft.ts";
 
 const t0 = 1_700_000_000_000;
+
+/** Three hours ahead of UTC, so a time read in the wrong zone shows. */
+const zone = "Asia/Riyadh";
 
 const blank: NewIncident = { components: [], prefill: undefined };
 
@@ -79,7 +85,7 @@ describe("a new incident's impact", () => {
   const api = { componentId: "api", status: "partial_outage" } as const;
 
   test("follows the worst affected component as components are added, changed and taken out", () => {
-    const opened = newIncidentDraftOf(blank, "ar");
+    const opened = newIncidentDraftOf(blank, "ar", zone);
     const one = withStatuses(opened, [web("degraded_performance")]);
     expect(one.impact).toBe("minor");
     const two = withStatuses(one, [web("degraded_performance"), api]);
@@ -91,7 +97,7 @@ describe("a new incident's impact", () => {
 
   test("stays as the operator chose it, whatever the components do", () => {
     const chosen = {
-      ...newIncidentDraftOf(blank, "ar"),
+      ...newIncidentDraftOf(blank, "ar", zone),
       impact: "minor",
     } as const;
     const after = withStatuses(chosen, [web("major_outage")], true);
@@ -112,7 +118,9 @@ describe("the impact level a status suggests", () => {
 
 describe("the new incident's draft", () => {
   test("a blank one is investigating, affects nothing, has no impact and no text in any locale", () => {
-    expect(newIncidentDraftOf(blank, "ar")).toEqual({
+    expect(newIncidentDraftOf(blank, "ar", zone)).toEqual({
+      began: undefined,
+      ended: undefined,
       impact: "none",
       message: none,
       notify: true,
@@ -135,9 +143,12 @@ describe("the new incident's draft", () => {
             title: "Payment gateway",
           },
         },
-        "en"
+        "en",
+        zone
       )
     ).toEqual({
+      began: undefined,
+      ended: undefined,
       impact: "critical",
       message: none,
       notify: true,
@@ -154,6 +165,8 @@ describe("the new incident's draft", () => {
     expect(
       newIncidentInputOf(
         {
+          began: undefined,
+          ended: undefined,
           impact: "minor",
           message: { ar: " نحقق. ", en: " " },
           notify: false,
@@ -161,7 +174,9 @@ describe("the new incident's draft", () => {
           statuses: [{ componentId: "web", status: "degraded_performance" }],
           title: { ar: " بطء ", en: "Slow" },
         },
-        "ar"
+        "ar",
+        zone,
+        t0
       )
     ).toEqual({
       input: {
@@ -177,7 +192,9 @@ describe("the new incident's draft", () => {
   });
 
   test("an empty title, an empty text and no affected component are each refused by name", () => {
-    expect(newIncidentInputOf(newIncidentDraftOf(blank, "ar"), "ar")).toEqual({
+    expect(
+      newIncidentInputOf(newIncidentDraftOf(blank, "ar", zone), "ar", zone, t0)
+    ).toEqual({
       errors: {
         components: noComponent,
         message: empty,
@@ -191,6 +208,8 @@ describe("the new incident's draft", () => {
     expect(
       newIncidentInputOf(
         {
+          began: undefined,
+          ended: undefined,
           impact: "minor",
           message: { ar: "", en: "Looking into it." },
           notify: true,
@@ -198,7 +217,9 @@ describe("the new incident's draft", () => {
           statuses: [{ componentId: "web", status: "degraded_performance" }],
           title: { ar: "", en: "Slow" },
         },
-        "ar"
+        "ar",
+        zone,
+        t0
       )
     ).toEqual({
       errors: {
@@ -212,12 +233,14 @@ describe("the new incident's draft", () => {
   test("a title past 200 characters and a text past 5000 in any locale are refused", () => {
     const parsed = newIncidentInputOf(
       {
-        ...newIncidentDraftOf(blank, "ar"),
+        ...newIncidentDraftOf(blank, "ar", zone),
         message: { ar: "نص", en: "n".repeat(5001) },
         statuses: [{ componentId: "web", status: "major_outage" }],
         title: { ar: "ب".repeat(201), en: "" },
       },
-      "ar"
+      "ar",
+      zone,
+      t0
     );
     expect(parsed).toEqual({
       errors: {
@@ -329,7 +352,8 @@ describe("an update's draft", () => {
 
 describe("the title and impact edit", () => {
   test("its draft carries the stored title in each locale", () => {
-    expect(fieldsDraftOf(stored)).toEqual({
+    expect(fieldsDraftOf(stored, zone)).toEqual({
+      began: undefined,
       impact: "major",
       title: { ar: "بطء في الدفع", en: "Slow checkout" },
     });
@@ -337,21 +361,171 @@ describe("the title and impact edit", () => {
 
   test("it posts a title that fits and refuses an empty one or one without the install language's", () => {
     expect(
-      fieldsInputOf({ impact: "critical", title: arabic(" توقف ") }, "ar")
+      fieldsInputOf(
+        { began: undefined, impact: "critical", title: arabic(" توقف ") },
+        stored,
+        "ar",
+        zone
+      )
     ).toEqual({
       input: { impact: "critical", title: { ar: "توقف" } },
       ok: true,
     });
-    expect(fieldsInputOf({ impact: "critical", title: none }, "ar")).toEqual({
+    expect(
+      fieldsInputOf(
+        { began: undefined, impact: "critical", title: none },
+        stored,
+        "ar",
+        zone
+      )
+    ).toEqual({
       errors: { title: empty },
       ok: false,
     });
     expect(
-      fieldsInputOf({ impact: "critical", title: arabic("توقف") }, "en")
+      fieldsInputOf(
+        { began: undefined, impact: "critical", title: arabic("توقف") },
+        stored,
+        "en",
+        zone
+      )
     ).toEqual({
       errors: { title: inInstallLanguage },
       ok: false,
     });
+  });
+});
+
+describe("when the problem began, in the forms", () => {
+  const late = { code: "began_late", id: "incident_refused_began" } as const;
+  const future = { code: "end_future", id: "incident_refused_ended" } as const;
+  const order = {
+    code: "end_order",
+    id: "maintenance_refused_end_order",
+  } as const;
+  const missing = { code: "required", id: "monitor_error_required" } as const;
+  // 2023-11-14T22:13:20Z, a quarter past one the next day in Riyadh.
+  const over = {
+    ...newIncidentDraftOf(blank, "ar", zone),
+    ended: "2023-11-15T01:13",
+    stage: "resolved" as const,
+    statuses: [{ componentId: "web", status: "major_outage" as const }],
+    title: arabic("توقف"),
+  };
+
+  test("a new one starts with the monitor's outage in the operator's zone, and posts it", () => {
+    const draft = newIncidentDraftOf(
+      {
+        components: [],
+        prefill: { beganAt: t0, statuses: [], title: "Gateway" },
+      },
+      "ar",
+      zone
+    );
+    expect(draft.began).toBe("2023-11-15T01:13");
+    const posted = newIncidentInputOf(
+      {
+        ...draft,
+        message: arabic("نحقق."),
+        statuses: over.statuses,
+      },
+      "ar",
+      zone,
+      t0
+    );
+    // The field holds whole minutes.
+    expect(posted.ok && posted.input.beganAt).toBe(t0 - 20_000);
+  });
+
+  test("a problem already over: its start and end are needed, and a message is not", () => {
+    const post = (change: Partial<NewIncidentDraft>, now = t0) =>
+      newIncidentInputOf(
+        { ...over, began: "2023-11-15T00:33", ...change },
+        "ar",
+        zone,
+        now
+      );
+    const refused = (errors: IncidentFieldErrors) => ({
+      errors,
+      ok: false as const,
+    });
+    const minute = 60_000;
+    expect(post({})).toMatchObject({
+      input: {
+        beganAt: t0 - 20_000 - 40 * minute,
+        message: {},
+        resolvedAt: t0 - 20_000,
+        stage: "resolved",
+      },
+      ok: true,
+    });
+    expect(post({ began: undefined })).toEqual(refused({ began: missing }));
+    expect(post({ began: "2023-11-15T01:14" })).toEqual(
+      refused({ began: late })
+    );
+    expect(post({ ended: "2023-11-15T01:14" })).toEqual(
+      refused({ ended: future })
+    );
+    expect(post({ ended: "" })).toEqual(refused({ ended: future }));
+    expect(post({ ended: "2023-11-15T00:33" })).toEqual(
+      refused({ ended: order })
+    );
+    expect(post({ ended: "2023-11-15T00:34" }).ok).toBe(true);
+    // The very minute it is published in has come.
+    expect(post({}, t0 - 20_000).ok).toBe(true);
+    // A message written in the other locale alone is still refused.
+    expect(post({ message: { ar: "", en: "Over." } })).toEqual(
+      refused({ message: inInstallLanguage })
+    );
+  });
+
+  test("the resolved stage: it asks for both times, and leaving it drops those nobody moved", () => {
+    const open = newIncidentDraftOf(blank, "ar", zone);
+    const now = "2023-11-15T01:13";
+    const resolved = atStage(open, "resolved", now);
+    expect(resolved).toEqual({
+      ...open,
+      began: now,
+      ended: now,
+      stage: "resolved",
+    });
+    expect(atStage(resolved, "monitoring", now)).toEqual({
+      ...open,
+      stage: "monitoring",
+    });
+    const moved = { ...resolved, began: "2023-11-15T00:33" };
+    expect(atStage(moved, "resolved", "2023-11-15T01:20")).toEqual(moved);
+    expect(atStage(moved, "identified", now)).toEqual({
+      ...open,
+      began: moved.began,
+      stage: "identified",
+    });
+  });
+
+  test("an edit: the start is posted once changed, and cleared unless published resolved", () => {
+    const began = { ...stored, beganAt: t0 - 40_000 };
+    const draft = fieldsDraftOf(began, zone);
+    const edit = (change: { began: string | undefined }, of = began) => {
+      const result = fieldsInputOf({ ...draft, ...change }, of, "ar", zone);
+      return result.ok ? result.input : result.errors;
+    };
+    expect(edit({ began: draft.began })).not.toHaveProperty("beganAt");
+    expect(edit({ began: "2023-11-15T01:00" })).toHaveProperty(
+      "beganAt",
+      t0 - 13 * 60_000 - 20_000
+    );
+    expect(edit({ began: undefined })).toHaveProperty("beganAt", null);
+    expect(edit({ began: "2023-11-15T01:14" })).toEqual({
+      began: late,
+    });
+    const [first] = stored.updates;
+    const resolved = first ? [{ ...first, stage: "resolved" as const }] : [];
+    const past = { ...began, resolvedAt: t0 - 20_000, updates: resolved };
+    expect(edit({ began: undefined }, past)).toEqual({ began: missing });
+    expect(edit({ began: "2023-11-15T01:13" }, past)).toEqual({
+      began: order,
+    });
+    expect(edit({ began: "2023-11-15T01:11" }, past)).toHaveProperty("beganAt");
   });
 });
 

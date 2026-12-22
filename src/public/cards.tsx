@@ -172,6 +172,15 @@ export function IncidentRow({
             {t(stageWords[incident.stage])}
           </span>
           <span aria-hidden="true">·</span>
+          {incident.beganAt ? (
+            <>
+              <span data-slot="incident-began">
+                {t("public_began")}{" "}
+                <When at={incident.beganAt} relative time={time} />
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
           <span>
             {t("public_latest_update")}{" "}
             <When at={incident.update.at} relative time={time} />

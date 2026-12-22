@@ -288,6 +288,39 @@ describe("the overview document", () => {
     expect(today(web)).toEqual([]);
   });
 
+  test("an open incident's card says when it began only where the operator wrote it", async () => {
+    const s = await opened();
+    const web = await component(s, "الموقع");
+    const pageId = await page(s, [{ componentId: web, kind: "component" }]);
+    s.at(now - hour);
+    for (const beganAt of [undefined, now - 3 * hour]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one incident after the other
+      const created = await createIncident(
+        s.storage,
+        {
+          beganAt,
+          impact: "minor",
+          message: { ar: "نحقق." },
+          stage: "investigating",
+          statuses: [{ componentId: web, status: "degraded_performance" }],
+          title: { ar: beganAt === undefined ? "عادية" : "بدأت قبلها" },
+        },
+        "owner@example.com"
+      );
+      expect(created.ok).toBe(true);
+    }
+    const { incidents } = await overview(s, pageId);
+    const began = new Map(
+      incidents.map((each) => [each.title.ar, each.beganAt])
+    );
+    expect(began).toEqual(
+      new Map([
+        ["عادية", undefined],
+        ["بدأت قبلها", new Date(now - 3 * hour).toISOString()],
+      ])
+    );
+  });
+
   test("resolved incidents and incidents touching only other components are not cards; open ones are newest first", async () => {
     const s = await opened();
     const web = await component(s, "الموقع");
