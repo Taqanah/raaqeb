@@ -24,7 +24,10 @@ const statesMemory = 262_144;
 // Escapes RE2 reads differently from JavaScript, or in some patterns only: `\12` is a newline
 // until the pattern has twelve groups.
 const differs = String.raw`\\(?:[1-9]\d*|[pP](?:\{[^}]*\})?|[AEQakz]|c(?![A-Za-z])|[xu]\{[^}]*\}?|u[dD][89A-Fa-f][\dA-Fa-f]{2})`;
-const inClass = new RegExp(String.raw`(${differs}|\\[bB]|\[:)|\\.|.`, "gs");
+const inClass = new RegExp(
+  String.raw`(${differs}|\\[bB]|\[:)|\\u[\dA-Fa-f]{4}|\\x[\dA-Fa-f]{2}|\\.|.`,
+  "gs"
+);
 
 /** A form refused, a named group's opening, a class, a counted repeat's two bounds, or any one escape or character. */
 const token = new RegExp(
@@ -40,8 +43,9 @@ const wideRange = /\\S|-(?:\\[ux]|[^\0-\x7f])/g;
 /** Wide ranges one monitor's patterns may hold where case is ignored: RE2 folds each letter by letter, about a millisecond a range, on every compile. */
 const wideRangesMax = 30;
 
-/** How many members of a class weigh as one token. */
+/** How many members of a class weigh as one token, and how many where case is ignored: RE2 folds each. */
 const membersPerToken = 16;
+const foldedPerToken = 4;
 
 /** Why a pattern does not run: the part RE2 does not read as JavaScript does, or none when it is too large. */
 export interface PatternRefusal {
@@ -60,7 +64,11 @@ function readClass(text: string, folds: boolean): PatternSize | PatternRefusal {
   const part = members.find(([, each]) => each)?.[1];
   return part === undefined
     ? {
-        tokens: 1 + Math.floor(members.length / membersPerToken),
+        tokens:
+          1 +
+          Math.floor(
+            members.length / (folds ? foldedPerToken : membersPerToken)
+          ),
         wideRanges: folds ? (text.match(wideRange)?.length ?? 0) : 0,
       }
     : { part };

@@ -47,7 +47,7 @@ In releases after 0.3, a pattern runs in time that grows only with the value's l
 
 The form names the part it refuses. A monitor saved with one before the upgrade is down with the reason "The assertion's pattern is not supported" and that part, until you change it.
 
-A value longer than 8,192 characters fails the assertion with a reason of its own; it is never matched in part. Point the path at the value you mean instead of the whole body. The patterns of one monitor share a size of 2,000: about one for each character and two for an optional one, with repeats written out, so `a{50}` is 50. When they pass 250 together, the longest value they match shrinks to 2,048,000 divided by their size.
+A value longer than 8,192 characters fails the assertion with a reason of its own; it is never matched in part. Point the path at the value you mean instead of the whole body. The patterns of one monitor share a size of 2,000: about one for each character and two for an optional one, with repeats written out, so `a{50}` is 50. Under `(?i:…)`, which ignores case, a character class weighs more, so a long repeat of a class with many members may be refused, and a monitor saved with one before the upgrade is down with the same reason until you change the pattern: repeat it less, or write fewer characters in the class. When the patterns pass 250 together, the longest value they match shrinks to 2,048,000 divided by their size.
 
 Raaqeb reads at most 1 MB of the body and cancels the rest; the assertions run on what was read, decoded as UTF-8.
 

@@ -643,12 +643,36 @@ describe("a pattern that ignores case", () => {
     });
   });
 
+  test("thirty classes of a repeated \\w: too large, where RE2 would fold each member", () => {
+    const repeated = (times: number) => `(?i:[${"\\w".repeat(times)}]failed)`;
+    const thirty = (times: number) =>
+      evaluateAssertions(
+        Array.from({ length: 30 }, () => ({
+          kind: "json_matches",
+          path: "status",
+          pattern: repeated(times),
+        })),
+        response({ text: '{"status":"xfailed"}' })
+      );
+    expect(thirty(400)).toEqual({ ok: true });
+    expect(thirty(600)).toMatchObject({ reason: "pattern_unsupported" });
+  });
+
   test("the patterns an engineer writes: still run", () => {
     for (const [pattern, status] of [
       ["(?i:error|fail[a-z]+)", "FAILED"],
       ["^(?i:ok|healthy)$", "Healthy"],
       ["(?i:[a-z0-9_-]{1,64}@[a-z0-9.-]{1,255})", "Ops@Example.TEST"],
       ["(?i:[\u0621-\u064a a-z]{1,200})", "سليم OK"],
+      ["^(?i:[0-9a-f]{128})$", "0A".repeat(64)],
+      [
+        "^(?i:[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff\\ufb50-\\ufdff\\s\\w.,:!?-]{1,300})$",
+        "الحالة: سليم OK",
+      ],
+      [
+        "^(?i:[\\w.+-]{1,64}@[\\w-]{1,63}(?:\\.[\\w-]{1,63}){1,4})$",
+        "Ops@Example.TEST",
+      ],
     ] as const) {
       expect(verdictOf(pattern, status)).toEqual({ ok: true });
     }
