@@ -32,6 +32,12 @@ export function createAhead<Data>(): Ahead<Data> {
   };
 }
 
+const refreshes = new WeakSet<AbortSignal>();
+
+/** Whether the read with this signal is a page's own refresh, which the router does not know of. */
+export const isRefresh = (signal: AbortSignal): boolean =>
+  refreshes.has(signal);
+
 /** The one field it needs: a page left open over an upgrade asks a server that names more, or fewer. */
 const databaseAway = z.object({ database: z.literal("unreachable") });
 
@@ -93,6 +99,7 @@ export function useLiveRefresh<Data>({
       last = Date.now();
       reading?.abort();
       const own = new AbortController();
+      refreshes.add(own.signal);
       reading = own;
       read(own.signal)
         .catch(() => undefined)

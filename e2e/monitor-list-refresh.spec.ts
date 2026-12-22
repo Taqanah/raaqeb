@@ -832,3 +832,119 @@ for (const language of locales) {
     );
   });
 }
+
+/** A deploy the open tab has not followed: its reads, or those named, answer as another build and fail, a moment after the router calls itself idle. */
+async function deployed(page: Page, gone = ""): Promise<void> {
+  await page.route("**/_serverFn/**", async (route) => {
+    if (!(isRead(route.request()) && route.request().url().includes(gone))) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    await Bun.sleep(150);
+    await route.fulfill({
+      headers: { ...response.headers(), "x-raaqeb-build": "next" },
+      response,
+      status: 500,
+    });
+  });
+}
+
+const openShop = async (page: Page) => {
+  await page.getByRole("link", { exact: true, name: "Shop" }).click();
+  await expect(page.locator("[data-slot=monitor-summary]")).toBeVisible();
+};
+
+// Alone: the page's frame reads itself beside it after an action, and its failure would reload the tab for it.
+const listRead = "--readMonitorList";
+
+for (const [situation, before, act, gone] of [
+  [
+    "the list's refresh",
+    () => Promise.resolve(),
+    (page) => page.clock.fastForward(minute),
+  ],
+  [
+    "a monitor's page and its refresh",
+    openShop,
+    (page) => page.clock.fastForward(minute / 2),
+  ],
+  [
+    "the list read again after a pause",
+    () => Promise.resolve(),
+    (page) => pauseShop(page),
+    listRead,
+  ],
+  [
+    "going back to a page seen before",
+    openShop,
+    async (page) => {
+      await page.goBack();
+    },
+  ],
+  [
+    "the link of the page on screen",
+    () => Promise.resolve(),
+    (page) => page.click("a[data-nav=monitors]"),
+  ],
+] as [
+  string,
+  (page: Page) => Promise<void>,
+  (page: Page) => Promise<void>,
+  string?,
+][]) {
+  test(`${situation}, failed on another build: the tab reloads once`, async ({
+    page,
+  }) => {
+    await withList(page, [monitor("Shop", 1)], async () => {
+      await before(page);
+      await deployed(page, gone);
+      let loads = 0;
+      page.on("load", () => {
+        loads += 1;
+      });
+      await act(page);
+      await expect.poll(() => loads).toBe(1);
+      await hydrated(page);
+      await page.clock.fastForward(minute);
+      await page.waitForTimeout(500);
+      expect(loads).toBe(1);
+    });
+  });
+}
+
+test("after a pause that a deploy followed, the reloaded list shows the monitor paused", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await deployed(page, listRead);
+    const reloaded = page.waitForEvent("load");
+    await pauseShop(page);
+    await reloaded;
+    await expect(paused(page, "Shop")).toBeVisible();
+  });
+});
+
+test("a link's read that failed on another build leaves the filter to be typed in, until a click", async ({
+  page,
+}) => {
+  await withList(page, [monitor("Shop", 1)], async () => {
+    await deployed(page);
+    let loads = 0;
+    page.on("load", () => {
+      loads += 1;
+    });
+    const failed = page.waitForResponse(
+      (response) => response.status() === 500
+    );
+    await page.hover("a[data-nav=maintenance]");
+    await failed;
+    const filter = page.locator("input[name=q]");
+    await filter.pressSequentially("shop", { delay: 60 });
+    await page.waitForTimeout(500);
+    await expect(filter).toHaveValue("shop");
+    expect(loads).toBe(0);
+    await page.click("a[data-nav=maintenance]");
+    await expect.poll(() => loads).toBe(1);
+  });
+});

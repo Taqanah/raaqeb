@@ -4,7 +4,7 @@
 // an answer failed and its build is not the tab's own. The deploy is stood in
 // for by rewriting that header, and the failure by rewriting the status.
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
 import {
   englishOrigin,
@@ -120,6 +120,78 @@ test("a route chunk the server no longer has reloads the page", async ({
       ? route.continue()
       : route.fulfill({ status: 404 })
   );
+  const reloaded = page.waitForEvent("load");
+  await page.click("a[data-nav=maintenance]");
+  await reloaded;
+  expect(await page.evaluate(() => window.__sameDocument)).toBeUndefined();
+});
+
+/** The new-monitor form with a name typed in it, on a document the test can tell from a reloaded one. */
+async function halfFilled(page: Page): Promise<Locator> {
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/monitors/new`);
+  const name = page.locator("input[name=name]");
+  await name.fill("Payments API");
+  await page.evaluate(() => {
+    window.__sameDocument = true;
+  });
+  return name;
+}
+
+// A link reads its page's code as the mouse passes over it, and a laptop that changes networks fails that read.
+test("a link's code that fails to load under the mouse: a half-filled form stays, and a click loads it", async ({
+  page,
+}) => {
+  const name = await halfFilled(page);
+  await page.route("**/assets/*.js", (route) =>
+    route.abort("connectionfailed")
+  );
+  const failed = page.waitForEvent("requestfailed");
+  await page.hover("a[data-nav=maintenance]");
+  await failed;
+  await page.unroute("**/assets/*.js");
+  await page.waitForTimeout(500);
+  await expect(name).toHaveValue("Payments API");
+
+  await page.click("a[data-nav=maintenance]");
+  await expectPath(page, "/admin/maintenance");
+  await expect(page.locator("[data-slot=page-error]")).toHaveCount(0);
+  await expect(name).toHaveCount(0);
+});
+
+test("a link's code that a deploy took away: nothing under the mouse, a reload at the click", async ({
+  page,
+}) => {
+  const name = await halfFilled(page);
+  await page.route("**/assets/*.js", (route) => route.fulfill({ status: 404 }));
+  const missing = page.waitForResponse((response) => response.status() === 404);
+  await page.hover("a[data-nav=maintenance]");
+  await missing;
+  await page.waitForTimeout(500);
+  await expect(name).toHaveValue("Payments API");
+  const reloaded = page.waitForEvent("load");
+  await page.click("a[data-nav=maintenance]");
+  await reloaded;
+  expect(await page.evaluate(() => window.__sameDocument)).toBeUndefined();
+});
+
+test("a link's read that fails on another build under the mouse leaves a half-filled form", async ({
+  page,
+}) => {
+  const name = await halfFilled(page);
+  await page.route("**/_serverFn/**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      headers: { ...response.headers(), "x-raaqeb-build": "next" },
+      response,
+      status: 500,
+    });
+  });
+  const failed = page.waitForResponse((response) => response.status() === 500);
+  await page.hover("a[data-nav=maintenance]");
+  await failed;
+  await page.waitForTimeout(500);
+  await expect(name).toHaveValue("Payments API");
   const reloaded = page.waitForEvent("load");
   await page.click("a[data-nav=maintenance]");
   await reloaded;

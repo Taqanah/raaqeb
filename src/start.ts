@@ -1,8 +1,10 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import {
   type CustomFetch,
   createCsrfMiddleware,
   createMiddleware,
   createStart,
+  getRouterInstance,
 } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import {
@@ -13,6 +15,7 @@ import {
   serverFunctions,
 } from "@/server/body.ts";
 import { error as logError, loggedPath, reasonOf } from "@/server/log.ts";
+import { isRefresh } from "@/shared/ui/use-live-refresh.ts";
 
 // A custom createStart() drops Start's default CSRF middleware, so it is
 // re-added here for server functions and pinned by e2e/csrf.spec.ts.
@@ -230,17 +233,22 @@ export function reloadingFetch(
   storage: Pick<Storage, "getItem" | "setItem">,
   reload: () => void,
   base: CustomFetch = fetch,
-  wait: (ms: number, signal?: AbortSignal) => Promise<void> = pause
+  wait: (ms: number, signal?: AbortSignal) => Promise<void> = pause,
+  awaited: (signal: AbortSignal) => Promise<void> = () => Promise.resolve()
 ): CustomFetch {
-  const judged = async (response: Response): Promise<Response> => {
+  const judged = async (
+    response: Response,
+    signal: AbortSignal | null | undefined
+  ): Promise<Response> => {
     const sent = response.headers.get(buildHeader);
-    if (
-      response.ok ||
-      own === undefined ||
-      sent === null ||
-      sent === own ||
-      !once(reloadedFor, sent, storage)
-    ) {
+    if (response.ok || own === undefined || sent === null || sent === own) {
+      return response;
+    }
+    // Only a read made for a page carries a signal: a component that reads waits for its answer.
+    if (signal) {
+      await awaited(signal);
+    }
+    if (!once(reloadedFor, sent, storage)) {
       return response;
     }
     reload();
@@ -260,13 +268,13 @@ export function reloadingFetch(
         return null;
       });
       if (response && (response.ok || response.headers.has(buildHeader))) {
-        return await judged(response);
+        return await judged(response, init?.signal);
       }
       // Nor after a failed answer.
       init?.signal?.throwIfAborted();
       await wait(ms, init?.signal ?? undefined);
     }
-    return await judged(await base(input, init));
+    return await judged(await base(input, init), init?.signal);
   };
 }
 
@@ -285,19 +293,76 @@ const tabStorage: Pick<Storage, "getItem" | "setItem"> = {
   setItem: (key, value) => sessionStorage.setItem(key, value),
 };
 
+/** The tab's router; none while the page's first code still loads. Typed by hand, since the router's own type is made from this file's. */
+const routerNow = async (): Promise<AnyRouter | undefined> =>
+  await getRouterInstance();
+
+/**
+ * Resolves once a page waits for the read with this signal: at once for the page on screen or the one
+ * a click opens, at the next click for a link the mouse only passed over, whose reload would lose a
+ * half-filled form. The router keeps such a link's failure and shows it at the click, asking nothing.
+ */
+export function pageWaits(
+  router: Pick<AnyRouter, "state" | "subscribe"> | undefined,
+  signal: AbortSignal
+): Promise<void> {
+  if (
+    !router ||
+    router.state.status === "pending" ||
+    router.state.matches.some((match) => match.isFetching) ||
+    isRefresh(signal)
+  ) {
+    return Promise.resolve();
+  }
+  if (signal.aborted) {
+    return Promise.reject(signal.reason);
+  }
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      stop();
+      signal.removeEventListener("abort", drop);
+    };
+    const drop = () => {
+      leave();
+      reject(signal.reason);
+    };
+    // A filter changes the address too, and leaves the page where it is.
+    const stop = router.subscribe("onBeforeLoad", ({ pathChanged }) => {
+      if (pathChanged) {
+        leave();
+        resolve();
+      }
+    });
+    signal.addEventListener("abort", drop);
+  });
+}
+
 // A route chunk this build no longer serves fails its import, which Vite's preload helper announces.
 if (typeof window !== "undefined") {
-  window.addEventListener("vite:preloadError", () => {
-    if (reloadOnce(build, tabStorage)) {
+  window.addEventListener("vite:preloadError", async () => {
+    const state = (await routerNow())?.state;
+    const leaving =
+      !state || state.location.href !== state.resolvedLocation?.href;
+    if (leaving && reloadOnce(build, tabStorage)) {
       window.location.reload();
     }
   });
 }
 
+const untilPageWaits = async (signal: AbortSignal): Promise<void> =>
+  await pageWaits(await routerNow(), signal);
+
 export const startInstance = createStart(() => ({
   functionMiddleware: [bounded],
   requestMiddleware: [stamped, escaped, csrf, refused],
   serverFns: {
-    fetch: reloadingFetch(build, tabStorage, () => window.location.reload()),
+    fetch: reloadingFetch(
+      build,
+      tabStorage,
+      () => window.location.reload(),
+      undefined,
+      undefined,
+      untilPageWaits
+    ),
   },
 }));
