@@ -39,7 +39,7 @@ import { Palette } from "./palette.tsx";
 import { ReleaseBanner } from "./release-banner.tsx";
 import { useAllows } from "./role.tsx";
 import { ShortcutSheet } from "./shortcut-sheet.tsx";
-import { Toasts } from "./toasts.tsx";
+import { ToastRegion, Toasts } from "./toasts.tsx";
 import { useKeyboard } from "./use-keyboard.ts";
 
 const applePlatform = /Mac|iPhone|iPad/;
@@ -313,6 +313,7 @@ function ShellInner({
       <SidebarInset className="@container">
         {release ? <ReleaseBanner release={release} /> : null}
         {banners}
+        <ToastRegion />
         {children}
       </SidebarInset>
       <Palette

@@ -1,35 +1,43 @@
 /**
- * The admin's toasts: a save that leaves its page, or an action whose menu
- * closed, says it went through here, at the bottom of the screen on the end
- * side, since the form or the menu that would hold the line is gone. Base UI's toast announces each one politely and
- * closes it after five seconds. A refusal is never a toast: it stays beside
- * the form it is about.
+ * A save that leaves its page, or an action whose menu closed, says it went through here, since
+ * the form or the menu that would hold the line is gone. A refusal stays beside its form instead.
  */
 import { Toast } from "@base-ui/react/toast";
-import { type ReactNode, useCallback } from "react";
+import { type MouseEvent, type ReactNode, useCallback } from "react";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { CheckIcon, XIcon } from "@/shared/ui/icons.tsx";
 
-/** The shell's toast region around the admin pages. */
+/** What the admin's pages and the region that shows their toasts share. */
 export function Toasts({
   children,
 }: {
   readonly children: ReactNode;
 }): ReactNode {
+  return <Toast.Provider limit={1}>{children}</Toast.Provider>;
+}
+
+/** Base UI holds a toast open under the pointer, and one that opens under a pointer at rest would stay. */
+function ignoreRest(
+  event: MouseEvent & { readonly preventBaseUIHandler: () => void }
+): void {
+  if (event.movementX === 0 && event.movementY === 0) {
+    event.preventBaseUIHandler();
+  }
+}
+
+/** Over the page's header row: a form's Save comes to rest at the bottom of the screen, and what scrolls under the pinned row is covered already. */
+export function ToastRegion(): ReactNode {
   const { t } = useMessages();
   return (
-    <Toast.Provider limit={1}>
-      {children}
-      <Toast.Portal>
-        <Toast.Viewport
-          aria-label={t("app_toasts")}
-          className="fixed inset-x-4 bottom-4 z-50 flex flex-col sm:start-auto sm:end-4 sm:w-96"
-          data-slot="toasts"
-        >
-          <ToastList />
-        </Toast.Viewport>
-      </Toast.Portal>
-    </Toast.Provider>
+    <Toast.Viewport
+      aria-label={t("app_toasts")}
+      className="group/toasts sticky top-0 z-50 flex h-0 justify-center px-4 outline-none"
+      data-slot="toasts"
+      onMouseEnter={ignoreRest}
+      onMouseMove={ignoreRest}
+    >
+      <ToastList />
+    </Toast.Viewport>
   );
 }
 
@@ -38,9 +46,10 @@ function ToastList(): ReactNode {
   const { toasts } = Toast.useToastManager();
   return toasts.map((toast) => (
     <Toast.Root
-      className="flex items-center gap-3 rounded-xl bg-popover p-4 text-popover-foreground shadow-lg ring-(--rim) ring-1 transition-[opacity,transform] duration-200 data-ending-style:translate-y-2 data-starting-style:translate-y-2 data-ending-style:opacity-0 data-starting-style:opacity-0"
+      className="group-focus-visible/toasts:focus-ring mt-2 flex h-fit max-w-96 items-center gap-3 rounded-xl bg-popover px-4 py-3 text-popover-foreground shadow-lg ring-(--rim) ring-1 transition-[opacity,transform] duration-200 data-limited:hidden data-ending-style:-translate-y-2 data-starting-style:-translate-y-2 data-ending-style:opacity-0 data-starting-style:opacity-0"
       data-slot="toast"
       key={toast.id}
+      swipeDirection="up"
       toast={toast}
     >
       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-action text-action-foreground">
