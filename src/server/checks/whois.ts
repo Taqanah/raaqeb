@@ -52,7 +52,7 @@ export function whoisAnswerOf(answer: string): WhoisAnswer | undefined {
   let domain: string | undefined;
   const lines = answer.split(lineBreak);
   for (const [index, line] of lines.entries()) {
-    const [, label, written] = labelled.exec(line) ?? [];
+    const { label, value: written } = labelledValue(line);
     // .gg and .je write the domain indented on the line under its label, one word alone.
     const value = written || indented.exec(lines[index + 1] ?? "")?.[1];
     if (label !== undefined && value && domainLabel.test(label)) {
@@ -72,9 +72,17 @@ export function whoisAnswerOf(answer: string): WhoisAnswer | undefined {
   };
 }
 
+function labelledValue(line: string): {
+  readonly label?: string | undefined;
+  readonly value?: string | undefined;
+} {
+  const [, label, value] = labelled.exec(line) ?? [];
+  // Cut here: a pattern that ends in blanks takes the square of a long run of them.
+  return { label, value: value?.trimEnd() };
+}
+
 /** A label of words, as a registry writes one, then a colon; `%` and `#` start a comment. Dots may pad either side of the colon, as .tg writes `Expiration:.........2027-08-12`. */
-const labelled =
-  /^[ \t]*([A-Za-z][A-Za-z .\-_/]{0,59}?)[ \t.]*:[ \t.]*(.*?)[ \t]*$/;
+const labelled = /^[ \t]*([A-Za-z][A-Za-z .\-_/]{0,59}?)[ \t.]*:[ \t.]*(.*)$/;
 // "Vencimiento" is how .bo labels it.
 const expiryLabel = /expir|paid-till|vencimiento/i;
 const lineBreak = /\r?\n/;
@@ -83,7 +91,7 @@ const zoneOffset = /^([+-])(\d{2}):?(\d{2})$/;
 /** The expiry a registry's answer gives, as UTC milliseconds: the first line whose label names the expiry, read as ISO 8601, `YYYY.MM.DD`, `YYYY/MM/DD`, `YYYYMMDD` or a day with an English month name, at UTC when it names no zone. */
 export function whoisExpiry(answer: string): WhoisExpiry {
   for (const line of answer.split(lineBreak)) {
-    const [, label, value] = labelled.exec(line) ?? [];
+    const { label, value } = labelledValue(line);
     if (label !== undefined && value !== undefined && expiryLabel.test(label)) {
       return { expiresAt: dateOf(value), listed: true };
     }

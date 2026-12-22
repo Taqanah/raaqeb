@@ -25,6 +25,10 @@ export const assignmentsPath = "/api/probe/v1/assignments";
 export const resultsPath = "/api/probe/v1/results";
 /** The header a probe names its build in. */
 export const probeVersionHeader = "raaqeb-version";
+/** The header a probe lists what its build can do in, separated by commas, for work an older build must not be given. A version would not tell: a build from source carries the last release's. */
+export const probeFeaturesHeader = "raaqeb-features";
+/** The build matches patterns in time that grows only with the text, so a hostile answer cannot stop it. */
+export const linearPatterns = "linear-patterns";
 /** The header a probe reports its last request's round trip in, in milliseconds. */
 export const roundTripHeader = "raaqeb-round-trip-ms";
 
@@ -178,6 +182,8 @@ export interface LocationState {
   readonly location: string;
   /** The probe's name; none for the main location. */
   readonly name?: string | undefined;
+  /** The probe is too old to be given this monitor, so it does not check it. */
+  readonly outdated?: boolean | undefined;
   readonly responseMs?: number | undefined;
   /** Nothing while unknown. */
   readonly result?: CheckResult | undefined;

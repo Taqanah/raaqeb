@@ -1430,6 +1430,18 @@ const breaches: Breaches = {
     0,
     "pattern"
   ),
+  pattern_unsupported: httpWith(
+    { assertions: [{ kind: "json_matches", path: "a", pattern: "a(?=b)" }] },
+    "assertions",
+    0,
+    "pattern"
+  ),
+  pattern_too_large: httpWith(
+    { assertions: [{ kind: "json_matches", path: "a", pattern: "a{1001}" }] },
+    "assertions",
+    0,
+    "pattern"
+  ),
   json_path: httpWith(
     { assertions: [{ kind: "json_exists", path: "a..b" }] },
     "assertions",

@@ -10,6 +10,7 @@ import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { credentialMask } from "@/server/checks/capture.ts";
 import type { DatabaseQuery } from "@/server/checks/database.ts";
 import type { DockerRequest } from "@/server/checks/docker.ts";
+import { runHttpCheck } from "@/server/checks/http.ts";
 import { liveIo } from "@/server/checks/io.ts";
 import {
   keyPassphrase,
@@ -44,6 +45,7 @@ import {
 } from "@/server/storage/storage.ts";
 import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
+import type { Issue } from "@/shared/schemas/issue.ts";
 import {
   type HttpConfig,
   type MonitorInput,
@@ -3259,5 +3261,114 @@ describe("the heartbeat view's recent heartbeats", () => {
     });
     expect(recent?.[1]?.arrivedAt).toBe(1_700_000_000_011);
     expect(form.ok && form.heartbeat?.last).toEqual(recent?.[0]);
+  });
+});
+
+describe("a pattern the check cannot run", () => {
+  const matching = (...patterns: string[]): MonitorInput => ({
+    ...site,
+    config: {
+      ...probeConfig,
+      assertions: [
+        { codes: ["2xx"], kind: "status" },
+        ...patterns.map((pattern) => ({
+          kind: "json_matches" as const,
+          path: "version",
+          pattern,
+        })),
+      ],
+    },
+  });
+  const refused = (index: number, refusal: Pick<Issue, "code" | "values">) => ({
+    issues: [{ ...refusal, path: ["config", "assertions", index, "pattern"] }],
+    ok: false as const,
+    reason: "invalid" as const,
+  });
+  const tooLarge = { code: "pattern_too_large" } as const;
+
+  test("a form RE2 does not read as JavaScript does: refused by name on create, edit and test now", async () => {
+    const store = await storage();
+    const plain = matching("^v?\\d+\\.\\d+$");
+    const id = await createdId(store, plain);
+    for (const [pattern, part] of [
+      ["a(?=b)", "(?=…)"],
+      ["(a)\\1", "\\1"],
+      ["[^\\p{L}]", "\\p{L}"],
+    ] as const) {
+      const input = matching("ok", pattern);
+      const refusal = refused(2, {
+        code: "pattern_unsupported",
+        values: { part },
+      });
+      // biome-ignore lint/performance/noAwaitInLoops: one refusal after the other
+      expect(await createMonitor(store, key, input)).toEqual(refusal);
+      expect(await editMonitor(store, key, id, input)).toEqual(refusal);
+      expect(await testMonitor(store, key, liveIo(), input, undefined)).toEqual(
+        refusal
+      );
+    }
+    expect(await store.monitors.list()).toHaveLength(1);
+    expect((await store.monitors.find(id))?.config).toEqual(plain.config);
+  });
+
+  test("one monitor's patterns share a size, repeats written out: the one over it is refused", async () => {
+    const store = await storage();
+    const save = (...patterns: string[]) =>
+      createMonitor(store, key, matching(...patterns));
+    expect(await save("a{1000}", "b".repeat(996))).toMatchObject({ ok: true });
+    expect(await save("a{1000}", "b".repeat(997))).toEqual(
+      refused(2, tooLarge)
+    );
+    expect(await save("a{1001}")).toEqual(refused(1, tooLarge));
+    // A group is copied whole.
+    expect(await save("(?:ab){666}")).toMatchObject({ ok: true });
+    expect(await save("(?:ab){667}")).toEqual(refused(1, tooLarge));
+    expect(await save("(?:(?:a?b?){30}){40}")).toEqual(refused(1, tooLarge));
+    // A class counts by its members, which RE2 reads again in every copy.
+    const members = "acegikmoqsuwy024";
+    expect(await save(`[${members}]{1000}`)).toMatchObject({ ok: true });
+    expect(await save(`[${members.repeat(4)}]{1000}`)).toEqual(
+      refused(1, tooLarge)
+    );
+  });
+
+  test("one stored before the rule still reads, and its check fails naming the pattern", async () => {
+    const store = await storage();
+    const served = Bun.serve({
+      fetch: () => Response.json({ version: "ab" }),
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const input = matching("a(?=b)");
+      const { id } = await store.monitors.create(
+        {
+          ...input,
+          config: { ...input.config, url: served.url.href } as HttpConfig,
+        },
+        undefined
+      );
+      const stored = await store.monitors.find(id);
+      expect(stored?.config).toMatchObject({
+        assertions: [{ kind: "status" }, { pattern: "a(?=b)" }],
+      });
+      if (stored?.config.type !== "http") {
+        throw new Error("no HTTP monitor stored");
+      }
+      const outcome = await runHttpCheck(
+        {
+          ...stored,
+          config: stored.config,
+          credentials: undefined,
+          retries: 0,
+        },
+        liveIo()
+      );
+      expect(outcome).toMatchObject({
+        check: { reason: reasons.pattern_unsupported, result: "down" },
+      });
+    } finally {
+      await served.stop(true);
+    }
   });
 });

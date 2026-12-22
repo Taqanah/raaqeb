@@ -42,6 +42,8 @@ describe("the reason dictionary", () => {
       tls_proxy_unsupported: 29,
       proxy_failed: 30,
       alert_open: 31,
+      value_too_long: 33,
+      pattern_unsupported: 34,
     });
   });
 

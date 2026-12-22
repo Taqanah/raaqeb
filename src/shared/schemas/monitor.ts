@@ -26,6 +26,7 @@ import {
   credentialsInputSchema,
 } from "./credentials.ts";
 import type { HeartbeatView } from "./heartbeat.ts";
+import type { Issue } from "./issue.ts";
 import type { OverviewDay } from "./overview.ts";
 import {
   observedMaxLength,
@@ -135,7 +136,7 @@ export const httpMethods = [
   "OPTIONS",
 ] as const;
 
-/** Whether the text compiles as the evaluator builds it, `new RegExp(pattern)`. */
+/** Whether the text is a regular expression at all; the server refuses one it cannot run (server/checks/pattern.ts). */
 function compiles(pattern: string): boolean {
   try {
     return new RegExp(pattern) instanceof RegExp;
@@ -1278,13 +1279,20 @@ export type ContainerListResult =
       readonly reason: ReasonName;
     };
 
+/** A refused save or test: `invalid` names the parts a rule of the server's own refused, when one did. */
+interface MonitorSaveRefused {
+  readonly issues?: readonly Issue[];
+  readonly ok: false;
+  readonly reason: MonitorSaveRefusal;
+}
+
 export type MonitorTestResult =
   | { readonly ok: true; readonly test: MonitorTest }
-  | { readonly ok: false; readonly reason: MonitorSaveRefusal };
+  | MonitorSaveRefused;
 
 export type MonitorSaveResult =
   | { readonly ok: true; readonly monitor: Monitor }
-  | { readonly ok: false; readonly reason: MonitorSaveRefusal };
+  | MonitorSaveRefused;
 
 /** A bulk action's answer: how many monitors it reached. A change names a channel that does not exist as not found, and so a monitor when asked to, and a tag one of the monitors has no room for as tags full. */
 export type MonitorBulkResult =

@@ -37,7 +37,17 @@ A check is up when every assertion passes, in order. The first one that fails en
 | **Resolved IP in** | **IP addresses or CIDR ranges, separated by commas** | The address that answered the last request is one of them or inside one, such as `203.0.113.0/24`. The address is picked as under **IP version**. A range of one IP version holds no address of the other. Through a proxy the address is not known, and the assertion fails. |
 | **Response time under** | **Time** (ms) | The response time is below this many milliseconds, 1 to 60000. |
 
-A JSON path is keys separated by dots, with indexes in square brackets: `status`, `data.items[0].status`. A leading `$` is the body itself, so `$` is a body that is an array and `$[0].id` its first item's. Wildcards, filters and slices are not supported. A string value is compared as it is; any other value is compared as JSON text, so a number reads `12`, a boolean `true` and an object `{"a":1}`. A pattern is a JavaScript regular expression with no flags, so add `^` and `$` to match the whole value.
+A JSON path is keys separated by dots, with indexes in square brackets: `status`, `data.items[0].status`. A leading `$` is the body itself, so `$` is a body that is an array and `$[0].id` its first item's. Wildcards, filters and slices are not supported. A string value is compared as it is; any other value is compared as JSON text, so a number reads `12`, a boolean `true` and an object `{"a":1}`. A pattern is a regular expression with no flags, so add `^` and `$` to match the whole value.
+
+In releases after 0.3, a pattern runs in time that grows only with the value's length, so no answer of a target can hold up the other checks. It accepts the syntax that JavaScript and RE2 read the same way, and refuses the rest:
+
+- Lookarounds (`(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)`), backreferences (`\1`, `\k<name>`) and `(?m:…)`.
+- Classes and code points only one of them knows: `\p{L}`, `\pL`, `[[:alpha:]]`, `\x{61}`, `\u{61}`. Write a range, such as `[A-Za-z\u0621-\u064A]`.
+- Escapes they read differently: `\A`, `\z`, `\Q`, `\E`, `\a` and `[\b]`. Use `^` and `$` for the start and the end.
+
+The form names the part it refuses. A monitor saved with one before the upgrade is down with the reason "The assertion's pattern is not supported" and that part, until you change it.
+
+A value longer than 8,192 characters fails the assertion with a reason of its own; it is never matched in part. Point the path at the value you mean instead of the whole body. The patterns of one monitor share a size of 2,000: about one for each character and two for an optional one, with repeats written out, so `a{50}` is 50. When they pass 250 together, the longest value they match shrinks to 2,048,000 divided by their size.
 
 Raaqeb reads at most 1 MB of the body and cancels the rest; the assertions run on what was read, decoded as UTF-8.
 

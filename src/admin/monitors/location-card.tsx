@@ -94,6 +94,14 @@ export function LocationsCard({
                   </time>
                 )}
               </span>
+              {state.outdated ? (
+                <p
+                  className="w-full text-muted-foreground text-sm"
+                  data-slot="location-outdated"
+                >
+                  {t("monitor_location_outdated")}
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>

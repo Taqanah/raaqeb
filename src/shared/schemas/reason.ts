@@ -45,6 +45,8 @@ export const reasons = {
   tls_proxy_unsupported: 29,
   proxy_failed: 30,
   alert_open: 31,
+  value_too_long: 33,
+  pattern_unsupported: 34,
 } as const;
 
 export type ReasonName = keyof typeof reasons;
@@ -178,5 +180,16 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
   }),
   /** An outside alerting tool told a webhook monitor that an alert opened and has not closed it. The tool's own words are the failure detail's error. */
   z.object({ reason: z.literal("alert_open") }),
+  /** The value a pattern was to match is longer than one is matched against; both in characters. The value itself is in no part of it. */
+  z.object({
+    length: z.int().positive(),
+    limit: z.int().positive(),
+    reason: z.literal("value_too_long"),
+  }),
+  /** The assertion's pattern does not run: `part` is what in it, absent when the monitor's patterns are too large. Stored before the save refused it. */
+  z.object({
+    part: z.string().max(observedMaxLength).optional(),
+    reason: z.literal("pattern_unsupported"),
+  }),
 ]);
 export type ReasonParams = z.infer<typeof reasonParamsSchema>;

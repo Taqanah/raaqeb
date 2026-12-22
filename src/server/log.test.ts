@@ -49,6 +49,20 @@ describe("the logging convention", () => {
     });
   });
 
+  test("a line holding a long run of blanks is written in one pass", () => {
+    const child = Bun.spawnSync(
+      [
+        "bun",
+        "-e",
+        'import { error } from "./src/server/log.ts"; error("a" + " ".repeat(65536) + "b\\n  c")',
+      ],
+      { cwd: `${import.meta.dir}/../..` }
+    );
+    expect(child.stderr.toString()).toBe(`raaqeb: a${" ".repeat(65_536)}b c\n`);
+    // Microseconds of the child's own processor time.
+    expect(child.resourceUsage.cpuTime.total).toBeLessThan(1_000_000);
+  });
+
   test("lines keep their order within a stream", async () => {
     expect((await run('info("a"); info("b")')).stdout).toBe(
       "raaqeb: a\nraaqeb: b\n"

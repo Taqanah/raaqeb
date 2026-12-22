@@ -5226,9 +5226,9 @@ describe("the scheduler over a monitor checked from several locations", () => {
       input("Elsewhere", http(h.port), { locations: [other.id] })
     );
     const s = scheduler(h);
-    expect(s.assignmentsOf(probe.id)).toBeUndefined();
+    expect(s.assignmentsOf(probe.id, true)).toBeUndefined();
     await run(s);
-    const assigned = s.assignmentsOf(probe.id);
+    const assigned = s.assignmentsOf(probe.id, true);
     expect(assigned?.protocol).toBe(1);
     expect(
       assigned?.monitors.map((monitor) => monitor.id).sort(byText)
@@ -5315,7 +5315,7 @@ describe("the scheduler over a monitor checked from several locations", () => {
     const s = scheduler(h);
     await run(s);
     const byId = new Map(
-      s.assignmentsOf(probe.id)?.monitors.map((each) => [each.id, each])
+      s.assignmentsOf(probe.id, true)?.monitors.map((each) => [each.id, each])
     );
     expect(byId.get(port.id)).toBeDefined();
     expect(byId.get(port.id)?.credentials).toBeUndefined();
@@ -5393,6 +5393,115 @@ describe("the scheduler over a monitor checked from several locations", () => {
       await told(stopped),
       await told(elsewhere),
     ]).toEqual([1, 0, 0]);
+  });
+
+  test("a pattern monitor kept from an old probe: channels told once, page marked, ended by an upgrade", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const elsewhere = await webhookChannel(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const plain = await h.storage.monitors.create(
+      input("Plain", http(h.port), {
+        channels: [elsewhere],
+        locations: [mainLocation, probe.id],
+      })
+    );
+    const matching = (name: string, channels: string[]) => {
+      const config = http(h.port);
+      return h.storage.monitors.create(
+        input(
+          name,
+          {
+            ...config,
+            assertions: [
+              { kind: "json_matches", path: "version", pattern: "^2" },
+            ],
+          },
+          { channels, locations: [probe.id] }
+        )
+      );
+    };
+    const site = await matching("Matching", [channel]);
+    h.advance(60_000);
+    const s = scheduler(h);
+    await run(s);
+    const given = (linear: boolean) =>
+      s
+        .assignmentsOf(probe.id, linear)
+        ?.monitors.map(({ id }) => id)
+        .sort(byText);
+    const outdatedAt = (id: string) =>
+      s.locationStates(id)?.find(({ location }) => location === probe.id)
+        ?.outdated;
+    const told = async (id: string) =>
+      (await queuedFor(h, id)).map(({ payload }) => [
+        payload.type,
+        "outdated" in payload.data && payload.data.outdated,
+      ]);
+    expect(given(false)).toEqual([plain.id]);
+    expect(given(false)).toEqual([plain.id]);
+    await run(s);
+    expect(await told(channel)).toEqual([["probe.silent", true]]);
+    expect(await told(elsewhere)).toEqual([]);
+    expect([outdatedAt(site.id), outdatedAt(plain.id)]).toEqual([true, false]);
+
+    // One made while the probe is old tells its own channels, and no channel twice.
+    const later = await webhookChannel(h);
+    await matching("Later", [later]);
+    await h.storage.bump();
+    await run(s);
+    expect(given(false)).toEqual([plain.id]);
+    await run(s);
+    expect(await told(later)).toEqual([["probe.silent", true]]);
+    expect(await told(channel)).toHaveLength(1);
+
+    expect(given(true)).toHaveLength(3);
+    await run(s);
+    expect(await told(channel)).toEqual([
+      ["probe.silent", true],
+      ["probe.reporting", true],
+    ]);
+    expect(await told(elsewhere)).toEqual([]);
+    expect(outdatedAt(site.id)).toBe(false);
+  });
+
+  test("a paused monitor kept from an old probe tells no channel until it runs again", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const site = await h.storage.monitors.create(
+      input(
+        "Matching",
+        {
+          ...http(h.port),
+          assertions: [{ kind: "json_matches", path: "v", pattern: "^2" }],
+        },
+        { channels: [channel], locations: [probe.id] }
+      )
+    );
+    await h.storage.monitors.pause([site.id]);
+    const s = scheduler(h);
+    await run(s);
+    s.assignmentsOf(probe.id, false);
+    await run(s);
+    expect(await queuedFor(h, channel)).toEqual([]);
+    await h.storage.monitors.resume([site.id]);
+    await h.storage.bump();
+    await run(s);
+    s.assignmentsOf(probe.id, false);
+    await run(s);
+    expect(
+      (await queuedFor(h, channel)).map((each) => each.payload.type)
+    ).toEqual(["probe.silent"]);
+    for (const change of ["pause", "resume"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: the pause comes before the resume
+      await h.storage.monitors[change]([site.id]);
+      await h.storage.bump();
+      await run(s);
+      s.assignmentsOf(probe.id, false);
+      await run(s);
+    }
+    expect(await queuedFor(h, channel)).toHaveLength(1);
   });
 
   test("a monitor checked from probes alone has no recent result once none is fresh, and check now says so at once", async () => {

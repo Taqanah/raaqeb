@@ -3,8 +3,11 @@ import { clientAddressHeader } from "@/server/boot/proxies.ts";
 import { scratchPages } from "@/server/pages/fixture.ts";
 import {
   assignmentsPath,
+  linearPatterns,
   type ProbeAssignments,
   type ProbeResult,
+  probeAssignmentsSchema,
+  probeFeaturesHeader,
   probeReceiptSchema,
   probeVersionHeader,
   resultsMax,
@@ -458,5 +461,51 @@ describe("the probe API", () => {
       request(assignmentsPath, it.token)
     );
     expect(waiting.status).toBe(503);
+  });
+});
+
+describe("what a probe says its build can do", () => {
+  test("a probe that does not name the feature: the assignments and the tag are the old build's", async () => {
+    const it = await install();
+    const asked: boolean[] = [];
+    const context = (): ProbeApiContext => ({
+      ...it.context(),
+      scheduler: {
+        assignmentsOf: (_, linear) => {
+          asked.push(linear);
+          return linear ? assignments : { ...assignments, monitors: [] };
+        },
+        report: () => undefined,
+      },
+    });
+    const given = async (headers: Record<string, string>) => {
+      const answer = await answerAssignments(
+        context(),
+        request(assignmentsPath, it.token, { headers })
+      );
+      const { monitors } = probeAssignmentsSchema.parse(await answer.json());
+      const pushed = await answerResults(
+        context(),
+        request(resultsPath, it.token, {
+          body: JSON.stringify({ results: [] }),
+          headers: { "content-type": "application/json", ...headers },
+          method: "POST",
+        })
+      );
+      // The push names the tag of the same list, or the probe would pull for ever.
+      expect(probeReceiptSchema.parse(await pushed.json()).assignments).toBe(
+        answer.headers.get("etag") ?? ""
+      );
+      return monitors.length;
+    };
+    expect(await given({})).toBe(0);
+    // A version says nothing of it: a build from source carries the last release's.
+    expect(await given({ [probeVersionHeader]: "9.0.0" })).toBe(0);
+    expect(await given({ [probeFeaturesHeader]: "other" })).toBe(0);
+    expect(await given({ [probeFeaturesHeader]: linearPatterns })).toBe(1);
+    expect(
+      await given({ [probeFeaturesHeader]: `other, ${linearPatterns}` })
+    ).toBe(1);
+    expect(asked).toHaveLength(10);
   });
 });

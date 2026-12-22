@@ -97,7 +97,7 @@ function alertOf(
     const { probe } = notification.data;
     return {
       action: notification.type === "probe.silent" ? "trigger" : "resolve",
-      key: `raaqeb:probe:${probe.id}:silent`,
+      key: `raaqeb:probe:${probe.id}:${notification.data.outdated ? "outdated" : "silent"}`,
       severity: notification.type === "probe.silent" ? "warning" : "info",
       source: probe.name,
     };

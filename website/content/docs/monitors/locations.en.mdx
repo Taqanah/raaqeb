@@ -30,6 +30,8 @@ The probe is the same binary as the install, with no database, no data directory
 
 The locations page shows each probe as **Reporting**, **Silent** once the install has not heard from it for two minutes, or **Not connected yet**, with when it last called, its version and its last round trip to the install. Each probe's **ID** shows with a button to copy it: a program that creates monitors through the [management API](/en/docs/api/management) names it in `locations`, after `main` for the install itself, and the same API lists the probes with their IDs and states.
 
+Run each probe at the install's version. A probe at 0.3 or older does not get the monitors with a **JSON value matches** assertion, since a hostile answer could stop it. The channels of those monitors are told once that the probe needs an upgrade, and each monitor's page says so beside the location, which reads as unknown until then. A monitor checked from old probes alone is not checked at all in the meantime. Upgrade the probes first, then the install, and no check is missed.
+
 ## Check a monitor from a probe
 
 The monitor form has a **Locations** section once the install has a probe:

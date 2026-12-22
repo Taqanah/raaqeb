@@ -53,6 +53,8 @@ const released = [
   "mongodb_command",
   "status_codes",
   "regular_expression",
+  "pattern_unsupported",
+  "pattern_too_large",
   "json_path",
   "ip_range",
   "cron_expression",

@@ -53,8 +53,10 @@ import {
   pageInputSchema,
 } from "@/shared/schemas/page.ts";
 import {
+  linearPatterns,
   probeAssignmentSchema,
   probeAssignmentsSchema,
+  probeFeaturesHeader,
   probeReceiptSchema,
   probeResultSchema,
   probeResultsSchema,
@@ -512,6 +514,13 @@ const probeHeaders = [
     schema: { type: "string" },
   },
   {
+    description: `What the probe's build can do, separated by commas. \`${linearPatterns}\`: it matches patterns in time that grows only with the text. A probe that does not say so is not given a monitor that matches a pattern.`,
+    in: "header",
+    name: probeFeaturesHeader,
+    required: false,
+    schema: { type: "string" },
+  },
+  {
     description:
       "The probe's last request's round trip in milliseconds, as it measured it.",
     in: "header",
@@ -901,9 +910,9 @@ const sentWhen: Readonly<Record<NotificationType, string>> = {
   "monitor.reminder":
     "Sent every so many minutes, as the monitor's reminder sets, while it stays down and its outage is not acknowledged.",
   "probe.reporting":
-    "Sent to the channels of the monitors a probe checks when it is heard again after it went silent.",
+    "Sent to the channels of the monitors a probe checks when it is heard again after it went silent, and to those of the monitors an outdated probe was kept from once it is given them again.",
   "probe.silent":
-    "Sent to the channels of the monitors a probe checks when the install has not heard from it for two minutes; none of its results counts until it reports again.",
+    "Sent to the channels of the monitors a probe checks when the install has not heard from it for two minutes; none of its results counts until it reports again. Sent too, with `outdated`, to the channels of the monitors a probe is too old to be given, which it does not check until it is upgraded.",
 };
 
 /** One webhook per notification type: what Raaqeb posts to a generic webhook channel. */

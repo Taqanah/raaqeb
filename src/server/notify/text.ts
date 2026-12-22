@@ -78,6 +78,11 @@ const wording: Readonly<
   },
 };
 
+const outdatedWording = {
+  sentence: "channel_text_probe_outdated",
+  subject: "channel_subject_probe_outdated",
+} as const;
+
 /** What a job that reported its own failure carried, a line for each part it gave. */
 function failureLines(
   failure: { exitCode?: number; message?: string } | undefined,
@@ -118,8 +123,11 @@ export async function notificationText(
     notification.type === "probe.silent" ||
     notification.type === "probe.reporting"
   ) {
-    const { lastHeardAt, probe } = notification.data;
-    const { sentence, subject } = wording[notification.type];
+    const { lastHeardAt, outdated, probe } = notification.data;
+    const { sentence, subject } =
+      outdated && notification.type === "probe.silent"
+        ? outdatedWording
+        : wording[notification.type];
     return {
       lines: [
         line("channel_line_probe", probe.name),

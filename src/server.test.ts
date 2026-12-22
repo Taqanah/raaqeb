@@ -2404,6 +2404,49 @@ describe("the raaqeb command", () => {
     }
   });
 
+  test("an address over 1,024 characters or a body nested over 100 levels: refused before the handler", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    const dir = await serverBuild({
+      "server/handler.js":
+        "export default { fetch: () => new Response('handled') };",
+    });
+    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir);
+    if (typeof result === "number") {
+      throw new Error("expected a server");
+    }
+    try {
+      const answer = async (path: string, init?: RequestInit) => {
+        const response = await fetch(
+          `http://127.0.0.1:${result.server.port}${path}`,
+          init
+        );
+        return [response.status, await response.text()];
+      };
+      const long = (length: number) => "/api/auth/".padEnd(length, "/");
+      const post = (body: string) => ({ body, method: "POST" });
+      const deep = (levels: number) =>
+        ` {"a":${"[".repeat(levels - 1)}${"]".repeat(levels - 1)}}`;
+      expect(await answer(`${long(1023)}x`)).toEqual([200, "handled"]);
+      expect(await answer(`${long(1024)}x`)).toEqual([414, "URI Too Long"]);
+      expect(await answer(`${long(15_000)}x`, { method: "POST" })).toEqual([
+        414,
+        "URI Too Long",
+      ]);
+      const social = "/api/auth/sign-in/social";
+      expect(await answer(social, post(deep(100)))).toEqual([200, "handled"]);
+      expect(await answer(social, post(deep(101)))).toEqual([
+        400,
+        "Bad Request",
+      ]);
+      // A form's text may hold any number of brackets.
+      expect(
+        await answer("/status/main", post(`password=${"[".repeat(500)}`))
+      ).toEqual([200, "handled"]);
+    } finally {
+      await result.stop();
+    }
+  });
+
   test("every spelling of an action counts against that action's rule, and a spelling the entry cannot name against the strictest: five sign-ups a client at the subscribe function however its address is written, three where it cannot be named, and the reset email's and sign-in's rows likewise", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({

@@ -435,6 +435,33 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await expect(page.locator("[data-slot=monitor-summary]")).toBeVisible();
   });
 
+  test("a pattern the check cannot run: refused on its field by test and by save, saved once changed", async ({
+    page,
+  }) => {
+    await signIn(page, "/admin/monitors/new");
+    await page.fill("input[name=name]", "Release");
+    await page.fill("input[name=url]", `${englishOrigin}/health`);
+    await page.click("[data-slot=add-assertion]");
+    await page.selectOption("select[name='assertions.1.kind']", "json_matches");
+    await page.fill("input[name='assertions.1.path']", "status");
+    const pattern = page.locator("input[name='assertions.1.pattern']");
+    await pattern.fill("^o(?=k)");
+    await page.click("[data-slot=test-now]");
+    await expect(
+      page.locator("[data-slot=test-panel] [role=alert]")
+    ).toBeVisible();
+    await expect(pattern).toHaveAttribute("aria-invalid", "true");
+    // An edit is another pattern, which nothing has refused yet.
+    await pattern.fill("^o(?=k).");
+    await expect(pattern).not.toHaveAttribute("aria-invalid", "true");
+    await page.click("[data-slot=save-monitor]");
+    await expect(pattern).toHaveAttribute("aria-invalid", "true");
+    await expect(pattern).toBeFocused();
+    await pattern.fill("^ok$");
+    await page.click("[data-slot=save-monitor]");
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(detailPath);
+  });
+
   test("the edit form shows a stored header by name only, never its value, and saves a rename, returning to the detail page", async ({
     page,
   }) => {

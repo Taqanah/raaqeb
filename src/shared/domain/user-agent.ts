@@ -36,8 +36,12 @@ const systems: readonly (readonly [RegExp, string])[] = [
   [/Linux/, "Linux"],
 ];
 
+/** More than any real browser's header; a pattern over a longer one takes the square of its length. */
+const headerMaxLength = 1024;
+
 /** The browser a Mozilla-style User-Agent names, or nothing when it names none. */
-export function browserAgentOf(userAgent: string): BrowserAgent | undefined {
+export function browserAgentOf(header: string): BrowserAgent | undefined {
+  const userAgent = header.slice(0, headerMaxLength);
   for (const [pattern, browser] of browsers) {
     const match = pattern.exec(userAgent);
     if (match) {

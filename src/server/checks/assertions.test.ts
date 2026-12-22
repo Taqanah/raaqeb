@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cpuMsOf } from "@/shared/cpu-fixture.ts";
 import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import {
   evaluateAssertions,
@@ -337,7 +338,7 @@ describe("the success rules", () => {
     expect(verdict("192.0.2.1", "0.0.0.0/0")).toBe(true);
   });
 
-  test("an invalid pattern fails the assertion rather than the process", () => {
+  test("a pattern that cannot run fails the assertion by name rather than the process", () => {
     expect(
       evaluateAssertions(
         [{ kind: "json_matches", path: "status", pattern: "(" }],
@@ -345,11 +346,8 @@ describe("the success rules", () => {
       )
     ).toMatchObject({
       ok: false,
-      params: {
-        expected: "(",
-        observed: "healthy",
-        reason: "assertion_failed",
-      },
+      params: { reason: "pattern_unsupported" },
+      reason: "pattern_unsupported",
     });
   });
 
@@ -506,5 +504,345 @@ describe("a credential the response repeats", () => {
     ).toMatchObject({
       params: { observed: `${before}${credentialMask.slice(0, 4)}` },
     });
+  });
+});
+
+// Each hostile case below cost whole seconds on a backtracking engine and costs milliseconds on this one.
+const hostileCpuMs = 1000;
+
+describe("a pattern over what a hostile target sends", () => {
+  const matching = (value: unknown, ...patterns: string[]) =>
+    evaluateAssertions(
+      patterns.map((pattern) => ({
+        kind: "json_matches",
+        path: "version",
+        pattern,
+      })),
+      response({ text: JSON.stringify({ version: value }) })
+    );
+
+  test("a value too long to match is refused by name, in no time that grows with it", () => {
+    let verdict: ReturnType<typeof matching> | undefined;
+    const spent = cpuMsOf(() => {
+      verdict = matching("1".repeat(200_000), "\\d+\\.\\d+");
+    });
+    expect(verdict).toEqual({
+      assertion: {
+        kind: "json_matches",
+        path: "version",
+        pattern: "\\d+\\.\\d+",
+      },
+      ok: false,
+      params: { length: 200_000, limit: 8192, reason: "value_too_long" },
+      reason: "value_too_long",
+    });
+    expect(spent).toBeLessThan(hostileCpuMs);
+  });
+
+  test("a value of 8,192 characters is matched to its end, and one more character is too long", () => {
+    expect(matching(`${"a".repeat(8191)}b`, "b$")).toEqual({ ok: true });
+    expect(matching(`${"a".repeat(8192)}b`, "b$")).toMatchObject({
+      ok: false,
+      reason: "value_too_long",
+    });
+  });
+
+  test("a monitor's large patterns: matched against shorter values", () => {
+    const large = "a{1000}";
+    expect(matching("a".repeat(2043), large)).toEqual({ ok: true });
+    expect(matching("a".repeat(2044), large)).toMatchObject({
+      params: { length: 2044, limit: 2043 },
+      reason: "value_too_long",
+    });
+    // 250 instructions keep the whole length, in one pattern or in two.
+    const full = "a".repeat(8192);
+    expect(matching(full, "a{125}", "a{121}")).toEqual({ ok: true });
+    expect(matching(full, "a{125}", "a{122}")).toMatchObject({
+      reason: "value_too_long",
+    });
+  });
+
+  // An engine may remember a pattern it gave up on, so each round has a pattern of its own.
+  test("nested repetition over a value that nearly matches: no dearer than a plain pattern", () => {
+    const spent = cpuMsOf(() => {
+      for (let round = 0; round < 10; round += 1) {
+        expect(
+          matching(`${"a".repeat(40)}!`, `^(\\w+\\s?)*${round}?$`)
+        ).toMatchObject({ ok: false, reason: "assertion_failed" });
+      }
+    });
+    expect(spent).toBeLessThan(hostileCpuMs);
+  });
+
+  test("nested repetition over a value that matches: the match is found at the same cost", () => {
+    const spent = cpuMsOf(() => {
+      for (let round = 0; round < 10; round += 1) {
+        expect(
+          matching(`${"a".repeat(40)}!b`, `(?:(a+)+!|.*b)${round}?$`)
+        ).toEqual({ ok: true });
+      }
+    });
+    expect(spent).toBeLessThan(hostileCpuMs);
+  });
+
+  test("repeats hidden behind a quote only RE2 reads: refused, and no value is matched", () => {
+    const hidden = `\\Q[\\E${"(?:a?){1000}".repeat(8)}!]`;
+    const spent = cpuMsOf(() => {
+      expect(matching(`[${"a".repeat(8000)}`, hidden)).toMatchObject({
+        ok: false,
+        params: { part: "\\Q", reason: "pattern_unsupported" },
+      });
+    });
+    expect(spent).toBeLessThan(200);
+  });
+});
+
+describe("a pattern that ignores case", () => {
+  const verdictOf = (pattern: string, status = "FAILED") =>
+    evaluateAssertions(
+      [{ kind: "json_matches", path: "status", pattern }],
+      response({ text: JSON.stringify({ status }) })
+    );
+
+  test("classes that make RE2 fold the whole alphabet again and again: refused as too large", () => {
+    const spent = cpuMsOf(() => {
+      for (const pattern of [
+        `(?i:[${"A-\uffff".repeat(1300)}])`,
+        `(?i:[${"\\S".repeat(1900)}])`,
+        `(?i:${"[\\S]".repeat(900)})`,
+        `(?i:${"[A-\\uffff]".repeat(300)})`,
+      ]) {
+        const verdict = verdictOf(pattern);
+        expect(verdict.ok ? "ran" : verdict.params).toEqual({
+          reason: "pattern_unsupported",
+        });
+      }
+    });
+    expect(spent).toBeLessThan(200);
+  });
+
+  test("thirty wide ranges run and one more is too large, over all of a monitor's patterns", () => {
+    const wide = (count: number) =>
+      `(?i:${"[^\\s\u0621-\u064a]?".repeat(count)}failed)`;
+    expect(verdictOf(wide(30))).toEqual({ ok: true });
+    expect(verdictOf(wide(31))).toMatchObject({
+      reason: "pattern_unsupported",
+    });
+    expect(
+      evaluateAssertions(
+        [wide(20), wide(11)].map((pattern) => ({
+          kind: "json_matches",
+          path: "status",
+          pattern,
+        })),
+        response({ text: '{"status":"failed"}' })
+      )
+    ).toMatchObject({
+      assertion: { pattern: wide(11) },
+      reason: "pattern_unsupported",
+    });
+  });
+
+  test("the patterns an engineer writes: still run", () => {
+    for (const [pattern, status] of [
+      ["(?i:error|fail[a-z]+)", "FAILED"],
+      ["^(?i:ok|healthy)$", "Healthy"],
+      ["(?i:[a-z0-9_-]{1,64}@[a-z0-9.-]{1,255})", "Ops@Example.TEST"],
+      ["(?i:[\u0621-\u064a a-z]{1,200})", "سليم OK"],
+    ] as const) {
+      expect(verdictOf(pattern, status)).toEqual({ ok: true });
+    }
+  });
+});
+
+/** Every escape and bracket form of the grammar, over each ASCII character. */
+const forms: readonly ((c: string) => string)[] = [
+  (c) => c,
+  (c) => `a${c}`,
+  (c) => `\\${c}`,
+  (c) => `^\\${c}$`,
+  (c) => `(a)\\${c}`,
+  (c) => `\\${c}{2}`,
+  (c) => `\\${c}{61}`,
+  (c) => `\\${c}{L}`,
+  (c) => `\\${c}L`,
+  (c) => `\\${c}[a]\\E`,
+  (c) => `\\c${c}`,
+  (c) => `\\x${c}1`,
+  (c) => `\\u00${c}1`,
+  (c) => `\\ud${c}3d`,
+  (c) => `\\0${c}`,
+  (c) => `\\1${c}`,
+  (c) => `(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)\\1${c}`,
+  (c) => `[${c}]`,
+  (c) => `[^${c}]`,
+  (c) => `[a${c}]`,
+  (c) => `[[${c}alpha${c}]]`,
+  (c) => `[\\${c}]`,
+  (c) => `[^\\${c}]`,
+  (c) => `[\\${c}{61}]`,
+  (c) => `[\\${c}{L}]`,
+  (c) => `[\\c${c}]`,
+  (c) => `[\\0${c}]`,
+  (c) => `[\\${c}-~]`,
+  (c) => `[!-\\${c}]`,
+  (c) => `[\\d-${c}]`,
+  (c) => `[${c}-~]`,
+  (c) => `(?${c}a)b`,
+  (c) => `(?<${c}a)b`,
+  (c) => `(?${c}:^a.b$)`,
+  (c) => `(?i${c}:^a.b$)`,
+  (c) => `(?-${c}:^a.b$)`,
+  (c) => `a{1${c}`,
+  (c) => `a{1,${c}`,
+];
+
+describe("a pattern's meaning", () => {
+  test("every escape and bracket form: refused, or the answer JavaScript gives", () => {
+    const texts = (c: string) => [
+      ...new Set([
+        c,
+        `\\${c}`,
+        `${c}a`,
+        ...["", "a", "aa", "ab", "b", "L", "1", "-", "]", "_", " ", ":"],
+        ...["\n", "\r", "\t", "\v", "\0", "\b", "\x07", "\x01", "\x11"],
+        ...["a\nb", "a\rb", "\na.b", "\ra.b", "\u2028a.b", "a.b", "A.B"],
+        ...["é", "ء", "\u00a0", "\u2028", "a".repeat(61), "aaaaaaaaaaaaL"],
+      ]),
+    ];
+    const wrong: string[] = [];
+    let ran = 0;
+    for (let code = 0; code < 128; code += 1) {
+      const c = String.fromCharCode(code);
+      for (const form of forms) {
+        const pattern = form(c);
+        let javaScript: RegExp;
+        try {
+          javaScript = new RegExp(pattern);
+        } catch {
+          continue;
+        }
+        for (const value of texts(c)) {
+          const verdict = evaluateAssertions(
+            [{ kind: "json_matches", path: "v", pattern }],
+            response({ text: JSON.stringify({ v: value }) })
+          );
+          if (!verdict.ok && verdict.reason === "pattern_unsupported") {
+            break;
+          }
+          ran += 1;
+          if (verdict.ok !== javaScript.test(value)) {
+            wrong.push(`${pattern} on ${JSON.stringify(value)}`);
+            break;
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(ran).toBeGreaterThan(50_000);
+  });
+
+  test("a group name given twice or in Arabic: the names change nothing in the match", () => {
+    for (const [pattern, matched, missed] of [
+      ["^(?:(?<n>a)|(?<n>b))$", "b", "c"],
+      ["^(?<الحالة>ok)$", "ok", "الحالة"],
+      ["^[(?<n>]$", "?", ":"],
+      ["^\\(?<n>$", "<n>", "(<"],
+    ] as const) {
+      const verdict = (value: string) =>
+        evaluateAssertions(
+          [{ kind: "json_matches", path: "v", pattern }],
+          response({ text: JSON.stringify({ v: value }) })
+        ).ok;
+      expect([verdict(matched), verdict(missed)]).toEqual([true, false]);
+    }
+  });
+
+  test("a form the two engines read differently: refused by its name", () => {
+    const refusals: Record<string, string> = {
+      "(?=a)": "(?=…)",
+      "(?!a)": "(?!…)",
+      "(?<=a)b": "(?<=…)",
+      "(?<!a)b": "(?<!…)",
+      "(?<y>a)\\k<y>": "\\k",
+      "(?m:^a)": "(?m:…)",
+      "(a)\\1": "\\1",
+      "[[:alpha:]]": "[:",
+      "[\\b]": "\\b",
+      "[^\\p{L}]": "\\p{L}",
+      "\\Aok\\z": "\\A",
+      "\\pL": "\\p",
+      "\\u{61}": "\\u{61}",
+      "\\ud83d": "\\ud83d",
+      "\\x{61}": "\\x{61}",
+    };
+    for (const [pattern, part] of Object.entries(refusals)) {
+      expect(
+        evaluateAssertions(
+          [{ kind: "json_matches", path: "status", pattern }],
+          response()
+        )
+      ).toMatchObject({
+        ok: false,
+        params: { part, reason: "pattern_unsupported" },
+      });
+    }
+  });
+});
+
+describe("a text over what a hostile target sends", () => {
+  test("brackets inside a JSON string: no part of the document's depth", () => {
+    const text = JSON.stringify({
+      log: `${"[".repeat(5000)}\\"{`,
+      state: "ok",
+    });
+    expect(
+      evaluateAssertions(
+        [{ kind: "json_equals", path: "state", value: "ok" }],
+        response({ text })
+      )
+    ).toEqual({ ok: true });
+  });
+
+  test("a text that nearly repeats itself is looked for in one pass over the body", () => {
+    const text = `${"a".repeat(5000)}b${"a".repeat(5000)}`;
+    const spent = cpuMsOf(() => {
+      expect(
+        evaluateAssertions(
+          [{ kind: "body_contains", text }],
+          response({ text: "a".repeat(1_048_576) })
+        )
+      ).toMatchObject({ ok: false, reason: "assertion_failed" });
+    });
+    expect(spent).toBeLessThan(hostileCpuMs);
+  });
+
+  test("JSON nested past any real document is read as no JSON", () => {
+    const deep = "[".repeat(200_000) + "]".repeat(200_000);
+    const spent = cpuMsOf(() => {
+      for (const kind of ["json_exists", "json_equals"] as const) {
+        expect(
+          evaluateAssertions(
+            [
+              kind === "json_exists"
+                ? { kind, path: "$" }
+                : { kind, path: "$", value: "x" },
+            ],
+            response({ text: deep })
+          )
+        ).toMatchObject({ ok: false, reason: "assertion_failed" });
+      }
+    });
+    expect(spent).toBeLessThan(hostileCpuMs);
+    const nested = (levels: number) => ({
+      text: "[".repeat(levels) + "]".repeat(levels),
+    });
+    const read = (levels: number) =>
+      evaluateAssertions(
+        [{ kind: "json_exists", path: "$" }],
+        response(nested(levels))
+      ).ok;
+    expect(read(1000)).toBe(true);
+    expect(read(1001)).toBe(false);
   });
 });

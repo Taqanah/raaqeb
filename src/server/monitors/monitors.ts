@@ -10,6 +10,7 @@
  */
 
 import type { InstallKey } from "@/server/boot/installkey.ts";
+import { patternsIn } from "@/server/checks/assertions.ts";
 import { maskCredentialText } from "@/server/checks/capture.ts";
 import { certificateTarget } from "@/server/checks/certificate.ts";
 import {
@@ -19,6 +20,7 @@ import {
 import { answerText, secretsOf } from "@/server/checks/database.ts";
 import { scheduleFires } from "@/server/checks/heartbeat.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
+import { compilePatterns } from "@/server/checks/pattern.ts";
 import { runCheck } from "@/server/checks/run.ts";
 import { replyText } from "@/server/checks/udp.ts";
 import { strandsAlerts } from "@/server/checks/webhook.ts";
@@ -336,6 +338,36 @@ function tlsRefusal(
     : "client_certificate";
 }
 
+function patternRefusal(config: MonitorConfig): Invalid | undefined {
+  if (config.type !== "http") {
+    return;
+  }
+  const patterns = compilePatterns(patternsIn(config.assertions)).each[
+    Symbol.iterator
+  ]();
+  for (const [index, assertion] of config.assertions.entries()) {
+    const compiled =
+      assertion.kind === "json_matches" ? patterns.next().value : undefined;
+    if (typeof compiled === "object") {
+      const { part } = compiled;
+      return invalidAt({
+        path: ["config", "assertions", index, "pattern"],
+        ...(part === undefined
+          ? { code: "pattern_too_large" }
+          : { code: "pattern_unsupported", values: { part } }),
+      });
+    }
+  }
+}
+
+function refusalOf(
+  config: MonitorConfig,
+  credentials: Credentials
+): Extract<MonitorSaveResult, { ok: false }> | undefined {
+  const reason = tlsRefusal(config, credentials);
+  return reason ? { ok: false, reason } : patternRefusal(config);
+}
+
 export async function createMonitor(
   storage: MonitorStorage,
   key: InstallKey,
@@ -346,9 +378,9 @@ export async function createMonitor(
   if (!credentials) {
     return credentialsRefusal(input.config.type, undefined);
   }
-  const refused = tlsRefusal(input.config, credentials);
+  const refused = refusalOf(input.config, credentials);
   if (refused) {
-    return { ok: false, reason: refused };
+    return refused;
   }
   try {
     if (!(await fires(storage, input))) {
@@ -391,9 +423,9 @@ export async function editMonitor(
     if (!credentials) {
       return credentialsRefusal(input.config.type, stored);
     }
-    const refused = tlsRefusal(input.config, credentials);
+    const refused = refusalOf(input.config, credentials);
     if (refused) {
-      return { ok: false, reason: refused };
+      return refused;
     }
     // Credentials this key cannot open stay as they are when the edit posts none, so restoring the right key recovers them; typed ones replace them.
     const unreadable = sealedBefore !== undefined && stored === undefined;
@@ -615,9 +647,9 @@ export async function testMonitor(
   if (!credentials) {
     return credentialsRefusal(input.config.type, stored);
   }
-  const refused = tlsRefusal(input.config, credentials);
+  const refused = refusalOf(input.config, credentials);
   if (refused) {
-    return { ok: false, reason: refused };
+    return refused;
   }
   // What the one attempt's connection or query answered, which no check row keeps.
   const seen: {

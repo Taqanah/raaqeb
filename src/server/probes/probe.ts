@@ -19,9 +19,11 @@ import { isOrigin } from "@/shared/schemas/address.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import {
   assignmentsPath,
+  linearPatterns,
   type ProbeAssignment,
   type ProbeResult,
   probeAssignmentsSchema,
+  probeFeaturesHeader,
   probeReceiptSchema,
   probeVersionHeader,
   resultsMax,
@@ -116,6 +118,7 @@ export function createProbe(options: ProbeOptions): ProbeProcess {
         ...init,
         headers: {
           authorization: `Bearer ${options.token}`,
+          [probeFeaturesHeader]: linearPatterns,
           [probeVersionHeader]: options.version,
           ...(roundTripMs !== undefined && {
             [roundTripHeader]: String(roundTripMs),

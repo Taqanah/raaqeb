@@ -68,6 +68,12 @@ function probeEvent<Type extends string>(type: Type, when: string) {
         lastHeardAt: instant.describe(
           "When the install last heard from the probe, in UTC."
         ),
+        outdated: z
+          .literal(true)
+          .optional()
+          .describe(
+            "There when the event is about the probe's build, not its silence: it still calls, and is too old to be given the monitors whose assertions match a pattern."
+          ),
         probe: z
           .object({
             id: z.string().describe("The probe's id."),
@@ -168,11 +174,11 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
   }),
   probeEvent(
     "probe.silent",
-    "When the install stopped hearing from the probe: two minutes after its last contact, in UTC."
+    "When the install stopped hearing from the probe, two minutes after its last contact, or found it outdated; in UTC."
   ),
   probeEvent(
     "probe.reporting",
-    "When the probe was heard again after it went silent, in UTC."
+    "When the probe was heard again after it went silent, or was given every monitor again after it was outdated; in UTC."
   ),
   z.object({
     data: z

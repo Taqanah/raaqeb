@@ -137,6 +137,28 @@ describe("a notification as text", () => {
     expect(back.subject).toBe("Frankfurt: reporting");
   });
 
+  test("a probe too old for some monitors says to upgrade it, not that it went silent", async () => {
+    const outdated: NotificationPayload = {
+      data: {
+        lastHeardAt: "2026-09-25T18:49:00.000Z",
+        outdated: true,
+        probe: { id: "p1", name: "Frankfurt" },
+      },
+      timestamp,
+      type: "probe.silent",
+    };
+    const text = await notificationText(sent(outdated, "en", utc));
+    expect(text.subject).toBe("Frankfurt: upgrade needed");
+    const silent = await notificationText(
+      sent(
+        { ...outdated, data: { ...outdated.data, outdated: undefined } },
+        "en",
+        utc
+      )
+    );
+    expect(text.sentence).not.toBe(silent.sentence);
+  });
+
   test("a failure's exit code and message are lines after the reason, in each language", async () => {
     const failed: NotificationPayload = {
       data: {

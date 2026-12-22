@@ -3,6 +3,7 @@ import { type LiveIo, liveIo } from "@/server/checks/io.ts";
 import {
   assignmentsPath,
   type ProbeAssignments,
+  probeFeaturesHeader,
   probeResultsSchema,
   probeVersionHeader,
   resultsPath,
@@ -157,6 +158,7 @@ describe("a probe", () => {
     expect(pull?.path).toBe(assignmentsPath);
     expect(pull?.headers.get("authorization")).toBe("Bearer rqp_test");
     expect(pull?.headers.get(probeVersionHeader)).toBe("0.3.0");
+    expect(pull?.headers.get(probeFeaturesHeader)).toBe("linear-patterns");
     w.advance(1500);
     await step(w.probe);
     const [pushed] = w.pushes();

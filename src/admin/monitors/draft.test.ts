@@ -23,6 +23,7 @@ import {
   newAssertion,
   registrationHostOf,
   reminderChoicesMs,
+  serverErrorsOf,
   tagsOf,
   withChannel,
   withDependency,
@@ -932,6 +933,22 @@ describe("a refused field is named with its catalog message", () => {
     expect(errors["config.replyContains"]).toEqual({
       id: "monitor_error_required",
     });
+  });
+
+  test("a pattern only the server can refuse is marked on its own row, in its rule's words", () => {
+    expect(
+      serverErrorsOf([
+        {
+          code: "pattern_unsupported",
+          path: ["config", "assertions", 2, "pattern"],
+        },
+      ])
+    ).toEqual({
+      "config.assertions.2.pattern": {
+        id: "monitor_error_pattern_unsupported",
+      },
+    });
+    expect(serverErrorsOf(undefined)).toEqual({});
   });
 
   test("an assertion's status set and pattern are refused on their own row", () => {

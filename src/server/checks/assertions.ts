@@ -1,11 +1,9 @@
 /**
- * The success rules' evaluator (CONTEXT.md "Success rules", "Assertion"):
- * the assertions run in order and the first failure ends the
- * check. A failing status assertion is the reason "unexpected status", a
- * failing response-time assertion is "slow", every other kind is
- * "assertion failed" with what it expected and saw.
+ * The success rules' evaluator (CONTEXT.md "Success rules"): the assertions run in order, and
+ * the first failure ends the check.
  */
 import { inRanges } from "@/server/boot/proxies.ts";
+import { nestsPast } from "@/server/nesting.ts";
 import type { Assertion, Comparison } from "@/shared/schemas/monitor.ts";
 import {
   observedMaxLength,
@@ -14,6 +12,7 @@ import {
 } from "@/shared/schemas/reason.ts";
 import { type CredentialPatterns, maskCredentialText } from "./capture.ts";
 import { jsonText, readJsonPath } from "./jsonpath.ts";
+import { compilePatterns, type Patterns } from "./pattern.ts";
 
 /** What an attempt observed, as the assertions read it. */
 export interface ObservedResponse {
@@ -65,8 +64,23 @@ export function evaluateAssertions(
   credentials: CredentialPatterns = []
 ): AssertionVerdict {
   const body = new LazyBody(response.body);
+  let patterns: Patterns | undefined;
+  let matched = 0;
   for (const assertion of assertions) {
-    const verdict = evaluate(assertion, response, body, credentials);
+    let verdict: AssertionVerdict | undefined;
+    if (assertion.kind === "json_matches") {
+      patterns ??= compilePatterns(patternsIn(assertions));
+      verdict = judgePattern(
+        assertion,
+        patterns.each[matched],
+        patterns.textMax,
+        body.at(assertion.path),
+        credentials
+      );
+      matched += 1;
+    } else {
+      verdict = evaluate(assertion, response, body, credentials);
+    }
     if (verdict) {
       return verdict;
     }
@@ -74,9 +88,44 @@ export function evaluateAssertions(
   return { ok: true };
 }
 
+/** The assertions' patterns, in order. */
+export function patternsIn(assertions: readonly Assertion[]): string[] {
+  return assertions.flatMap((each) =>
+    each.kind === "json_matches" ? [each.pattern] : []
+  );
+}
+
+type PatternAssertion = Extract<Assertion, { readonly kind: "json_matches" }>;
+
+function judgePattern(
+  assertion: PatternAssertion,
+  matches: Patterns["each"][number] | undefined,
+  textMax: number,
+  { found, text }: ReturnType<LazyBody["at"]>,
+  credentials: CredentialPatterns
+): AssertionVerdict | undefined {
+  if (typeof matches !== "function") {
+    const reason = "pattern_unsupported";
+    const part = matches?.part?.slice(0, observedMaxLength);
+    return { assertion, ok: false, params: { part, reason }, reason };
+  }
+  if (found && text.length > textMax) {
+    const reason = "value_too_long";
+    return {
+      assertion,
+      ok: false,
+      params: { length: text.length, limit: textMax, reason },
+      reason,
+    };
+  }
+  return found && matches(text)
+    ? undefined
+    : failed(assertion, assertion.pattern, text, credentials);
+}
+
 /** A failing verdict for one assertion, or nothing when it passes. */
 function evaluate(
-  assertion: Assertion,
+  assertion: Exclude<Assertion, PatternAssertion>,
   response: ObservedResponse,
   body: LazyBody,
   credentials: CredentialPatterns
@@ -105,11 +154,11 @@ function evaluate(
             reason: "unexpected_status",
           };
     case "body_contains":
-      return body.text.includes(assertion.text)
+      return body.contains(assertion.text)
         ? undefined
         : failed(assertion, assertion.text, body.text, credentials);
     case "body_not_contains":
-      return body.text.includes(assertion.text)
+      return body.contains(assertion.text)
         ? failed(assertion, assertion.text, body.text, credentials)
         : undefined;
     case "header_equals": {
@@ -147,7 +196,10 @@ function evaluate(
   }
 }
 
-type JsonAssertion = Extract<Assertion, { readonly path: string }>;
+type JsonAssertion = Exclude<
+  Extract<Assertion, { readonly path: string }>,
+  PatternAssertion
+>;
 
 /** What the path read, against a JSON assertion: whether it passes, and what it expected and saw as text. */
 function judgeJson(
@@ -164,12 +216,6 @@ function judgeJson(
         expected: assertion.value,
         observed: text,
         passes: found && text === assertion.value,
-      };
-    case "json_matches":
-      return {
-        expected: assertion.pattern,
-        observed: text,
-        passes: found && matches(assertion.pattern, text),
       };
     case "json_exists":
       return { expected: assertion.path, observed: text, passes: found };
@@ -220,15 +266,6 @@ function quote(text: string, credentials: CredentialPatterns): string {
   return maskCredentialText(text, credentials).slice(0, observedMaxLength);
 }
 
-/** An operator's pattern that does not compile fails the assertion rather than the check run. */
-function matches(pattern: string, text: string): boolean {
-  try {
-    return new RegExp(pattern).test(text);
-  } catch {
-    return false;
-  }
-}
-
 /** Whether the comparison holds; it never does for a text that is no number, which reads as NaN. */
 function compares(
   observed: number,
@@ -249,11 +286,25 @@ function compares(
   }
 }
 
+/** The levels a JSON body may nest; past them it is read as no JSON. */
+const jsonLevelsMax = 1000;
+
+function readDocument(
+  text: string
+): { readonly document: unknown } | "unreadable" {
+  try {
+    return { document: JSON.parse(text) };
+  } catch {
+    return "unreadable";
+  }
+}
+
 /** The body decoded once, and parsed as JSON once, only when an assertion asks. */
 class LazyBody {
   readonly #bytes: Uint8Array;
   #text: string | undefined;
-  #json: { document: unknown } | undefined;
+  #utf8: Buffer | undefined;
+  #json: { readonly document: unknown } | "unreadable" | undefined;
 
   constructor(bytes: Uint8Array) {
     this.#bytes = bytes;
@@ -263,6 +314,12 @@ class LazyBody {
   get text(): string {
     this.#text ??= new TextDecoder().decode(this.#bytes);
     return this.#text;
+  }
+
+  /** Whether the body holds the text. A buffer's search is one pass; a string's takes the two lengths' product on a text that nearly repeats itself. */
+  contains(text: string): boolean {
+    this.#utf8 ??= Buffer.from(this.text);
+    return this.#utf8.includes(text);
   }
 
   /**
@@ -275,12 +332,11 @@ class LazyBody {
     readonly text: string;
     readonly value?: unknown;
   } {
-    if (!this.#json) {
-      try {
-        this.#json = { document: JSON.parse(this.text) };
-      } catch {
-        return { found: false, text: this.text };
-      }
+    this.#json ??= nestsPast(this.#bytes, jsonLevelsMax)
+      ? "unreadable"
+      : readDocument(this.text);
+    if (this.#json === "unreadable") {
+      return { found: false, text: this.text };
     }
     const read = readJsonPath(this.#json.document, path);
     return read.found

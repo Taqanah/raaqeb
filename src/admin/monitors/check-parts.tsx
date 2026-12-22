@@ -131,6 +131,16 @@ function detailOf(
         expected: <Token>{params.expected}</Token>,
         observed: <Token>{params.observed}</Token>,
       };
+    // Lengths alone: the value is too long to show, and no part of it was judged.
+    case "value_too_long":
+      return {
+        expected: <Token>{`<= ${params.limit}`}</Token>,
+        observed: <Token>{String(params.length)}</Token>,
+      };
+    case "pattern_unsupported":
+      return params.part === undefined
+        ? {}
+        : { observed: <Token>{params.part}</Token> };
     case "unexpected_status":
       return {
         expected: <Token>{params.expected.join(", ")}</Token>,

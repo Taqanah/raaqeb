@@ -44,12 +44,24 @@ export function maskCredentials(
   const haystack = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
   const found: [start: number, end: number][] = [];
   for (const pattern of patterns) {
-    for (
-      let at = haystack.indexOf(pattern);
-      at !== -1;
-      at = haystack.indexOf(pattern, at + 1)
-    ) {
-      found.push([at, at + pattern.length]);
+    let at = haystack.indexOf(pattern);
+    while (at !== -1) {
+      let end = at + pattern.length;
+      const next = haystack.indexOf(pattern, at + 1);
+      if (next !== -1 && next < end) {
+        // Copies that overlap repeat at one step: following it byte by byte, not search by search, keeps a long run to one pass.
+        const step = next - at;
+        end = next + pattern.length;
+        while (
+          end < haystack.length &&
+          haystack[end] === haystack[end - step]
+        ) {
+          end += 1;
+        }
+        end -= (end - next - pattern.length) % step;
+      }
+      found.push([at, end]);
+      at = haystack.indexOf(pattern, end - pattern.length + 1);
     }
   }
   if (found.length === 0) {

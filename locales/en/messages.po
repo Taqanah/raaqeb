@@ -1611,6 +1611,14 @@ msgid "monitor_error_pattern"
 msgstr "This pattern is not a valid regular expression."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_pattern_unsupported"
+msgstr "Raaqeb cannot run {part} in a pattern: write it another way."
+
+#. js-lingui-explicit-id
+msgid "monitor_error_pattern_too_large"
+msgstr "This monitor's patterns are too large together: shorten this one or its repeats."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_json_path"
 msgstr "This path is not valid: keys separated by dots, with indexes in square brackets, such as data.items[0].status."
 
@@ -7359,6 +7367,10 @@ msgid "monitor_location_unknown"
 msgstr "Unknown"
 
 #. js-lingui-explicit-id
+msgid "monitor_location_outdated"
+msgstr "This probe is too old to match patterns, so it does not check this monitor: upgrade it."
+
+#. js-lingui-explicit-id
 msgid "monitor_location_checked"
 msgstr "Checked {when}"
 
@@ -7389,6 +7401,14 @@ msgstr "The probe stopped reporting: its location reads as unknown until it repo
 #. js-lingui-explicit-id
 msgid "channel_subject_probe_silent"
 msgstr "{probe}: silent"
+
+#. js-lingui-explicit-id
+msgid "channel_text_probe_outdated"
+msgstr "The probe is too old to match patterns, so it does not check the monitors that use one: upgrade it."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_probe_outdated"
+msgstr "{probe}: upgrade needed"
 
 #. js-lingui-explicit-id
 msgid "channel_text_probe_reporting"
@@ -7842,6 +7862,14 @@ msgstr "Webhook"
 #. js-lingui-explicit-id
 msgid "reason_alert_open"
 msgstr "The alerting tool reported an open alert"
+
+#. js-lingui-explicit-id
+msgid "reason_value_too_long"
+msgstr "The value has too many characters to match a pattern"
+
+#. js-lingui-explicit-id
+msgid "reason_pattern_unsupported"
+msgstr "The assertion's pattern is not supported; change it in the monitor"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_webhook"

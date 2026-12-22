@@ -14,10 +14,12 @@ import type { LocationRequests } from "@/server/scheduler/scheduler.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { probesMax } from "@/shared/schemas/monitor.ts";
 import {
+  linearPatterns,
   type Probe,
   type ProbeAssignments,
   type ProbeReceipt,
   type ProbeResult,
+  probeFeaturesHeader,
   probeResultSchema,
   probeVersionHeader,
   resultsMax,
@@ -219,6 +221,17 @@ async function noteContact(
   }
 }
 
+function assignmentsFor(
+  { scheduler }: ProbeApiContext,
+  probeId: string,
+  request: Request
+): ProbeAssignments | undefined {
+  const features = (request.headers.get(probeFeaturesHeader) ?? "")
+    .split(",")
+    .map((each) => each.trim());
+  return scheduler?.assignmentsOf(probeId, features.includes(linearPatterns));
+}
+
 /** The assignments as the probe reads them, and their tag. */
 function tagged(assignments: ProbeAssignments): { body: string; tag: string } {
   const body = JSON.stringify(assignments);
@@ -245,7 +258,7 @@ export function answerAssignments(
     if (probe instanceof Response) {
       return probe;
     }
-    const assignments = context.scheduler?.assignmentsOf(probe.id);
+    const assignments = assignmentsFor(context, probe.id, request);
     if (!assignments) {
       return empty(503, { "retry-after": "5" });
     }
@@ -300,7 +313,7 @@ export function answerResults(
       return probe;
     }
     const { scheduler } = context;
-    const assignments = scheduler?.assignmentsOf(probe.id);
+    const assignments = assignmentsFor(context, probe.id, request);
     if (!(scheduler && assignments)) {
       return empty(503, { "retry-after": "5" });
     }

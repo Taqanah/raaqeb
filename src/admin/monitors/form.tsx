@@ -66,6 +66,7 @@ import {
   newAssertion,
   registrationHostOf,
   responseCodeChoices,
+  serverErrorsOf,
   tagsOf,
   typeChoiceOf,
   typeChoices,
@@ -177,7 +178,10 @@ export function MonitorForm({
   const [marked, setMarked] = useState(false);
   const [testing, setTesting] = useState<TestState>({ kind: "idle" });
   const parsed = useMemo(() => inputOf(draft), [draft]);
-  const errors = marked && !parsed.ok ? parsed.errors : noErrors;
+  // What the server refused in one draft's input; an edit makes another input, which nothing has refused yet.
+  const [refused, setRefused] = useState({ errors: noErrors, parsed });
+  const served = refused.parsed === parsed ? refused.errors : noErrors;
+  const errors = marked && !parsed.ok ? parsed.errors : served;
   const rows = useRef(0);
 
   const onField: FieldChange = useCallback((event) => {
@@ -233,6 +237,7 @@ export function MonitorForm({
             onSaved(result.monitor);
             return;
           }
+          setRefused({ errors: serverErrorsOf(result?.issues), parsed });
           report({
             draft,
             kind: "failed",
@@ -267,6 +272,7 @@ export function MonitorForm({
             test: result.test,
           });
         } else {
+          setRefused({ errors: serverErrorsOf(result.issues), parsed });
           setTesting({ kind: "refused", reason: result.reason });
         }
       },

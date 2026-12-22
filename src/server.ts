@@ -69,6 +69,7 @@ import {
   heartbeatBodyReadBytes,
   readBodyHead,
 } from "./server/monitors/heartbeat.ts";
+import { nestsPast } from "./server/nesting.ts";
 import { onboardingStep } from "./server/onboarding/onboarding.ts";
 import {
   type BodyBudget,
@@ -596,6 +597,12 @@ export const bodyLimitBytes = 8 * 1024 * 1024;
 const keptRefusalsPerSecond = 4;
 const keptRefusalLimitBytes = 64 * 1024 * 1024;
 
+/** The longest address path. Better Auth's router and ours match trailing slashes with a pattern that costs the square of a run of them; the longest with a name in it, a group of 60 Chinese letters, is about 570 characters. */
+const pathMaxLength = 1024;
+
+/** The levels a body read by the entry may nest. Better Auth writes one back as JSON for a stranger, which costs the square of its depth; a form's nests a few. */
+const bodyLevelsMax = 100;
+
 const keyedApi = /^\/api\/(v1|probe)\//;
 
 /** The largest export an import takes. */
@@ -960,6 +967,10 @@ async function enter(
   session: Session,
   keep: () => boolean
 ): Promise<{ leave: () => void; request: Request } | Response> {
+  const { pathname } = new URL(request.url);
+  if (pathname.length > pathMaxLength) {
+    return plainAnswer("URI Too Long", 414);
+  }
   if (await oversized(request, session.stranger)) {
     return refusedBody(resolved, keep);
   }
@@ -978,22 +989,37 @@ async function enter(
     read,
     place ? AbortSignal.any([deadline, place.evicted]) : deadline
   );
+  if (arrived && nestsTooDeep(pathname, arrived)) {
+    leave();
+    return plainAnswer("Bad Request", 400);
+  }
   if (arrived) {
     place?.arrived();
-    return { leave, request: arrived };
+    return { leave, request: new Request(resolved, { body: arrived }) };
   }
   leave();
   return plainAnswer("Request Timeout", 408, { connection: "close" });
 }
 
-/** The request with its body read, at most `bytes` of it, when that arrived before `stop` fired (its deadline, or a newcomer taking its place); nothing after, its stream cancelled. */
+/** Whether a body is JSON nested past what any form sends. A form's text and a heartbeat's message may hold any brackets. */
+function nestsTooDeep(pathname: string, body: Uint8Array): boolean {
+  // Past blanks and a byte order mark, which a JSON reader skips.
+  const first = body.find((byte) => byte > 0x20 && byte < 0x80);
+  return (
+    (first === 0x7b || first === 0x5b) &&
+    !pathname.startsWith(heartbeatPathPrefix) &&
+    nestsPast(body, bodyLevelsMax)
+  );
+}
+
+/** The request's body, at most `bytes` of it, when that arrived before `stop` fired (its deadline, or a newcomer taking its place); nothing after, its stream cancelled. */
 async function arrivedWithin(
   request: Request,
   bytes: number,
   stop: AbortSignal
-): Promise<Request | undefined> {
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const body = await readBodyHead(request, bytes, stop);
-  return stop.aborted ? undefined : new Request(request, { body });
+  return stop.aborted ? undefined : body;
 }
 
 /**

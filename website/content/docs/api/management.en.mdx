@@ -152,6 +152,8 @@ An answer names the first 100 parts at most. When it leaves some out, `issuesOmi
 | `mongodb_command` | Enter one JSON document whose first key is a read-only command, such as `{"dbStats": 1}`. |
 | `status_codes` | Use a status code such as 200, a class such as 2xx, or a range such as 200-299. |
 | `regular_expression` | This pattern is not a valid regular expression. |
+| `pattern_unsupported` | Raaqeb cannot run the part named, such as `(?=…)` or `\p{L}`, in a pattern: write it another way. |
+| `pattern_too_large` | This monitor's patterns are too large together: shorten this one or its repeats. |
 | `json_path` | This path is not valid: keys separated by dots, with indexes in square brackets, such as `data.items[0].status`. |
 | `ip_range` | Enter IP addresses or CIDR ranges. |
 | `cron_expression` | Cron cannot read this expression: five fields or a nickname such as @daily. |

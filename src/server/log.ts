@@ -6,14 +6,18 @@
  * inside a line, as an error's message may hold, becomes a space, and a control character is removed.
  */
 
-const lineBreak = /\s*[\r\n\u2028\u2029]+\s*/g;
+const lineBreak = /[\r\n\u2028\u2029]/;
+const blanks = /\s+/g;
 
 // What is left of a line's control characters, ANSI escapes included, would rewrite a terminal or a log viewer.
 const control = /\p{Cc}/gu;
 
 /** A line as written: one line, with no control character. */
 function plain(line: string): string {
-  return line.replaceAll(lineBreak, " ").replaceAll(control, "");
+  // Each run of blanks is read once and then asked for a break: one pattern for both takes the square of a long run.
+  return line
+    .replaceAll(blanks, (run) => (lineBreak.test(run) ? " " : run))
+    .replaceAll(control, "");
 }
 
 // The paths whose next segment is a secret: a heartbeat or webhook monitor's token, a subscription's token, a password reset token.

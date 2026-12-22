@@ -203,8 +203,11 @@ export interface SubscriberRequests {
 
 /** What the probe API and a monitor's page ask of the locations (ADR-0012). */
 export interface LocationRequests {
-  /** A probe's assignments: its unpaused monitors of a check type it runs, with their opened credentials only when they share them; nothing until the monitors were read. */
-  readonly assignmentsOf: (probeId: string) => ProbeAssignments | undefined;
+  /** A probe's assignments: its unpaused monitors of a check type it runs, with their opened credentials only when they share them; nothing until the monitors were read. A probe whose build does not match patterns safely is not given a monitor that matches one, and that monitor's channels are told. */
+  readonly assignmentsOf: (
+    probeId: string,
+    linearPatterns: boolean
+  ) => ProbeAssignments | undefined;
   /** Each location's state for a monitor checked from more than one, in its order; nothing for one checked from the main location alone. */
   readonly locationStates: (monitorId: string) => LocationState[] | undefined;
   /** Takes a probe's results as received at `receivedAt`: one for a monitor not assigned to it, or older than the state held, is dropped; one that would change the monitor's verdict brings its next run to the next tick. */
@@ -269,6 +272,8 @@ export function createScheduler(
   const heard = new Map<string, number>();
   /** The probes whose silence the channels were told of. */
   const silent = new Set<string>();
+  /** The monitors each probe is too old to be given, whose channels were told of it. */
+  const withheld = new Map<string, ReadonlySet<string>>();
   /** The probe notifications being queued, one after another; idle and stop wait for them. */
   let telling: Promise<void> = Promise.resolve();
   /** Each location's latest result, by monitor and location, for the monitors checked from more than one (ADR-0012). */
@@ -832,33 +837,29 @@ export function createScheduler(
     });
   }
 
-  /** The channels of the unpaused monitors a probe checks: where its silence is told. */
-  function probeChannels(probeId: string): string[] {
-    const ids = new Set<string>();
-    for (const monitor of monitors) {
-      if (!monitor.paused && monitor.locations?.includes(probeId)) {
-        for (const channel of monitor.channels) {
-          ids.add(channel);
-        }
-      }
-    }
-    return [...ids];
-  }
+  /** The unpaused monitors a probe checks: whose channels are told of its silence. */
+  const checkedBy = (probeId: string) =>
+    monitors.filter(
+      (monitor) => !monitor.paused && monitor.locations?.includes(probeId)
+    );
 
-  /** Queues a probe's silence or its return for the channels of the monitors it checks; a refusal is logged. */
+  /** Queues a probe's silence or its return for the channels of these monitors, `outdated` when its build is the cause; a refusal is logged. */
   function tellProbe(
     type: "probe.reporting" | "probe.silent",
     probeId: string,
+    about: readonly Monitor[],
     lastHeardAt: number,
-    now: number
+    now: number,
+    outdated?: true
   ): void {
-    const channels = probeChannels(probeId);
+    const channels = [...new Set(about.flatMap((each) => each.channels))];
     if (channels.length === 0) {
       return;
     }
     const payload = {
       data: {
         lastHeardAt: new Date(lastHeardAt).toISOString(),
+        outdated,
         probe: { id: probeId, name: probeNames.get(probeId) ?? probeId },
       },
       timestamp: new Date(now).toISOString(),
@@ -881,7 +882,13 @@ export function createScheduler(
     const before = heard.get(probeId);
     heard.set(probeId, now);
     if (silent.delete(probeId)) {
-      tellProbe("probe.reporting", probeId, before ?? now, now);
+      tellProbe(
+        "probe.reporting",
+        probeId,
+        checkedBy(probeId),
+        before ?? now,
+        now
+      );
     }
   }
 
@@ -891,11 +898,12 @@ export function createScheduler(
       if (!probeNames.has(id)) {
         heard.delete(id);
         silent.delete(id);
+        withheld.delete(id);
         continue;
       }
       if (!silent.has(id) && now - at >= probeSilentAfterMs) {
         silent.add(id);
-        tellProbe("probe.silent", id, at, now);
+        tellProbe("probe.silent", id, checkedBy(id), at, now);
       }
     }
   }
@@ -935,12 +943,43 @@ export function createScheduler(
     }
   }
 
-  function assignmentsOf(probeId: string): ProbeAssignments | undefined {
+  /** Notes the monitors a probe is too old to be given: the channels of each are told once, and again when the probe is given them all. */
+  function withhold(probeId: string, kept: readonly Monitor[]): void {
+    const told = withheld.get(probeId);
+    const now = io.now();
+    const running = kept.filter((monitor) => !monitor.paused);
+    const untold = running.filter(({ id }) => !told?.has(id));
+    if (untold.length > 0) {
+      tellProbe("probe.silent", probeId, untold, now, now, true);
+    }
+    if (told && kept.length === 0) {
+      const given = monitors.filter(({ id }) => told.has(id));
+      tellProbe("probe.reporting", probeId, given, now, now, true);
+      withheld.delete(probeId);
+    } else if (running.length > 0) {
+      withheld.set(probeId, new Set(running.map(({ id }) => id)));
+    }
+  }
+
+  function assignmentsOf(
+    probeId: string,
+    linearPatterns: boolean
+  ): ProbeAssignments | undefined {
     if (!monitorsRead) {
       return;
     }
+    const tooNew = (monitor: Monitor) =>
+      !linearPatterns &&
+      monitor.config.type === "http" &&
+      monitor.config.assertions.some(({ kind }) => kind === "json_matches");
     if (probeNames.has(probeId)) {
       hear(probeId, io.now());
+      withhold(
+        probeId,
+        monitors.filter(
+          (monitor) => monitor.locations?.includes(probeId) && tooNew(monitor)
+        )
+      );
     }
     return {
       monitors: monitors
@@ -948,7 +987,8 @@ export function createScheduler(
           (monitor) =>
             !monitor.paused &&
             monitor.locations?.includes(probeId) &&
-            checkableByProbe(monitor.config.type)
+            checkableByProbe(monitor.config.type) &&
+            !tooNew(monitor)
         )
         .map((monitor) => ({
           config: monitor.config,
@@ -981,6 +1021,7 @@ export function createScheduler(
       return {
         location,
         name: location === mainLocation ? undefined : probeNames.get(location),
+        outdated: withheld.get(location)?.has(monitorId) ?? false,
         responseMs: fresh ? state.responseMs : undefined,
         result: fresh ? state.result : undefined,
         startedAt: state?.startedAt,

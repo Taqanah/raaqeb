@@ -55,6 +55,22 @@ describe("the failure detail of a slow check", () => {
   });
 });
 
+describe("the failure detail of a value too long for a pattern", () => {
+  test("says the limit and the length, as machine tokens", () => {
+    const html = render(
+      "ar",
+      <FailureDetail
+        failure={{
+          error: undefined,
+          params: { length: 200_000, limit: 8192, reason: "value_too_long" },
+        }}
+      />
+    );
+    expect(html).toContain("&lt;= 8192</");
+    expect(html).toContain(">200000</");
+  });
+});
+
 describe("the failure detail of an unexpected status", () => {
   test("keeps the expected and observed codes as machine tokens", () => {
     const html = render(

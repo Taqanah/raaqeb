@@ -10,6 +10,7 @@ import type { z } from "zod";
 import { registrableHost } from "@/shared/domain/registrations.ts";
 import { normalizeDigits } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
+import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import { tlsExpiryDefaultDays } from "@/shared/schemas/certificate.ts";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
 import {
@@ -18,6 +19,7 @@ import {
   type OAuthMethod,
   oauthMethods,
 } from "@/shared/schemas/credentials.ts";
+import type { Issue } from "@/shared/schemas/issue.ts";
 import {
   type Assertion,
   assertionSchema,
@@ -853,6 +855,16 @@ export function inputOf(draft: MonitorDraft): DraftParse {
     return { errors: refusals.errors, ok: false };
   }
   return { input: parsed.data, ok: true };
+}
+
+/** The fields the server refused by a rule only it can judge, such as a pattern it cannot run. */
+export function serverErrorsOf(issues: readonly Issue[] = []): FieldErrors {
+  return Object.fromEntries(
+    issues.map(({ code, id = ruleMessages[code], path, values }) => [
+      path.join("."),
+      { id, values },
+    ])
+  );
 }
 
 /** Where the monitor is checked from: nothing beyond the main location for a check type no probe runs, a confirmation count no higher than the locations ticked, and sharing only with a probe to share with. */

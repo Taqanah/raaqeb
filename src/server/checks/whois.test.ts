@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cpuMsOf } from "@/shared/cpu-fixture.ts";
 import { whoisAnswerOf, whoisExpiry, whoisServerOf } from "./whois.ts";
 
 /** A registry's answer as captured on 2026-10-18, with contact values replaced by REDACTED. */
@@ -208,5 +209,22 @@ describe("the expiry a registry's WHOIS answer gives", () => {
     expect(
       whoisExpiry("% Expiration Date: 2027-03-04\n# expires: 2027-03-04\n")
     ).toEqual({ listed: false });
+  });
+});
+
+describe("a hostile WHOIS answer", () => {
+  test("a line of blanks to the size cap is read in one pass, and the record under it still read", () => {
+    let answer: ReturnType<typeof whoisAnswerOf>;
+    const spent = cpuMsOf(() => {
+      answer = whoisAnswerOf(
+        `Remark: a${" ".repeat(65_000)}b\nDomain: example.gg \t \nExpiry: 2027-08-12 \t\n`
+      );
+    });
+    expect(answer).toEqual({
+      domain: "example.gg",
+      expiresAt: Date.UTC(2027, 7, 12),
+      held: true,
+    });
+    expect(spent).toBeLessThan(1000);
   });
 });

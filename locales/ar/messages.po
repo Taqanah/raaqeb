@@ -1611,6 +1611,14 @@ msgid "monitor_error_pattern"
 msgstr "هذا النمط ليس تعبيرًا نمطيًا صالحًا."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_pattern_unsupported"
+msgstr "لا يستطيع راقب تشغيل ⁦{part}⁩ في النمط: اكتبه بطريقة أخرى."
+
+#. js-lingui-explicit-id
+msgid "monitor_error_pattern_too_large"
+msgstr "أنماط هذه المراقبة معًا أكبر من الحد: اختصر هذا النمط أو قلّل التكرار فيه."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_json_path"
 msgstr "هذا المسار غير صالح: مفاتيح تفصل بينها نقاط، والفهارس بين أقواس مربعة، مثل ⁦data.items[0].status⁩."
 
@@ -7359,6 +7367,10 @@ msgid "monitor_location_unknown"
 msgstr "غير معروفة"
 
 #. js-lingui-explicit-id
+msgid "monitor_location_outdated"
+msgstr "هذا المسبار أقدم من أن يطابق الأنماط، فلا يفحص هذه المراقبة حتى ترقّيه."
+
+#. js-lingui-explicit-id
 msgid "monitor_location_checked"
 msgstr "فُحصت {when}"
 
@@ -7389,6 +7401,14 @@ msgstr "توقّف المسبار عن إرسال نتائجه، فحالة مو
 #. js-lingui-explicit-id
 msgid "channel_subject_probe_silent"
 msgstr "{probe}: صامت"
+
+#. js-lingui-explicit-id
+msgid "channel_text_probe_outdated"
+msgstr "المسبار أقدم من أن يطابق الأنماط، فلا يفحص المراقبات التي فيها نمط حتى ترقّيه."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_probe_outdated"
+msgstr "{probe}: يحتاج إلى ترقية"
 
 #. js-lingui-explicit-id
 msgid "channel_text_probe_reporting"
@@ -7842,6 +7862,14 @@ msgstr "Webhook"
 #. js-lingui-explicit-id
 msgid "reason_alert_open"
 msgstr "أبلغت أداة التنبيه عن تنبيه مفتوح"
+
+#. js-lingui-explicit-id
+msgid "reason_value_too_long"
+msgstr "حروف القيمة أكثر من أن تُطابَق بنمط"
+
+#. js-lingui-explicit-id
+msgid "reason_pattern_unsupported"
+msgstr "نمط المعيار غير مدعوم؛ غيّره في المراقبة"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_webhook"

@@ -171,6 +171,25 @@ describe("the PagerDuty channel", () => {
     expect(closed.dedup_key).toBe(opened.dedup_key);
   });
 
+  test("an outdated probe: an alert apart from its silence, resolved by its upgrade", async () => {
+    const outdated: NotificationPayload = {
+      data: {
+        lastHeardAt: "2026-09-25T18:47:00.000Z",
+        outdated: true,
+        probe: { id: "p1", name: "Frankfurt" },
+      },
+      timestamp,
+      type: "probe.silent",
+    };
+    const opened = (await posted(outdated)).body;
+    expect(opened.event_action).toBe("trigger");
+    expect(opened.dedup_key).toBe("raaqeb:probe:p1:outdated");
+    const closed = (await posted({ ...outdated, type: "probe.reporting" }))
+      .body;
+    expect(closed.event_action).toBe("resolve");
+    expect(closed.dedup_key).toBe(opened.dedup_key);
+  });
+
   test("a reminder triggers again under the outage's dedup key, so it joins the open alert instead of opening a second", async () => {
     const { body } = await posted(reminder);
     expect(body.event_action).toBe("trigger");

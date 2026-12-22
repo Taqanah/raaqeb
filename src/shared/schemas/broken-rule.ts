@@ -50,6 +50,8 @@ export const ruleMessages = {
   mongodb_command: "monitor_error_command_mongodb",
   status_codes: "rule_status_codes",
   regular_expression: "monitor_error_pattern",
+  pattern_unsupported: "monitor_error_pattern_unsupported",
+  pattern_too_large: "monitor_error_pattern_too_large",
   json_path: "monitor_error_json_path",
   ip_range: "monitor_error_ip_range",
   cron_expression: "monitor_error_cron",

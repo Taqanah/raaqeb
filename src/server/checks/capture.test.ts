@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cpuMsOf } from "@/shared/cpu-fixture.ts";
 import { captureBodyBytes } from "@/shared/schemas/check.ts";
 import {
   captureOf,
@@ -218,4 +219,24 @@ describe("a credential the response repeats", () => {
       Array.from(maskCredentials(binary, credentialPatterns(["tok"])))
     ).toEqual([0xff, 0x00, 0xfe, ...encoder.encode(credentialMask)]);
   });
+});
+
+test("a secret of one repeated letter over a body of it: masked whole in one pass", () => {
+  const body = `x${"a".repeat(1_048_576)}y`;
+  let masked = "";
+  const spent = cpuMsOf(() => {
+    masked = maskCredentialText(body, credentialPatterns(["a".repeat(2048)]));
+  });
+  expect(masked).toBe(`x${credentialMask}y`);
+  expect(spent).toBeLessThan(1000);
+});
+
+test("a secret that repeats part of itself: every overlapping copy is masked, and no more", () => {
+  const mask = (text: string, secret: string) =>
+    maskCredentialText(text, credentialPatterns([secret]));
+  expect(mask("-abaabaab-", "abaab")).toBe(`-${credentialMask}-`);
+  expect(mask("-abaababaab-", "abaab")).toBe(`-${credentialMask}-`);
+  expect(mask("-ababababa-", "ababa")).toBe(`-${credentialMask}-`);
+  expect(mask("-abababab-", "ababa")).toBe(`-${credentialMask}b-`);
+  expect(mask("aaaaa", "aa")).toBe(credentialMask);
 });

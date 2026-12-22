@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cpuMsOf } from "@/shared/cpu-fixture.ts";
 import { browserAgentOf } from "./user-agent.ts";
 
 /** Real current headers: [what sent it, header, browser, major version, system]. */
@@ -183,4 +184,11 @@ describe("the browser a User-Agent names", () => {
       browserAgentOf("Mozilla/5.0 (Something; Unheard of)")
     ).toBeUndefined();
   });
+});
+
+test("a hostile header that keeps starting to name Safari is read in one pass", () => {
+  const spent = cpuMsOf(() => {
+    expect(browserAgentOf("Version/1 ".repeat(20_000))).toBeUndefined();
+  });
+  expect(spent).toBeLessThan(1000);
 });
