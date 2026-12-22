@@ -5,6 +5,7 @@
  * `withField`), so one handler serves the whole form.
  */
 import { type ChangeEvent, type ReactNode, useCallback } from "react";
+import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { formatUnit, type Unit } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { cn } from "@/shared/ui/cn.ts";
@@ -49,16 +50,6 @@ export interface SectionProps {
   readonly onChoice: FieldChoice;
   readonly onField: FieldChange;
   readonly onFlag: FlagChange;
-}
-
-/** The one mark of a field that may stay empty beside others that may not. */
-export function OptionalMark(): ReactNode {
-  const { t } = useMessages();
-  return (
-    <span className="font-normal text-muted-foreground text-xs">
-      {t("app_optional")}
-    </span>
-  );
 }
 
 /** The refusal of one field, worded through the catalog; nothing when the field is fine. */
@@ -113,7 +104,7 @@ export function TextField({
     <Field>
       <FieldLabel htmlFor={name}>
         {label}
-        {optional ? <OptionalMark /> : null}
+        {optional ? <FieldMark mark="optional" /> : null}
       </FieldLabel>
       <Input
         aria-invalid={errors[path] ? true : undefined}

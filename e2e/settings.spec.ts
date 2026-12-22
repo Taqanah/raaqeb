@@ -3,6 +3,7 @@
 // settings; what changes an install-wide setting runs on an install of its own.
 
 import { type Cookie, type Page, request } from "@playwright/test";
+import { chooseChannelType } from "./support/channel-type.ts";
 import {
   expect,
   expectPath,
@@ -10,12 +11,16 @@ import {
   expectSaidOnce,
   test,
 } from "./support/fixtures.ts";
+import { chooseCheckType } from "./support/monitors.ts";
 import {
   englishOrigin,
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+
+/** How a form ends the label of a field that may stay empty, on this Arabic install. */
+const optionalMark = /· اختياري$/;
 
 async function signIn(page: Page, origin: string): Promise<void> {
   await page.goto(`${origin}/sign-in`);
@@ -320,5 +325,30 @@ test.describe("on an install of its own", () => {
     await expectSaidOnce(page, general, "trustedProxies");
     await page.reload();
     await expect(page.locator("input#trustedProxies")).toHaveValue("");
+  });
+
+  test("a field that may stay empty: every form marks it the same way beside its label", async ({
+    page,
+  }) => {
+    const marked = (field: string) =>
+      expect(page.locator(`label[for="${field}"]`)).toHaveText(optionalMark);
+    await open(page, "/admin/settings");
+    await marked("trustedProxies");
+    await expect(page.locator('label[for="publicAddress"]')).not.toHaveText(
+      optionalMark
+    );
+    await page.goto(`${origin}/admin/settings/storage`);
+    await marked("sizeBudget");
+    await page.goto(`${origin}/admin/settings/account`);
+    await marked("name");
+    await page.goto(`${origin}/admin/components/new`);
+    await marked("description-ar");
+    await page.goto(`${origin}/admin/channels/new`);
+    await chooseChannelType(page, "ntfy");
+    await marked("token");
+    await page.goto(`${origin}/admin/monitors/new`);
+    await chooseCheckType(page, "webhook");
+    await page.click("[data-name=webhookTool] [data-value=other]");
+    await marked("keyPath");
   });
 });

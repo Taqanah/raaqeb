@@ -10,6 +10,7 @@ import {
   useCallback,
   useState,
 } from "react";
+import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { FormFooter } from "@/admin/shell/page.tsx";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { browserAgentOf } from "@/shared/domain/user-agent.ts";
@@ -79,7 +80,10 @@ export function NameForm({ name, onSaved, save }: NameFormProps): ReactNode {
         </CardHeader>
         <CardContent>
           <Field>
-            <FieldLabel htmlFor="name">{t("setting_name_label")}</FieldLabel>
+            <FieldLabel htmlFor="name">
+              {t("setting_name_label")}
+              <FieldMark mark="optional" />
+            </FieldLabel>
             <Input
               autoComplete="name"
               id="name"

@@ -24,6 +24,7 @@ import {
 } from "@/admin/monitors/notification-section.tsx";
 import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { DocsLink } from "@/admin/shell/docs-link.tsx";
+import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { formWidth, formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
@@ -731,11 +732,7 @@ function TypedField({
     <Field>
       <FieldLabel htmlFor={field.name}>
         {t(field.label)}
-        {field.optional ? (
-          <span className="font-normal text-muted-foreground text-xs">
-            · {t("app_optional")}
-          </span>
-        ) : null}
+        {field.optional ? <FieldMark mark="optional" /> : null}
       </FieldLabel>
       {field.kind === "select" ? (
         <NativeSelect

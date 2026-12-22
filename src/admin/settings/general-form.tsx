@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { formWidth } from "@/admin/shell/page.tsx";
 import { useCan } from "@/admin/shell/role.tsx";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
@@ -357,6 +358,7 @@ export function GeneralForm({
               <Field>
                 <FieldLabel htmlFor="trustedProxies">
                   {t("setting_trusted_proxies")}
+                  <FieldMark mark="optional" />
                 </FieldLabel>
                 <Input
                   aria-invalid={proxiesRefused ? true : undefined}

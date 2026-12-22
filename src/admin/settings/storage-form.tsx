@@ -11,6 +11,7 @@ import {
   useCallback,
   useState,
 } from "react";
+import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { formWidth } from "@/admin/shell/page.tsx";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { formatUnit, normalizeDigits } from "@/shared/i18n/format.ts";
@@ -140,6 +141,7 @@ export function StorageForm({ save, settings }: StorageFormProps): ReactNode {
             <Field>
               <FieldLabel htmlFor="sizeBudget">
                 {t("setting_size_budget")}
+                <FieldMark mark="optional" />
               </FieldLabel>
               <Input
                 aria-invalid={refused.has("sizeBudgetBytes") ? true : undefined}

@@ -35,6 +35,7 @@ import { Input } from "@/shared/ui/input.tsx";
 import { Label } from "@/shared/ui/label.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import { Textarea } from "@/shared/ui/textarea.tsx";
+import { FieldMark, type Mark, markWords } from "./field-mark.tsx";
 
 const InstallLanguage = createContext<Locale>(defaultLocale);
 
@@ -90,11 +91,6 @@ export function ContentList({
   ));
 }
 
-const markWords = {
-  optional: "app_optional",
-  required: "app_required",
-} as const;
-
 /** What every content input shares: the content as typed, the rule it is held to and the change it reports. */
 interface ContentInputProps {
   /** The inputs' ids and names are this with each locale after a dash. */
@@ -121,7 +117,7 @@ function inputsOf({
 }: ContentInputProps): {
   readonly breaks: boolean;
   readonly locale: Locale;
-  readonly mark: "optional" | "required" | undefined;
+  readonly mark: Mark | undefined;
 }[] {
   const written = locales.some((each) => value[each].trim() !== "");
   return [required, ...locales.filter((each) => each !== required)].map(
@@ -129,7 +125,7 @@ function inputsOf({
       const text = value[locale].trim();
       const needed = locale === required && !independent;
       const missing = needed && text === "" && (written || !optional);
-      let mark: "optional" | "required" | undefined;
+      let mark: Mark | undefined;
       if (!needed || (optional && !written)) {
         mark = "optional";
       } else if (!optional) {
@@ -283,7 +279,6 @@ export function ContentField(
     readonly placeholders?: Readonly<Partial<Record<Locale, string>>>;
   }
 ): ReactNode {
-  const { t } = useMessages();
   const onText = useOnText(props);
   const { add, folded } = useFolded(props);
   const { description, error, id, label, multiline, placeholders } = props;
@@ -338,7 +333,7 @@ export function ContentField(
                 <span dir={directionOf(locale)} lang={locale}>
                   {localeNames[locale]}
                 </span>
-                {mark ? <span>· {t(markWords[mark])}</span> : null}
+                {mark ? <FieldMark mark={mark} /> : null}
               </Label>
               <div className="col-span-2 row-start-2">
                 {multiline ? (
