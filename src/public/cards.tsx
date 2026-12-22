@@ -22,6 +22,7 @@ import type {
 import type { StatusLevel } from "@/shared/schemas/status.ts";
 import { Badge, type BadgeProps } from "@/shared/ui/badge.tsx";
 import { Card } from "@/shared/ui/card.tsx";
+import { cn } from "@/shared/ui/cn.ts";
 import { StatusLevelIcon } from "@/shared/ui/status-level.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
 import { Prose, useContent } from "./prose.tsx";
@@ -112,6 +113,7 @@ export function IncidentRow({
   incident,
   level,
   names,
+  stale,
   time,
   view,
 }: {
@@ -119,6 +121,8 @@ export function IncidentRow({
   /** The page's level, whose icon leads the row as it leads the card. */
   readonly level: StatusLevel;
   readonly names: ReadonlyMap<string, Content>;
+  /** Whether nothing confirms the level any longer. */
+  readonly stale: boolean;
   readonly time: TimeContext;
   readonly view: PublicView;
 }): ReactNode {
@@ -134,7 +138,10 @@ export function IncidentRow({
       data-incident={incident.id}
       data-slot="incident-card"
     >
-      <StatusLevelIcon className="mt-0.5" level={level} />
+      <StatusLevelIcon
+        className={cn("mt-0.5", stale && "text-muted-foreground")}
+        level={level}
+      />
       <div className="flex min-w-0 flex-col gap-1.5">
         <h2 className="font-medium text-base">
           <ViewLink

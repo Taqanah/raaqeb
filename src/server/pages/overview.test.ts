@@ -616,7 +616,10 @@ describe("an outage no one has written about", () => {
       { componentIds: [older.componentId], kind: "group", name: { ar: "ج" } },
     ]);
     const document = await overview(s, both);
-    expect(document.detectedAt).toBe(start(now - 40 * minute));
+    expect(document.detected).toEqual({
+      at: start(now - 40 * minute),
+      components: [later.componentId, older.componentId],
+    });
     const text = JSON.stringify(document);
     expect(text).toContain(older.componentId);
     for (const secret of [
@@ -655,20 +658,21 @@ describe("an outage no one has written about", () => {
       return created.incident.id;
     };
     const incident = await write(first.componentId);
-    expect((await overview(s, pageId)).detectedAt).toBe(
-      start(now - 20 * minute)
-    );
+    expect((await overview(s, pageId)).detected).toEqual({
+      at: start(now - 20 * minute),
+      components: [second.componentId],
+    });
     await write(second.componentId);
     const covered = await overview(s, pageId);
     expect(covered.level).toBe("major_outage");
-    expect(covered.detectedAt).toBeUndefined();
+    expect(covered.detected).toBeUndefined();
     await postUpdate(
       s.storage,
       incident,
       { keep: false, message: { ar: "حُلّت." }, stage: "resolved" },
       "owner@example.com"
     );
-    expect((await overview(s, pageId)).detectedAt).toBe(
+    expect((await overview(s, pageId)).detected?.at).toBe(
       start(now - 40 * minute)
     );
   });
@@ -677,7 +681,7 @@ describe("an outage no one has written about", () => {
     const s = await opened();
     const { componentId } = await downSince(s, "a", now - 40 * minute);
     const pageId = await page(s, [{ componentId, kind: "component" }]);
-    expect((await overview(s, pageId)).detectedAt).toBe(
+    expect((await overview(s, pageId)).detected?.at).toBe(
       start(now - 40 * minute)
     );
     await s.storage.maintenance.create({
@@ -690,7 +694,7 @@ describe("an outage no one has written about", () => {
     await s.storage.maintenance.advance(now);
     const maintained = await overview(s, pageId);
     expect(maintained.level).toBe("under_maintenance");
-    expect(maintained.detectedAt).toBeUndefined();
+    expect(maintained.detected).toBeUndefined();
   });
 
   test("a monitor paused while down: the start is not told, and the component stays down", async () => {
@@ -705,7 +709,7 @@ describe("an outage no one has written about", () => {
     expect((await pauseMonitors(s.storage, [monitorId])).ok).toBe(true);
     const paused = await overview(s, pageId);
     expect(paused.level).toBe("major_outage");
-    expect(paused.detectedAt).toBeUndefined();
+    expect(paused.detected).toBeUndefined();
   });
 });
 

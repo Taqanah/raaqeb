@@ -250,10 +250,18 @@ export const overviewDocumentSchema = z.object({
   confirmedAt: timestampSchema.describe(
     "When the install last confirmed what the document says, in UTC: the time it was made."
   ),
-  detectedAt: timestampSchema
+  detected: z
+    .object({
+      at: timestampSchema.describe(
+        "When the oldest of their open outages was detected, in UTC."
+      ),
+      components: z
+        .array(z.string())
+        .describe("The ids of the page's components they are behind."),
+    })
     .optional()
     .describe(
-      "When the oldest open outage behind a component that no open incident names was detected, in UTC; absent when every component that is down has an incident, and when none is down."
+      "The open outages behind components that no open incident names; absent when every component that is down has an incident, and when none is down."
     ),
   incidents: z
     .array(overviewIncidentSchema)

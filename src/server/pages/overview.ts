@@ -131,26 +131,32 @@ function maintenanceCards(
   return cards;
 }
 
-/** When the oldest open outage behind the components that are `down` was detected, of those no open incident names; nothing when each has one, or its monitors are paused, which ends their outages. */
-async function detectedAt(
+/** The open outages behind the components that are `down` and that no open incident names; none behind one whose monitors are paused, which ends their outages. */
+async function detectedOutages(
   storage: Pick<Storage, "outages">,
   down: readonly string[],
   components: ReadonlyMap<string, Component>,
   incidents: readonly Incident[]
-): Promise<string | undefined> {
+): Promise<OverviewDocument["detected"]> {
   const named = new Set(incidents.flatMap(affectedComponents));
-  const monitors = new Set(
-    down
-      .filter((id) => !named.has(id))
-      .flatMap((id) => components.get(id)?.monitorIds ?? [])
-  );
-  if (monitors.size === 0) {
+  const unnamed = down.filter((id) => !named.has(id));
+  if (unnamed.length === 0) {
     return;
   }
-  const starts = (await storage.outages.ongoing())
-    .filter((each) => monitors.has(each.monitorId))
-    .map((each) => each.startedAt);
-  return starts.length > 0 ? iso(Math.min(...starts)) : undefined;
+  const starts = new Map(
+    (await storage.outages.ongoing()).map((each) => [
+      each.monitorId,
+      each.startedAt,
+    ])
+  );
+  const startsOf = (id: string) =>
+    (components.get(id)?.monitorIds ?? []).flatMap(
+      (monitorId) => starts.get(monitorId) ?? []
+    );
+  const detected = unnamed.filter((id) => startsOf(id).length > 0);
+  return detected.length > 0
+    ? { at: iso(Math.min(...detected.flatMap(startsOf))), components: detected }
+    : undefined;
 }
 
 /** The overview document of the page with that id, as of `now`. */
@@ -239,7 +245,7 @@ export async function readOverview(
         calendar: time.calendar,
         clock: time.clock,
         confirmedAt: iso(now),
-        detectedAt: await detectedAt(
+        detected: await detectedOutages(
           storage,
           shown.filter((id) => downLevels.has(statusOf(id))),
           byId,

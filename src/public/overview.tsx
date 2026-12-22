@@ -5,7 +5,11 @@
 import { useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { barSpans, lastDaysUptime } from "@/shared/domain/bar.ts";
-import { type StatusNames, statusNamesIn } from "@/shared/domain/status.ts";
+import {
+  type StatusNames,
+  statusNamesIn,
+  worstStatus,
+} from "@/shared/domain/status.ts";
 import { formatUptime } from "@/shared/i18n/format.ts";
 import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -41,7 +45,7 @@ import {
 import { spanShown } from "@/shared/ui/uptime-bar.tsx";
 import { websiteHome } from "@/shared/ui/website.ts";
 import { UptimeBar } from "./bar.tsx";
-import { IncidentRow, MaintenanceCard } from "./cards.tsx";
+import { Affected, IncidentRow, MaintenanceCard } from "./cards.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
 import { useLiveRefresh } from "./live.ts";
 import { PageProse, Prose, useContent } from "./prose.tsx";
@@ -77,6 +81,9 @@ const levelTokens: Readonly<Record<StatusLevel, string>> = {
   partial_outage: "partial",
   under_maintenance: "maintenance",
 };
+
+/** A status mark or word nothing confirms any longer. */
+const unconfirmed = "text-muted-foreground";
 
 const bannerText: Readonly<Record<StatusLevel, string>> = {
   degraded_performance: "text-status-degraded-text",
@@ -219,11 +226,13 @@ export function LastConfirmed({
 /** Never says which monitor or why: the visitor may be anyone. */
 function DetectedRow({
   at,
-  level,
+  components,
+  stale,
   time,
 }: {
   readonly at: string;
-  readonly level: StatusLevel;
+  readonly components: readonly OverviewComponent[];
+  readonly stale: boolean;
   readonly time: TimeContext;
 }): ReactNode {
   const { t } = useMessages();
@@ -232,14 +241,23 @@ function DetectedRow({
       className="flex gap-3 border-inherit border-t bg-card px-4 py-4"
       data-slot="detected-outage"
     >
-      <StatusLevelIcon level={level} />
-      <p className="text-sm">
-        {t("public_detected")} <When at={at} clockOnly time={time} />
-        {". "}
-        <span className="text-muted-foreground">
-          {t("public_detected_next")}
-        </span>
-      </p>
+      <StatusLevelIcon
+        className={cn(stale && unconfirmed)}
+        level={worstStatus(components.map((each) => each.status))}
+      />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <p className="text-sm">
+          {t("public_detected")} <When at={at} clockOnly time={time} />
+          {". "}
+          <span className="text-muted-foreground">
+            {t("public_detected_next")}
+          </span>
+        </p>
+        <Affected
+          ids={components.map((each) => each.id)}
+          names={new Map(components.map((each) => [each.id, each.name]))}
+        />
+      </div>
     </div>
   );
 }
@@ -247,7 +265,7 @@ function DetectedRow({
 /** The page's level as its sentence on no box, which loses its colour once nothing confirms it; then its open incidents and an outage no one has written about as rows of one card. */
 function StatusCard({
   confirmedAt,
-  detectedAt,
+  detected,
   everyComponent,
   incidents,
   label,
@@ -258,7 +276,9 @@ function StatusCard({
   view,
 }: {
   readonly confirmedAt: string;
-  readonly detectedAt: string | undefined;
+  readonly detected:
+    | { readonly at: string; readonly components: readonly OverviewComponent[] }
+    | undefined;
   /** Whether every component the page shows is at its level. */
   readonly everyComponent: boolean;
   readonly incidents: OverviewDocument["incidents"];
@@ -282,14 +302,14 @@ function StatusCard({
         <p
           className={cn(
             "font-semibold text-lg",
-            stale ? "text-muted-foreground" : bannerText[level]
+            stale ? unconfirmed : bannerText[level]
           )}
         >
           {label ?? t((everyComponent ? bannerWordsOfAll : bannerWords)[level])}
         </p>
         <LastConfirmed at={confirmedAt} stale={stale} time={time} />
       </div>
-      {incidents.length > 0 || detectedAt ? (
+      {incidents.length > 0 || detected ? (
         <div className="overflow-hidden rounded-xl bg-card ring-line [&>*:first-child]:border-t-0">
           {incidents.map((incident) => (
             <IncidentRow
@@ -297,12 +317,13 @@ function StatusCard({
               key={incident.id}
               level={level}
               names={names}
+              stale={stale}
               time={time}
               view={view}
             />
           ))}
-          {detectedAt ? (
-            <DetectedRow at={detectedAt} level={level} time={time} />
+          {detected ? (
+            <DetectedRow {...detected} stale={stale} time={time} />
           ) : null}
         </div>
       ) : null}
@@ -361,12 +382,15 @@ function ComponentRow({
   component,
   labels,
   nested,
+  stale,
   view,
 }: {
   readonly calendar: Calendar;
   readonly component: OverviewComponent;
   readonly labels: StatusNames;
   readonly nested: boolean;
+  /** Whether nothing confirms its status any longer. */
+  readonly stale: boolean;
   readonly view: PublicView;
 }): ReactNode {
   return (
@@ -387,7 +411,10 @@ function ComponentRow({
         )}
       >
         <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-auto">
-          <StatusLevelIcon className="mt-px" level={component.status} />
+          <StatusLevelIcon
+            className={cn("mt-px", stale && unconfirmed)}
+            level={component.status}
+          />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-medium text-sm">
               <Prose content={component.name} />
@@ -407,7 +434,7 @@ function ComponentRow({
           className={
             component.status === "operational"
               ? "sr-only"
-              : cn("ms-auto", wordOnPhone)
+              : cn("ms-auto", wordOnPhone, stale && unconfirmed)
           }
           label={labels[component.status]}
           level={component.status}
@@ -430,9 +457,11 @@ function ComponentRow({
 
 function Components({
   document,
+  stale,
   view,
 }: {
   readonly document: OverviewDocument;
+  readonly stale: boolean;
   readonly view: PublicView;
 }): ReactNode {
   const { locale, t } = useMessages();
@@ -456,6 +485,7 @@ function Components({
                   key={item.component.id}
                   labels={labels}
                   nested={false}
+                  stale={stale}
                   view={view}
                 />
               ) : (
@@ -469,7 +499,10 @@ function Components({
                     {/* The name's part is one item, so on a phone only the word drops to a line of its own. */}
                     <summary className="flex cursor-pointer list-none items-center gap-x-2.5 gap-y-0.5 px-(--card-spacing) py-3 max-sm:flex-wrap [&::-webkit-details-marker]:hidden">
                       <span className="flex min-w-0 items-center gap-2.5 sm:contents">
-                        <StatusLevelIcon level={item.status} />
+                        <StatusLevelIcon
+                          className={cn(stale && unconfirmed)}
+                          level={item.status}
+                        />
                         <Prose
                           className="font-semibold text-sm"
                           content={item.name}
@@ -486,7 +519,7 @@ function Components({
                         className={
                           item.status === "operational"
                             ? "sr-only"
-                            : cn("ms-auto", wordOnPhone)
+                            : cn("ms-auto", wordOnPhone, stale && unconfirmed)
                         }
                         label={labels[item.status]}
                         level={item.status}
@@ -502,6 +535,7 @@ function Components({
                           key={component.id}
                           labels={labels}
                           nested
+                          stale={stale}
                           view={view}
                         />
                       ))}
@@ -681,9 +715,9 @@ export function Overview({
     url: overviewUrl(document.page.id),
   });
   // For the cards' chips.
-  const names = new Map(
-    componentsShown(document).map((each) => [each.id, each.name])
-  );
+  const components = componentsShown(document);
+  const names = new Map(components.map((each) => [each.id, each.name]));
+  const { detected } = document;
   return (
     <PageFrame
       action={<SubscribeButton />}
@@ -693,8 +727,15 @@ export function Overview({
     >
       <StatusCard
         confirmedAt={document.confirmedAt}
-        detectedAt={document.detectedAt}
-        everyComponent={componentsShown(document).every(
+        detected={
+          detected && {
+            at: detected.at,
+            components: components.filter((each) =>
+              detected.components.includes(each.id)
+            ),
+          }
+        }
+        everyComponent={components.every(
           (component) => component.status === document.level
         )}
         incidents={document.incidents}
@@ -714,7 +755,7 @@ export function Overview({
           window={window}
         />
       ))}
-      <Components document={document} view={view} />
+      <Components document={document} stale={stale} view={view} />
       {/* Under the bars it reads from, a centred button after status.flyio.net. */}
       <p className="flex justify-center">
         <ViewLink

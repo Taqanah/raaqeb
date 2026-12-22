@@ -101,13 +101,13 @@ An open page reloads its view's data every 60 seconds and when the browser tab r
 
 ### When the page stops knowing [#last-confirmed]
 
-When a reload gets no answer, or what it gets is over ten minutes old, the page says so instead of showing an old state as the present: the banner loses its colour and a line under it says **Last confirmed at** with the time. The next reload that answers takes the line away.
+When a reload gets no answer, or what it gets is over ten minutes old, the page says so instead of showing an old state as the present: the banner and the component statuses lose their colour and a line under it says **Last confirmed at** with the time. The next reload that answers takes the line away.
 
 A page cannot be read while the install that serves it is down, so run Raaqeb away from what it watches: on another server, and best with another provider or in another region. A CDN in front of it can [answer with its last copy](/en/docs/status-pages/badge-and-feed#caching-and-errors) meanwhile.
 
 ### An outage no one has written about [#detected-automatically]
 
-While a component is in partial or major outage from its monitors and no open incident names it, the page says "Detected automatically at 10:32. Updates will appear here." with the time its oldest open outage began. It names no monitor and gives no reason. The line goes when an open incident names the component, when its monitors recover, and while a maintenance window runs on it. It opens no incident and sends subscribers nothing: only what you write does.
+While a component is in partial or major outage from its monitors and no open incident names it, the page says "Detected automatically at 10:32. Updates will appear here." with the time the oldest open outage began, and names the components under it. It names no monitor and gives no reason. The line goes when an open incident names the component, when its monitors recover, and while a maintenance window runs on it. It opens no incident and sends subscribers nothing: only what you write does.
 
 ## The day bar and uptime
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type {
   OverviewComponent,
+  OverviewDocument,
   OverviewIncident,
   OverviewMaintenance,
   OverviewPage,
@@ -247,7 +248,10 @@ describe("the status card, the page's level with its open incidents", () => {
   };
   function statusCard(
     incidents: readonly OverviewIncident[],
-    detectedAt?: string
+    detected?: OverviewDocument["detected"],
+    level: OverviewDocument["level"] = incidents.length
+      ? "degraded_performance"
+      : "operational"
   ): string {
     const html = render(
       "en",
@@ -256,7 +260,7 @@ describe("the status card, the page's level with its open incidents", () => {
           calendar: "gregorian",
           clock: "24h",
           confirmedAt: "2026-10-08T10:00:00.000Z",
-          detectedAt,
+          detected,
           incidents: [...incidents],
           items: [
             {
@@ -264,7 +268,7 @@ describe("the status card, the page's level with its open incidents", () => {
               kind: "component",
             },
           ],
-          level: incidents.length ? "degraded_performance" : "operational",
+          level,
           maintenance: [],
           page: plainPage,
           subscribe: [],
@@ -305,13 +309,20 @@ describe("the status card, the page's level with its open incidents", () => {
     expect(banner).not.toContain('data-slot="level-icon"');
   });
 
-  test("an outage with no incident: its start shows after the open incidents", () => {
+  test("an outage with no incident: its row shows its start, component and level after the incidents", () => {
     const at = "2026-10-08T08:40:00.000Z";
-    const [, rows] = statusCard([slow], at).split('data-slot="incident-card"');
-    expect(rows).toContain('data-slot="detected-outage"');
+    const detected = { at, components: ["api"] };
+    const [, rows = ""] = statusCard([slow], detected, "major_outage").split(
+      'data-slot="detected-outage"'
+    );
     expect(rows).toContain(`dateTime="${at}"`);
+    expect(rows).toContain("Affected components");
+    expect(rows).toContain('data-slot="card-component"');
+    // Its component's level, not the page's.
+    expect(rows).toContain('data-level="degraded_performance"');
+    expect(rows).not.toContain('data-level="major_outage"');
     // Alone too: it needs no incident beside it.
-    expect(statusCard([], at)).toContain('data-slot="detected-outage"');
+    expect(statusCard([], detected)).toContain('data-slot="detected-outage"');
     expect(statusCard([slow])).not.toContain('data-slot="detected-outage"');
   });
 

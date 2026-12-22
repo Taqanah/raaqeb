@@ -313,6 +313,15 @@ test("a failed refresh: the live banner says when the page was last confirmed un
   await page.clock.fastForward(60_000);
   await expect(confirmed.locator("time")).toHaveAttribute("datetime", isoTime);
   await expect(page.locator("[data-kept]")).toHaveCount(1);
+  // A green tick under a grey banner would still read as the present.
+  const marks = page.locator(
+    "[data-slot=page-component] [data-slot=level-icon]"
+  );
+  const grey = await confirmed.evaluate((line) => getComputedStyle(line).color);
+  for (const mark of await marks.all()) {
+    // biome-ignore lint/performance/noAwaitInLoops: one mark after another
+    await expect(mark).toHaveCSS("color", grey);
+  }
   // It stays through the next failure, and what the page showed stays with it.
   await page.clock.fastForward(60_000);
   await expect(confirmed).toBeVisible();
@@ -321,6 +330,7 @@ test("a failed refresh: the live banner says when the page was last confirmed un
   await page.unroute(documentUrl);
   await page.clock.fastForward(60_000);
   await expect(confirmed).toHaveCount(0);
+  await expect(marks.first()).not.toHaveCSS("color", grey);
   await expect(page.locator("[data-kept]")).toHaveCount(1);
 
   // An answer that is no document the page can read confirms nothing either, and the next one mends it.
