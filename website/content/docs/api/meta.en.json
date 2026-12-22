@@ -2,6 +2,7 @@
   "title": "API",
   "pages": [
     "management",
+    "agents",
     "heartbeats",
     "webhook-monitors",
     "status-pages",

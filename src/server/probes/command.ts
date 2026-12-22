@@ -5,7 +5,7 @@
  */
 import { liveIo } from "@/server/checks/io.ts";
 import { error as logError, info as logInfo } from "@/server/log.ts";
-import { currentVersion } from "@/server/release/release.ts";
+import { currentVersion } from "@/server/release/version.ts";
 import { createProbe, type ProbeProcess, probeTarget } from "./probe.ts";
 
 export function probeCommand(

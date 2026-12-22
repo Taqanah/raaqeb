@@ -163,6 +163,17 @@ describe("creating a monitor", () => {
     expect(await rowCount(location, "tags")).toBe(2);
   });
 
+  test("eight monitors added at once to a group not made yet: all stored, in one group", async () => {
+    const { location, monitors } = await repository();
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        monitors.create({ ...mail, group: "New" })
+      )
+    );
+    expect(await monitors.list()).toHaveLength(8);
+    expect(await rowCount(location, "groups")).toBe(1);
+  });
+
   test("a create that fails half way leaves nothing behind: no monitor, no group, no tag", async () => {
     const scratch = await scratchDatabase();
     const connection = await connectTo(scratch.location);

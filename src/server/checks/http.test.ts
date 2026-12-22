@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { userAgent } from "@/server/release/release.ts";
+import { userAgent } from "@/server/release/version.ts";
 import { retryDelayMs } from "@/shared/domain/checks.ts";
 import { captureBodyBytes, errorMaxLength } from "@/shared/schemas/check.ts";
 import type { HttpConfig } from "@/shared/schemas/monitor.ts";

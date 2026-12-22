@@ -85,15 +85,17 @@ export default defineConfig({
     // The running build's version for the release check (src/server/release/release.ts).
     __RAAQEB_VERSION__: JSON.stringify(packageJson.version),
   },
-  // The Bun.serve entry builds beside Start's handler, so the two share one
-  // module tree and a class storage throws is the class the handler checks.
+  // The binary's entry and the server it loads build beside Start's handler, so
+  // they share one module tree and a class storage throws is the class the
+  // handler checks.
   environments: {
     ssr: {
       build: {
         rolldownOptions: {
           input: {
             handler: "virtual:tanstack-start-server-entry",
-            server: "./src/server.ts",
+            main: "./src/server.ts",
+            server: "./src/raaqeb.ts",
           },
         },
       },

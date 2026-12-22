@@ -5,19 +5,15 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
-import { hashApiKey } from "@/server/api/keys.ts";
+import {
+  type BuiltInstall,
+  makeKey,
+  startBuiltInstall,
+} from "@/server/api/fixture.ts";
 import { mutualTls } from "@/server/checks/mtls-fixture.ts";
 import { hashProbeToken } from "@/server/probes/probes.ts";
 import { publicAddress } from "@/server/settings/address.ts";
-import { installLanguage } from "@/server/settings/language.ts";
-import {
-  fixtureUrl,
-  runSql,
-  scratchDatabase,
-} from "@/server/storage/fixture.ts";
-import { sqliteFileName } from "@/server/storage/sqlite.ts";
-import { locateDatabase, type Storage } from "@/server/storage/storage.ts";
-import type { main, Running } from "@/server.ts";
+import type { Storage } from "@/server/storage/storage.ts";
 import {
   type ManagementOperation,
   type ManagementOperationName,
@@ -80,65 +76,18 @@ interface Row {
   readonly unknown?: Call;
 }
 
-// The build is the test's parse boundary: its module has no types.
-const entry = z.object({
-  main: z.custom<typeof main>((value) => typeof value === "function"),
-});
-
 const hour = 3_600_000;
 const operations: [string, ManagementOperation][] =
   Object.entries(managementOperations);
 
-let install: Running;
+let install: BuiltInstall;
 let storage: Storage;
 /** Where the tests' monitors and channels point, on this machine. */
 let target: Bun.Server<undefined>;
-let cleanup: (() => Promise<void>) | undefined;
-
-const root = `${import.meta.dir}/../..`;
-const dist = `${root}/dist`;
-// Thrown outside a test, so `bun run flip` answers no verdict where the build lacks the flip.
-const entryFile = Bun.file(`${dist}/server/server.js`);
-const built = (await entryFile.exists()) ? entryFile.lastModified : 0;
-for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan(root)) {
-  if (
-    !file.includes(".test.") &&
-    Bun.file(`${root}/${file}`).lastModified > built
-  ) {
-    throw new Error(
-      `dist/ is missing or older than ${file}: run \`bun run build\``
-    );
-  }
-}
 
 beforeAll(async () => {
-  const dataDir = (await Bun.$`mktemp -d`.text()).trim();
-  const scratch = await scratchDatabase();
-  cleanup = async () => {
-    await scratch.cleanup();
-    await Bun.$`rm -rf ${dataDir}`.quiet();
-  };
-  // An empty file is an empty database, which a run on Postgres passes by.
-  await Bun.write(`${dataDir}/${sqliteFileName}`, "");
-  const databaseUrl = fixtureUrl();
-  const { main: start } = entry.parse(await import(`${dist}/server/server.js`));
-  const running = await start(
-    ["--port", "0", "--data-dir", dataDir],
-    { DATABASE_URL: databaseUrl },
-    dist
-  );
-  const location = await locateDatabase({ dataDir, databaseUrl });
-  if (typeof running === "number" || !running.storage || !location) {
-    throw new Error("the install did not start");
-  }
-  install = running;
-  ({ storage } = running);
-  await runSql(
-    location,
-    "INSERT INTO auth_user (id, name, email, email_verified, role, created_at, updated_at) VALUES ('owner', 'Amal', 'owner@example.com', 0, 'owner', 1000, 1000)"
-  );
-  // The records' text is English alone.
-  await storage.settings.set(installLanguage, "en");
+  install = await startBuiltInstall();
+  ({ storage } = install);
   target = Bun.serve({
     fetch: () => new Response("hello"),
     hostname: "127.0.0.1",
@@ -149,7 +98,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await install?.stop();
   await target?.stop(true);
-  await cleanup?.();
 });
 
 const pathParameter = /\{(\w+)\}/g;
@@ -164,7 +112,7 @@ function send(
     path.replaceAll(pathParameter, (_, name: string) =>
       encodeURIComponent(params[name] ?? "made-up")
     ),
-    install.server.url
+    install.running.server.url
   );
   url.search = new URLSearchParams(query).toString();
   const headers = new Headers({ "content-type": "application/json" });
@@ -179,16 +127,7 @@ async function withKey<Done>(
   role: Role,
   use: (key: string) => Promise<Done>
 ): Promise<Done> {
-  const key = crypto.randomUUID();
-  await storage.apiKeys.create({
-    accountId: "owner",
-    createdAt: Date.now(),
-    expiresAt: null,
-    id: key,
-    name: role,
-    role,
-    tokenHash: hashApiKey(key),
-  });
+  const key = await makeKey(storage, role);
   const done = await use(key);
   await storage.apiKeys.revoke(key);
   return done;
@@ -2179,12 +2118,12 @@ test.each<[PageAccessMode, object, string[]]>([
     const draft = { locale: "en", slug: body.slug, title: "Example status" };
     const shown = await Promise.all([
       ask(createPage, { body: draft }, "owner").then((each) => each.text()),
-      fetch(new URL(`/status/${body.slug}`, install.server.url)).then((each) =>
-        each.text()
-      ),
-      fetch(new URL(`/api/pages/${pageId}/overview`, install.server.url)).then(
+      fetch(new URL(`/status/${body.slug}`, install.running.server.url)).then(
         (each) => each.text()
       ),
+      fetch(
+        new URL(`/api/pages/${pageId}/overview`, install.running.server.url)
+      ).then((each) => each.text()),
       storage.audit.list({ limit: 100 }).then((each) => JSON.stringify(each)),
     ]);
     const stored = await storage.pages.find(pageId);
@@ -2219,7 +2158,10 @@ test("a page saved with no access stays closed to strangers and keeps its passwo
   expect(saved.status).toBe(200);
   expect((await storage.pages.find(pageId))?.access).toEqual(before?.access);
   expect(await storage.pages.password(pageId)).toBe(hash);
-  const url = new URL(`/api/pages/${pageId}/overview`, install.server.url);
+  const url = new URL(
+    `/api/pages/${pageId}/overview`,
+    install.running.server.url
+  );
   expect((await fetch(url)).status).toBe(403);
 });
 
@@ -2390,6 +2332,19 @@ describe("an outage's evidence", () => {
   });
 });
 
+test("an answer of an install that was busy: its date is the second it answered in", async () => {
+  for (let round = 0; round < 3; round += 1) {
+    const busyUntil = Date.now() + 1100;
+    while (Date.now() < busyUntil) {
+      // Holds the loop the install shares with this test.
+    }
+    // biome-ignore lint/performance/noAwaitInLoops: one busy moment after another
+    const response = await ask(managementOperations.listMonitors, {}, "viewer");
+    const date = Date.parse(response.headers.get("date") ?? "");
+    expect(date).toBeGreaterThanOrEqual(busyUntil - (busyUntil % 1000));
+  }
+}, 20_000);
+
 describe("a monitor's state", () => {
   test("a probe's result: the state says when the probe measured it, on the list and on its own read", async () => {
     const token = crypto.randomUUID();
@@ -2405,27 +2360,30 @@ describe("a monitor's state", () => {
     const until = async (done: (body: Record<string, unknown>) => boolean) => {
       for (;;) {
         // biome-ignore lint/performance/noAwaitInLoops: one push and one read after another
-        await fetch(new URL("/api/probe/v1/results", install.server.url), {
-          body: JSON.stringify({
-            results: [
-              {
-                ageMs,
-                attempts: 1,
-                bytes: 5,
-                monitorId,
-                reason: "ok",
-                responseMs: 35,
-                result: "up",
-                statusCode: 200,
-              },
-            ],
-          }),
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/json",
-          },
-          method: "POST",
-        });
+        await fetch(
+          new URL("/api/probe/v1/results", install.running.server.url),
+          {
+            body: JSON.stringify({
+              results: [
+                {
+                  ageMs,
+                  attempts: 1,
+                  bytes: 5,
+                  monitorId,
+                  reason: "ok",
+                  responseMs: 35,
+                  result: "up",
+                  statusCode: 200,
+                },
+              ],
+            }),
+            headers: {
+              authorization: `Bearer ${token}`,
+              "content-type": "application/json",
+            },
+            method: "POST",
+          }
+        );
         const body = await read();
         if (done(body)) {
           return body;

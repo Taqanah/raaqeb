@@ -1,8 +1,22 @@
 /**
  * Release versions, SemVer with an optional pre-release: `1.2.3`, `1.2.3-alpha.1`,
- * `1.2.3-beta.2`, `1.2.3-rc.1`. The release check and the package script both
- * read them here.
+ * `1.2.3-beta.2`, `1.2.3-rc.1`, and the running build's own. The release check, the package
+ * script and every command read them here.
  */
+
+// The package's version, which vite.config.ts defines into the build; a run from the source tree has none.
+declare const __RAAQEB_VERSION__: string | undefined;
+
+/**
+ * The running build's version: `version` in package.json, stamped by the
+ * build. A run from the source tree, as in tests, has no
+ * build and reads 0.0.0, so every published release counts as newer there.
+ */
+export const currentVersion: string =
+  typeof __RAAQEB_VERSION__ === "string" ? __RAAQEB_VERSION__ : "0.0.0";
+
+/** How Raaqeb names itself to a server it calls: the product token and the running version, as the release check already does. */
+export const userAgent = `raaqeb/${currentVersion}`;
 
 const number = "(?:0|[1-9]\\d*)";
 const identifier = "(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)";

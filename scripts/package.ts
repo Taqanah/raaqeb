@@ -171,6 +171,8 @@ export function compileArgs(target: Target, outfile: string): string[] {
     `--target=${target.bun}`,
     "--root=.",
     "--no-compile-autoload-bunfig",
+    // A client command runs in project folders, where a `.env` could send its key elsewhere; the server's commands read the file themselves.
+    "--no-compile-autoload-dotenv",
     // Runs only the code inside the binary: no eval, no new Function, no written file, no BUN_OPTIONS preload. Zod falls back from its compiled parsers.
     "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
     // Bun's own default since 1.5, stated so that React's development build never comes back with a changed one.

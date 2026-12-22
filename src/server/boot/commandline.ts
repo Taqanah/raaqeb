@@ -1,9 +1,4 @@
-/**
- * The `raaqeb` command line: one optional subcommand, `serve` by
- * default, flags that mirror the boot setting variables, reset-password's
- * `--interactive` and its one optional argument, set-address's one argument, and the `--version` and
- * `--help` answers, nothing more.
- */
+/** The `raaqeb` command line on the install's own machine. The client commands read their own (server/cli/commandline.ts), and the help names both. */
 import { z } from "zod";
 import { isOrigin } from "@/shared/schemas/address.ts";
 import type { BootValues, BootVariable } from "./settings.ts";
@@ -42,19 +37,35 @@ const flagVariables: Readonly<Record<string, BootVariable>> = {
   "--trusted-proxies": "RAAQEB_TRUSTED_PROXIES",
 };
 
-/** What `raaqeb --help` prints: the version, then each command and the two flags with one line each. */
+/** What `raaqeb --help` prints, on one screen: the version, then each command and flag with a line or two. */
 export function helpText(version: string): string {
   return `raaqeb ${version}
 
 usage: raaqeb [command] [flags]
 
-commands:
+on the install's own machine:
   serve                   run the server; the default
   health                  exit 0 when the server answers at its address
   reset-password [email]  print a reset link for the operator account the email names
   set-address <url>       store the public address, as https://status.example.com
   probe                   check an install's monitors from here, reporting to
                           RAAQEB_PROBE_SERVER with RAAQEB_PROBE_TOKEN
+
+from anywhere, on the install at RAAQEB_SERVER with the API key in RAAQEB_KEY:
+  status                  what each monitor's last check found, and when
+  wait <monitor>          return once it is healthy by a check that began after this
+  outage <monitor>        why it last went down; --body adds what the target answered
+  api <method> <path>     any call of the management API; --input <file> sends a body,
+                          --input - reads it from standard input
+
+  <monitor>               an id or an exact name
+  --group <name>          every monitor of a group, for status and wait
+  --for 2m                wait until healthy for that long
+  --timeout 5m            how long to wait at most; 5m by default
+  --json                  the answer as JSON, for status, wait and outage
+
+  exit code: 0 healthy or done, 1 down, 2 usage or nothing matched,
+             3 the key was refused, 4 could not tell
 
 flags:
   --version               print the version
@@ -70,6 +81,7 @@ function isCommand(word: string): word is (typeof commands)[number] {
 /** The flag that answers before the line is read any further. */
 const answers: Readonly<Record<string, Command>> = {
   "--help": "help",
+  "-h": "help",
   "--version": "version",
 };
 
@@ -116,10 +128,19 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
   return { ...line, interactive };
 }
 
-/** The command and the boot setting flags. */
-function parseWords(args: readonly string[]): CommandLine {
+/** A line's words and its flags, `--flag value` or `--flag=value`; `kinds` names each flag it takes and whether a value follows. */
+export function splitLine(
+  args: readonly string[],
+  kinds: Readonly<Record<string, "switch" | "value">>
+):
+  | {
+      readonly flags: ReadonlyMap<string, string>;
+      readonly ok: true;
+      readonly words: readonly string[];
+    }
+  | { readonly message: string; readonly ok: false } {
   const words: string[] = [];
-  const flags: BootValues = {};
+  const flags = new Map<string, string>();
   let index = 0;
   while (index < args.length) {
     const arg = args[index] ?? "";
@@ -130,22 +151,46 @@ function parseWords(args: readonly string[]): CommandLine {
     }
     const equals = arg.indexOf("=");
     const name = equals === -1 ? arg : arg.slice(0, equals);
-    const variable = flagVariables[name];
-    if (!variable) {
-      return refuse(`unknown flag: ${name}`);
+    const kind = Object.hasOwn(kinds, name) ? kinds[name] : undefined;
+    if (!kind) {
+      return { message: `unknown flag: ${name}`, ok: false };
+    }
+    if (kind === "switch") {
+      flags.set(name, "");
+      continue;
     }
     if (equals !== -1) {
-      flags[variable] = arg.slice(equals + 1);
+      flags.set(name, arg.slice(equals + 1));
       continue;
     }
     const next = args[index];
     if (next === undefined || next.startsWith("--")) {
-      return refuse(`${name} needs a value`);
+      return { message: `${name} needs a value`, ok: false };
     }
-    flags[variable] = next;
+    flags.set(name, next);
     index += 1;
   }
-  return commandOf(words, flags);
+  return { flags, ok: true, words };
+}
+
+const bootFlags = Object.fromEntries(
+  Object.keys(flagVariables).map((name) => [name, "value" as const])
+);
+
+/** The command and the boot setting flags. */
+function parseWords(args: readonly string[]): CommandLine {
+  const line = splitLine(args, bootFlags);
+  if (!line.ok) {
+    return line;
+  }
+  const flags: BootValues = {};
+  for (const [name, value] of line.flags) {
+    const variable = flagVariables[name];
+    if (variable) {
+      flags[variable] = value;
+    }
+  }
+  return commandOf(line.words, flags);
 }
 
 /** The command among the words that are not flags, and the one argument set-address takes. */

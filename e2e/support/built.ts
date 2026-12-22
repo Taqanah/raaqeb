@@ -18,13 +18,7 @@ type Serve = (
   ...args: Parameters<typeof sourceMain>
 ) => Promise<MainResult | undefined>;
 
-/**
- * The built entry's `main`, which the e2e servers run as `bun run start`
- * does: one module tree with the handler, as in the binary. With the binary,
- * `main` is the binary running `serve`: it resolves once the binary answers
- * on its `--port`, the moment the entry's `main` resolves, so what a server
- * does after it starts happens with either.
- */
+/** The built server's `main`, in one module tree with the handler; with the binary, `serve`, resolved once it answers on its `--port`. */
 export async function builtMain(): Promise<Serve> {
   if (binary) {
     return async (args) => {
@@ -42,7 +36,7 @@ export async function builtMain(): Promise<Serve> {
     };
   }
   const built: { main: typeof sourceMain } = await import(
-    `${buildDir}/server/server.js`
+    `${buildDir}/server/main.js`
   );
   return built.main;
 }

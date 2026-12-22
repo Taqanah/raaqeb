@@ -19,7 +19,8 @@ Ambitious ideas, simple systems, software that feels obvious. Find the real cons
 One package, no workspaces (ADR-0002). ADR-0007 holds the layout and the import rules; Biome fails the build on a violation, and its message says the right import.
 
 ```
-src/server.ts   the raaqeb command and the Bun.serve entry
+src/raaqeb.ts   the raaqeb command: loads what each one needs
+src/server.ts   serve and the commands that open the install
 src/handler.ts  Start's server entry
 src/start.ts    request middleware, CSRF, error logging
 src/routes/     TanStack Start file routes: parse, check auth, call one module. A file starting with `-` is shared and is not a route

@@ -462,17 +462,29 @@ function endpointMarkdown(methods: readonly string[], target: string): string {
   return `**${methods.map((m) => m.toUpperCase()).join(" ")}** \`${target}\``;
 }
 
+/** The operations at `path`; a path the document lacks throws. */
+function documentedAt(doc: OpenApiDocument, path: string): ApiOperation[] {
+  const operations = operationsAt(doc, path);
+  if (operations.length === 0) {
+    throw new Error(`the OpenAPI document has no path ${path}`);
+  }
+  return operations;
+}
+
+/** Every operation at `path` as a line each: its method, its path and what it does. */
+export function operationLines(doc: OpenApiDocument, path: string): string {
+  return documentedAt(doc, path)
+    .map((op) => `- ${endpointMarkdown(op.methods, path)}: ${op.summary}`)
+    .join("\n");
+}
+
 /** Every operation at `path` as Markdown, for the page's Markdown copy; a path the document lacks throws. */
 export function operationMarkdown(
   doc: OpenApiDocument,
   path: string,
   labels: ApiLabels = apiLabels.en
 ): string {
-  const operations = operationsAt(doc, path);
-  if (operations.length === 0) {
-    throw new Error(`the OpenAPI document has no path ${path}`);
-  }
-  return operations
+  return documentedAt(doc, path)
     .map((op) =>
       [
         ...op.paths.map((p) => endpointMarkdown(op.methods, p)),

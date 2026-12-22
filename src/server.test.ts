@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { connect } from "node:http2";
+import { runCommand, stopSignals } from "./raaqeb.ts";
 import { authFor, operatorName } from "./server/auth/auth.ts";
 import { resetPasswordCommand, type Terminal } from "./server/auth/command.ts";
 import {
@@ -15,7 +16,7 @@ import { createChannel, deleteChannel } from "./server/notify/channels.ts";
 import { createOperatorAccount } from "./server/onboarding/onboarding.ts";
 import { publish } from "./server/pages/fixture.ts";
 import { createPage, savePage } from "./server/pages/pages.ts";
-import { currentVersion } from "./server/release/release.ts";
+import { currentVersion } from "./server/release/version.ts";
 import { publicAddress } from "./server/settings/address.ts";
 import { saveGeneralSettings } from "./server/settings/general.ts";
 import { trustedProxies } from "./server/settings/proxies.ts";
@@ -46,7 +47,6 @@ import {
   preloadAssets,
   type RenderLane,
   type StrangerPace,
-  stopSignals,
   strangerPace,
 } from "./server.ts";
 import { monitorEventKinds } from "./shared/schemas/monitor.ts";
@@ -3680,32 +3680,28 @@ describe("the raaqeb command", () => {
       await build(),
       async (server) => {
         expect(
-          await main(["health", "--port", String(server.port)], {}, "")
+          await runCommand(["health", "--port", String(server.port)], {}, "")
         ).toBe(0);
       }
     );
     const idle = Bun.serve({ fetch: () => new Response("x"), port: 0 });
     const freePort = idle.port;
     await idle.stop(true);
-    expect(await main(["health", "--port", String(freePort)], {}, "")).toBe(1);
+    expect(
+      await runCommand(["health", "--port", String(freePort)], {}, "")
+    ).toBe(1);
   });
 
   test("--version prints the version and --help the commands, both exit 0 and touch no data directory", async () => {
     const dataDir = `${await clientBuild({})}/untouched`;
     for (const flag of ["--version", "--help"]) {
-      const out: string[] = [];
-      const terminal: Terminal = {
-        askHidden: () => Promise.resolve(""),
-        err: (line) => out.push(`err: ${line}`),
-        interactive: false,
-        out: (line) => out.push(line),
-      };
-      // biome-ignore lint/performance/noAwaitInLoops: each flag is its own run
-      const code = await main([flag], { RAAQEB_DATA_DIR: dataDir }, "", {
-        terminal,
+      const child = Bun.spawn(["bun", "src/raaqeb.ts", flag], {
+        cwd: `${import.meta.dir}/..`,
+        env: { PATH: process.env.PATH ?? "", RAAQEB_DATA_DIR: dataDir },
       });
-      expect(code).toBe(0);
-      expect(out.join("\n")).toContain(currentVersion);
+      // biome-ignore lint/performance/noAwaitInLoops: each flag is its own run
+      expect(await new Response(child.stdout).text()).toContain(currentVersion);
+      expect(await child.exited).toBe(0);
     }
     expect(await Bun.file(dataDir).exists()).toBe(false);
   });
@@ -3722,7 +3718,7 @@ describe("the raaqeb command", () => {
       dir,
       async (server) => {
         expect(
-          await main(["health", "--port", String(server.port)], {}, "")
+          await runCommand(["health", "--port", String(server.port)], {}, "")
         ).toBe(1);
       }
     );
@@ -3731,7 +3727,11 @@ describe("the raaqeb command", () => {
   test("health needs no build and never creates the data directory", async () => {
     const dir = `${await clientBuild({})}/never`;
     expect(
-      await main(["health", "--port", "1", "--data-dir", dir], {}, "/nowhere")
+      await runCommand(
+        ["health", "--port", "1", "--data-dir", dir],
+        {},
+        "/nowhere"
+      )
     ).toBe(1);
     expect(await Bun.file(`${dir}/config.json`).exists()).toBe(false);
   });
@@ -4284,7 +4284,7 @@ describe("the entry never prints a boot setting's value", () => {
   async function runEntry(
     env: Record<string, string>
   ): Promise<{ code: number; output: string }> {
-    const child = Bun.spawn(["bun", "src/server.ts"], {
+    const child = Bun.spawn(["bun", "src/raaqeb.ts"], {
       cwd: `${import.meta.dir}/..`,
       env: { PATH: process.env.PATH ?? "", ...env },
       stderr: "pipe",
@@ -4419,7 +4419,7 @@ describe("a stop by signal", () => {
     async (signal) => {
       const { child, output, wal } = await servingOverSqlite([
         "bun",
-        "src/server.ts",
+        "src/raaqeb.ts",
       ]);
       expect(output).toContain("listening");
       expect(await wal()).toBe(true);
@@ -4442,7 +4442,7 @@ describe("a stop by signal", () => {
       const { child, output } = await servingOverSqlite([
         "sh",
         "-c",
-        "trap '' HUP; exec bun src/server.ts",
+        "trap '' HUP; exec bun src/raaqeb.ts",
       ]);
       expect(output).toContain("listening");
       child.kill("SIGHUP");

@@ -9,7 +9,7 @@
 
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { readMonitorDays } from "@/server/monitors/days.ts";
-import { currentVersion } from "@/server/release/release.ts";
+import { currentVersion } from "@/server/release/version.ts";
 import type { BarDay } from "@/server/status/uptime.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import type { Storage } from "@/server/storage/storage.ts";

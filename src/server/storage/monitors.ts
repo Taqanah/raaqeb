@@ -284,17 +284,17 @@ export function monitorsRepository(
     if (name === undefined) {
       return null;
     }
-    const [found] = await run.rows<{ id: string }>(
-      sql`SELECT ${groups.id} AS id FROM ${groups} WHERE ${groups.name} = ${name}`
-    );
+    const named = sql`SELECT ${groups.id} AS id FROM ${groups} WHERE ${groups.name} = ${name}`;
+    const [found] = await run.rows<{ id: string }>(named);
     if (found) {
       return found.id;
     }
-    const id = newId();
+    // Another write may make the same group at this moment.
     await run.run(
-      sql`INSERT INTO ${groups} (${column("id")}, ${column("name")}, ${column("created_at")}) VALUES (${id}, ${name}, ${now()})`
+      sql`INSERT INTO ${groups} (${column("id")}, ${column("name")}, ${column("created_at")}) VALUES (${newId()}, ${name}, ${now()}) ON CONFLICT (${column("name")}) DO NOTHING`
     );
-    return id;
+    const [made] = await run.rows<{ id: string }>(named);
+    return made?.id ?? null;
   };
 
   /** Replaces the monitor's tag links with these names, creating tag rows on first use. */

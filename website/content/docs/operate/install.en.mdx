@@ -141,4 +141,4 @@ docker compose --profile caddy up -d
 
 ## The bare binary
 
-Run the binary anywhere: `./raaqeb-linux-x64`, `./raaqeb-darwin-arm64` or `.\raaqeb-windows-x64.exe`. With no settings it keeps its data in `./data` and listens on `127.0.0.1:3000`. It reads a `.env` file from its working directory, so boot settings can live there. Ctrl+C stops it cleanly on every platform, and so do SIGTERM and, on Windows, closing its console window.
+Run the binary anywhere: `./raaqeb-linux-x64`, `./raaqeb-darwin-arm64` or `.\raaqeb-windows-x64.exe`. With no settings it keeps its data in `./data` and listens on `127.0.0.1:3000`. The server and its commands read a `.env` file from the working directory, so boot settings can live there. Ctrl+C stops it cleanly on every platform, and so do SIGTERM and, on Windows, closing its console window.

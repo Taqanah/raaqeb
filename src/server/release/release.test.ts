@@ -3,7 +3,6 @@ import { z } from "zod";
 import { scratchDatabase } from "@/server/storage/fixture.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
 import {
-  currentVersion,
   type Fetch,
   newerRelease,
   readNewerRelease,
@@ -12,6 +11,7 @@ import {
   releaseCheckResult,
   repository,
 } from "./release.ts";
+import { currentVersion } from "./version.ts";
 
 let open: { storage: Storage; cleanup: () => Promise<void> } | undefined;
 

@@ -13,7 +13,7 @@ const blanks = /\s+/g;
 const control = /\p{Cc}/gu;
 
 /** A line as written: one line, with no control character. */
-function plain(line: string): string {
+export function plain(line: string): string {
   // Each run of blanks is read once and then asked for a break: one pattern for both takes the square of a long run.
   return line
     .replaceAll(blanks, (run) => (lineBreak.test(run) ? " " : run))

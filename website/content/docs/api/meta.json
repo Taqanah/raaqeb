@@ -2,6 +2,7 @@
   "title": "الواجهة البرمجية",
   "pages": [
     "management",
+    "agents",
     "heartbeats",
     "webhook-monitors",
     "status-pages",

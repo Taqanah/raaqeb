@@ -11,24 +11,10 @@ import { error as logError } from "@/server/log.ts";
 import { defineSetting, type Setting } from "@/server/storage/settings.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { type Release, releaseSchema } from "@/shared/schemas/release.ts";
-import { newerVersion } from "./version.ts";
+import { currentVersion, newerVersion } from "./version.ts";
 
 /** The public repository the check reads, as `owner/name`. */
 export const repository = "Taqanah/raaqeb";
-
-// The package's version, which vite.config.ts defines into the build; a run from the source tree has none.
-declare const __RAAQEB_VERSION__: string | undefined;
-
-/**
- * The running build's version: `version` in package.json, stamped by the
- * build. A run from the source tree, as in tests, has no
- * build and reads 0.0.0, so every published release counts as newer there.
- */
-export const currentVersion: string =
-  typeof __RAAQEB_VERSION__ === "string" ? __RAAQEB_VERSION__ : "0.0.0";
-
-/** How Raaqeb names itself to a server it calls: the product token and the running version, as the release check already does. */
-export const userAgent = `raaqeb/${currentVersion}`;
 
 const day = 86_400_000;
 const leadingV = /^v/;

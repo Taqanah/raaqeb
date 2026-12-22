@@ -9,7 +9,7 @@
  * not by fetch, up to the cap.
  */
 import { inRanges } from "@/server/boot/proxies.ts";
-import { userAgent } from "@/server/release/release.ts";
+import { userAgent } from "@/server/release/version.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
 import type {

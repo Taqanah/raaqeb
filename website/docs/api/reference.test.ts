@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { openApiDocument } from "@/shared/api/openapi.ts";
 import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import { apiLabels } from "./labels.ts";
+import { apiMarkdownFor } from "./markdown.ts";
 import {
   operationMarkdown,
   operationsAt,
@@ -466,6 +467,21 @@ describe("an Arabic page's Markdown copy of the reference", () => {
 });
 
 describe("the management API's page", () => {
+  test("lists each operation in one line of its Markdown copy, where another page's outline is whole", () => {
+    const { ApiOperation } = apiMarkdownFor("en");
+    const tag = (path: string) =>
+      ApiOperation({
+        attributes: { path },
+        children: "",
+        name: "ApiOperation",
+      });
+    expect(tag("/api/v1/monitors")).toBe(
+      "- **GET** `/api/v1/monitors`: List monitors\n- **POST** `/api/v1/monitors`: Create a monitor"
+    );
+    expect(tag("/health")).toContain("```ts");
+    expect(() => tag("/api/v1/nothing")).toThrow();
+  });
+
   test.each(["management.mdx", "management.en.mdx"])(
     "%s lists every rule code once",
     async (file) => {

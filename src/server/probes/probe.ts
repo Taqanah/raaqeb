@@ -5,6 +5,8 @@
  * result, and pushes them back; every connection starts here. A result
  * carries its age on this process's monotonic clock, never a time of day.
  */
+
+import { remoteInstall } from "@/server/boot/remote.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
 import { runCheck } from "@/server/checks/run.ts";
 import { reasonOf } from "@/server/log.ts";
@@ -15,7 +17,6 @@ import {
   type Schedule,
   spreadFirstRuns,
 } from "@/server/scheduler/schedule.ts";
-import { isOrigin } from "@/shared/schemas/address.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import {
   assignmentsPath,
@@ -339,42 +340,17 @@ export type ProbeTarget =
   | { readonly ok: true; readonly server: string; readonly token: string }
   | { readonly message: string; readonly ok: false };
 
-const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
-
 /** `RAAQEB_PROBE_SERVER`, an origin that is https or a loopback http one, and `RAAQEB_PROBE_TOKEN`; the message names a variable, never its value. */
 export function probeTarget(
   env: Readonly<Record<string, string | undefined>>
 ): ProbeTarget {
-  const given = env.RAAQEB_PROBE_SERVER?.trim();
-  if (!given) {
-    return {
-      message:
-        "RAAQEB_PROBE_SERVER is not set: give the install's public address, as https://status.example.com",
-      ok: false,
-    };
-  }
-  const url = URL.parse(given);
-  const server = url?.origin;
-  if (!(url && server && isOrigin(server))) {
-    return {
-      message: `RAAQEB_PROBE_SERVER is not an address (${given.length} characters)`,
-      ok: false,
-    };
-  }
-  if (url.protocol !== "https:" && !loopbackHosts.has(url.hostname)) {
-    return {
-      message:
-        "RAAQEB_PROBE_SERVER must be https: the probe token and any shared credentials would cross the network in clear",
-      ok: false,
-    };
-  }
-  const token = env.RAAQEB_PROBE_TOKEN?.trim();
-  if (!token) {
-    return {
-      message:
-        "RAAQEB_PROBE_TOKEN is not set: give the token the install's locations page showed",
-      ok: false,
-    };
-  }
-  return { ok: true, server, token };
+  const target = remoteInstall(env, {
+    crossing: "the probe token and any shared credentials",
+    secret: "RAAQEB_PROBE_TOKEN",
+    server: "RAAQEB_PROBE_SERVER",
+    where: "give the token the install's locations page showed",
+  });
+  return target.ok
+    ? { ok: true, server: target.server, token: target.secret }
+    : target;
 }

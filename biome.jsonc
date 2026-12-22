@@ -96,6 +96,7 @@
     {
       "includes": [
         "src/server/**",
+        "src/raaqeb.ts",
         "src/server.ts",
         "src/server.test.ts",
         "src/handler.ts",
@@ -525,6 +526,7 @@
       "includes": [
         "scripts/**",
         "src/server/**",
+        "src/raaqeb.ts",
         "src/server.ts",
         "**/*.test.ts",
         "e2e/**",

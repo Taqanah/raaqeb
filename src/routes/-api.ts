@@ -728,7 +728,14 @@ async function bodyOf(
 }
 
 const json = (body: unknown, status: number) =>
-  Response.json(body, { headers: { "cache-control": "no-store" }, status });
+  Response.json(body, {
+    headers: {
+      "cache-control": "no-store",
+      // Bun's own is seconds old while the server is busy, and a client judges a check's age by it.
+      date: new Date().toUTCString(),
+    },
+    status,
+  });
 
 /** The operation's call: its outcome, or the answer to what its server function threw. */
 async function called(

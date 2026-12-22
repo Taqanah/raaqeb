@@ -1,27 +1,6 @@
 /**
- * The `raaqeb` command entry and the Bun.serve entry (ADR-0002).
- * `serve`, the default command, resolves the boot settings, loads the build,
- * opens and migrates the database when one is known, serves the
- * Vite client build from memory as static routes and hands every other
- * request to the Start fetch handler built from src/handler.ts into
- * dist/server/handler.js, and starts the scheduler over the open storage.
- * SIGTERM and SIGINT, and SIGHUP on Windows, stop scheduler and server, wait for auth
- * mail still sending, then close storage.
- * `--version` and `--help` print and exit 0 before anything is read. `health` calls GET /health at the boot address and exits 0 or 1; `reset-password` mints a reset link over the same database, and `set-address` stores the public address there.
- * Vite builds this file into dist/server/server.js beside the
- * handler, so the two share one module tree, and `bun run start`,
- * the e2e servers and the compiled binary all run that build; the build
- * carries its migrations under dist/migrations. Run from the
- * source tree, as tests do, it loads the handler's separate copy. Not used by
- * `vite dev`. Every GET or HEAD that shows
- * a status page's view, a view's document, or its summary, badge or feed
- * is answered through the memo,
- * which resolves the page and locale before anything renders
- * and hands them to the route as the request context's public target; an
- * unpublished page's, to the signed-in operator alone and outside the memo;
- * a private page's, only to a request its page access lets in, and a try at
- * its password, a form POST at one of its views, through the memo too.
- * Every HTML response leaves with the security headers.
+ * The commands that open the install, and the Bun.serve entry (ADR-0002). Built beside the handler into
+ * dist/server/main.js, so the two share one module tree; from source, the handler is a separate copy.
  */
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
 import { authFor, mailSettled, resetLinkAccount } from "./server/auth/auth.ts";
@@ -45,7 +24,6 @@ import {
 } from "./server/auth/session.ts";
 import {
   type CommandLine,
-  helpText,
   parseCommandLine,
 } from "./server/boot/commandline.ts";
 import type { InstallKey } from "./server/boot/installkey.ts";
@@ -59,11 +37,10 @@ import {
 } from "./server/boot/proxies.ts";
 import {
   type BootSettings,
-  resolveAddress,
   resolveBootSettings,
 } from "./server/boot/settings.ts";
 import { liveIo } from "./server/checks/io.ts";
-import { error as logError, info as logInfo, reasonOf } from "./server/log.ts";
+import { error as logError, info as logInfo } from "./server/log.ts";
 import { createPublicMemo, type RenderMissing } from "./server/memo/public.ts";
 import {
   heartbeatBodyReadBytes,
@@ -81,11 +58,8 @@ import {
   type Place,
 } from "./server/pace.ts";
 import { type PublicTarget, rendersDocument } from "./server/pages/public.ts";
-import { probeCommand } from "./server/probes/command.ts";
 import { createRates, type Rate, type Rates } from "./server/rates.ts";
-import { currentVersion } from "./server/release/release.ts";
 import { closed, type MemoAnswer, requestLine } from "./server/request-log.ts";
-import { healthCommand, healthUrl } from "./server/scheduler/health.ts";
 import type { MonitorEvent } from "./server/scheduler/schedule.ts";
 import {
   createScheduler,
@@ -119,20 +93,6 @@ import {
   tooManyRequests,
 } from "./shared/schemas/subscription.ts";
 import { webhookPathPrefix } from "./shared/schemas/webhook.ts";
-
-/**
- * The build this entry serves. Compiled, the entry sits at the root of the
- * embedded dist tree; built, it is dist/server/server.js beside the handler;
- * run from the source tree, as tests do, the build is ../dist.
- */
-function ownBuildDir(): string {
-  if (Bun.isStandaloneExecutable) {
-    return import.meta.dir;
-  }
-  return import.meta.path.endsWith(".ts")
-    ? `${import.meta.dir}/../dist`
-    : `${import.meta.dir}/..`;
-}
 
 /**
  * Where the open storage lives for the life of the process: nothing during
@@ -182,11 +142,11 @@ export async function main(
     logError(line.message);
     return 2;
   }
-  // These need no data directory and mint no install key.
   const terminal = options.terminal ?? processTerminal();
-  const answered = await beforeBoot(line, env, terminal);
-  if (answered !== undefined) {
-    return answered;
+  // Refused before the boot settings, so a line the terminal cannot serve touches no folder.
+  if (line.interactive && !terminal.interactive) {
+    terminal.err(needsTerminal);
+    return 2;
   }
   // Only `serve` makes a data directory and an install key; the rest need an install that is there.
   const booted = await resolveBootSettings(
@@ -198,19 +158,8 @@ export async function main(
     (line.command === "serve" ? logError : terminal.err)(booted.message);
     return 1;
   }
-  if (line.command === "reset-password") {
-    return await resetPassword(booted.settings, line, terminal, options);
-  }
-  if (line.command === "probe") {
-    logError("the probe runs through `runCommand`, not `main`");
-    return 2;
-  }
-  // The command line refuses set-address without an origin.
-  if (line.command === "set-address" && line.address !== undefined) {
-    const { address } = line;
-    return await besideServer(booted.settings, terminal, options, (storage) =>
-      setAddressCommand(storage, address, terminal)
-    );
+  if (line.command !== "serve") {
+    return await installCommand(booted.settings, line, terminal, options);
   }
   for (const note of booted.notes) {
     logInfo(note);
@@ -300,38 +249,25 @@ function portIsFree(settings: BootSettings): boolean {
   }
 }
 
-/** The commands that answer before the boot settings resolve: the version, the help and `health`, which needs only the address, and a line the terminal cannot serve. Nothing for the rest. */
-async function beforeBoot(
+/** The commands that change the install's database beside a running server; the others never come here (src/raaqeb.ts). */
+async function installCommand(
+  settings: BootSettings,
   line: Extract<CommandLine, { ok: true }>,
-  env: Readonly<Record<string, string | undefined>>,
-  terminal: Terminal
-): Promise<number | undefined> {
-  if (line.command === "version" || line.command === "help") {
-    terminal.out(
-      line.command === "version"
-        ? `raaqeb ${currentVersion}`
-        : helpText(currentVersion)
+  terminal: Terminal,
+  options: OpenStorageOptions
+): Promise<number> {
+  if (line.command === "reset-password") {
+    return await resetPassword(settings, line, terminal, options);
+  }
+  // The command line refuses set-address without an origin.
+  if (line.command === "set-address" && line.address !== undefined) {
+    const { address } = line;
+    return await besideServer(settings, terminal, options, (storage) =>
+      setAddressCommand(storage, address, terminal)
     );
-    return 0;
   }
-  // Refused before the boot settings, so a line the terminal cannot serve touches no folder.
-  if (
-    line.command === "reset-password" &&
-    line.interactive &&
-    !terminal.interactive
-  ) {
-    terminal.err(needsTerminal);
-    return 2;
-  }
-  if (line.command !== "health") {
-    return;
-  }
-  const address = resolveAddress(line.flags, env);
-  if (!address.ok) {
-    logError(address.message);
-    return 2;
-  }
-  return await healthCommand(healthUrl(address.host, address.port), fetch);
+  logError(`${line.command} runs through the entry, not the server`);
+  return 2;
 }
 
 /**
@@ -1755,75 +1691,4 @@ function isServerEntry(value: unknown): value is ServerEntry {
     "fetch" in value &&
     typeof value.fetch === "function"
   );
-}
-
-/**
- * The signals that stop `serve` cleanly: SIGTERM, a supervisor's and a
- * container's stop, and SIGINT, Ctrl+C, everywhere; SIGHUP only on Windows,
- * where it means the console window closed. Elsewhere a listener would
- * replace the ignore `nohup` hands down, and a logout would stop the server.
- */
-export function stopSignals(
-  platform: NodeJS.Platform = process.platform
-): NodeJS.Signals[] {
-  return platform === "win32"
-    ? ["SIGTERM", "SIGINT", "SIGHUP"]
-    : ["SIGTERM", "SIGINT"];
-}
-
-/** What a long-running command hands back: `serve`'s server or a probe, either stopped by a signal. */
-export interface Stoppable {
-  readonly stop: () => Promise<void>;
-}
-
-/**
- * The binary's way in: `raaqeb probe` runs the probe, which opens no
- * database and loads no build; every other command is `main`.
- */
-export async function runCommand(
-  args: readonly string[],
-  env: Readonly<Record<string, string | undefined>>,
-  dir: string
-): Promise<Stoppable | number> {
-  const line = parseCommandLine(args);
-  if (line.ok && line.command === "probe") {
-    return probeCommand(env);
-  }
-  return await main(args, env, dir);
-}
-
-/** Start writes a server function call that failed, a payload it could not read included, as `console.error(error)`: a stack with the install's paths that any stranger can repeat. It becomes one line, as `escaped` in `src/start.ts` makes any other. */
-function oneLineServerFnErrors(): void {
-  const write = console.error;
-  console.error = (...parts: unknown[]) => {
-    const [thrown] = parts;
-    if (parts.length === 1 && thrown instanceof Error) {
-      logError(`a server function failed: ${reasonOf(thrown)}`);
-      return;
-    }
-    write(...parts);
-  };
-}
-
-if (import.meta.main) {
-  oneLineServerFnErrors();
-  const result = await runCommand(
-    Bun.argv.slice(2),
-    process.env,
-    ownBuildDir()
-  );
-  if (typeof result === "number") {
-    process.exit(result);
-  }
-  // Each stop closes the pool and checkpoints the write-ahead log.
-  const stop = () => {
-    logInfo("stopping");
-    result.stop().then(
-      () => process.exit(0),
-      () => process.exit(1)
-    );
-  };
-  for (const signal of stopSignals()) {
-    process.once(signal, stop);
-  }
 }

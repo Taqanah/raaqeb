@@ -21,7 +21,7 @@ Where to set them:
 
 - installer: `/etc/raaqeb/raaqeb.env`, then restart the service. The unit sets the data directory, the host and the port itself, and the file wins over them. systemd reads the file and OpenRC runs it as `sh`, so put a value in single quotes unless it holds only letters, digits and `. , : / - _`; a URL with `&` in it is cut short otherwise.
 - installer on a Mac: `/usr/local/etc/raaqeb/raaqeb.env`, then `sudo launchctl kickstart -k system/raaqeb`. launchd runs it as `sh`, with the same quoting rule.
-- installer on Windows: `C:\ProgramData\Raaqeb\.env`, then restart the task. Bun reads it as a `.env` file, where a `$` is written `\$`.
+- installer on Windows: `C:\ProgramData\Raaqeb\.env`, then restart the task. Raaqeb reads it as a `.env` file, where a `$` is written `\$`.
 - Docker: `-e NAME=value`, or `environment:` in the compose file.
 - bare binary: the environment, a flag, or `.env` in the working directory, where a `$` is written `\$`.
 
