@@ -191,6 +191,8 @@ export type EmailChangeRefusal =
   | "unavailable"
   /** The current password did not verify. */
   | "wrong_password"
+  /** Single sign-on is required of the account, so its password changes nothing. */
+  | "sso_required"
   /** Too many wrong passwords lately: the account's password checks wait a while. */
   | "too_many_attempts";
 
@@ -230,6 +232,8 @@ export type SecondStepRefusal =
   | "not_tested"
   | "wrong_password"
   | "too_many_attempts"
+  /** Single sign-on is required of the account, so its password changes nothing. */
+  | "sso_required"
   | "unavailable";
 
 /** What the sign-in settings page shows. */
@@ -262,6 +266,8 @@ export type AppPasswordRefusal =
   | "invalid"
   | "wrong_password"
   | "too_many_attempts"
+  /** Single sign-on is required of the account, so its password changes nothing. */
+  | "sso_required"
   | "unavailable";
 
 /** The authenticator app's setup, before its first code: the secret as the QR code carries it and as text, and the ten backup codes, shown once. */
@@ -281,7 +287,12 @@ export const appConfirmSchema = codeSchema.pick({ code: true });
 export type AppConfirmInput = z.input<typeof appConfirmSchema>;
 
 /** Why the first code did not put the app in force. */
-export type AppConfirmRefusal = "invalid" | "wrong_code" | "unavailable";
+export type AppConfirmRefusal =
+  | "invalid"
+  /** Single sign-on is required of the account, so its password changes nothing. */
+  | "sso_required"
+  | "wrong_code"
+  | "unavailable";
 
 export type AppConfirmResult =
   | { readonly ok: true; readonly setCookies: readonly string[] }
@@ -298,6 +309,8 @@ export type PasswordChangeRefusal =
   /** The current password did not verify. */
   | "wrong_password"
   | "too_many_attempts"
+  /** Single sign-on is required of the account, so its password changes nothing. */
+  | "sso_required"
   | "unavailable";
 
 /** The general and account pages' search: a language picked and not yet saved, which the root renders the page in; anything else is none. */

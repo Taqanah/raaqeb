@@ -348,6 +348,46 @@ const signingInPaths = new Set([
   ...finishingPaths,
 ]);
 
+/** The endpoints that replace the session they are called with: a password change and the second step's switches. */
+const renewingPaths = [
+  "/change-password",
+  "/two-factor/disable",
+  "/two-factor/enable",
+];
+
+/** Where each record of a sign-in is made. A path not listed is one no rule here was written for, so what it makes is refused. */
+const knownPaths = {
+  account: new Set([
+    callbackPath,
+    "/invitation/accept",
+    "/reset-password",
+    "/sign-up/email",
+  ]),
+  session: new Set([...signingInPaths, ...renewingPaths]),
+  user: new Set([callbackPath, "/invitation/accept", "/sign-up/email"]),
+} as const;
+
+/** The code an unknown path is refused with. */
+const unknownPathCode = "UNKNOWN_SIGN_IN_PATH";
+
+/** The refusal of a password that single sign-on took from the account. */
+function ssoRequiredRefusal(): APIError {
+  return new APIError("FORBIDDEN", {
+    code: ssoRequiredCode,
+    message: "the account signs in through single sign-on",
+  });
+}
+
+/** How a session made in place of another signed in: Better Auth copies the old one's fields when the second step is switched, and drops them at a password change. */
+function methodKept(
+  made: object,
+  ctx: Pick<HookContext, "context" | "path"> | null
+): "oidc" | "password" {
+  const old =
+    ctx?.path === "/change-password" ? ctx.context.session?.session : made;
+  return old && "method" in old && old.method === "oidc" ? "oidc" : "password";
+}
+
 /** The code an id token posted by the browser is refused with. */
 const idTokenRefusedCode = "ID_TOKEN_REFUSED";
 
@@ -566,6 +606,45 @@ export function createAuth(input: CreateAuthInput) {
       browsers.countWrong(known);
     }
   };
+  /** The session rule asked early: a check of the password that single sign-on took from the account, or its new app's first code, is refused before it changes the account. */
+  const guardRequired = async (ctx: HookContext) => {
+    const session = await getSessionFromCtx(ctx);
+    if (
+      session &&
+      session.session.method !== "oidc" &&
+      passwordRefused(ssoRequired, String(session.user.role))
+    ) {
+      throw ssoRequiredRefusal();
+    }
+  };
+  /** Refuses what an endpoint outside `knownPaths` makes, in the log and the audit log: a Better Auth upgrade that adds a way in, or has an old endpoint sign in, is told of and never let through. */
+  const refuseUnknown = async (
+    makes: keyof typeof knownPaths,
+    ctx: Pick<HookContext, "path" | "request"> | null,
+    emailOf: () => Promise<string | undefined>
+  ) => {
+    if (ctx && knownPaths[makes].has(ctx.path)) {
+      return;
+    }
+    const address = ctx?.request?.headers.get(clientAddressHeader) ?? undefined;
+    log(
+      `sign-in refused at ${ctx?.path ?? "no endpoint"}, which Raaqeb does not know, from ${address ?? "an unknown address"}`
+    );
+    await input.audit?.({
+      action: "sign_in.refuse",
+      actor: undefined,
+      address,
+      input: {
+        email: await emailOf(),
+        method: "unknown",
+        reason: unknownPathCode,
+      },
+    });
+    throw new APIError("FORBIDDEN", {
+      code: unknownPathCode,
+      message: "this way to sign in is not one Raaqeb knows",
+    });
+  };
   /**
    * What a sign-in that made a session leaves: the account's last sign-in, and
    * over HTTP a browser known for the account, renewed at each sign-in. A
@@ -667,6 +746,18 @@ export function createAuth(input: CreateAuthInput) {
               input: { id: user.id, method: "provider" },
             });
           },
+          before: async (account, ctx) => {
+            await refuseUnknown(
+              "account",
+              ctx,
+              async () =>
+                (
+                  await ctx?.context.internalAdapter.findUserById(
+                    account.userId
+                  )
+                )?.email
+            );
+          },
         },
       },
       session: {
@@ -676,6 +767,9 @@ export function createAuth(input: CreateAuthInput) {
             const user = await ctx?.context.internalAdapter.findUserById(
               session.userId
             );
+            await refuseUnknown("session", ctx, () =>
+              Promise.resolve(user?.email)
+            );
             // The fields are Raaqeb's own (user.additionalFields), which the hook's type leaves out.
             if (user && "deactivatedAt" in user && user.deactivatedAt) {
               throw new APIError("FORBIDDEN", {
@@ -683,19 +777,17 @@ export function createAuth(input: CreateAuthInput) {
                 message: "the account is deactivated",
               });
             }
-            // Checked after the password, so a wrong one answers as before.
+            const method =
+              ctx?.path === callbackPath ? "oidc" : methodKept(session, ctx);
+            // One rule for every way a password signs in, a code that finishes one included. Asked once the password or the code was right, so a wrong one answers as before, and of the role the account has now.
             if (
-              ctx?.path === "/sign-in/email" &&
+              method === "password" &&
               user &&
               "role" in user &&
               passwordRefused(ssoRequired, String(user.role))
             ) {
-              throw new APIError("FORBIDDEN", {
-                code: ssoRequiredCode,
-                message: "the account signs in through single sign-on",
-              });
+              throw ssoRequiredRefusal();
             }
-            const method = ctx?.path === callbackPath ? "oidc" : "password";
             return { data: { ...session, method } };
           },
         },
@@ -709,6 +801,7 @@ export function createAuth(input: CreateAuthInput) {
             }
           },
           before: async (user, ctx) => {
+            await refuseUnknown("user", ctx, () => Promise.resolve(user.email));
             if (ctx?.path === callbackPath) {
               const role = admitted.get(user.email.toLowerCase());
               admitted.delete(user.email.toLowerCase());
@@ -807,6 +900,12 @@ export function createAuth(input: CreateAuthInput) {
         }
         if (passwordCheckPaths.has(ctx.path)) {
           await guardPasswordCheck(ctx);
+        }
+        if (
+          passwordCheckPaths.has(ctx.path) ||
+          ctx.path === "/two-factor/verify-totp"
+        ) {
+          await guardRequired(ctx);
         }
         if (ctx.path !== "/change-password") {
           return;

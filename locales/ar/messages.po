@@ -6884,7 +6884,7 @@ msgstr "اشتراط الدخول الموحد"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_require_hint"
-msgstr "لا يدخل بعدها بكلمة المرور إلا المالكون."
+msgstr "لا يدخل بعدها بكلمة المرور إلا المالكون، وتبقى مفاتيح الواجهة البرمجية تعمل حتى تُبطَل هنا."
 
 #. js-lingui-explicit-id
 msgid "auth_sso_continue"

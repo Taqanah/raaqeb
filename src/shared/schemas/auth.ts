@@ -72,19 +72,18 @@ function normalizeBackupCode(typed: string): string {
   return `${bare.slice(0, 5)}-${bare.slice(5)}`;
 }
 
-/**
- * Why a code did not sign in: wrong; no attempts left or expired (both want
- * a new emailed code); the pending sign-in spent or gone, so it starts over
- * from the password; too many wrong codes, which lock the second step for 15
- * minutes; too many calls; or the server did not answer.
- */
 export type CodeFailure =
   | "wrong_code"
+  /** Wants a new emailed code, as `expired` does. */
   | "no_attempts_left"
   | "expired"
+  /** The pending sign-in is spent or gone: it starts over from the password. */
   | "start_over"
+  /** Too many wrong codes lock the second step for 15 minutes. */
   | "locked"
   | "rate_limited"
+  /** Single sign-on was required of the account after its password was typed. */
+  | "sso_required"
   | "unavailable";
 
 export const resetRequestSchema = z.object({ email: z.email() });

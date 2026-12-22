@@ -70,6 +70,7 @@ const emailMessages: Readonly<
   invalid: "setting_invalid",
   same_email: "setting_invalid",
   unavailable: "setting_unavailable",
+  sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
   wrong_password: "setting_invalid",
 };
@@ -86,6 +87,7 @@ const passwordMessages: Readonly<
   limited: "auth_rate_limited",
   invalid: "setting_invalid",
   unavailable: "setting_unavailable",
+  sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
   wrong_password: "setting_invalid",
 };

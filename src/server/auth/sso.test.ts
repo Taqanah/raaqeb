@@ -6,16 +6,21 @@ import {
   expect,
   test,
 } from "bun:test";
+import { createAuthEndpoint } from "better-auth/api";
+import { betterAuth } from "better-auth/minimal";
 import { readAuditLog, record } from "@/server/audit/audit.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { decrypt } from "@/server/boot/installkey.ts";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import type { Storage } from "@/server/storage/storage.ts";
 import { transferOwnership } from "@/server/team/team.ts";
 import type { SsoInput } from "@/shared/schemas/sso.ts";
+import { changeOperatorEmail, changeOperatorPassword } from "./account.ts";
 import {
   type Auth,
   type AuthBoot,
+  type AuthMail,
   authFor,
   createAuth,
   handleAuth,
@@ -23,7 +28,9 @@ import {
 } from "./auth.ts";
 import {
   accountIdOf,
+  appCode,
   call,
+  capturingMail,
   cookiesOf,
   nextAddress,
   type Scratch,
@@ -45,6 +52,7 @@ import {
   type OidcProviderFixture,
   startOidcProvider,
 } from "./oidc-fixture.ts";
+import { confirmApp, setUpApp, switchSecondStep } from "./second-step.ts";
 import { readOperator } from "./session.ts";
 import {
   readSso,
@@ -102,24 +110,38 @@ function ssoOf(over: Partial<SsoProvider> = {}): SsoProvider {
   return { ...rest, clientSecret: provider.clientSecret, ...over };
 }
 
-/** An instance with the operator (an owner) and single sign-on as given. */
-async function ssoAuth(
+interface Heard {
+  readonly log?: (line: string) => void;
+  readonly mail?: AuthMail;
+}
+
+/** An instance over the storage with single sign-on as given. */
+function ssoInstance(
   s: Scratch,
-  sso: SsoProvider = ssoOf(),
-  log: (line: string) => void = () => undefined
-): Promise<Auth> {
-  const auth = createAuth({
+  sso: SsoProvider,
+  { log = () => undefined, mail = silentMail }: Heard = {}
+): Auth {
+  return createAuth({
     audit: (event) => record(s.storage, { ...event, now: Date.now() }),
     baseURL: testOrigin,
     database: s.storage.authDatabase,
     installKey: s.boot.installKey,
     invitations: invitationGate(s.storage),
     log,
-    mail: silentMail,
+    mail,
     secrets: testSecrets,
     sso,
     ssoRequired: sso.requireSso,
   });
+}
+
+/** An instance with the operator (an owner) and single sign-on as given. */
+async function ssoAuth(
+  s: Scratch,
+  sso: SsoProvider = ssoOf(),
+  heard: Heard = {}
+): Promise<Auth> {
+  const auth = ssoInstance(s, sso, heard);
   await auth.api.signUpEmail({
     body: { email: testEmail, name: operatorName, password: testPassword },
   });
@@ -666,8 +688,10 @@ describe("an id token posted straight to the start of a sign-in", () => {
 
   test("a posted id token leaves a line in the log with the client's address", async () => {
     const lines: string[] = [];
-    const auth = await ssoAuth(await scratch(), ssoOf(), (line) => {
-      lines.push(line);
+    const auth = await ssoAuth(await scratch(), ssoOf(), {
+      log: (line) => {
+        lines.push(line);
+      },
     });
     await post(
       auth,
@@ -851,10 +875,11 @@ describe("the password under single sign-on", () => {
 
   test("is refused to an operator who is not an owner once single sign-on is required, after the password was checked", async () => {
     const s = await scratch();
-    const auth = await ssoAuth(s, ssoOf({ requireSso: true }));
-    await auth.api.signUpEmail({
+    const before = await ssoAuth(s);
+    await before.api.signUpEmail({
       body: { email: "editor@example.com", name: "", password: testPassword },
     });
+    const auth = ssoInstance(s, ssoOf({ requireSso: true }));
     const refused = await call(auth, "/sign-in/email", {
       body: { email: "editor@example.com", password: testPassword },
     });
@@ -896,6 +921,311 @@ describe("the password under single sign-on", () => {
     expect(await refused.json()).toMatchObject({ code: "SSO_REQUIRED" });
     expect(await s.storage.invitations.list()).toHaveLength(1);
   });
+});
+
+describe("a password sign-in waiting for its second step when an owner requires single sign-on", () => {
+  type Way = "app" | "backup" | "email";
+  const paths = {
+    app: "/two-factor/verify-totp",
+    backup: "/two-factor/verify-backup-code",
+    email: "/two-factor/verify-otp",
+  } as const satisfies Record<Way, string>;
+
+  /** The account, its app set up, stopped at the second step before the owner required single sign-on; `finish` enters the right code after it. */
+  async function waiting(email: string) {
+    const s = await scratch();
+    const { mail, sent } = capturingMail();
+    const before = await ssoAuth(s, ssoOf(), { mail });
+    if (email !== testEmail) {
+      await before.api.signUpEmail({
+        body: { email, name: "", password: testPassword },
+      });
+    }
+    const password = () =>
+      call(before, "/sign-in/email", {
+        body: { email, password: testPassword },
+      });
+    const headers = new Headers({ cookie: cookiesOf(await password()) });
+    const setUp = await setUpApp(before, headers, { password: testPassword });
+    if (!setUp.ok) {
+      throw new Error(setUp.reason);
+    }
+    const app = () => appCode(setUp.uri);
+    expect((await confirmApp(before, headers, { code: app() })).ok).toBe(true);
+    const typed = await password();
+    expect(await typed.json()).toMatchObject({ twoFactorRedirect: true });
+    const cookie = cookiesOf(typed);
+    await saveSso(s.storage, s.boot.installKey, input({ requireSso: true }));
+    const after = ssoInstance(s, ssoOf({ requireSso: true }), { mail });
+    const codeOf = async (way: Way): Promise<string> => {
+      if (way === "app") {
+        return app();
+      }
+      if (way === "backup") {
+        return setUp.backupCodes[0] ?? "";
+      }
+      await call(after, "/two-factor/send-otp", { body: {}, cookie });
+      return sent.findLast((one) => one.kind === "code")?.value ?? "";
+    };
+    return {
+      finish: async (way: Way) =>
+        call(after, paths[way], { body: { code: await codeOf(way) }, cookie }),
+      id: await accountIdOf(s.storage, email),
+      s,
+    };
+  }
+
+  const sessionsOf = (s: Scratch, id: string) =>
+    runSql(
+      s.location,
+      `SELECT method FROM auth_session WHERE user_id = '${id}'`
+    );
+
+  for (const way of ["email", "app", "backup"] as const) {
+    test(`a waiting sign-in is refused with the right ${way} code, and opens no session`, async () => {
+      const { finish, id, s } = await waiting("editor@example.com");
+      const answer = await finish(way);
+      expect(await sessionsOf(s, id)).toStrictEqual([]);
+      expect(answer.status).toBe(403);
+      expect(await answer.json()).toMatchObject({ code: "SSO_REQUIRED" });
+      expect(setsSession(answer)).toBe(false);
+    });
+  }
+
+  test("a waiting owner made an admin before the code is entered is refused", async () => {
+    const { finish, id, s } = await waiting(testEmail);
+    await s.storage.operatorAccounts.setRole(id, "admin");
+    expect((await finish("app")).status).toBe(403);
+  });
+
+  test("a waiting non-owner made an owner before the code is entered signs in", async () => {
+    const { finish, id, s } = await waiting("editor@example.com");
+    await s.storage.operatorAccounts.setRole(id, "owner");
+    expect(setsSession(await finish("app"))).toBe(true);
+    expect(await sessionsOf(s, id)).toEqual([{ method: "password" }]);
+  });
+});
+
+describe("a session made in place of one the provider opened", () => {
+  const renewals: readonly [
+    string,
+    (auth: Auth, headers: Headers) => Promise<{ readonly headers: Headers }>,
+  ][] = [
+    [
+      "a password change",
+      (auth, headers) =>
+        auth.api.changePassword({
+          body: {
+            currentPassword: testPassword,
+            newPassword: "another good password",
+          },
+          headers,
+          returnHeaders: true,
+        }),
+    ],
+    [
+      "turning the second step on",
+      (auth, headers) =>
+        auth.api.enableTwoFactor({
+          body: { method: "otp", password: testPassword },
+          headers,
+          returnHeaders: true,
+        }),
+    ],
+  ];
+  for (const [what, renew] of renewals) {
+    test(`by ${what} is still the provider's, so required single sign-on keeps it`, async () => {
+      const s = await scratch();
+      const email = "editor@example.com";
+      const before = await ssoAuth(s);
+      await before.api.signUpEmail({
+        body: { email, name: "", password: testPassword },
+      });
+      // Confirmed, so the provider's sign-in leaves the account its password.
+      await runSql(s.location, "UPDATE auth_user SET email_verified = 1");
+      const auth = ssoInstance(s, ssoOf({ requireSso: true }));
+      const { response } = await ssoSignIn(auth, person({ email }));
+      const renewed = await renew(
+        auth,
+        new Headers({ cookie: cookiesOf(response) })
+      );
+      const cookie = renewed.headers
+        .getSetCookie()
+        .map((set) => set.split(";")[0] ?? "")
+        .join("; ");
+      expect(
+        (await readOperator(auth, new Headers({ cookie })))?.operator
+      ).toMatchObject({ email, signedInWith: "oidc" });
+    });
+  }
+});
+
+describe("a password session a non-owner still holds once single sign-on is required", () => {
+  const email = "editor@example.com";
+  const changes: readonly [
+    string,
+    (
+      auth: Auth,
+      headers: Headers,
+      code: () => string,
+      storage: Storage
+    ) => Promise<unknown>,
+  ][] = [
+    [
+      "a password change",
+      (auth, headers) =>
+        changeOperatorPassword(auth, headers, {
+          currentPassword: testPassword,
+          newPassword: "another good password",
+        }),
+    ],
+    [
+      "an email change",
+      (auth, headers) =>
+        changeOperatorEmail(
+          auth,
+          headers,
+          { currentPassword: testPassword, email: "new@example.com" },
+          () => Promise.resolve()
+        ),
+    ],
+    [
+      "switching emailed codes",
+      (auth, headers, _code, storage) =>
+        switchSecondStep(auth, headers, storage, "", {
+          on: false,
+          password: testPassword,
+        }),
+    ],
+    [
+      "the first code of a new authenticator app",
+      (auth, headers, code) => confirmApp(auth, headers, { code: code() }),
+    ],
+  ];
+  for (const [what, change] of changes) {
+    test(`a non-owner is refused ${what} by name, before anything changes`, async () => {
+      const s = await scratch();
+      const before = await ssoAuth(s);
+      const signedUp = await before.api.signUpEmail({
+        body: { email, name: "", password: testPassword },
+        returnHeaders: true,
+      });
+      const headers = new Headers({
+        cookie: cookiesOf(new Response(null, { headers: signedUp.headers })),
+      });
+      const setUp = await setUpApp(before, headers, { password: testPassword });
+      if (!setUp.ok) {
+        throw new Error(setUp.reason);
+      }
+      const kept = () =>
+        runSql(
+          s.location,
+          `SELECT u.email, u.two_factor_enabled, s.id AS session, a.password, t.verified FROM auth_user u JOIN auth_session s ON s.user_id = u.id JOIN auth_account a ON a.user_id = u.id JOIN auth_two_factor t ON t.user_id = u.id WHERE u.role <> 'owner'`
+        );
+      const was = await kept();
+      expect(was).toHaveLength(1);
+      const auth = ssoInstance(s, ssoOf({ requireSso: true }));
+      const answer = await change(
+        auth,
+        headers,
+        () => appCode(setUp.uri),
+        s.storage
+      );
+      expect(await kept()).toEqual(was);
+      expect(answer).toEqual({ ok: false, reason: "sso_required" });
+    });
+  }
+});
+
+// A Better Auth upgrade that adds an endpoint, or has an old one sign in, reaches Raaqeb as this one does.
+describe("a way in the hooks do not know", () => {
+  type Way = (
+    adapter: Awaited<Auth["$context"]>["internalAdapter"],
+    owner: string
+  ) => Promise<unknown>;
+  const ways: readonly [string, string, Way][] = [
+    [
+      "make an account",
+      "new@example.com",
+      (adapter) =>
+        adapter.createUser(
+          { email: "new@example.com", emailVerified: true, name: "New" },
+          { method: "email-password" }
+        ),
+    ],
+    [
+      "link the provider to an account",
+      testEmail,
+      (adapter, owner) =>
+        adapter.linkAccount({
+          accountId: "someone",
+          providerId: "oidc",
+          userId: owner,
+        }),
+    ],
+    [
+      "open a session",
+      testEmail,
+      (adapter, owner) => adapter.createSession(owner),
+    ],
+  ];
+  for (const [what, email, way] of ways) {
+    test(`may not ${what}: it is refused, logged and audited`, async () => {
+      const s = await scratch();
+      const lines: string[] = [];
+      const auth = await ssoAuth(s, ssoOf(), {
+        log: (line) => {
+          lines.push(line);
+        },
+      });
+      const owner = await accountIdOf(s.storage);
+      const kept = async () => ({
+        accounts: await runSql(s.location, "SELECT id FROM auth_account"),
+        sessions: await runSql(s.location, "SELECT id FROM auth_session"),
+        users: await runSql(s.location, "SELECT id FROM auth_user"),
+      });
+      const was = await kept();
+      expect(was.sessions).toHaveLength(1);
+      const upgraded = betterAuth({
+        ...auth.options,
+        plugins: [
+          ...auth.options.plugins,
+          {
+            endpoints: {
+              newWayIn: createAuthEndpoint(
+                "/new-way-in",
+                { method: "POST" },
+                async (ctx) => {
+                  await way(ctx.context.internalAdapter, owner);
+                  return ctx.json({ ok: true });
+                }
+              ),
+            },
+            id: "a-new-way-in",
+          },
+        ],
+      });
+      const answer = await upgraded.handler(
+        new Request(`${testOrigin}/api/auth/new-way-in`, {
+          headers: { [clientAddressHeader]: "203.0.113.43" },
+          method: "POST",
+        })
+      );
+      expect(await kept()).toEqual(was);
+      expect(answer.status).toBe(403);
+      expect(lines).toEqual([
+        "sign-in refused at /new-way-in, which Raaqeb does not know, from 203.0.113.43",
+      ]);
+      const view = await readAuditLog(s.storage, { kind: "sign_in" }, "UTC");
+      expect(view?.entries).toMatchObject([
+        {
+          action: "sign_in.refuse",
+          address: "203.0.113.43",
+          detail: { email, method: "unknown", reason: "UNKNOWN_SIGN_IN_PATH" },
+        },
+      ]);
+    });
+  }
 });
 
 describe("required single sign-on whose provider the install cannot use", () => {

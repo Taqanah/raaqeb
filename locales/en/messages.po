@@ -6884,7 +6884,7 @@ msgstr "Require single sign-on"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_require_hint"
-msgstr "Only owners can then sign in with a password."
+msgstr "Only owners can then use a password; API keys keep working until revoked here."
 
 #. js-lingui-explicit-id
 msgid "auth_sso_continue"

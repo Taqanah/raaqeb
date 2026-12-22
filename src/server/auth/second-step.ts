@@ -40,6 +40,7 @@ import {
   authEmailTestedOf,
   sendAuthMail,
 } from "./mail.ts";
+import { ssoRequiredCode } from "./sso.ts";
 
 export type SecondStepStorage = Pick<
   Storage,
@@ -213,16 +214,19 @@ export async function switchSecondStep(
   }
 }
 
-/** What a failed call that checked the current password is: Better Auth's refusal of it, the account's wrong passwords holding checks back, or anything else. */
+/** What a failed call that checked the current password is: Better Auth's refusal of it, the account's wrong passwords holding checks back, single sign-on required of the account, or anything else. */
 function passwordRefusal(
   error: unknown
-): "wrong_password" | "too_many_attempts" | "unavailable" {
+): "sso_required" | "too_many_attempts" | "unavailable" | "wrong_password" {
   if (!isAPIError(error)) {
     return "unavailable";
   }
   const code = error.body?.code;
   if (code === "INVALID_PASSWORD" || code === "PASSWORD_TOO_LONG") {
     return "wrong_password";
+  }
+  if (code === ssoRequiredCode) {
+    return "sso_required";
   }
   return code === tooManyPasswordsCode ? "too_many_attempts" : "unavailable";
 }
@@ -277,12 +281,13 @@ export async function confirmApp(
     });
     return { ok: true, setCookies: confirmed.headers.getSetCookie() };
   } catch (error) {
+    const code = isAPIError(error) ? error.body?.code : undefined;
+    if (code === ssoRequiredCode) {
+      return { ok: false, reason: "sso_required" };
+    }
     return {
       ok: false,
-      reason:
-        isAPIError(error) && error.body?.code === "INVALID_CODE"
-          ? "wrong_code"
-          : "unavailable",
+      reason: code === "INVALID_CODE" ? "wrong_code" : "unavailable",
     };
   }
 }

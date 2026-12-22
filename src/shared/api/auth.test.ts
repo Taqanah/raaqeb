@@ -288,6 +288,18 @@ describe("the second step from the browser", () => {
     ).toEqual({ failure: "wrong_code", ok: false });
   });
 
+  test("a code refused by required single sign-on is worded as such, whichever code it was", async () => {
+    answer = () =>
+      Promise.resolve(json(403, { code: "SSO_REQUIRED", message: "" }));
+    for (const method of ["app", "backup", "email"] as const) {
+      const code = method === "backup" ? "abcde-12345" : "000000";
+      expect(
+        // biome-ignore lint/performance/noAwaitInLoops: one method at a time, so a failure names it
+        [method, await verifyCode({ code, trust: false }, method)]
+      ).toEqual([method, { failure: "sso_required", ok: false }]);
+    }
+  });
+
   test("with the app or a backup code, a spent or expired sign-in starts over from the password: no new code can save it", async () => {
     for (const method of ["app", "backup"] as const) {
       const code = method === "app" ? "000000" : "abcde-12345";

@@ -202,6 +202,7 @@ const codeFailures: Readonly<Record<string, CodeFailure>> = {
   INVALID_CODE: "wrong_code",
   INVALID_TWO_FACTOR_COOKIE: "expired",
   OTP_HAS_EXPIRED: "expired",
+  SSO_REQUIRED: "sso_required",
   TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "no_attempts_left",
 };
 

@@ -61,6 +61,8 @@ An address that already has an account signs in as it once the provider says the
 
 **Require single sign-on**, under **Advanced**, keeps the password for owners alone, so an owner can still sign in when the provider is down. An invitation for another role is then accepted through the provider. A sign-in through the provider relies on the provider's own second step, so a required second step does not ask for Raaqeb's.
 
+API keys are not part of single sign-on, so they keep working when you require it. Someone you remove at the provider can no longer sign in, but their API keys still reach the management API until you revoke them on the API keys page, or deactivate or remove their account.
+
 If the provider's discovery document does not answer within five seconds, the button stays and the provider is tried again a minute later; passwords keep working meanwhile.
 
 ## The audit log

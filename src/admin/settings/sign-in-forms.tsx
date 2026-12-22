@@ -74,6 +74,7 @@ const switchMessages: Readonly<
   invalid: "setting_invalid",
   not_tested: "setting_second_step_not_tested",
   unavailable: "setting_unavailable",
+  sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
   wrong_password: "setting_password_wrong",
 };

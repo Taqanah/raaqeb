@@ -1,10 +1,6 @@
 /**
- * The second step's form: the authenticator app's code when
- * one is set up, else the six-digit one-time code emailed at sign-in, with
- * "trust this browser for 30 days". From the app's code the operator can
- * switch to a backup code and, where an email channel exists, have a code
- * emailed. A sign-in whose ten minutes or attempts ran out starts over from
- * the password.
+ * The second step's form: the app's code when an app is set up, else the emailed one. A sign-in that
+ * can no longer finish goes back to the password, or to the identity provider's button.
  */
 import { type ReactNode, type SubmitEvent, useCallback, useState } from "react";
 import { sendCode, verifyCode } from "@/shared/api/auth.ts";
@@ -39,6 +35,7 @@ const failureMessage = {
   locked: "auth_code_locked",
   no_attempts_left: "auth_code_no_attempts",
   rate_limited: "auth_rate_limited",
+  sso_required: "auth_sso_required",
   start_over: "auth_code_start_over",
   unavailable: "auth_unavailable",
   wrong_code: "auth_code_wrong",
@@ -181,7 +178,9 @@ export function CodeForm({
             />
             <FieldLabel htmlFor="trust">{t("auth_code_trust")}</FieldLabel>
           </Field>
-          {failureText ? <FieldError>{failureText}</FieldError> : null}
+          {failureText ? (
+            <FieldError data-failure={failure}>{failureText}</FieldError>
+          ) : null}
           {notice === "resent" ? (
             <output className="text-muted-foreground text-sm">
               {t("auth_code_resent")}
@@ -190,7 +189,7 @@ export function CodeForm({
           {notice === "not_sent" ? (
             <FieldError>{t("auth_code_not_sent")}</FieldError>
           ) : null}
-          {failure === "start_over" ? (
+          {failure === "start_over" || failure === "sso_required" ? (
             <Button data-slot="sign-in-again" onClick={onRestart} type="button">
               {t("auth_code_sign_in_again")}
             </Button>
@@ -199,13 +198,16 @@ export function CodeForm({
               {pending ? t("auth_signing_in") : t("auth_code_submit")}
             </Button>
           )}
-          <OtherWays
-            app={app}
-            email={email}
-            method={method}
-            onEmail={emailCode}
-            onSwitch={switchTo}
-          />
+          {/* No code signs the account in once it is the provider's to sign in. */}
+          {failure === "sso_required" ? null : (
+            <OtherWays
+              app={app}
+              email={email}
+              method={method}
+              onEmail={emailCode}
+              onSwitch={switchTo}
+            />
+          )}
         </FieldGroup>
       </form>
     </AuthPage>

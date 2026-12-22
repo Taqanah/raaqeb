@@ -22,6 +22,7 @@ import {
 } from "@/shared/schemas/settings.ts";
 import { type Auth, tooManyPasswordsCode } from "./auth.ts";
 import type { Operator } from "./session.ts";
+import { ssoRequiredCode } from "./sso.ts";
 
 export type EmailChangeResult =
   | { readonly ok: true; readonly setCookies: readonly string[] }
@@ -84,6 +85,9 @@ export async function changeOperatorEmail(
     }
     if (isAPIError(error) && error.body?.code === tooManyPasswordsCode) {
       return { ok: false, reason: "too_many_attempts" };
+    }
+    if (isAPIError(error) && error.body?.code === ssoRequiredCode) {
+      return { ok: false, reason: "sso_required" };
     }
     // Better Auth words the same-address refusal only in its message (update-user.mjs).
     if (isAPIError(error) && error.message === "Email is the same") {
@@ -188,6 +192,9 @@ export async function changeOperatorPassword(
     }
     if (isAPIError(error) && error.body?.code === tooManyPasswordsCode) {
       return { ok: false, reason: "too_many_attempts" };
+    }
+    if (isAPIError(error) && error.body?.code === ssoRequiredCode) {
+      return { ok: false, reason: "sso_required" };
     }
     return { ok: false, reason: "unavailable" };
   }

@@ -3,6 +3,9 @@
 // operator signs in through it under the invitation's role, and someone with
 // no invitation comes back to the sign-in page told why.
 
+import type { Page } from "@playwright/test";
+import { authFor } from "@/server/auth/auth.ts";
+import { appCode } from "@/server/auth/fixture.ts";
 import {
   invitationTokenHash,
   newInvitationToken,
@@ -11,7 +14,9 @@ import {
   type OidcProviderFixture,
   startOidcProvider,
 } from "@/server/auth/oidc-fixture.ts";
-import { expect, expectPath, test } from "./support/fixtures.ts";
+import { confirmApp, setUpApp } from "@/server/auth/second-step.ts";
+import { scratchInstallKey } from "@/server/boot/fixture.ts";
+import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, seedAccount, spawnInstall } from "./support/spawn.ts";
 import { openAdvanced } from "./support/status-page.ts";
@@ -187,5 +192,94 @@ test.describe("required single sign-on", () => {
     await expect(
       page.locator("[data-slot=audit-entry][data-action='ownership.change']")
     ).toHaveCount(1);
+  });
+});
+
+test.describe("single sign-on required while a sign-in waits for its second step", () => {
+  const editor = {
+    email: "editor@example.com",
+    name: "Editor",
+    password: "an editor's password",
+    role: "editor",
+  } as const;
+  let app = "";
+  let provider: OidcProviderFixture | undefined;
+  let install: Install | undefined;
+  test.beforeAll(async () => {
+    provider = await startOidcProvider();
+    install = await spawnInstall({
+      account: true,
+      language: "en",
+      records: async (storage) => {
+        await seedAccount(storage, editor);
+        const auth = await authFor(storage, {
+          betterAuthSecrets: undefined,
+          installKey: await scratchInstallKey(),
+        });
+        const { email, password } = editor;
+        const signedIn = await auth.api.signInEmail({
+          body: { email, password },
+          returnHeaders: true,
+        });
+        const headers = new Headers({
+          cookie: signedIn.headers
+            .getSetCookie()
+            .map((set) => set.split(";")[0])
+            .join("; "),
+        });
+        const setUp = await setUpApp(auth, headers, { password });
+        if (!setUp.ok) {
+          throw new Error(setUp.reason);
+        }
+        app = setUp.uri;
+        await confirmApp(auth, headers, { code: appCode(app) });
+      },
+    });
+  });
+  test.afterAll(async () => {
+    await install?.stop();
+    provider?.stop();
+  });
+
+  test("the right code is refused by name, and signing in again offers the provider's button", async ({
+    context,
+    page,
+  }) => {
+    const origin = install?.origin ?? "";
+    const signIn = async (on: Page, email: string, password: string) => {
+      await on.goto(`${origin}/sign-in`);
+      await hydrated(on);
+      await on.fill("input[name=email]", email);
+      await on.fill("input[name=password]", password);
+      await on.click("form button[type=submit]");
+    };
+    await signIn(page, editor.email, editor.password);
+    await expect(page.locator("[data-slot=code-form]")).toBeVisible();
+
+    const owner = await context.newPage();
+    await signIn(owner, operatorEmail, operatorPassword);
+    await expectPath(owner, "/admin/monitors");
+    await owner.goto(`${origin}/admin/settings/single-sign-on`);
+    await hydrated(owner);
+    await owner.click("label[for=enabled]");
+    await owner.fill("input[name=name]", "Company login");
+    await owner.fill("input[name=discoveryUrl]", provider?.discoveryUrl ?? "");
+    await owner.fill("input[name=clientId]", provider?.clientId ?? "");
+    await owner.fill("input[name=clientSecret]", provider?.clientSecret ?? "");
+    await openAdvanced(owner);
+    await owner.click("label[for=requireSso]");
+    await owner.click("[data-slot=save-sso]");
+    await expect(
+      owner.locator("[data-slot=save-outcome][data-state=saved]")
+    ).toBeVisible();
+    // The two share a browser here; the code is entered by one who is not signed in.
+    await context.clearCookies({ name: "raaqeb.session_token" });
+
+    await page.fill("input[name=code]", appCode(app));
+    await page.click("[data-slot=code-form] button[type=submit]");
+    await expect(page.locator("[data-failure=sso_required]")).toBeVisible();
+    await expect(page.locator("[data-slot=use-backup]")).toHaveCount(0);
+    await page.click("[data-slot=sign-in-again]");
+    await expect(page.locator("[data-slot=sso-sign-in]")).toBeVisible();
   });
 });

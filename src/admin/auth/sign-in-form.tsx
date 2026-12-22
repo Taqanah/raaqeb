@@ -8,7 +8,7 @@
  * the origin check, it shows the command that makes this address the public
  * address, the way back in for an operator who means it.
  */
-import { Link, useHydrated } from "@tanstack/react-router";
+import { Link, useHydrated, useRouter } from "@tanstack/react-router";
 import {
   type ReactNode,
   type SubmitEvent,
@@ -85,7 +85,12 @@ export function SignInForm({
   const [secondStep, setSecondStep] = useState<
     { app: boolean; sent: boolean } | undefined
   >();
-  const restart = useCallback(() => setSecondStep(undefined), []);
+  const router = useRouter();
+  const restart = useCallback(() => {
+    setSecondStep(undefined);
+    // Single sign-on may have been turned on since the page loaded: its button is what is left to press.
+    router.invalidate().catch(() => undefined);
+  }, [router]);
   // A malformed email or an empty password is refused beside its field; any other password is the server's to judge.
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   const formRef = useRef<HTMLFormElement>(null);
