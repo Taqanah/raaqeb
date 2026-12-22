@@ -113,6 +113,7 @@ const verbWords: Readonly<Record<AuditVerb, MessageId>> = {
   revoke: "audit_verb_revoke",
   send: "audit_verb_send",
   succeed: "audit_verb_succeed",
+  test: "audit_verb_test",
   upload: "audit_verb_upload",
 };
 

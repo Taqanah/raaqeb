@@ -63,7 +63,7 @@ export function permitted(permission: Permission) {
           actor: { email: operator.email, id: operator.id },
           address: request.headers.get(clientAddressHeader) ?? undefined,
           apiKey: operator.apiKey?.name,
-          input: data,
+          input: withTested(data, result),
           now: Date.now(),
         });
       }
@@ -114,6 +114,20 @@ function keyOf(meta: { readonly filename: string; readonly name: string }) {
   return `${meta.filename.slice(meta.filename.indexOf(routesFolder) + routesFolder.length)} ${meta.name}`;
 }
 const routesFolder = "routes/";
+
+/**
+ * The input an entry records, first the address a test went to, as its result says: a stored
+ * credential may send it elsewhere than the input names.
+ */
+function withTested(input: unknown, result: unknown): unknown {
+  const tested =
+    typeof result === "object" && result !== null
+      ? Reflect.get(result, "tested")
+      : undefined;
+  return typeof tested === "string" && typeof input === "object"
+    ? { tested, ...input }
+    : input;
+}
 
 /** Whether a server function's answer is not a refusal: every one answers `{ ok: false }` for one. */
 function succeeded(result: unknown): boolean {

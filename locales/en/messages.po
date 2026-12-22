@@ -7171,6 +7171,10 @@ msgid "audit_verb_succeed"
 msgstr "succeeded"
 
 #. js-lingui-explicit-id
+msgid "audit_verb_test"
+msgstr "tested"
+
+#. js-lingui-explicit-id
 msgid "audit_verb_upload"
 msgstr "image uploaded"
 

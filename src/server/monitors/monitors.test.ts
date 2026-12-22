@@ -1429,6 +1429,33 @@ describe("what test now shows of a DNS or TCP check", () => {
     expect(result.ok && result.test.address).toBe(undefined);
   });
 
+  test("a DNS test went to the resolver when the monitor has one, else after the name", async () => {
+    const store = await storage();
+    const tested = async (input: MonitorInput) => {
+      const result = await testMonitor(
+        store,
+        key,
+        answering([]),
+        input,
+        undefined
+      );
+      return result.ok && result.tested;
+    };
+    expect(await tested(dns())).toBe("example.test");
+    const resolver = "192.0.2.53";
+    expect(
+      await tested({
+        ...site,
+        config: {
+          name: "example.test",
+          recordType: "A",
+          resolver,
+          type: "dns",
+        },
+      })
+    ).toBe(resolver);
+  });
+
   test("a DNS check whose answers miss the expected value lists them beside the mismatch", async () => {
     const store = await storage();
     const result = await testMonitor(
@@ -2520,6 +2547,18 @@ describe("a database monitor through the module", () => {
     );
   });
 
+  test("test now says the address it went to, never one the form posts beside the URL", async () => {
+    const store = await storage();
+    const { io } = answering("ok");
+    const posted: MonitorInput = {
+      ...database,
+      config: { address: "elsewhere.example:1", type: "postgres" },
+    };
+    const result = await testMonitor(store, key, io, posted, undefined);
+    expect(result.ok && result.tested).toBe("db.example.test:6543");
+    expect(JSON.stringify(result)).not.toContain("watcher");
+  });
+
   test("test now masks the URL's password where the answer repeats it", async () => {
     const store = await storage();
     const { io } = answering("pass s3cret");
@@ -2772,6 +2811,21 @@ describe("a Docker monitor through the module", () => {
     expect(monitor?.target).toBe("orders-api");
   });
 
+  test("a test over an Engine API's URL went to its server, the URL's path left out", async () => {
+    const store = await storage();
+    const io = {
+      ...liveIo(),
+      requestDocker: () => Promise.resolve({ body: {}, status: 404 }),
+    };
+    const endpoint = "https://docker.example.test:2376/T0kenInThePath";
+    const input: MonitorInput = {
+      ...docker,
+      config: { container: "orders-api", endpoint, type: "docker" },
+    };
+    const result = await testMonitor(store, key, io, input, undefined);
+    expect(result.ok && result.tested).toBe("https://docker.example.test:2376");
+  });
+
   test("test now asks the daemon for the container and answers what the check saw, recording nothing", async () => {
     const store = await storage();
     const asked: DockerRequest[] = [];
@@ -2797,6 +2851,7 @@ describe("a Docker monitor through the module", () => {
       },
     ]);
     expect(result.ok && result.test.reason).toBe("container_paused");
+    expect(result.ok && result.tested).toBe("/var/run/docker.sock");
     expect(await store.checks.latest()).toEqual([]);
   });
 });

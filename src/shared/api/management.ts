@@ -175,7 +175,7 @@ export const managementOperations = {
     answer: monitorTestRecordSchema,
     body: monitorInputSchema,
     description:
-      "Runs one check of a monitor that is not saved, as the form's test does, and records nothing. It waits for the check, up to the timeout.",
+      "Runs one check of a monitor that is not saved, as the form's test does, and stores no result. It waits for the check, up to the timeout.",
     example: monitorExample,
     method: "post",
     path: "/api/v1/monitors/test",
@@ -222,7 +222,7 @@ export const managementOperations = {
   testStoredMonitor: {
     answer: monitorTestRecordSchema,
     body: monitorInputSchema,
-    description: `Runs one check of the body's fields against a stored monitor and records nothing, as the form's test does while editing. ${keptSecret}`,
+    description: `Runs one check of the body's fields against a stored monitor and stores no result, as the form's test does while editing. ${keptSecret}`,
     example: monitorExample,
     method: "post",
     path: "/api/v1/monitors/{monitorId}/test",

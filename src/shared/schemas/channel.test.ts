@@ -588,3 +588,22 @@ describe("the chat channels' declarations", () => {
     ).toBe("chat.googleapis.com");
   });
 });
+
+test.each(channelTypes)(
+  "the summary of a %s channel holds no secret and no part of a URL past its host",
+  (type) => {
+    const { fields, summary } = channelDeclarations[type];
+    const values = Object.fromEntries(
+      fields.map(({ kind, name, secret }) => [
+        name,
+        kind === "url" || secret
+          ? "https://ops:T0ken@hooks.example.test/T0ken?key=T0ken#T0ken"
+          : "shown",
+      ])
+    );
+    const shown = summary(values);
+    expect(shown).not.toBe("");
+    expect(shown).not.toContain("T0ken");
+    expect(shown).not.toContain("/");
+  }
+);

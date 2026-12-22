@@ -60,6 +60,7 @@ export const auditVerbs = [
   "revoke",
   "send",
   "succeed",
+  "test",
   "upload",
 ] as const;
 export type AuditVerb = (typeof auditVerbs)[number];
@@ -89,6 +90,7 @@ export const auditedFunctions: Readonly<Record<string, AuditAction>> = {
   "-channels.ts createChannelFn": "channel.create",
   "-channels.ts deleteChannelFn": "channel.delete",
   "-channels.ts editChannelFn": "channel.change",
+  "-channels.ts sendTestFn": "channel.test",
   "-incidents.ts createIncidentFn": "incident.create",
   "-incidents.ts deleteIncidentFn": "incident.delete",
   "-incidents.ts editIncidentFn": "incident.change",
@@ -109,6 +111,7 @@ export const auditedFunctions: Readonly<Record<string, AuditAction>> = {
   "-monitors.ts editMonitorFn": "monitor.change",
   "-monitors.ts pauseMonitorsFn": "monitor.pause",
   "-monitors.ts resumeMonitorsFn": "monitor.resume",
+  "-monitors.ts testMonitorFn": "monitor.test",
   "-monitors.ts ungroupFn": "monitor.change",
   "-pages.ts createComponentFn": "component.create",
   "-pages.ts createPageFn": "page.create",
@@ -155,10 +158,8 @@ export const auditedFunctions: Readonly<Record<string, AuditAction>> = {
 
 /** The POST server functions that change nothing kept: tests, lookups and a dismissed card. */
 export const unaudited: readonly string[] = [
-  "-channels.ts sendTestFn",
   "-monitors.ts dismissGettingStartedFn",
   "-monitors.ts listContainersFn",
-  "-monitors.ts testMonitorFn",
   "admin/settings/setup-check.tsx checkSetup",
   "admin/settings/sign-in.tsx test",
   "admin/settings/single-sign-on.tsx testDiscoveryFn",

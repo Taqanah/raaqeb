@@ -1870,6 +1870,56 @@ test.each<[string, object]>([
   expect(await changed.json()).toEqual(await created.json());
 });
 
+describe("a test in the audit log", () => {
+  /** The newest entry, which an operation just asked by the owner's key left. */
+  const latest = async (operation: ManagementOperation, call: Call) => {
+    expect((await ask(operation, call, "owner")).status).toBe(200);
+    const [newest] = await storage.audit.list({ limit: 1 });
+    return newest;
+  };
+  const { testChannel, testMonitor, testStoredMonitor } = managementOperations;
+
+  test("a monitor's test names who, the monitor and the server, never the rest of its URL", async () => {
+    const tested = new URL(address()).origin;
+    const secret = "T0kenInTheUrl";
+    const body = {
+      ...monitor(),
+      config: {
+        type: "http",
+        url: `${tested}/services/${secret}?key=${secret}#${secret}`,
+      },
+    };
+    const fresh = await latest(testMonitor, { body });
+    expect(fresh).toMatchObject({
+      action: "monitor.test",
+      actorId: "owner",
+      detail: { tested },
+      targetId: null,
+    });
+    const monitorId = await makeMonitor();
+    const stored = await latest(testStoredMonitor, {
+      body,
+      params: { monitorId },
+    });
+    expect(stored).toMatchObject({
+      action: "monitor.test",
+      detail: { tested },
+      targetId: monitorId,
+    });
+    expect(JSON.stringify([fresh, stored])).not.toContain(secret);
+  });
+
+  test("a channel's test names the channel and where it sent", async () => {
+    const channelId = await made("createChannel", channel());
+    expect(await latest(testChannel, { params: { channelId } })).toMatchObject({
+      action: "channel.test",
+      actorId: "owner",
+      detail: { tested: new URL(address()).host },
+      targetId: channelId,
+    });
+  });
+});
+
 test("a group sent one monitor that does not exist takes in none, and the audit log says nothing", async () => {
   const monitorId = await makeMonitor();
   const response = await ask(

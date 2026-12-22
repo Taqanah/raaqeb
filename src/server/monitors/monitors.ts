@@ -37,7 +37,7 @@ import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
 import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { connectionAddress } from "@/shared/domain/monitors.ts";
+import { connectionAddress, targetOf } from "@/shared/domain/monitors.ts";
 import { registrationHost } from "@/shared/domain/registrations.ts";
 import { can, type Role } from "@/shared/domain/roles.ts";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
@@ -62,6 +62,7 @@ import {
   isCalled,
   isDatabaseCheckType,
   isDatabaseConfig,
+  isSocketPath,
   type Monitor,
   type MonitorBulkResult,
   type MonitorChange,
@@ -709,7 +710,28 @@ export async function testMonitor(
       path: ["config", "type"],
     });
   }
-  return { ok: true, test: { ...testOf(await run), ...seen } };
+  return {
+    ok: true,
+    test: { ...testOf(await run), ...seen },
+    tested: testedAddress(storedFields(input, credentials).config),
+  };
+}
+
+/** Where a test of the config sends its request: a URL's scheme, host and port alone, since its path or query may be a secret. */
+function testedAddress(config: MonitorConfig): string | undefined {
+  switch (config.type) {
+    case "http":
+    case "websocket":
+      return new URL(config.url).origin;
+    case "dns":
+      return config.resolver ?? config.name;
+    case "docker":
+      return isSocketPath(config.endpoint)
+        ? config.endpoint
+        : new URL(config.endpoint).origin;
+    default:
+      return targetOf(config);
+  }
 }
 
 function testConfig(config: MonitorConfig): MonitorConfig {

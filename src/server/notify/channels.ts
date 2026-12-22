@@ -327,7 +327,8 @@ export async function sendTest(
         : { at, attempts: 1, failure: outcome.failure, status: "failed" },
     });
     await storage.notifications.prune(channel.id, sendsKept);
-    return { ok: true, send };
+    const tested = values && channelDeclarations[channel.type].summary(values);
+    return { ok: true, send, tested };
   } catch {
     return unavailable;
   }

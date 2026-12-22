@@ -862,7 +862,12 @@ export type ChannelDeleteResult =
 
 /** "Send test": the one attempt's outcome as its recent sends row records it. */
 export type ChannelTestResult =
-  | { readonly ok: true; readonly send: Notification }
+  | {
+      readonly ok: true;
+      readonly send: Notification;
+      /** Where the test went, for the audit log. */
+      readonly tested: string | undefined;
+    }
   | { readonly ok: false; readonly reason: ChannelRefusal };
 
 /** A channel as the monitor form offers it. */

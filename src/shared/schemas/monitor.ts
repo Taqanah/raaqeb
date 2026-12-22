@@ -1287,7 +1287,12 @@ interface MonitorSaveRefused {
 }
 
 export type MonitorTestResult =
-  | { readonly ok: true; readonly test: MonitorTest }
+  | {
+      readonly ok: true;
+      readonly test: MonitorTest;
+      /** Where the test went, for the audit log. */
+      readonly tested: string | undefined;
+    }
   | MonitorSaveRefused;
 
 export type MonitorSaveResult =
