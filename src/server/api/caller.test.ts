@@ -60,6 +60,7 @@ async function holder(
     [over.secondStep ? 1 : 0, over.role ?? "admin"]
   );
   await store.apiKeys.create({
+    agent: false,
     accountId: "a",
     createdAt: 1000,
     expiresAt: over.expiresAt ?? null,
@@ -91,7 +92,7 @@ describe("an API call's caller", () => {
     ).toEqual({
       ok: true,
       operator: {
-        apiKey: { id: "k1", name: "deploy" },
+        apiKey: { agent: false, id: "k1", name: "deploy" },
         email: "amal@example.com",
         id: "a",
         name: "Amal",
@@ -101,6 +102,7 @@ describe("an API call's caller", () => {
         sessionId: undefined,
         signedInWith: "password",
       },
+      storage: store,
     });
   });
 

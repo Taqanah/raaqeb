@@ -1,13 +1,6 @@
-/**
- * The management API's answers (CONTEXT.md "Management API"): the
- * caller's key is read first (server/api/caller.ts), then each operation
- * of shared/api/management.ts calls the admin's own server function, whose
- * permission middleware finds the caller by the request and whose
- * validator parses the same input the admin form posts. Not a route file:
- * the leading dash keeps it out of the route tree.
- */
 import type { z } from "zod";
 import type { RequestContext } from "@/handler.ts";
+import { agentRefusal } from "@/server/api/agent.ts";
 import {
   matchOperation,
   pageOfList,
@@ -15,8 +8,10 @@ import {
   unstorableIn,
 } from "@/server/api/answer.ts";
 import { callerOfRequest, permittedCaller } from "@/server/api/caller.ts";
-import { wordedIssues } from "@/server/api/issues.ts";
+import { codedIssues, wordedIssues } from "@/server/api/issues.ts";
+import { sentBack, sentMonitor } from "@/server/api/sent.ts";
 import { bodyItemsMax, jsonOf } from "@/server/body.ts";
+import { requestOriginHeader } from "@/server/boot/proxies.ts";
 import { probeGate } from "@/server/probes/api.ts";
 import { readProbes } from "@/server/probes/probes.ts";
 import {
@@ -28,18 +23,16 @@ import {
   channelDetailSchema,
   issuesMax,
   maintenanceWindowRecordSchema,
-  monitorDetailSchema,
-  monitorItemSchema,
   pageQuerySchema,
   statusPageDetailSchema,
 } from "@/shared/api/records.ts";
 import { fitsFilter } from "@/shared/domain/monitors.ts";
 import { probeStateOf } from "@/shared/domain/probes.ts";
-import { brokenRule, type RuleIssue } from "@/shared/schemas/broken-rule.ts";
+import type { RuleIssue } from "@/shared/schemas/broken-rule.ts";
 import { channelInputSchema } from "@/shared/schemas/channel.ts";
 import { type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import { maintenanceEditInputSchema } from "@/shared/schemas/maintenance.ts";
-import { type Monitor, monitorInputSchema } from "@/shared/schemas/monitor.ts";
+import type { Monitor } from "@/shared/schemas/monitor.ts";
 import { pageInputSchema } from "@/shared/schemas/page.ts";
 import { defaultUptimeTarget } from "@/shared/schemas/report.ts";
 import {
@@ -118,6 +111,8 @@ type Outcome =
 interface Refused {
   readonly id?: string;
   readonly issues?: readonly Issue[];
+  /** Where a person does what an agent's key may not. */
+  readonly link?: string;
   readonly ok: false;
   readonly reason: string;
 }
@@ -130,6 +125,7 @@ function refused({ id, issues, reason }: Refused): Outcome {
 async function refusedAnswer({
   id,
   issues,
+  link,
   reason,
 }: Omit<Refused, "ok">): Promise<Response> {
   return refusal({
@@ -139,6 +135,7 @@ async function refusedAnswer({
       issues.length > issuesMax && {
         issuesOmitted: issues.length - issuesMax,
       }),
+    ...(link !== undefined && { link }),
     reason,
   });
 }
@@ -175,30 +172,6 @@ function answered<R extends { readonly ok: boolean }>(
 function unparsed<Parsed>(body: unknown): Parsed {
   return body as Parsed;
 }
-
-/** A record a read answered, sent back as an input: what the read answers beside the input, its id for one, is left out, so an input that refuses an unknown key takes it. */
-function sentBack<Parsed>(
-  body: unknown,
-  input: z.ZodObject,
-  ...reads: readonly z.ZodObject[]
-): Parsed {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return unparsed(body);
-  }
-  const has = (schema: z.ZodObject, key: string) =>
-    Object.hasOwn(schema.shape, key);
-  return unparsed(
-    Object.fromEntries(
-      Object.entries(body).filter(
-        ([key]) => has(input, key) || !reads.some((read) => has(read, key))
-      )
-    )
-  );
-}
-
-/** A stored monitor's body, which may be one a read or the list answered. */
-const sentMonitor = <Parsed>(body: unknown): Parsed =>
-  sentBack(body, monitorInputSchema, monitorItemSchema, monitorDetailSchema);
 
 /** A removal's result: done, or gone already, which is the same to the caller. */
 function gone(result: { readonly ok: true } | Refused): Outcome {
@@ -299,7 +272,10 @@ const calls: {
   readMonitor: async (input) => monitorRead(param(input, "monitorId")),
   editMonitor: async (input) => {
     const result = await editMonitorFn({
-      data: { id: param(input, "monitorId"), input: sentMonitor(input.body) },
+      data: {
+        id: param(input, "monitorId"),
+        input: unparsed(sentMonitor(input.body)),
+      },
     });
     // A change answers the monitor as its read does, so the saved credentials' names come back too.
     return result.ok ? monitorRead(result.monitor.id) : refused(result);
@@ -309,7 +285,10 @@ const calls: {
   testStoredMonitor: async (input) =>
     answered(
       await testMonitorFn({
-        data: { id: param(input, "monitorId"), input: sentMonitor(input.body) },
+        data: {
+          id: param(input, "monitorId"),
+          input: unparsed(sentMonitor(input.body)),
+        },
       }),
       (done) => done.test
     ),
@@ -439,7 +418,9 @@ const calls: {
       await savePageFn({
         data: {
           id: param(input, "pageId"),
-          input: sentBack(input.body, pageInputSchema, statusPageDetailSchema),
+          input: unparsed(
+            sentBack(input.body, pageInputSchema, statusPageDetailSchema)
+          ),
         },
       }),
       (done) => done.page
@@ -535,10 +516,12 @@ const calls: {
       await editMaintenanceFn({
         data: {
           id: param(input, "windowId"),
-          input: sentBack(
-            input.body,
-            maintenanceEditInputSchema,
-            maintenanceWindowRecordSchema
+          input: unparsed(
+            sentBack(
+              input.body,
+              maintenanceEditInputSchema,
+              maintenanceWindowRecordSchema
+            )
           ),
         },
       }),
@@ -624,7 +607,9 @@ const calls: {
       await editChannelFn({
         data: {
           id: param(input, "channelId"),
-          input: sentBack(input.body, channelInputSchema, channelDetailSchema),
+          input: unparsed(
+            sentBack(input.body, channelInputSchema, channelDetailSchema)
+          ),
         },
       }),
       (done) => done.channel
@@ -664,10 +649,6 @@ function isIssue(value: unknown): value is ThrownIssue {
   return typeof field(value, "message") === "string" && Array.isArray(path);
 }
 
-/** The issues as the API answers them, each with the code of the rule the input broke. */
-const codedIssues = (issues: readonly ThrownIssue[], input: unknown): Issue[] =>
-  issues.map((issue) => ({ ...brokenRule(issue, input), path: issue.path }));
-
 /**
  * The issues a server function's validator refused its input with: Start
  * throws them as an Error whose message is their JSON
@@ -706,11 +687,12 @@ function issuesOf(
   });
 }
 
-/** The request body as JSON; `malformed` when it is not JSON, too many items refused before it is parsed, and a text no database stores at its place. */
+/** The request body as JSON, nothing for an operation that takes none; `malformed` when it is not JSON, too many items refused before it is parsed, and a text no database stores at its place. */
 async function bodyOf(
+  operation: ManagementOperation,
   request: Request
 ): Promise<{ readonly ok: true; readonly body: unknown } | Refused> {
-  const text = await request.text();
+  const text = operation.body ? await request.text() : "";
   if (text === "") {
     return { body: undefined, ok: true };
   }
@@ -810,21 +792,31 @@ export async function answerApi(
   }
   const query = queries[match.name]?.safeParse(asked);
   if (query && !query.success) {
-    const issues = query.error.issues.map((issue) => ({
-      ...issue,
-      path: issue.path.filter((part) => typeof part !== "symbol"),
-    }));
     return refusedAnswer({
-      issues: codedIssues(issues, asked),
+      issues: codedIssues(query.error.issues, asked),
       reason: "invalid",
     });
   }
-  const read = "body" in operation ? await bodyOf(request) : undefined;
-  if (read && !read.ok) {
+  const read = await bodyOf(operation, request);
+  if (!read.ok) {
     return refusedAnswer(read);
   }
+  const { body } = read;
+  if (caller.operator.apiKey?.agent) {
+    const stopped = await agentRefusal({
+      body,
+      installKey: context.boot.installKey,
+      name: match.name,
+      origin: request.headers.get(requestOriginHeader) ?? url.origin,
+      params: match.params,
+      storage: caller.storage,
+    });
+    if (stopped) {
+      return refusedAnswer(stopped);
+    }
+  }
   const outcome = await called(match.name, {
-    body: read?.body,
+    body,
     context,
     params: match.params,
     request,

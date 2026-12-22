@@ -39,6 +39,7 @@ function account(location: DatabaseLocation, id: string, role: string) {
 function key(over: Partial<ApiKeyRow> = {}): ApiKeyRow {
   return {
     accountId: "a",
+    agent: false,
     createdAt: 1000,
     expiresAt: null,
     id: "k1",
@@ -51,6 +52,7 @@ function key(over: Partial<ApiKeyRow> = {}): ApiKeyRow {
 
 const shown: ApiKey = {
   account: { email: "a@example.com", id: "a", name: "name a", role: "admin" },
+  agent: false,
   createdAt: 1000,
   expiresAt: null,
   id: "k1",

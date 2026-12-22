@@ -8,8 +8,10 @@ import {
   type IncidentFieldErrors,
   impactFor,
   type NewIncidentDraft,
+  newIncidentDraftFrom,
   newIncidentDraftOf,
   newIncidentInputOf,
+  updateDraftFrom,
   updateDraftOf,
   updateInputOf,
   withoutComponent,
@@ -572,4 +574,67 @@ describe("choosing the affected components", () => {
     ]);
     expect(withoutComponent(statuses, "web", ["web"])).toEqual(statuses);
   });
+});
+
+test("a link that names a component twice: its first status is drafted, the one a save keeps", () => {
+  const { statuses } = updateDraftFrom(
+    {
+      message: { en: "Slow again." },
+      stage: "identified",
+      statuses: [
+        { componentId: "web", status: "degraded_performance" },
+        { componentId: "web", status: "partial_outage" },
+      ],
+    },
+    stored
+  );
+  expect(statuses).toContainEqual({
+    componentId: "web",
+    status: "degraded_performance",
+  });
+});
+
+test("a link to an incident already over: its times are shown and saved, and it can be made open again", () => {
+  const over = {
+    beganAt: t0 - 20_000 - 40 * 60_000,
+    impact: "major",
+    message: { en: "Card payments failed." },
+    notify: false,
+    resolvedAt: t0 - 20_000,
+    stage: "resolved",
+    statuses: [{ componentId: "web", status: "major_outage" }],
+    title: { en: "Checkout failing" },
+  } as const;
+  const draft = newIncidentDraftFrom(
+    { ...over, statuses: [...over.statuses] },
+    zone
+  );
+  expect(draft).toMatchObject({
+    began: "2023-11-15T00:33",
+    ended: "2023-11-15T01:13",
+  });
+  const post = (of: typeof draft) => newIncidentInputOf(of, "en", zone, t0);
+  expect(post(draft)).toMatchObject({ input: over, ok: true });
+  expect(
+    post(atStage(draft, "investigating", "2023-11-15T01:13"))
+  ).toMatchObject({ input: { beganAt: over.beganAt }, ok: true });
+});
+
+test("a new incident's link that names a component twice: its first status is drafted too", () => {
+  const { statuses } = newIncidentDraftFrom(
+    {
+      impact: "minor",
+      message: { en: "Slow." },
+      stage: "investigating",
+      statuses: [
+        { componentId: "web", status: "degraded_performance" },
+        { componentId: "web", status: "major_outage" },
+      ],
+      title: { en: "Slow checkout" },
+    },
+    zone
+  );
+  expect(statuses).toEqual([
+    { componentId: "web", status: "degraded_performance" },
+  ]);
 });

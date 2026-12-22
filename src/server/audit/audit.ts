@@ -28,8 +28,8 @@ export interface AuditEvent {
   readonly actor: AuditActor | undefined;
   /** The client address behind the trusted proxies. */
   readonly address: string | undefined;
-  /** The name of the management API key that made the change; none for a session's. */
-  readonly apiKey?: string | undefined;
+  /** The management API key that made the change; none for a session's. */
+  readonly apiKey?: { readonly agent: boolean; readonly name: string };
   /** What was asked, reduced to its secret-free scalar fields, and the record it names. */
   readonly input: unknown;
   readonly now: number;
@@ -49,7 +49,8 @@ export async function record(
       at: event.now,
       detail: {
         ...detailOf(event.input),
-        ...(event.apiKey !== undefined && { via: event.apiKey }),
+        ...(event.apiKey && { via: event.apiKey.name }),
+        ...(event.apiKey?.agent && { agent: true }),
       },
       id: Bun.randomUUIDv7(),
       targetId: targetOf(event.input),

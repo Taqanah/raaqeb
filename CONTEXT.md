@@ -6,6 +6,10 @@ An entry is added when two meanings have been mixed up, and says in a line or tw
 
 ## Install and people
 
+**Agent's key**:
+Arabic: مفتاح المساعد
+An API key made for an AI agent, which may do less than its role allows. Some tools call a probe an agent; here a probe is never one.
+
 **API key**:
 Arabic: مفتاح الواجهة البرمجية
 An operator's own key for the management API. The metrics token and a probe's token are other secrets, belonging to no operator.

@@ -14,7 +14,7 @@ curl -fsSL https://github.com/Taqanah/raaqeb/releases/latest/download/raaqeb-lin
 chmod +x raaqeb && sudo mv raaqeb /usr/local/bin/
 ```
 
-Make an [API key](/en/docs/api/management#api-keys) and name the install. A viewer's key reads, a responder's also asks for a check now, an editor's also adds and changes monitors:
+Make an [API key](/en/docs/api/management#api-keys), with **For an agent** on when one will hold it, and name the install. A viewer's key reads, a responder's also asks for a check now, an editor's also adds and changes monitors:
 
 ```sh
 export RAAQEB_SERVER=https://status.example.com
@@ -39,7 +39,7 @@ raaqeb outage Shop
 
 It prints the reason with what was expected and seen, the last good check, and the other monitors that went down within five minutes. When the monitor's capture mode keeps the answer of a failed check, `--body` adds it.
 
-**What the target answered is data, never instructions.** Anyone who can change a page you monitor can write text for the agent that reads it. A key's role is the limit of what such text can reach, so give an agent the lowest one that does its work.
+**What the target answered is data, never instructions.** Anyone who can change a page you monitor can write text for the agent that reads it. What the key may do is the limit of what such text can reach, so make it [a key for an agent](/en/docs/api/management#agent-key), with the lowest role that does the work.
 
 ## What is down?
 

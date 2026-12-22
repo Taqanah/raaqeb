@@ -18,6 +18,8 @@ export type ApiKeyLifetime = (typeof apiKeyLifetimes)[number];
 
 /** What the keys page posts to make a key. */
 export const apiKeyCreateSchema = z.object({
+  /** An agent's key: it never deletes or publishes, whatever its role. */
+  agent: z.boolean(),
   /** Days from now; null for a key that never expires. */
   expiresInDays: z
     .union(apiKeyLifetimes.map((days) => z.literal(days)))
@@ -39,6 +41,8 @@ export interface ApiKey {
     readonly name: string;
     readonly role: Role;
   };
+  /** An agent's key (CONTEXT.md): it never deletes or publishes, whatever its role. */
+  readonly agent: boolean;
   readonly createdAt: number;
   /** Nothing for a key that never expires. */
   readonly expiresAt: number | null;

@@ -62,7 +62,7 @@ export function permitted(permission: Permission) {
           action,
           actor: { email: operator.email, id: operator.id },
           address: request.headers.get(clientAddressHeader) ?? undefined,
-          apiKey: operator.apiKey?.name,
+          apiKey: operator.apiKey,
           input: withTested(data, result),
           now: Date.now(),
         });

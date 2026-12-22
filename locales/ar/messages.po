@@ -4629,6 +4629,10 @@ msgid "incident_prefilled"
 msgstr "فُتحت من تنبيه تعطّل المراقبة: المكوّنات المرتبطة بها مختارة بحالتها الآن."
 
 #. js-lingui-explicit-id
+msgid "incident_drafted"
+msgstr "ملأ رابط هذا النموذج. اقرأه قبل أن تنشره."
+
+#. js-lingui-explicit-id
 msgid "incident_prefilled_unlinked"
 msgstr "فُتحت من تنبيه تعطّل المراقبة، ولا مكوّن مرتبط بها. اختر المكوّنات المتأثرة."
 
@@ -6851,12 +6855,20 @@ msgid "setting_api_key_role_hint"
 msgstr "ولا يصل المفتاح أبدًا إلى حسابك ولا الفريق ولا الإعدادات ولا التصدير والاستيراد."
 
 #. js-lingui-explicit-id
-msgid "setting_api_key_expiry"
-msgstr "تنتهي صلاحيته"
+msgid "setting_api_key_agent"
+msgstr "لمساعد ذكاء اصطناعي"
 
 #. js-lingui-explicit-id
-msgid "setting_api_key_expiry_hint"
-msgstr "يتوقف المفتاح عن العمل حينها، ويعمل المفتاح الذي لا تنتهي صلاحيته حتى يُبطَل."
+msgid "setting_api_key_agent_hint"
+msgstr "لا يحذف ولا ينشر أبدًا، بل يفعل ذلك شخص من لوحة الإدارة."
+
+#. js-lingui-explicit-id
+msgid "setting_api_key_agent_badge"
+msgstr "مساعد"
+
+#. js-lingui-explicit-id
+msgid "setting_api_key_expiry"
+msgstr "تنتهي صلاحيته"
 
 #. js-lingui-explicit-id
 msgid "setting_api_key_expiry_7"

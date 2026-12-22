@@ -19,6 +19,18 @@ A key acts for your account:
 - If an owner requires a second step of everyone, a key of an account without one is refused with `second_step` until the account switches it on.
 - Its page shows when it was last used, to within a minute, and from which address.
 
+### A key for an agent [#agent-key]
+
+Turn on **For an agent** when an AI agent will hold the key. A page the agent reads can carry text that takes it over, so the key is limited in what it can do, not only in what it is told:
+
+- Within its role it reads, asks for a check, acknowledges, and adds, changes, pauses and resumes monitors.
+- It never deletes, changes or tests a channel, or takes one off a monitor, or drops an event a monitor notifies of. It never edits a status page, a component, an incident or maintenance, so it never writes to subscribers. Those answer `403` with `person_required`. For a new incident or an update, the answer carries a `link` that opens the form filled in. Nothing is stored; a signed-in person reads it and publishes.
+- It pauses a running monitor for an hour at most, and `durationMs` is required, so monitoring comes back by itself. It can resume a monitor and pause it again, each an entry in the audit log.
+- It adds no monitor once 50 were added to the install in a day: that answers `403` with `too_many_new_monitors`.
+- It cannot use a monitor's stored secret for another request. While the secret stays, so do the address, the method, the body, the headers, the rest of the sign-in and a database's query, on a save and on a test, and redirects are not switched on. A change that brings every secret with it is allowed. So it reads no page with that secret but the monitored one, of which a test shows it the first 4 KB as the stored user sees them.
+
+It can still do harm within that. It can change a monitor so that it no longer notices a fault, or so that it goes down, which moves the status of the components linked to it. The names it writes appear in your notifications, so a monitor's name can carry somebody else's words. It can make the install's host ask any address the host can reach. The audit log names the key on each change, with `agent=true`. Give it a viewer's role when reading is enough.
+
 An owner or admin sees every key on the same page, with its account, and revokes those of the accounts they manage. A key does not travel in an [export](/en/docs/operate/export-import).
 
 ## Calling it
@@ -119,7 +131,7 @@ A refusal answers its status with a reason that never changes:
 |---|---|
 | `400` | `malformed`: the body is not JSON. |
 | `401` | `unauthenticated`: no key, or one that expired, was revoked, or whose account is deactivated. |
-| `403` | `forbidden`: the key's role does not allow it; `second_step`; `not_allowed`: the email channel auth mail goes through, an owner's alone in the admin area. |
+| `403` | `forbidden`: the key's role does not allow it; `second_step`; `not_allowed`: the email channel auth mail goes through, an owner's alone in the admin area; `person_required`: the key is [an agent's](#agent-key), and only a person does this; `too_many_new_monitors`: 50 were added in a day, the most while an agent's key adds them. |
 | `404` | `not_found`: no such record, or no such path. Deleting a record that is gone answers `204` instead. |
 | `405` | `method_not_allowed`: the path takes other methods, named in `Allow`. |
 | `409` | The record's state refuses it, or the certificates in the body cannot be used, such as `slug_taken`, `changed` or `client_certificate`. |

@@ -5,6 +5,7 @@
  */
 import type { z } from "zod";
 import {
+  firstOfEach,
   incidentStage,
   latestStatuses,
   publishedOver,
@@ -109,6 +110,46 @@ export function newIncidentDraftOf(
     stage: "investigating",
     statuses,
     title: { ...emptyText, [language]: form.prefill?.title ?? "" },
+  };
+}
+
+/** A new incident's draft as an agent's link filled it in. */
+export function newIncidentDraftFrom(
+  input: IncidentCreateInput,
+  timeZone: string
+): NewIncidentDraft {
+  const { impact, message, notify = true, stage, statuses, title } = input;
+  return {
+    began: wallTimeOf(input.beganAt, timeZone),
+    ended: wallTimeOf(
+      input.stage === "resolved" ? input.resolvedAt : undefined,
+      timeZone
+    ),
+    impact,
+    message: contentDraftOf(message),
+    notify,
+    stage,
+    statuses: firstOfEach(statuses),
+    title: contentDraftOf(title),
+  };
+}
+
+/** An update's draft as an agent's link filled it in, the affected components it leaves out at their latest status. */
+export function updateDraftFrom(
+  input: IncidentUpdateInput,
+  incident: Incident
+): UpdateDraft {
+  const named = "statuses" in input ? input.statuses : [];
+  return {
+    keep: "keep" in input && input.keep,
+    message: contentDraftOf(input.message),
+    notify: input.notify ?? true,
+    stage: input.stage,
+    statuses: firstOfEach(named).reduce(
+      (statuses, { componentId, status }) =>
+        withStatus(statuses, componentId, status),
+      latestStatuses(incident)
+    ),
   };
 }
 

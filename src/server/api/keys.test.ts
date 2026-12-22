@@ -79,7 +79,7 @@ describe("a new API key", () => {
     const made = await createApiKey(
       store,
       owner,
-      { expiresInDays: 30, name: "deploy", role: "editor" },
+      { agent: false, expiresInDays: 30, name: "deploy", role: "editor" },
       1000
     );
     if (!made.ok) {
@@ -104,7 +104,7 @@ describe("a new API key", () => {
     const made = await createApiKey(
       store,
       owner,
-      { expiresInDays: null, name: "ci", role: "viewer" },
+      { agent: false, expiresInDays: null, name: "ci", role: "viewer" },
       1000
     );
     expect(made.ok && made.key.expiresAt).toBeNull();
@@ -113,7 +113,7 @@ describe("a new API key", () => {
   test("may carry the account's role or one below it, never one above", async () => {
     const { location, store } = await storage();
     const editor = await operator(location, "e", "editor");
-    const input = { expiresInDays: null, name: "ci" } as const;
+    const input = { agent: false, expiresInDays: null, name: "ci" } as const;
     expect(
       (await createApiKey(store, editor, { ...input, role: "editor" }, 1000)).ok
     ).toBe(true);
@@ -137,7 +137,7 @@ describe("the keys of one account", () => {
       const made = await createApiKey(
         store,
         who,
-        { ...input, expiresInDays: days },
+        { ...input, agent: false, expiresInDays: days },
         now
       );
       return made.ok ? made.key.id : made.reason;
@@ -172,7 +172,7 @@ describe("the keys page", () => {
     const { location, store } = await storage();
     const admin = await operator(location, "a", "admin");
     const editor = await operator(location, "e", "editor");
-    const input = { expiresInDays: null, name: "ci" } as const;
+    const input = { agent: false, expiresInDays: null, name: "ci" } as const;
     await createApiKey(store, admin, { ...input, role: "admin" }, 1000);
     await createApiKey(store, editor, { ...input, role: "viewer" }, 2000);
     const seen = await readApiKeys(store, editor);
@@ -190,7 +190,7 @@ describe("the keys page", () => {
     const owner = await operator(location, "o", "owner");
     const admin = await operator(location, "a", "admin");
     const editor = await operator(location, "e", "editor");
-    const input = { expiresInDays: null, name: "ci" } as const;
+    const input = { agent: false, expiresInDays: null, name: "ci" } as const;
     const ownerKey = await createApiKey(
       store,
       owner,
@@ -242,7 +242,12 @@ describe("revoking a key", () => {
     const { location, store } = await storage();
     const admin = await operator(location, "a", "admin");
     const editor = await operator(location, "e", "editor");
-    const input = { expiresInDays: null, name: "ci", role: "viewer" } as const;
+    const input = {
+      agent: false,
+      expiresInDays: null,
+      name: "ci",
+      role: "viewer",
+    } as const;
     const own = await createApiKey(store, admin, input, 1000);
     const other = await createApiKey(store, editor, input, 1000);
     if (!(own.ok && other.ok)) {
@@ -262,7 +267,7 @@ describe("revoking a key", () => {
     const made = await createApiKey(
       store,
       viewer,
-      { expiresInDays: null, name: "ci", role: "viewer" },
+      { agent: false, expiresInDays: null, name: "ci", role: "viewer" },
       1000
     );
     if (!made.ok) {
@@ -286,7 +291,7 @@ describe("revoking a key", () => {
     const admin = await operator(location, "a", "admin");
     const editor = await operator(location, "e", "editor");
     const other = await operator(location, "f", "editor");
-    const input = { expiresInDays: null, name: "ci" } as const;
+    const input = { agent: false, expiresInDays: null, name: "ci" } as const;
     const ownerKey = await createApiKey(
       store,
       owner,
@@ -325,7 +330,7 @@ describe("a database that cannot answer", () => {
       await createApiKey(
         store,
         owner,
-        { expiresInDays: null, name: "ci", role: "viewer" },
+        { agent: false, expiresInDays: null, name: "ci", role: "viewer" },
         1000
       )
     ).toEqual(unavailable);

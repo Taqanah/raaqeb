@@ -26,6 +26,7 @@ import {
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   affectedComponents,
+  firstOfEach,
   incidentStage,
   latestStatuses,
   publishedOver,
@@ -210,14 +211,6 @@ export async function readIncident(
   } catch (error) {
     return failedRead(error);
   }
-}
-
-/** The first status of each component, for one named twice. */
-function firstOfEach(statuses: readonly IncidentStatus[]): IncidentStatus[] {
-  const seen = new Set<string>();
-  return statuses.filter(
-    ({ componentId }) => !seen.has(componentId) && seen.add(componentId)
-  );
 }
 
 /** Opens an incident with its first update, written by `author`; one that names a component that does not exist is refused as invalid. Its subscribers hear "incident published" through `announce`, unless the operator chose not to tell them. */

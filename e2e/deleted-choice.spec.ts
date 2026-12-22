@@ -23,6 +23,7 @@ test.beforeAll(async () => {
       const [account] = await storage.operatorAccounts.list();
       await storage.apiKeys.create({
         accountId: account?.id ?? "",
+        agent: false,
         createdAt: Date.now(),
         expiresAt: null,
         id: "key",

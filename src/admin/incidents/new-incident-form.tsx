@@ -25,6 +25,7 @@ import {
   type IncidentSaveResult,
   type IncidentStatus,
   impactLevels,
+  incidentCreateSchema,
   incidentMessageMaxLength,
   incidentStages,
   incidentTitleMaxLength,
@@ -55,6 +56,7 @@ import {
   atStage,
   type IncidentFieldErrors,
   type NewIncidentDraft,
+  newIncidentDraftFrom,
   newIncidentDraftOf,
   newIncidentInputOf,
   withStatuses,
@@ -65,6 +67,7 @@ import {
   refusalWords,
 } from "./incident-words.tsx";
 import { StageSteps } from "./stage-steps.tsx";
+import { useLinkedDraft } from "./use-linked-draft.ts";
 
 const listPath = "/admin/incidents";
 
@@ -130,6 +133,14 @@ export function NewIncidentForm({
     setDraft,
   });
 
+  const onLinked = useCallback(
+    (input: IncidentCreateInput) => {
+      setDraft(newIncidentDraftFrom(input, clock.timeZone));
+      setImpactChosen(true);
+    },
+    [clock.timeZone]
+  );
+  const linked = useLinkedDraft(incidentCreateSchema, onLinked);
   const onTitle = useCallback((title: ContentDraft) => {
     setDraft((current) => ({ ...current, title }));
   }, []);
@@ -240,6 +251,11 @@ export function NewIncidentForm({
                 {t("component_add")}
               </Link>
             </AlertDescription>
+          </Alert>
+        ) : null}
+        {linked ? (
+          <Alert data-slot="incident-drafted">
+            <AlertDescription>{t(linked)}</AlertDescription>
           </Alert>
         ) : null}
         {form.prefill ? (

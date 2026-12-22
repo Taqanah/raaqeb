@@ -36,6 +36,7 @@ test.beforeAll(async () => {
         // biome-ignore lint/performance/noAwaitInLoops: five accounts, made in turn
         const accountId = await accountOf(role);
         await storage.apiKeys.create({
+          agent: false,
           accountId,
           createdAt: Date.now(),
           expiresAt: null,
@@ -54,6 +55,7 @@ test.beforeAll(async () => {
       ] as const) {
         // biome-ignore lint/performance/noAwaitInLoops: two keys, made in turn
         await storage.apiKeys.create({
+          agent: false,
           accountId: owner?.id ?? "",
           createdAt: Date.now() - 2000,
           expiresAt,

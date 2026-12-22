@@ -166,6 +166,8 @@ export const apiKeys = sqliteTable(
       .references(() => authUser.id, { onDelete: "cascade" }),
     name: text().notNull(),
     role: text().notNull(),
+    /** 1 for an agent's key, which never deletes or publishes. */
+    agent: integer().notNull().default(0),
     tokenHash: text("token_hash").notNull().unique(),
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at"),

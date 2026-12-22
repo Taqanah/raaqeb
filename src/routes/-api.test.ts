@@ -17,6 +17,7 @@ import { sampleValues } from "@/server/notify/fixture.ts";
 import { openSecrets } from "@/server/notify/secrets.ts";
 import { hashProbeToken } from "@/server/probes/probes.ts";
 import { publicAddress } from "@/server/settings/address.ts";
+import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   type ManagementOperation,
@@ -29,6 +30,8 @@ import { type RuleCode, ruleCodes } from "@/shared/schemas/broken-rule.ts";
 import { type ChannelType, channelTypes } from "@/shared/schemas/channel.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
+import { incidentCreateSchema } from "@/shared/schemas/incident.ts";
+import { draftOfFragment } from "@/shared/schemas/incident-link.ts";
 import type { CheckType } from "@/shared/schemas/monitor.ts";
 import {
   defaultCustomization,
@@ -132,9 +135,10 @@ function send(
 /** What `use` does with a key of the role, gone after it: a key takes 120 calls at once, and an account holds 50 keys. */
 async function withKey<Done>(
   role: Role,
-  use: (key: string) => Promise<Done>
+  use: (key: string) => Promise<Done>,
+  agent = false
 ): Promise<Done> {
-  const key = await makeKey(storage, role);
+  const key = await makeKey(storage, role, agent);
   const done = await use(key);
   await storage.apiKeys.revoke(key);
   return done;
@@ -144,11 +148,12 @@ async function withKey<Done>(
 const ask = (
   operation: ManagementOperation,
   call: Call,
-  role: Role | undefined
+  role: Role | undefined,
+  agent = false
 ): Promise<Response> =>
   role === undefined
     ? send(operation, call, undefined)
-    : withKey(role, (key) => send(operation, call, key));
+    : withKey(role, (key) => send(operation, call, key), agent);
 
 const withId = z.object({ id: z.string() });
 const idOf = (record: unknown) => withId.parse(record).id;
@@ -2618,6 +2623,50 @@ describe("an outage's evidence", () => {
   });
 });
 
+describe("what an agent's key may not publish", () => {
+  test("comes back as a link to the form filled in, and nothing is stored", async () => {
+    const body = incident(await makeComponent());
+    const incidentId = await makeIncident();
+    const before = await storage.incidents.list();
+    const opened = await ask(
+      managementOperations.createIncident,
+      { body },
+      "responder",
+      true
+    );
+    const { link } = await opened.json();
+    const [form, fragment = ""] = link.split("#");
+    expect(form).toBe(
+      `${install.running.server.url.origin}/admin/incidents/new`
+    );
+    expect(draftOfFragment(incidentCreateSchema, `#${fragment}`)).toEqual(
+      incidentCreateSchema.parse(body)
+    );
+    const posted = await ask(
+      managementOperations.postUpdate,
+      { body: resolving, params: { incidentId } },
+      "responder",
+      true
+    );
+    expect((await posted.json()).link).toContain(
+      `/admin/incidents/${incidentId}#`
+    );
+    expect(await storage.incidents.list()).toEqual(before);
+  });
+
+  test("an agent's draft the form would refuse: the answer names what to correct", async () => {
+    const response = await ask(
+      managementOperations.postUpdate,
+      { body: { ...resolving, keep: undefined }, params: { incidentId: "x" } },
+      "responder",
+      true
+    );
+    expect(response.status).toBe(422);
+    const { issues } = await refusal(managementOperations.postUpdate, response);
+    expect(issues).toEqual([issueOf({ at: ["keep"], code: "required" })]);
+  });
+});
+
 test("an answer of an install that was busy: its date is the second it answered in", async () => {
   for (let round = 0; round < 3; round += 1) {
     const busyUntil = Date.now() + 1100;
@@ -4161,6 +4210,22 @@ for (const [name, operation] of operations) {
         ]);
       });
     }
+
+    test(`an agent's key: ${operation.agent === "person" ? "told a person does it" : "accepted"}`, async () => {
+      const { done, ...call } = await row.accepted();
+      // The tests' own monitors would spend what an agent's key may add in a day.
+      await runSql(install.location, "UPDATE monitors SET created_at = 1");
+      const response = await ask(operation, call, "owner", true);
+      if (operation.agent === "allowed") {
+        expect(response.status).toBe(operation.status);
+        return;
+      }
+      expect(response.status).toBe(403);
+      expect((await refusal(operation, response)).reason).toBe(
+        "person_required"
+      );
+      expect(await done?.()).not.toBe(true);
+    });
 
     test("a call with no key is refused", async () => {
       const response = await ask(operation, {}, undefined);

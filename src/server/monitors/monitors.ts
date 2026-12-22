@@ -80,6 +80,7 @@ import {
   type MonitorSaveResult,
   type MonitorTest,
   type MonitorTestResult,
+  mainLocation,
 } from "@/shared/schemas/monitor.ts";
 import { observedMaxLength, reasonName } from "@/shared/schemas/reason.ts";
 import { webhookUrl } from "@/shared/schemas/webhook.ts";
@@ -87,6 +88,7 @@ import {
   allKept,
   credentialsView,
   isEmpty,
+  keptSignIns,
   mergeCredentials,
   openCredentials,
   sealCredentials,
@@ -792,6 +794,65 @@ function testedAddress(config: MonitorConfig): string | undefined {
     default:
       return targetOf(config);
   }
+}
+
+/** Whether an edit or its test uses a stored secret, which it does not bring, for anything but the request it is sent with now: at another address it can be read, and another request acts as whoever holds it. */
+export async function movesKeptSecret(
+  storage: Pick<Storage, "monitors">,
+  key: InstallKey,
+  id: string,
+  input: MonitorInput
+): Promise<boolean> {
+  const found = await storage.monitors.findSealed(id);
+  if (found?.credentials === undefined) {
+    return false;
+  }
+  const [stored, monitor] = await Promise.all([
+    openCredentials(key, found.credentials),
+    storage.monitors.find(id),
+  ]);
+  if (!(stored && found.config && monitor)) {
+    // What cannot be read cannot be judged, and a save may keep it sealed.
+    return true;
+  }
+  const sent = credentialsFor(input, stored, found.config);
+  if ("ok" in sent) {
+    // A secret left out that this address or sign-in has none of.
+    return true;
+  }
+  if (Bun.deepEquals(sent, credentialsFor(input))) {
+    // Nothing stored was used: the input brings all it sends.
+    return false;
+  }
+  const given = probesGiven(monitor);
+  const request = (config: MonitorConfig, credentials: Credentials) => [
+    requestOf(config, credentials),
+    keptSignIns(input.credentials ?? {}, credentials),
+  ];
+  return !(
+    probesGiven(input).every((probe) => given.includes(probe)) &&
+    (follows(found.config) || !follows(input.config)) &&
+    Bun.deepEquals(request(input.config, sent), request(found.config, stored))
+  );
+}
+
+/** The probes a monitor's secrets are sent to. */
+const probesGiven = ({
+  locations = [],
+  shareCredentials,
+}: Pick<MonitorFields, "locations" | "shareCredentials">) =>
+  shareCredentials ? locations.filter((each) => each !== mainLocation) : [];
+
+/** Whether a check goes on to the page an answer names, with the secret when it is of the same origin. */
+const follows = (config: MonitorConfig): boolean =>
+  config.type === "http" && config.followRedirects;
+
+/** What a check asks with the stored secret, whose answer a test shows. A header counts, since some name another page or method. */
+function requestOf(config: MonitorConfig, { headers }: Credentials): unknown {
+  if (config.type === "http") {
+    return [config.url, config.method, config.body, headers];
+  }
+  return "query" in config ? config.query : undefined;
 }
 
 function testConfig(config: MonitorConfig): MonitorConfig {

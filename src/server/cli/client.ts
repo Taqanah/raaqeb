@@ -65,6 +65,7 @@ const errorSchema = z.object({
       })
     )
     .optional(),
+  link: z.string().optional(),
   reason: z.string(),
 });
 
@@ -159,7 +160,7 @@ export function refusalOf({ body, status }: Answer): Stop {
       `what answers at RAAQEB_SERVER is not Raaqeb's management API (HTTP ${status}): give the install's own address, with no redirect in between`
     );
   }
-  const { issues = [], reason } = error.data;
+  const { issues = [], link, reason } = error.data;
   if (status === 401) {
     return new Stop(
       3,
@@ -167,12 +168,7 @@ export function refusalOf({ body, status }: Answer): Stop {
     );
   }
   if (status === 403) {
-    return new Stop(
-      3,
-      reason === "second_step"
-        ? "the key's account has no second step, which an owner requires: switch it on in the admin area"
-        : `the key may not do this (${reason}): use one with a higher role`
-    );
+    return new Stop(3, forbidden(reason, link));
   }
   if (status === 429 || status >= 500) {
     return new Stop(
@@ -193,6 +189,22 @@ export function refusalOf({ body, status }: Answer): Stop {
       ? `the install refused the input. ${parts.join(" ")}`
       : `the install refused it: ${reason}`
   );
+}
+
+/** Why the key may not do this, and who may. */
+function forbidden(reason: string, link: string | undefined): string {
+  if (reason === "second_step") {
+    return "the key's account has no second step, which an owner requires: switch it on in the admin area";
+  }
+  if (reason === "too_many_new_monitors") {
+    return "the install was given 50 new monitors in a day, the most while an agent adds them: wait, or ask a person to add it";
+  }
+  if (reason !== "person_required") {
+    return `the key may not do this (${reason}): use one with a higher role`;
+  }
+  return link === undefined
+    ? "an agent's key may not do this: ask a person to do it in the admin area"
+    : `an agent's key may not publish: nothing was saved. Ask a person to sign in, open this and publish it: ${link}`;
 }
 
 /** A success's body as the schema reads it; anything else stops the command. */

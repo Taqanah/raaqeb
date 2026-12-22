@@ -15,7 +15,11 @@ import {
   scratchDatabase,
 } from "@/server/storage/fixture.ts";
 import { sqliteFileName } from "@/server/storage/sqlite.ts";
-import { locateDatabase, type Storage } from "@/server/storage/storage.ts";
+import {
+  type DatabaseLocation,
+  locateDatabase,
+  type Storage,
+} from "@/server/storage/storage.ts";
 import type { main, Running } from "@/server.ts";
 import type { Role } from "@/shared/domain/roles.ts";
 import { hashApiKey } from "./keys.ts";
@@ -43,6 +47,7 @@ const entry = z.object({
 export interface BuiltInstall {
   /** What opens the secrets behind its records. */
   readonly key: InstallKey;
+  readonly location: DatabaseLocation;
   readonly running: Running;
   readonly stop: () => Promise<void>;
   readonly storage: Storage;
@@ -76,6 +81,7 @@ export async function startBuiltInstall(
   );
   await storage.settings.set(installLanguage, "en");
   return {
+    location,
     key,
     running,
     stop: async () => {
@@ -87,11 +93,16 @@ export async function startBuiltInstall(
   };
 }
 
-/** A key of the owner's account with this role; its id is its secret. */
-export async function makeKey(storage: Storage, role: Role): Promise<string> {
+/** A key of the owner's account with this role, an agent's when asked; its id is its secret. */
+export async function makeKey(
+  storage: Storage,
+  role: Role,
+  agent = false
+): Promise<string> {
   const key = crypto.randomUUID();
   await storage.apiKeys.create({
     accountId: "owner",
+    agent,
     createdAt: Date.now(),
     expiresAt: null,
     id: key,

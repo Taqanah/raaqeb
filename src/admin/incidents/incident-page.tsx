@@ -54,6 +54,7 @@ import {
   incidentMessageMaxLength,
   incidentStages,
   incidentTitleMaxLength,
+  incidentUpdateSchema,
 } from "@/shared/schemas/incident.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import {
@@ -88,6 +89,7 @@ import {
   fixInputOf,
   type IncidentFieldErrors,
   type UpdateDraft,
+  updateDraftFrom,
   updateDraftOf,
   updateInputOf,
   withoutStatus,
@@ -100,6 +102,7 @@ import {
 } from "./incident-words.tsx";
 import { ImpactChoice, NotifyChoice } from "./new-incident-form.tsx";
 import { StageSteps } from "./stage-steps.tsx";
+import { useLinkedDraft } from "./use-linked-draft.ts";
 
 /** A save's outcome from its answer: nothing when the session check redirected and the page is leaving. */
 function outcomeOf(
@@ -338,6 +341,12 @@ function UpdateEditor({
     });
   }
 
+  const { incident } = page;
+  const onLinked = useCallback(
+    (input: IncidentUpdateInput) => setDraft(updateDraftFrom(input, incident)),
+    [incident]
+  );
+  const linked = useLinkedDraft(incidentUpdateSchema, onLinked);
   const onStage = useCallback((value: unknown) => {
     const chosen = incidentStages.find((stage) => stage === value);
     if (chosen) {
@@ -414,6 +423,11 @@ function UpdateEditor({
           <CardTitle>{t("incident_section_update")}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
+          {linked ? (
+            <Alert data-slot="incident-drafted">
+              <AlertDescription>{t(linked)}</AlertDescription>
+            </Alert>
+          ) : null}
           <Field>
             <FieldLabel>{t("incident_field_stage")}</FieldLabel>
             <StageSteps

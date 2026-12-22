@@ -4629,6 +4629,10 @@ msgid "incident_prefilled"
 msgstr "Opened from the monitor's down notification: the components linked to it are chosen at their status now."
 
 #. js-lingui-explicit-id
+msgid "incident_drafted"
+msgstr "A link filled this in. Read it before you publish."
+
+#. js-lingui-explicit-id
 msgid "incident_prefilled_unlinked"
 msgstr "Opened from the monitor's down notification, and no component is linked to it. Choose the affected components."
 
@@ -6851,12 +6855,20 @@ msgid "setting_api_key_role_hint"
 msgstr "A key never reaches your account, the team, the settings, or export and import."
 
 #. js-lingui-explicit-id
-msgid "setting_api_key_expiry"
-msgstr "Expires"
+msgid "setting_api_key_agent"
+msgstr "For an agent"
 
 #. js-lingui-explicit-id
-msgid "setting_api_key_expiry_hint"
-msgstr "The key stops working then; one that never expires works until it is revoked."
+msgid "setting_api_key_agent_hint"
+msgstr "It never deletes or publishes: a person does that in the admin area."
+
+#. js-lingui-explicit-id
+msgid "setting_api_key_agent_badge"
+msgstr "Agent"
+
+#. js-lingui-explicit-id
+msgid "setting_api_key_expiry"
+msgstr "Expires"
 
 #. js-lingui-explicit-id
 msgid "setting_api_key_expiry_7"

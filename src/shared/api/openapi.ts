@@ -1236,7 +1236,7 @@ const errorContent = {
 const refusalWords = {
   400: "`malformed`: the body is not JSON.",
   401: "`unauthenticated`: the request carries no API key, or one that expired, was revoked, or whose account is deactivated. It answers with `WWW-Authenticate: Bearer`.",
-  403: "`forbidden`: the key's role does not allow this; or `second_step`: an owner requires a second step of every operator and the key's account has none on; or `not_allowed`: a change to the email channel auth mail goes through, which only an owner makes, in the admin area.",
+  403: "`forbidden`: the key's role does not allow this; or `second_step`: an owner requires a second step of every operator and the key's account has none on; or `not_allowed`: a change to the email channel auth mail goes through, which only an owner makes, in the admin area; or `person_required`: the key is an agent's, and only a person does this; or `too_many_new_monitors`: the key is an agent's, and the install was given 50 new monitors in a day.",
   404: "`not_found`: no record has this id.",
   422: "`invalid`: the input was refused; `issues` names each part and why, the first hundred at most, and `issuesOmitted` counts the rest. A body holds at most 10,000 list items and fields in all.",
   429: "`rate_limited`: the key made 120 calls in a burst, then more than one a second; `Retry-After` says how many seconds to wait.",

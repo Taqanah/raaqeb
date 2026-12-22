@@ -21,7 +21,12 @@ import { apiRateLimits, createRateLimit, type RateLimit } from "./limit.ts";
 export type CallerRefusal = "rate_limited" | "unauthenticated" | "unavailable";
 
 export type Caller =
-  | { readonly ok: true; readonly operator: Operator }
+  | {
+      readonly ok: true;
+      readonly operator: Operator;
+      /** The storage its key was read from. */
+      readonly storage: Storage;
+    }
   | {
       readonly ok: false;
       readonly reason: CallerRefusal;
@@ -101,7 +106,7 @@ async function callerOf(
     return {
       ok: true,
       operator: {
-        apiKey: { id: key.id, name: key.name },
+        apiKey: { agent: key.agent, id: key.id, name: key.name },
         email: account.email,
         id: account.id,
         name: account.name,
@@ -111,6 +116,7 @@ async function callerOf(
         sessionId: undefined,
         signedInWith: "password",
       },
+      storage,
     };
   } catch {
     return unavailable;

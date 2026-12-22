@@ -77,6 +77,33 @@ export function mergeHeaders(
   );
 }
 
+/** The sign-ins an input keeps the stored secret of, as they would be sent: their user, client or scope says what the secret is used for. */
+export function keptSignIns(
+  { auth, proxyAuth }: CredentialsInput,
+  sent: Credentials
+): Pick<Credentials, "auth" | "proxyAuth"> {
+  return {
+    auth: auth === null || secretIn(auth) !== undefined ? undefined : sent.auth,
+    proxyAuth:
+      proxyAuth === null || proxyAuth?.password !== undefined
+        ? undefined
+        : sent.proxyAuth,
+  };
+}
+
+function secretIn(auth: CredentialsInput["auth"]): string | undefined {
+  switch (auth?.kind) {
+    case "basic":
+      return auth.password;
+    case "bearer":
+      return auth.token;
+    case "oauth2":
+      return auth.clientSecret;
+    default:
+      return;
+  }
+}
+
 /** The client key and passphrase to store; none when none is posted, or when a left-out key has none stored to keep, which leaves the certificate without a key for the save to refuse by name. A typed key replaces the stored passphrase with its own, or none; a kept key keeps its passphrase unless one is typed. */
 function mergeClientKey(
   input: CredentialsInput["clientKey"],

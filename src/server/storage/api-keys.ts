@@ -14,6 +14,7 @@ import type { Executor } from "./connection.ts";
 /** A key as it is written: its account, its secret's hash, its lifetime. */
 export interface ApiKeyRow {
   readonly accountId: string;
+  readonly agent: boolean;
   readonly createdAt: number;
   readonly expiresAt: number | null;
   readonly id: string;
@@ -43,6 +44,7 @@ interface Row {
   readonly account_id: string;
   readonly account_name: string;
   readonly account_role: string;
+  readonly agent: number;
   readonly created_at: number;
   readonly expires_at: number | null;
   readonly id: string;
@@ -68,6 +70,7 @@ function keyOf(row: Row): ApiKey {
       name: row.account_name,
       role: roleOf(row.account_role),
     },
+    agent: Number(row.agent) !== 0,
     createdAt: Number(row.created_at),
     expiresAt: numberOrNull(row.expires_at),
     id: row.id,
@@ -84,14 +87,14 @@ export function apiKeysRepository(executor: Executor): ApiKeysRepository {
   const select = async (where: SQL) =>
     (
       await executor.rows<Row>(
-        sql`SELECT ${apiKeys.id} AS id, ${apiKeys.name} AS name, ${apiKeys.role} AS role, ${apiKeys.createdAt} AS created_at, ${apiKeys.expiresAt} AS expires_at, ${apiKeys.lastUsedAt} AS last_used_at, ${apiKeys.lastUsedAddress} AS last_used_address, ${authUser.id} AS account_id, ${authUser.email} AS account_email, ${authUser.name} AS account_name, ${authUser.role} AS account_role FROM ${apiKeys} JOIN ${authUser} ON ${authUser.id} = ${apiKeys.accountId} WHERE ${where} ORDER BY ${apiKeys.createdAt} DESC, ${apiKeys.id} DESC`
+        sql`SELECT ${apiKeys.id} AS id, ${apiKeys.name} AS name, ${apiKeys.role} AS role, ${apiKeys.agent} AS agent, ${apiKeys.createdAt} AS created_at, ${apiKeys.expiresAt} AS expires_at, ${apiKeys.lastUsedAt} AS last_used_at, ${apiKeys.lastUsedAddress} AS last_used_address, ${authUser.id} AS account_id, ${authUser.email} AS account_email, ${authUser.name} AS account_name, ${authUser.role} AS account_role FROM ${apiKeys} JOIN ${authUser} ON ${authUser.id} = ${apiKeys.accountId} WHERE ${where} ORDER BY ${apiKeys.createdAt} DESC, ${apiKeys.id} DESC`
       )
     ).map(keyOf);
   return {
     // Counted in the insert itself, so calls in flight together cannot all pass one count.
     create: async (row) =>
       (await executor.run(
-        sql`INSERT INTO ${apiKeys} (${name(apiKeys.id)}, ${name(apiKeys.accountId)}, ${name(apiKeys.name)}, ${name(apiKeys.role)}, ${name(apiKeys.tokenHash)}, ${name(apiKeys.createdAt)}, ${name(apiKeys.expiresAt)}) SELECT ${row.id}, ${row.accountId}, ${row.name}, ${row.role}, ${row.tokenHash}, ${row.createdAt}, ${row.expiresAt} WHERE (SELECT count(*) FROM ${apiKeys} WHERE ${apiKeys.accountId} = ${row.accountId} AND (${apiKeys.expiresAt} IS NULL OR ${apiKeys.expiresAt} > ${row.createdAt})) < ${apiKeysMax}`
+        sql`INSERT INTO ${apiKeys} (${name(apiKeys.id)}, ${name(apiKeys.accountId)}, ${name(apiKeys.name)}, ${name(apiKeys.role)}, ${name(apiKeys.agent)}, ${name(apiKeys.tokenHash)}, ${name(apiKeys.createdAt)}, ${name(apiKeys.expiresAt)}) SELECT ${row.id}, ${row.accountId}, ${row.name}, ${row.role}, ${row.agent ? 1 : 0}, ${row.tokenHash}, ${row.createdAt}, ${row.expiresAt} WHERE (SELECT count(*) FROM ${apiKeys} WHERE ${apiKeys.accountId} = ${row.accountId} AND (${apiKeys.expiresAt} IS NULL OR ${apiKeys.expiresAt} > ${row.createdAt})) < ${apiKeysMax}`
       )) > 0,
     find: async (id) => (await select(sql`${apiKeys.id} = ${id}`))[0],
     list: () => select(sql`1 = 1`),

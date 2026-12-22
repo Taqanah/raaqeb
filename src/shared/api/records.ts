@@ -535,6 +535,12 @@ export const apiErrorSchema = z.object({
     .int()
     .optional()
     .describe("How many more parts were refused than `issues` names."),
+  link: z
+    .string()
+    .optional()
+    .describe(
+      "With `person_required`, for an incident or its update: the admin area's form filled in with the call's body, for a signed-in person to read and publish. Nothing is stored."
+    ),
   reason: z
     .string()
     .describe(

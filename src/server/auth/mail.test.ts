@@ -165,7 +165,7 @@ describe("who changes the channel auth mail goes through", () => {
   test("is never an owner's API key: the channel in force, nor a first email channel", async () => {
     const s = await scratch();
     const ownerKey = {
-      apiKey: { id: "k", name: "ci" },
+      apiKey: { agent: false, id: "k", name: "ci" },
       role: "owner",
     } as const;
     expect(await mayChangeChannel(s.storage, ownerKey, { type: "email" })).toBe(

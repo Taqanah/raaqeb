@@ -60,6 +60,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
+import { Switch } from "@/shared/ui/switch.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 
 export interface ApiKeysPageProps {
@@ -165,6 +166,7 @@ function NewKeyForm({
 }): ReactNode {
   const { t } = useMessages();
   const [role, setRole] = useState<Role>(roles.at(-1) ?? "viewer");
+  const [agent, setAgent] = useState(false);
   const [pending, setPending] = useState(false);
   const [refused, setRefused] = useState<MessageId | undefined>();
   // Before hydration a press would post the form natively and come back empty, losing what was typed.
@@ -189,7 +191,7 @@ function NewKeyForm({
       );
       setPending(true);
       setRefused(undefined);
-      create({ expiresInDays: lifetime ?? null, name, role }).then(
+      create({ agent, expiresInDays: lifetime ?? null, name, role }).then(
         (result) => {
           setPending(false);
           if (result.ok) {
@@ -204,7 +206,7 @@ function NewKeyForm({
         }
       );
     },
-    [create, onMade, role]
+    [agent, create, onMade, role]
   );
   return (
     <form data-slot="api-key-form" method="post" noValidate onSubmit={onSubmit}>
@@ -254,6 +256,23 @@ function NewKeyForm({
                 {t(roleWords[role].line)} {t("setting_api_key_role_hint")}
               </FieldDescription>
             </Field>
+            <Field orientation="horizontal">
+              <Switch
+                aria-labelledby="apiKeyAgent-label"
+                checked={agent}
+                data-slot="api-key-agent"
+                id="apiKeyAgent"
+                onCheckedChange={setAgent}
+              />
+              <div className="flex flex-col gap-0.5">
+                <FieldLabel htmlFor="apiKeyAgent" id="apiKeyAgent-label">
+                  {t("setting_api_key_agent")}
+                </FieldLabel>
+                <FieldDescription>
+                  {t("setting_api_key_agent_hint")}
+                </FieldDescription>
+              </div>
+            </Field>
             <Field>
               <FieldLabel htmlFor="apiKeyExpiry">
                 {t("setting_api_key_expiry")}
@@ -273,9 +292,6 @@ function NewKeyForm({
                   {t("setting_api_key_expiry_never")}
                 </NativeSelectOption>
               </NativeSelect>
-              <FieldDescription>
-                {t("setting_api_key_expiry_hint")}
-              </FieldDescription>
             </Field>
           </FieldGroup>
         </CardContent>
@@ -424,6 +440,11 @@ function KeyRow({
         <div className="flex flex-wrap items-center gap-2">
           <bdi className="font-medium">{apiKey.name}</bdi>
           <Badge variant="secondary">{t(roleWords[apiKey.role].name)}</Badge>
+          {apiKey.agent ? (
+            <Badge variant="secondary">
+              {t("setting_api_key_agent_badge")}
+            </Badge>
+          ) : null}
           {expired ? (
             <Badge variant="down">{t("setting_api_key_expired")}</Badge>
           ) : null}

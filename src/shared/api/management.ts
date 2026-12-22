@@ -92,6 +92,8 @@ export type ManagementTag = keyof typeof managementTags;
 
 /** One operation of the management API. */
 export interface ManagementOperation {
+  /** Whether an agent's key may call it, judged by what a hijacked agent reaches with it. A delete, a channel's change and whatever visitors or subscribers see are a `person`'s. */
+  readonly agent: "allowed" | "person";
   /** What a success answers; nothing answers 204 with no body. */
   readonly answer?: z.ZodType;
   /** What the request body holds; nothing for an operation that takes none. */
@@ -115,6 +117,11 @@ export interface ManagementOperation {
   readonly summary: string;
   readonly tag: ManagementTag;
 }
+
+/** The longest an agent's key pauses a monitor for: the silence ends by itself. */
+export const agentPauseMaxMs = 3_600_000;
+/** An agent's key adds no monitor once the install gained this many in a day, whoever added them. */
+export const agentNewMonitorsMax = 50;
 
 /** The monitors a group takes in, each leaving the group it was in. */
 export const groupMonitorsSchema = z.object({
@@ -149,6 +156,7 @@ const certificateRefusals = ["client_certificate", "ca_certificates"] as const;
 /** Every operation, by the name its operationId is made of. */
 export const managementOperations = {
   listMonitors: {
+    agent: "allowed",
     answer: monitorItemSchema,
     description:
       "Every monitor in creation order, with its latest check's result and when that check started; `name`, `tag` and `group` each keep the ones that have it.",
@@ -162,6 +170,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   createMonitor: {
+    agent: "allowed",
     answer: monitorRecordSchema,
     body: monitorInputSchema,
     description:
@@ -176,6 +185,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   testMonitor: {
+    agent: "allowed",
     answer: monitorTestRecordSchema,
     body: monitorInputSchema,
     description:
@@ -190,6 +200,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   readMonitor: {
+    agent: "allowed",
     answer: monitorDetailSchema,
     description:
       "One monitor, with its latest check's result and time, the names of its stored credentials and, for a heartbeat or webhook monitor, its address.",
@@ -201,6 +212,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   editMonitor: {
+    agent: "allowed",
     answer: monitorDetailSchema,
     body: monitorInputSchema,
     description: `Replaces every field of the monitor with the body's, and answers the monitor as its read does. ${keptSecret}`,
@@ -214,6 +226,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   deleteMonitor: {
+    agent: "person",
     description:
       "Deletes the monitor and its history. Deleting one that is gone answers 204 as well.",
     method: "delete",
@@ -224,6 +237,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   testStoredMonitor: {
+    agent: "allowed",
     answer: monitorTestRecordSchema,
     body: monitorInputSchema,
     description: `Runs one check of the body's fields against a stored monitor and stores no result, as the form's test does while editing. ${keptSecret}`,
@@ -237,6 +251,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   pauseMonitor: {
+    agent: "allowed",
     body: monitorPauseSchema,
     bodyOptional: true,
     description:
@@ -250,6 +265,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   resumeMonitor: {
+    agent: "allowed",
     description:
       "Starts the monitor's checks again, the first at once. Resuming a running monitor changes nothing.",
     method: "post",
@@ -260,6 +276,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   checkMonitor: {
+    agent: "allowed",
     answer: checkAskedSchema,
     description:
       "Runs the monitor's next check at the scheduler's next tick, as the admin's check now does, and answers before it runs. `probes_only`: it is checked from probes alone, which keep their own schedule and cannot be asked.",
@@ -272,6 +289,7 @@ export const managementOperations = {
     tag: "Monitors",
   },
   listOutages: {
+    agent: "allowed",
     answer: outageRecordSchema,
     description:
       "Every monitor's outages, newest first; `state=open` is what is down now. The interval of `from` and `to` keeps each outage that ran at any moment of it.",
@@ -285,6 +303,7 @@ export const managementOperations = {
     tag: "Outages",
   },
   readOutage: {
+    agent: "allowed",
     answer: outageDetailSchema,
     description:
       "One outage of the monitor, the newest unless `startedAt` names another, with why it opened: the failure of the check that opened it, the last good check before it and the other monitors that went down with it. The body the target answered is left out unless asked for.",
@@ -298,6 +317,7 @@ export const managementOperations = {
     tag: "Outages",
   },
   acknowledgeOutage: {
+    agent: "allowed",
     answer: outageAcknowledgedSchema,
     body: outageStartSchema,
     description:
@@ -312,6 +332,7 @@ export const managementOperations = {
     tag: "Outages",
   },
   readUptime: {
+    agent: "allowed",
     answer: uptimeRecordSchema,
     description:
       "The monitor's uptime over a range of UTC days, with the times it comes from, as its report in the admin area shows them.",
@@ -324,6 +345,7 @@ export const managementOperations = {
     tag: "Outages",
   },
   listGroups: {
+    agent: "allowed",
     answer: groupRecordSchema,
     description: "Every group with its monitors, by name.",
     list: true,
@@ -335,6 +357,7 @@ export const managementOperations = {
     tag: "Groups",
   },
   addToGroup: {
+    agent: "allowed",
     body: groupMonitorsSchema,
     description:
       "Moves the monitors into the group, making it when none has that name yet. A monitor already in it stays. When one of them does not exist, none is moved.",
@@ -347,6 +370,7 @@ export const managementOperations = {
     tag: "Groups",
   },
   deleteGroup: {
+    agent: "person",
     description:
       "Takes every monitor out of the group, which ends it. The monitors stay. A group no monitor is in answers 204 as well.",
     method: "delete",
@@ -357,6 +381,7 @@ export const managementOperations = {
     tag: "Groups",
   },
   listPages: {
+    agent: "allowed",
     answer: statusPageItemSchema,
     description: "Every status page, with its status level now.",
     list: true,
@@ -368,6 +393,7 @@ export const managementOperations = {
     tag: "Page management",
   },
   createPage: {
+    agent: "person",
     answer: statusPageRecordSchema,
     body: pageCreateSchema,
     description:
@@ -382,6 +408,7 @@ export const managementOperations = {
     tag: "Page management",
   },
   readPage: {
+    agent: "allowed",
     answer: statusPageDetailSchema,
     description:
       "One status page, with the components it shows in order and its images.",
@@ -393,6 +420,7 @@ export const managementOperations = {
     tag: "Page management",
   },
   editPage: {
+    agent: "person",
     answer: statusPageRecordSchema,
     body: pageInputSchema,
     description:
@@ -412,6 +440,7 @@ export const managementOperations = {
     tag: "Page management",
   },
   deletePage: {
+    agent: "person",
     description:
       "Deletes the page and its subscribers; the components it showed stay. Deleting one that is gone answers 204 as well.",
     method: "delete",
@@ -422,6 +451,7 @@ export const managementOperations = {
     tag: "Page management",
   },
   listComponents: {
+    agent: "allowed",
     answer: componentItemSchema,
     description: "Every component in creation order, with its status now.",
     list: true,
@@ -433,6 +463,7 @@ export const managementOperations = {
     tag: "Components",
   },
   createComponent: {
+    agent: "person",
     answer: componentRecordSchema,
     body: componentInputSchema,
     description:
@@ -450,6 +481,7 @@ export const managementOperations = {
     tag: "Components",
   },
   readComponent: {
+    agent: "allowed",
     answer: componentItemSchema,
     description: "One component, with its status now.",
     method: "get",
@@ -460,6 +492,7 @@ export const managementOperations = {
     tag: "Components",
   },
   editComponent: {
+    agent: "person",
     answer: componentRecordSchema,
     body: componentInputSchema,
     description: "Replaces every field of the component with the body's.",
@@ -471,6 +504,7 @@ export const managementOperations = {
     tag: "Components",
   },
   deleteComponent: {
+    agent: "person",
     description:
       "Deletes the component from every page that shows it, with each incident and maintenance window of which it is the last affected component. Deleting one that is gone answers 204 as well.",
     method: "delete",
@@ -481,6 +515,7 @@ export const managementOperations = {
     tag: "Components",
   },
   listIncidents: {
+    agent: "allowed",
     answer: incidentItemSchema,
     description: "Open incidents first, then resolved ones, each newest first.",
     list: true,
@@ -492,6 +527,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   createIncident: {
+    agent: "person",
     answer: incidentRecordSchema,
     body: incidentCreateSchema,
     description:
@@ -511,6 +547,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   readIncident: {
+    agent: "allowed",
     answer: incidentRecordSchema,
     description: "One incident with every update, oldest first.",
     method: "get",
@@ -521,6 +558,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   editIncident: {
+    agent: "person",
     answer: incidentRecordSchema,
     body: incidentEditInputSchema,
     description:
@@ -534,6 +572,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   deleteIncident: {
+    agent: "person",
     description:
       "Deletes the incident and its updates from every page. Deleting one that is gone answers 204 as well.",
     method: "delete",
@@ -544,6 +583,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   postUpdate: {
+    agent: "person",
     answer: incidentRecordSchema,
     body: incidentUpdateSchema,
     description:
@@ -562,6 +602,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   fixUpdate: {
+    agent: "person",
     answer: incidentRecordSchema,
     body: updateFixBodySchema,
     description:
@@ -575,6 +616,7 @@ export const managementOperations = {
     tag: "Incidents",
   },
   listMaintenance: {
+    agent: "allowed",
     answer: maintenanceWindowItemSchema,
     description:
       "Windows in progress first, then scheduled ones soonest first, then completed ones newest first.",
@@ -587,6 +629,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   createMaintenance: {
+    agent: "person",
     answer: maintenanceWindowRecordSchema,
     body: maintenanceInputSchema,
     description:
@@ -606,6 +649,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   readMaintenance: {
+    agent: "allowed",
     answer: maintenanceWindowRecordSchema,
     description: "One maintenance window.",
     method: "get",
@@ -616,6 +660,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   editMaintenance: {
+    agent: "person",
     answer: maintenanceWindowRecordSchema,
     body: maintenanceEditInputSchema,
     description:
@@ -629,6 +674,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   endMaintenance: {
+    agent: "person",
     answer: maintenanceWindowRecordSchema,
     description: "Ends a window in progress now.",
     method: "post",
@@ -640,6 +686,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   cancelMaintenance: {
+    agent: "person",
     description:
       "Cancels a window that has not started, and tells the pages' subscribers. A window that started is ended, not cancelled. Cancelling one that is gone answers 204 as well.",
     method: "delete",
@@ -651,6 +698,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   listSeries: {
+    agent: "allowed",
     answer: maintenanceSeriesItemSchema,
     description: "Every maintenance series, in creation order.",
     list: true,
@@ -662,6 +710,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   createSeries: {
+    agent: "person",
     answer: maintenanceSeriesRecordSchema,
     body: seriesInputSchema,
     description:
@@ -685,6 +734,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   readSeries: {
+    agent: "allowed",
     answer: maintenanceSeriesDetailSchema,
     description:
       "One maintenance series, with its occurrences in progress and scheduled.",
@@ -696,6 +746,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   editSeries: {
+    agent: "person",
     answer: maintenanceSeriesRecordSchema,
     body: seriesInputSchema,
     description:
@@ -708,6 +759,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   endSeries: {
+    agent: "person",
     description:
       "Ends the series: its scheduled occurrences are cancelled, one in progress runs to its end, and the completed ones stay. Ending one that is gone answers 204 as well.",
     method: "delete",
@@ -718,6 +770,7 @@ export const managementOperations = {
     tag: "Maintenance",
   },
   listProbes: {
+    agent: "allowed",
     answer: probeRecordSchema,
     description:
       "Every probe in creation order, with its id and state. A monitor is checked from a probe by naming the probe's id in `locations`, after `main` for the install itself.",
@@ -730,6 +783,7 @@ export const managementOperations = {
     tag: "Locations",
   },
   listChannels: {
+    agent: "allowed",
     answer: channelItemSchema,
     description: "Every notification channel, in creation order.",
     list: true,
@@ -741,6 +795,7 @@ export const managementOperations = {
     tag: "Channels",
   },
   createChannel: {
+    agent: "person",
     answer: channelRecordSchema,
     body: channelInputSchema,
     description:
@@ -759,6 +814,7 @@ export const managementOperations = {
     tag: "Channels",
   },
   readChannel: {
+    agent: "allowed",
     answer: channelDetailSchema,
     description:
       "One channel, with the names of its secret fields that hold a value, never the values.",
@@ -770,6 +826,7 @@ export const managementOperations = {
     tag: "Channels",
   },
   editChannel: {
+    agent: "person",
     answer: channelRecordSchema,
     body: channelInputSchema,
     description:
@@ -782,6 +839,7 @@ export const managementOperations = {
     tag: "Channels",
   },
   deleteChannel: {
+    agent: "person",
     description:
       "Deletes the channel; the monitors that selected it stop sending to it. Deleting one that is gone answers 204 as well.",
     method: "delete",
@@ -792,6 +850,7 @@ export const managementOperations = {
     tag: "Channels",
   },
   testChannel: {
+    agent: "person",
     answer: notificationRecordSchema,
     description:
       "Sends the channel a test message once, as the admin's send test does, and answers how it went. It waits for the send.",

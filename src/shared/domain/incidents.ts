@@ -34,6 +34,16 @@ export function latestStatuses(incident: Incident): readonly IncidentStatus[] {
   return incident.updates.at(-1)?.statuses ?? [];
 }
 
+/** The first status of each component, for one named twice: the one a save keeps, and so the one a form shows. */
+export function firstOfEach(
+  statuses: readonly IncidentStatus[]
+): IncidentStatus[] {
+  const seen = new Set<string>();
+  return statuses.filter(
+    ({ componentId }) => !seen.has(componentId) && seen.add(componentId)
+  );
+}
+
 /** Every component any of its updates named, in the order they were first named. */
 export function affectedComponents(incident: Incident): string[] {
   return [

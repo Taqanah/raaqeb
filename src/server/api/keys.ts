@@ -89,6 +89,7 @@ export async function createApiKey(
   try {
     const made = await storage.apiKeys.create({
       accountId: operator.id,
+      agent: input.agent,
       createdAt: now,
       expiresAt:
         input.expiresInDays === null ? null : now + input.expiresInDays * day,

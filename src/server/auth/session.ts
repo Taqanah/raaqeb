@@ -30,7 +30,12 @@ const sessionCookie = /(?:^|;)\s*(?:__Secure-)?raaqeb\.session_token\s*=/;
 /** The signed-in operator: their account as the session read it, with the session's own id; or as an API key's call names it, with the key. */
 export interface Operator {
   /** The API key the call came with; nothing for a session's. */
-  readonly apiKey?: { readonly id: string; readonly name: string };
+  readonly apiKey?: {
+    /** An agent's key, held to what an operation lets an agent do (server/api/agent.ts). */
+    readonly agent: boolean;
+    readonly id: string;
+    readonly name: string;
+  };
   readonly email: string;
   readonly id: string;
   /** Empty when the operator gave none. */

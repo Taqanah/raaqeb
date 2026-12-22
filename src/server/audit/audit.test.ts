@@ -75,7 +75,7 @@ describe("an audit entry", () => {
       action: "monitor.pause",
       actor: owner,
       address: undefined,
-      apiKey: "deploy script",
+      apiKey: { agent: false, name: "deploy script" },
       input: { ids: ["m1"] },
       now,
     });
@@ -86,9 +86,20 @@ describe("an audit entry", () => {
       input: { ids: ["m1"] },
       now: now + 1,
     });
+    await record(s.storage, {
+      action: "monitor.change",
+      actor: owner,
+      address: undefined,
+      apiKey: { agent: true, name: "coding agent" },
+      input: { ids: ["m1"] },
+      now: now + 2,
+    });
     const view = await readAuditLog(s.storage, {}, "UTC");
-    expect(view?.entries[1]?.detail).toEqual({ via: "deploy script" });
-    expect(view?.entries[0]?.detail).toEqual({});
+    expect(view?.entries.map(({ detail }) => detail)).toEqual([
+      { agent: true, via: "coding agent" },
+      {},
+      { via: "deploy script" },
+    ]);
   });
 
   test("is filtered by account and by kind, and paged back from a time", async () => {

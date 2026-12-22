@@ -144,8 +144,10 @@ const statuses: Readonly<Record<string, number>> = {
   method_not_allowed: 405,
   not_allowed: 403,
   not_found: 404,
+  person_required: 403,
   rate_limited: 429,
   second_step: 403,
+  too_many_new_monitors: 403,
   unauthenticated: 401,
   unavailable: 503,
 };

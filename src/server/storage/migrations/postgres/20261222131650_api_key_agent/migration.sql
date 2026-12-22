@@ -1,0 +1,1 @@
+ALTER TABLE "api_keys" ADD COLUMN "agent" integer DEFAULT 0 NOT NULL;

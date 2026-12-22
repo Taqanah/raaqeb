@@ -188,6 +188,8 @@ export const apiKeys = pgTable(
       .references(() => authUser.id, { onDelete: "cascade" }),
     name: text().notNull(),
     role: text().notNull(),
+    /** 1 for an agent's key, which never deletes or publishes. */
+    agent: integer().notNull().default(0),
     tokenHash: text("token_hash").notNull().unique(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     expiresAt: bigint("expires_at", { mode: "number" }),
