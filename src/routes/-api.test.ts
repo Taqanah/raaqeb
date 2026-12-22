@@ -3599,8 +3599,9 @@ async function recordAt(
     { params },
     "owner"
   );
-  expect(response.status).toBe(200);
   const record = z.record(z.string(), z.unknown()).parse(await response.json());
+  // Beside the status, so a read refused now and then says why.
+  expect([response.status, record.reason]).toEqual([200, undefined]);
   if (read) {
     return record;
   }

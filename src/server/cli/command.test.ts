@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   type BuiltInstall,
-  dist,
   makeKey,
   startBuiltInstall,
 } from "@/server/api/fixture.ts";
@@ -65,8 +64,8 @@ async function run(
     // `RAAQEB_E2E_BINARY=1` runs the compiled binary, as it does for the browser specs.
     [
       ...(Bun.env.RAAQEB_E2E_BINARY
-        ? [`${dist}/bin/raaqeb-e2e`]
-        : ["bun", `${dist}/server/server.js`]),
+        ? [`${import.meta.dir}/../../../dist/bin/raaqeb-e2e`]
+        : ["bun", `${install.dist}/server/server.js`]),
       ...words,
     ],
     {

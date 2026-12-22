@@ -25,8 +25,7 @@ import type { Role } from "@/shared/domain/roles.ts";
 import { hashApiKey } from "./keys.ts";
 
 const root = `${import.meta.dir}/../../..`;
-export const dist = `${root}/dist`;
-const entryFile = Bun.file(`${dist}/server/main.js`);
+const entryFile = Bun.file(`${root}/dist/server/main.js`);
 const built = (await entryFile.exists()) ? entryFile.lastModified : 0;
 for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan(root)) {
   if (
@@ -45,6 +44,8 @@ const entry = z.object({
 });
 
 export interface BuiltInstall {
+  /** The build it runs, a copy of its own. */
+  readonly dist: string;
   /** What opens the secrets behind its records. */
   readonly key: InstallKey;
   readonly location: DatabaseLocation;
@@ -58,6 +59,10 @@ export async function startBuiltInstall(
   flags: readonly string[] = []
 ): Promise<BuiltInstall> {
   const dataDir = (await Bun.$`mktemp -d`.text()).trim();
+  // A build beside the tests, as `bun run e2e` makes, empties `dist/` for a moment, and the server
+  // loads some of its files at their first use. The copy stays where its packages are found.
+  const dist = `${root}/node_modules/.cache/built-${crypto.randomUUID()}`;
+  await Bun.$`mkdir -p ${dist} && cp -R ${root}/dist/client ${root}/dist/migrations ${root}/dist/server ${dist}`;
   const scratch = await scratchDatabase();
   // An empty file is an empty database, which a run on Postgres passes by.
   await Bun.write(`${dataDir}/${sqliteFileName}`, "");
@@ -82,12 +87,13 @@ export async function startBuiltInstall(
   await storage.settings.set(installLanguage, "en");
   return {
     location,
+    dist,
     key,
     running,
     stop: async () => {
       await running.stop();
       await scratch.cleanup();
-      await Bun.$`rm -rf ${dataDir}`.quiet();
+      await Bun.$`rm -rf ${dataDir} ${dist}`.quiet();
     },
     storage,
   };
