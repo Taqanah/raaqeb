@@ -107,6 +107,20 @@ describe("a broken rule", () => {
     ).toEqual([]);
   });
 
+  test.each([
+    [["a".repeat(40), "b", "c", "d", "e"], `${"a".repeat(40)}, b, c, d, e`],
+    [["a".repeat(41), "b", "c", "d", "e"], `${"a".repeat(40)}…, b, c, d, e`],
+    [["a", "b", "c", "d", "e", "f", "g"], "a, b, c, d, e, +2"],
+  ])(
+    "unknown keys %j: at most five by their start, and how many more",
+    (names, keys) => {
+      const input = Object.fromEntries(names.map((name) => [name, 1]));
+      expect(brokenBy(z.strictObject({}), input)).toEqual([
+        ["unknown_key", { keys }],
+      ]);
+    }
+  );
+
   test.each<[string, z.ZodType, unknown, ReturnType<typeof brokenBy>[number]]>([
     ["a part left out", text, {}, ["required"]],
     ["an option left out", z.object({ a: z.enum(["x"]) }), {}, ["required"]],

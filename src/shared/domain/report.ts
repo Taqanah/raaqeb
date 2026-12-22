@@ -5,6 +5,7 @@
  * reads dates in. Pure: `now` is a parameter.
  */
 import type { MessageId } from "@/shared/i18n/messages.ts";
+import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
 import {
   type ErrorBudget,
   type ReportSubjectKind,
@@ -30,6 +31,7 @@ export interface ReportPeriod {
   readonly from: string;
   /** The range's start, UTC milliseconds. */
   readonly fromMs: number;
+  readonly ok: true;
   /** Whether the range reaches today. */
   readonly open: boolean;
   /** The last day, `yyyy-mm-dd`, inclusive; today when the range asked for a day after it. */
@@ -48,25 +50,31 @@ function dayStart(text: string): number | undefined {
     : ms;
 }
 
-/** Whether the text is a day of the calendar. */
-export const isDay = (text: string) => dayStart(text) !== undefined;
-
-/** The range of `from` to `to`, both inclusive; nothing for a date that is not a day, a last day before the first, a first day after today, or more than a year of days. */
+/** The range of `from` to `to`, both inclusive, or the day it refuses: one that is no day of the calendar, a first day after today, or a last day before the first or more than a year of days after it. */
 export function reportPeriod(
   from: string,
   to: string,
   now: number
-): ReportPeriod | undefined {
+): ReportPeriod | Invalid {
   const fromMs = dayStart(from);
   const lastMs = dayStart(to);
-  if (
-    fromMs === undefined ||
-    lastMs === undefined ||
-    lastMs < fromMs ||
-    fromMs > now ||
-    (lastMs - fromMs) / dayMs + 1 > reportMaxDays
-  ) {
-    return;
+  if (fromMs === undefined || lastMs === undefined) {
+    const days = { from: fromMs, to: lastMs };
+    return invalidAt(
+      ...(["from", "to"] as const)
+        .filter((each) => days[each] === undefined)
+        .map((each) => ({ code: "date" as const, path: [each] }))
+    );
+  }
+  if (fromMs > now) {
+    return invalidAt({ code: "date_not_reached", path: ["from"] });
+  }
+  if (lastMs < fromMs || (lastMs - fromMs) / dayMs + 1 > reportMaxDays) {
+    return invalidAt({
+      code: "date_range",
+      path: ["to"],
+      values: { days: reportMaxDays - 1 },
+    });
   }
   const end = lastMs + dayMs;
   // The figures stop at now, so a last day after today is printed as today.
@@ -74,6 +82,7 @@ export function reportPeriod(
   return {
     from,
     fromMs,
+    ok: true,
     open: end > now,
     to: lastMs > today ? isoDay(today) : to,
     toMs: Math.min(end, now),

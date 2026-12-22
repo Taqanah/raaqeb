@@ -11,6 +11,7 @@ import { z } from "zod";
 import { type Locale, localeSchema } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import type { Notification, NotificationType } from "./notification.ts";
+import { strict } from "./strict.ts";
 
 export const channelTypes = [
   "webhook",
@@ -889,13 +890,14 @@ export interface Channel extends ChannelFields {
 }
 
 /** What create and edit post: a typed value for each declared field that is not generated; a secret left out keeps the stored one. */
-export const channelInputSchema = z.object({
+const channelInput = z.object({
   appliesToNew: z.boolean(),
   locale: localeSchema.optional(),
   name: z.string().trim().min(1).max(channelNameMaxLength),
   type: channelTypeSchema,
   values: z.record(z.string(), z.string()),
 });
+export const channelInputSchema = strict(channelInput);
 export type ChannelInput = z.infer<typeof channelInputSchema>;
 
 export const channelEditSchema = z.object({

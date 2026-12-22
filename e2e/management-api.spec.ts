@@ -177,23 +177,13 @@ test("a key creates, reads, lists, pauses, groups and deletes a monitor as the a
   ).toBe(204);
   const paused = await (await call("GET", `/monitors/${monitor.id}`)).json();
   expect(paused.resumeAt - paused.updatedAt).toBe(1_800_000);
-  // Any other body pauses with no end, as every body did before a pause could end.
-  for (const body of [{}, { reason: "deploy" }, "not json"]) {
-    // biome-ignore lint/performance/noAwaitInLoops: each body pauses the monitor the next one pauses again
-    const answered = await fetch(
-      `${install.origin}/api/v1/monitors/${monitor.id}/pause`,
-      {
-        body: typeof body === "string" ? body : JSON.stringify(body),
-        headers: { authorization: `Bearer ${secretOf("owner")}` },
-        method: "POST",
-      }
-    );
-    expect(answered.status).toBe(204);
-    const read = await (await call("GET", `/monitors/${monitor.id}`)).json();
-    expect(read.paused).toBe(true);
-    expect(read.resumeAt).toBeUndefined();
-    await call("POST", `/monitors/${monitor.id}/pause`, lasting);
-  }
+  // An empty object names no length, so the pause loses its end.
+  expect((await call("POST", `/monitors/${monitor.id}/pause`, {})).status).toBe(
+    204
+  );
+  const endless = await (await call("GET", `/monitors/${monitor.id}`)).json();
+  expect(endless.paused).toBe(true);
+  expect(endless.resumeAt).toBeUndefined();
   const outOfRange = await call("POST", `/monitors/${monitor.id}/pause`, {
     durationMs: 1000,
   });

@@ -6,6 +6,7 @@
  * validator parses the same input the admin form posts. Not a route file:
  * the leading dash keeps it out of the route tree.
  */
+import type { z } from "zod";
 import type { RequestContext } from "@/handler.ts";
 import { matchOperation, pageOfList, refusal } from "@/server/api/answer.ts";
 import { callerOfRequest, permittedCaller } from "@/server/api/caller.ts";
@@ -16,13 +17,22 @@ import {
   type ManagementOperationName,
   managementOperations,
 } from "@/shared/api/management.ts";
-import { pageQuerySchema } from "@/shared/api/records.ts";
+import {
+  channelDetailSchema,
+  maintenanceWindowRecordSchema,
+  monitorDetailSchema,
+  monitorItemSchema,
+  pageQuerySchema,
+  statusPageDetailSchema,
+} from "@/shared/api/records.ts";
 import { probeStateOf } from "@/shared/domain/probes.ts";
-import { isDay, reportPeriod } from "@/shared/domain/report.ts";
 import { brokenRule, type RuleIssue } from "@/shared/schemas/broken-rule.ts";
+import { channelInputSchema } from "@/shared/schemas/channel.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
-import { defaultUptimeTarget, reportMaxDays } from "@/shared/schemas/report.ts";
+import { maintenanceEditInputSchema } from "@/shared/schemas/maintenance.ts";
+import { type Monitor, monitorInputSchema } from "@/shared/schemas/monitor.ts";
+import { pageInputSchema } from "@/shared/schemas/page.ts";
+import { defaultUptimeTarget } from "@/shared/schemas/report.ts";
 import {
   createChannelFn,
   deleteChannelFn,
@@ -152,6 +162,30 @@ function unparsed<Parsed>(body: unknown): Parsed {
   return body as Parsed;
 }
 
+/** A record a read answered, sent back as an input: what the read answers beside the input, its id for one, is left out, so an input that refuses an unknown key takes it. */
+function sentBack<Parsed>(
+  body: unknown,
+  input: z.ZodObject,
+  ...reads: readonly z.ZodObject[]
+): Parsed {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return unparsed(body);
+  }
+  const has = (schema: z.ZodObject, key: string) =>
+    Object.hasOwn(schema.shape, key);
+  return unparsed(
+    Object.fromEntries(
+      Object.entries(body).filter(
+        ([key]) => has(input, key) || !reads.some((read) => has(read, key))
+      )
+    )
+  );
+}
+
+/** A stored monitor's body, which may be one a read or the list answered. */
+const sentMonitor = <Parsed>(body: unknown): Parsed =>
+  sentBack(body, monitorInputSchema, monitorItemSchema, monitorDetailSchema);
+
 /** A removal's result: done, or gone already, which is the same to the caller. */
 function gone(result: { readonly ok: true } | Refused): Outcome {
   return result.ok || result.reason === "not_found"
@@ -201,23 +235,6 @@ function monitorRecord({ pastGapLimits: _, ...monitor }: Monitor) {
   return monitor;
 }
 
-/** Why two days that were read make no range: one is no day of the calendar, the first is after today, or the last is before the first or too far after it. */
-function daysRefused(days: { from: string; to: string }): Issue[] {
-  const unreal = (["from", "to"] as const).filter((each) => !isDay(days[each]));
-  if (unreal.length > 0) {
-    return unreal.map((each) => ({ code: "date", path: [each] }));
-  }
-  return reportPeriod(days.from, days.from, Date.now()) === undefined
-    ? [{ code: "date_not_reached", path: ["from"] }]
-    : [
-        {
-          code: "date_range",
-          path: ["to"],
-          values: { days: reportMaxDays - 1 },
-        },
-      ];
-}
-
 /** One monitor as its read answers it: the record, the names of its stored credentials and, for a heartbeat monitor, its address. */
 async function monitorRead(id: string): Promise<Outcome> {
   const result = await readMonitorFormFn({ data: { id } });
@@ -261,7 +278,7 @@ const calls: {
   readMonitor: async (input) => monitorRead(param(input, "monitorId")),
   editMonitor: async (input) => {
     const result = await editMonitorFn({
-      data: { id: param(input, "monitorId"), input: unparsed(input.body) },
+      data: { id: param(input, "monitorId"), input: sentMonitor(input.body) },
     });
     // A change answers the monitor as its read does, so the saved credentials' names come back too.
     return result.ok ? monitorRead(result.monitor.id) : refused(result);
@@ -271,7 +288,7 @@ const calls: {
   testStoredMonitor: async (input) =>
     answered(
       await testMonitorFn({
-        data: { id: param(input, "monitorId"), input: unparsed(input.body) },
+        data: { id: param(input, "monitorId"), input: sentMonitor(input.body) },
       }),
       (done) => done.test
     ),
@@ -280,11 +297,7 @@ const calls: {
       await pauseMonitorsFn({
         data: {
           ids: ids(input, "monitorId"),
-          // Before a pause could end, any body paused with none; only one that names a length gives it one.
-          input:
-            field(input.body, "durationMs") === undefined
-              ? undefined
-              : unparsed(input.body),
+          input: unparsed(input.body),
         },
       }),
       param(input, "monitorId")
@@ -305,23 +318,15 @@ const calls: {
       (done) => done.page
     ),
   readUptime: async (input) => {
-    const days = unparsed<{ from: string; to: string }>(queryOf(input));
     const result = await readReportFn({
       data: {
-        ...days,
+        ...unparsed<{ from: string; to: string }>(queryOf(input)),
         id: param(input, "monitorId"),
         subject: "monitor",
         // The report judges against a target; the uptime alone is answered here.
         target: defaultUptimeTarget,
       },
     });
-    if (!result.ok && result.reason === "invalid") {
-      return refused({
-        issues: daysRefused(days),
-        ok: false,
-        reason: "invalid",
-      });
-    }
     return answered(result, ({ report: { from, subject, to } }) => ({
       downtimeMs: subject.figures.downtimeMs,
       from,
@@ -401,7 +406,10 @@ const calls: {
   editPage: async (input) =>
     answered(
       await savePageFn({
-        data: { id: param(input, "pageId"), input: unparsed(input.body) },
+        data: {
+          id: param(input, "pageId"),
+          input: sentBack(input.body, pageInputSchema, statusPageDetailSchema),
+        },
       }),
       (done) => done.page
     ),
@@ -494,7 +502,14 @@ const calls: {
   editMaintenance: async (input) =>
     answered(
       await editMaintenanceFn({
-        data: { id: param(input, "windowId"), input: unparsed(input.body) },
+        data: {
+          id: param(input, "windowId"),
+          input: sentBack(
+            input.body,
+            maintenanceEditInputSchema,
+            maintenanceWindowRecordSchema
+          ),
+        },
       }),
       (done) => done.window
     ),
@@ -575,7 +590,10 @@ const calls: {
   editChannel: async (input) =>
     answered(
       await editChannelFn({
-        data: { id: param(input, "channelId"), input: unparsed(input.body) },
+        data: {
+          id: param(input, "channelId"),
+          input: sentBack(input.body, channelInputSchema, channelDetailSchema),
+        },
       }),
       (done) => done.channel
     ),
@@ -737,11 +755,11 @@ export async function answerApi(
     });
   }
   const read = "body" in operation ? await bodyOf(request) : undefined;
-  if (read && !read.ok && !("bodyOptional" in operation)) {
+  if (read && !read.ok) {
     return refusal({ reason: "malformed" });
   }
   const outcome = await called(match.name, {
-    body: read?.ok ? read.body : undefined,
+    body: read?.body,
     context,
     params: match.params,
     request,

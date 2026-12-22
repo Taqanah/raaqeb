@@ -378,11 +378,10 @@ async function readNow(
   now: number
 ): Promise<ReportResult> {
   const period = reportPeriod(query.from, query.to, now);
-  if (
-    !period ||
-    query.target < uptimeTargetMin ||
-    query.target > uptimeTargetMax
-  ) {
+  if (!period.ok) {
+    return period;
+  }
+  if (query.target < uptimeTargetMin || query.target > uptimeTargetMax) {
     return { ok: false, reason: "invalid" };
   }
   try {

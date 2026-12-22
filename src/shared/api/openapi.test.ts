@@ -1021,7 +1021,7 @@ describe("the management API in the OpenAPI document", () => {
         `${name} 422: ${Boolean(takesInput)}`
       );
       expect(`${name} 400: ${has("400")}`).toBe(
-        `${name} 400: ${spec.body !== undefined && !spec.bodyOptional}`
+        `${name} 400: ${spec.body !== undefined}`
       );
       expect(`${name} 409: ${has("409")}`).toBe(
         `${name} 409: ${spec.refusals !== undefined}`

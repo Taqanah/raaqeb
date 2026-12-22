@@ -623,7 +623,11 @@ describe("the report of a group, a component and a page", () => {
         query("monitor", alpha.id, { from: "2026-09-04", to: "2026-09-01" }),
         now
       )
-    ).toEqual({ ok: false, reason: "invalid" });
+    ).toMatchObject({
+      issues: [{ code: "date_range", path: ["to"] }],
+      ok: false,
+      reason: "invalid",
+    });
     expect(
       await readReport(
         s.storage,

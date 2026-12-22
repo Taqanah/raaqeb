@@ -30,6 +30,14 @@ describe("what the incident forms post", () => {
     ]);
   });
 
+  test("a component's status sent back as a read answers it: taken without the status before", () => {
+    const [status] = opening.statuses;
+    const statuses = [{ ...status, before: "operational" }];
+    expect(
+      incidentCreateSchema.parse({ ...opening, statuses }).statuses
+    ).toEqual([{ componentId: "web", status: "major_outage" }]);
+  });
+
   test("an incident cannot be opened resolved, nor set a component under maintenance", () => {
     expect(
       incidentCreateSchema.safeParse({ ...opening, stage: "resolved" }).success
@@ -54,9 +62,16 @@ describe("what the incident forms post", () => {
         keep: true,
         message: { ar: "حُلّت." },
         stage: "resolved",
-        statuses: [{ componentId: "web", status: "major_outage" }],
       })
     ).toEqual({ keep: true, message: { ar: "حُلّت." }, stage: "resolved" });
+    expect(
+      incidentUpdateSchema.safeParse({
+        keep: true,
+        message: { ar: "حُلّت." },
+        stage: "resolved",
+        statuses: [{ componentId: "web", status: "major_outage" }],
+      }).success
+    ).toBe(false);
     expect(
       incidentUpdateSchema.safeParse({
         message: { ar: "حُلّت." },

@@ -15,6 +15,7 @@ describe("a report's range", () => {
     expect(reportPeriod("2026-09-01", "2026-09-30", now)).toEqual({
       from: "2026-09-01",
       fromMs: Date.UTC(2026, 8, 1),
+      ok: true,
       open: false,
       to: "2026-09-30",
       toMs: Date.UTC(2026, 9, 1),
@@ -55,16 +56,29 @@ describe("a report's range", () => {
     ).toMatchObject({ open: false, toMs: Date.UTC(2026, 9, 19) });
   });
 
-  test("a day that does not exist, a last day before the first, or a first day after today has no range", () => {
-    expect(reportPeriod("2026-02-30", "2026-03-05", now)).toBeUndefined();
-    expect(reportPeriod("2026-09-10", "2026-09-09", now)).toBeUndefined();
-    expect(reportPeriod("2026-10-20", "2026-10-25", now)).toBeUndefined();
-    expect(reportPeriod("September", "2026-09-30", now)).toBeUndefined();
-  });
+  test.each([
+    ["2026-02-30", "2026-03-05", ["from date"]],
+    ["2026-02-01", "2026-02-30", ["to date"]],
+    ["September", "2026-02-30", ["from date", "to date"]],
+    ["2026-09-10", "2026-09-09", ["to date_range"]],
+    ["2026-10-20", "2026-10-25", ["from date_not_reached"]],
+    // Both faults: the first day is the one to correct first.
+    ["2026-10-20", "2026-10-18", ["from date_not_reached"]],
+    ["2025-10-18", "2026-10-19", ["to date_range"]],
+  ])(
+    "from %s to %s is no range, and names the day at fault",
+    (from, to, at) => {
+      const refused = reportPeriod(from, to, now);
+      expect(
+        !refused.ok &&
+          refused.issues.map(({ code, path }) => `${path.join(".")} ${code}`)
+      ).toEqual(at);
+    }
+  );
 
   test("a year of days is the most: 366 are served and 367 are not", () => {
-    expect(reportPeriod("2025-10-19", "2026-10-19", now)).toBeDefined();
-    expect(reportPeriod("2025-10-18", "2026-10-19", now)).toBeUndefined();
+    expect(reportPeriod("2025-10-19", "2026-10-19", now).ok).toBe(true);
+    expect(reportPeriod("2025-10-18", "2026-10-19", now).ok).toBe(false);
   });
 
   test("a month and a quarter are written as their first and last day, a leap February included", () => {

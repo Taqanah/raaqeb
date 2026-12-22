@@ -16,6 +16,7 @@ import {
 } from "@/shared/schemas/channel.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import type { SendFailure } from "@/shared/schemas/notification.ts";
+import { sentNames } from "@/shared/schemas/rule.ts";
 
 /** What an edit does beside the typed values. */
 export interface MergeOptions {
@@ -25,7 +26,7 @@ export interface MergeOptions {
   readonly renew: boolean;
 }
 
-/** Every value to store of the fields that apply to what was typed: typed ones as posted, a secret left out taken from the stored ones, a generated one kept or made, an optional one left out dropped; else a refusal naming each field whose value is missing or does not fit it. Names the type does not declare, and fields that do not apply, are dropped. */
+/** The values to store, or a refusal naming each field at fault. A secret left out keeps the stored one; a field that does not apply is dropped. */
 export function valuesOrIssues(
   declaration: ChannelDeclaration,
   typed: Readonly<Record<string, string>>,
@@ -34,6 +35,14 @@ export function valuesOrIssues(
 ): { readonly ok: true; readonly values: Record<string, string> } | Invalid {
   const values: Record<string, string> = {};
   const issues: Issue[] = [];
+  const unknown = Object.keys(typed).filter(
+    (name) => !declaration.fields.some((field) => field.name === name)
+  );
+  // Dropped, a misspelled secret would keep the stored one, so alerts would go to the old address.
+  if (unknown.length > 0) {
+    const keys = sentNames(unknown);
+    issues.push({ code: "unknown_key", path: ["values"], values: { keys } });
+  }
   for (const field of fieldsFor(declaration, typed)) {
     const value = fieldValue(field, typed, stored, options);
     if (value === undefined && field.optional) {

@@ -1302,9 +1302,7 @@ function managedOperation(name: string, operation: ManagementOperation) {
       : {}),
     responses: {
       [operation.status]: success,
-      ...(operation.body && !operation.bodyOptional
-        ? { 400: refused(400) }
-        : {}),
+      ...(operation.body ? { 400: refused(400) } : {}),
       401: refused(401),
       403: refused(403),
       // Deleting a record that is gone answers as deleting it does.

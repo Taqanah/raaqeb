@@ -7,6 +7,7 @@ import type { ApiError } from "@/shared/api/records.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
+import { sentName } from "@/shared/schemas/rule.ts";
 
 export async function wordedIssues(
   issues: readonly Issue[]
@@ -15,6 +16,8 @@ export async function wordedIssues(
   return issues.map(({ code, id = ruleMessages[code], path, values }) => ({
     code,
     message: messages._(id, values),
-    path: [...path],
+    path: path.map((part) =>
+      typeof part === "string" ? sentName(part) : part
+    ),
   }));
 }

@@ -33,6 +33,7 @@ import {
   type ReasonParams,
 } from "./reason.ts";
 import { refuse, rule } from "./rule.ts";
+import { strict } from "./strict.ts";
 
 export const checkTypes = [
   "http",
@@ -950,7 +951,7 @@ function refineWebhook(
  * check cannot read is refused here, not in the stored config, so a monitor
  * saved before the rule still reads and is refused on its next save.
  */
-export const monitorInputSchema = monitorFieldsSchema
+const monitorInput = monitorFieldsSchema
   .extend({ credentials: credentialsInputSchema.optional() })
   .superRefine((input, context) => {
     const { config, credentials } = input;
@@ -992,6 +993,8 @@ export const monitorInputSchema = monitorFieldsSchema
       }
     }
   }, refuseBesideOtherFields);
+/** Dropped, a misspelled `channels` would alert no one, and a misspelled `password` keep the old one. */
+export const monitorInputSchema = strict(monitorInput);
 export type MonitorInput = z.infer<typeof monitorInputSchema>;
 
 /** A monitor's locations as they are checked: the stored list, or the main location alone. */
@@ -1102,13 +1105,16 @@ export const pauseChoicesMs: readonly number[] = [
   24 * 60 * 60_000,
 ];
 
-/** A pause that ends by itself, after a minute to thirty days. */
-export const monitorPauseSchema = z.object({
-  durationMs: z
-    .int()
-    .min(60_000)
-    .max(30 * 24 * 60 * 60_000),
-});
+/** With no length, until it is resumed. Dropped, a misspelled length would leave it paused for good. */
+export const monitorPauseSchema = strict(
+  z.object({
+    durationMs: z
+      .int()
+      .min(60_000)
+      .max(30 * 24 * 60 * 60_000)
+      .optional(),
+  })
+);
 
 /** Monitors to pause; with no `input` until they are resumed. */
 export const monitorPauseInputSchema = monitorIdsSchema.extend({

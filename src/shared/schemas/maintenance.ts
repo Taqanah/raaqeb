@@ -15,6 +15,7 @@ import { timeZoneSchema } from "./clock.ts";
 import { type Content, contentOrNoneSchema, contentSchema } from "./content.ts";
 import { rule } from "./rule.ts";
 import type { StatusLevel } from "./status.ts";
+import { strict } from "./strict.ts";
 
 /** The lifecycle in order, Statuspage's machine values. */
 export const maintenanceStages = [
@@ -167,11 +168,13 @@ export const textEditSchema = z.object({
 export type TextEdit = z.infer<typeof textEditSchema>;
 
 /** An edit as the form posts it for the stage it read: everything, the text and the end, or the text. One shape, so a field is refused for the same rule as on a new window; the module judges which of them the stage takes. */
-export const maintenanceEditInputSchema = maintenanceInputSchema.partial({
+const maintenanceEdit = maintenanceInputSchema.partial({
   componentIds: true,
   endsAt: true,
   startsAt: true,
 });
+/** Dropped, a misspelled part would leave the text alone changed. */
+export const maintenanceEditInputSchema = strict(maintenanceEdit);
 export type MaintenanceEditInput = z.infer<typeof maintenanceEditInputSchema>;
 
 export const maintenanceEditSchema = z.object({

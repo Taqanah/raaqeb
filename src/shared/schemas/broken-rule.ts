@@ -4,6 +4,7 @@
  * and the message that words it, for the management API and the admin's forms alike.
  */
 import type { MessageId } from "@/shared/i18n/messages.ts";
+import { sentNames } from "./rule.ts";
 
 /** Every code, with the message that words it. A code may be added, never renamed or removed. */
 export const ruleMessages = {
@@ -102,6 +103,8 @@ export interface RuleIssue {
   readonly maximum?: bigint | number | undefined;
   readonly message: string;
   readonly minimum?: bigint | number | undefined;
+  /** How many unknown keys `keys` leaves out. */
+  readonly more?: number | undefined;
   readonly options?: readonly unknown[] | undefined;
   readonly origin?: string | undefined;
   readonly path: readonly PropertyKey[];
@@ -186,7 +189,7 @@ function codedOf(issue: RuleIssue, input: unknown): Coded {
     case "unrecognized_keys":
       return {
         code: "unknown_key",
-        values: { keys: (issue.keys ?? []).join(", ") },
+        values: { keys: sentNames(issue.keys ?? [], issue.more) },
       };
     case "invalid_key": {
       const [refused] = issue.issues ?? [];

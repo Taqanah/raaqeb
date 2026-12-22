@@ -93,7 +93,7 @@ export interface ManagementOperation {
   readonly answer?: z.ZodType;
   /** What the request body holds; nothing for an operation that takes none. */
   readonly body?: z.ZodType;
-  /** A call may leave the body out, or send one that is not JSON: it reads as none. */
+  /** A call may leave the body out. */
   readonly bodyOptional?: true;
   readonly description: string;
   /** A request body the operation accepts, for the document and the website. */
@@ -236,7 +236,7 @@ export const managementOperations = {
     body: monitorPauseSchema,
     bodyOptional: true,
     description:
-      "Stops the monitor's checks; its time while paused is no data. A body with `durationMs`, from a minute to 30 days, makes it resume by itself after that; with none, or any other body, it stays paused until it is resumed. Pausing a paused monitor keeps when it was paused and replaces its end.",
+      "Stops the monitor's checks; its time while paused is no data. A body with `durationMs`, from a minute to 30 days, makes it resume by itself after that; with no body, or `{}`, it stays paused until it is resumed. Any other body is refused and pauses nothing. Pausing a paused monitor keeps when it was paused and replaces its end.",
     example: { durationMs: 1_800_000 },
     method: "post",
     path: "/api/v1/monitors/{monitorId}/pause",

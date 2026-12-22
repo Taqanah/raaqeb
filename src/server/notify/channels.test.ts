@@ -298,6 +298,27 @@ describe("the channels module", () => {
     });
   });
 
+  test("an edit whose URL is misspelled: refused, and the stored URL stays", async () => {
+    const store = await storage();
+    const channel = await created(store);
+    const before = await secretsOf(store, channel.id);
+    expect(
+      await editChannel(store, key, channel.id, {
+        ...ops,
+        name: "Ops",
+        values: { ulr: "https://other.example.test/hook" },
+      })
+    ).toEqual(
+      refusedAt({
+        code: "unknown_key",
+        path: ["values"],
+        values: { keys: "ulr" },
+      })
+    );
+    expect(await secretsOf(store, channel.id)).toEqual(before);
+    expect((await store.channels.find(channel.id))?.name).toBe(ops.name);
+  });
+
   test("asking for a new signing secret replaces it on save", async () => {
     const store = await storage();
     const channel = await created(store);

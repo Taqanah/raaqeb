@@ -30,3 +30,21 @@ export function refuseSize(
     origin: "bytes",
   });
 }
+
+const namesShown = 5;
+const nameLength = 40;
+
+/** A name the caller sent, cut, since an answer must not grow with the body it refuses. */
+export const sentName = (name: string): string =>
+  name.length > nameLength ? `${name.slice(0, nameLength)}…` : name;
+
+/** The first few of the names a caller sent. */
+export const fewNames = (names: readonly string[]): string[] =>
+  names.slice(0, namesShown).map(sentName);
+
+/** The first few names, and how many more there are, `more` of them already left out. */
+export function sentNames(names: readonly string[], more = 0): string {
+  const few = fewNames(names);
+  const left = names.length - few.length + more;
+  return [...few, ...(left > 0 ? [`+${left}`] : [])].join(", ");
+}

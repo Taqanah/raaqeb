@@ -438,6 +438,8 @@ const resolving = {
   message: { en: "Pages load as before." },
   stage: "resolved",
 };
+/** An update at an open stage, less its statuses. */
+const watching = { message: resolving.message, stage: "monitoring" };
 const text = {
   message: { en: "The database moves to a new server." },
   title: { en: "Database upgrade" },
@@ -1040,7 +1042,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
           const incidentId = await makeIncident();
           const read = await storage.incidents.find(incidentId);
           const { statuses = [] } = read?.updates[0] ?? {};
-          const body = { ...resolving, stage: "monitoring", statuses };
+          const body = { ...watching, statuses };
           const call = { body, params: { incidentId } };
           // Another update lands between this one's read and its write.
           spyOn(storage.incidents, "find").mockImplementationOnce(async () => {
@@ -1351,7 +1353,7 @@ const breaches: Breaches = {
     ];
     return {
       at: ["statuses"],
-      body: { ...resolving, stage: "monitoring", statuses },
+      body: { ...watching, statuses },
       operation: "postUpdate",
       params: { incidentId: await makeIncident() },
     };
@@ -1828,7 +1830,6 @@ test("a page saved with no access stays closed to strangers and keeps its passwo
 test("an update of an incident names the part it lacks", async () => {
   const params = { incidentId: await makeIncident() };
   const operation = managementOperations.postUpdate;
-  const open = { ...resolving, stage: "monitoring" };
   const status = { componentId: "a", status: "fine" };
   const updates: [object, Named][] = [
     [
@@ -1843,9 +1844,9 @@ test("an update of an incident names the part it lacks", async () => {
       { ...resolving, stage: undefined },
       { at: ["stage"], code: "required" },
     ],
-    [open, { at: ["statuses"], code: "required" }],
+    [watching, { at: ["statuses"], code: "required" }],
     [
-      { ...open, statuses: [status] },
+      { ...watching, statuses: [status] },
       { at: ["statuses", 0, "status"], code: "unknown_option" },
     ],
   ];
@@ -1856,6 +1857,449 @@ test("an update of an incident names the part it lacks", async () => {
       issueOf(names),
     ]);
   }
+});
+
+describe("a pause's body", () => {
+  const { pauseMonitor } = managementOperations;
+
+  test.each<[string, Call]>([
+    ["no body", {}],
+    ["an empty object", { body: {} }],
+  ])("%s pauses with no end", async (_, call) => {
+    const monitorId = await makeMonitor();
+    const response = await ask(
+      pauseMonitor,
+      { ...call, params: { monitorId } },
+      "editor"
+    );
+    expect(response.status).toBe(204);
+    const stored = await storage.monitors.find(monitorId);
+    expect(stored).toMatchObject({ paused: true });
+    expect(stored?.resumeAt).toBeUndefined();
+  });
+
+  test.each<[string, string, number, readonly Named[] | undefined]>([
+    ["is cut off", '{"durationMs":1800000', 400, undefined],
+    ["is a form's", "durationMs=1800000", 400, undefined],
+    [
+      "names the length by another field",
+      '{"duration":1800000}',
+      422,
+      [{ at: [], code: "unknown_key" }],
+    ],
+    [
+      "has a field beside the length",
+      '{"durationMs":1800000,"reason":"deploy"}',
+      422,
+      [{ at: [], code: "unknown_key" }],
+    ],
+    [
+      "gives null for the length",
+      '{"durationMs":null}',
+      422,
+      [{ at: ["durationMs"], code: "wrong_type" }],
+    ],
+    ["is a number", "1800000", 422, [{ at: [], code: "wrong_type" }]],
+  ])("one that %s is refused, and nothing is paused", async (...row) => {
+    const [, raw, status, names] = row;
+    const monitorId = await makeMonitor();
+    const call = { params: { monitorId }, raw };
+    const response = await ask(pauseMonitor, call, "editor");
+    expect(response.status).toBe(status);
+    const { issues } = await refusal(pauseMonitor, response);
+    expect(issues).toEqual(names?.map(issueOf));
+    expect(await storage.monitors.find(monitorId)).toMatchObject({
+      paused: false,
+    });
+  });
+});
+
+/** Calls with one key misspelled, whose loss would change what the call does. */
+type Misspelled = readonly [
+  ManagementOperationName,
+  string,
+  () => Promise<Call & { readonly at?: Named["at"] }>,
+];
+const misspelled: readonly Misspelled[] = [
+  [
+    "createMonitor",
+    "its channels",
+    async () => ({ body: { ...monitor(), chanels: ["a"] } }),
+  ],
+  [
+    "createMonitor",
+    "its assertions",
+    async () => ({
+      at: ["config"],
+      body: { ...monitor(), config: { ...monitor().config, asertions: [] } },
+    }),
+  ],
+  [
+    "createMonitor",
+    "its credentials",
+    async () => ({
+      at: ["credentials"],
+      body: {
+        ...monitor(),
+        credentials: { atuh: { kind: "bearer", token: "t" } },
+      },
+    }),
+  ],
+  [
+    "createMonitor",
+    "an OAuth scope",
+    async () => ({
+      at: ["credentials", "auth"],
+      body: {
+        ...monitor(),
+        credentials: {
+          auth: {
+            clientId: "raaqeb",
+            clientSecret: "hunter2",
+            kind: "oauth2",
+            scop: "read",
+            tokenUrl: address(),
+          },
+        },
+      },
+    }),
+  ],
+  [
+    "createMonitor",
+    "a header's value",
+    async () => ({
+      at: ["credentials", "headers", 0],
+      body: {
+        ...monitor(),
+        credentials: { headers: [{ name: "a", valu: "x", value: "y" }] },
+      },
+    }),
+  ],
+  [
+    "createMonitor",
+    "an assertion's part",
+    async () => ({
+      at: ["config", "assertions", 0],
+      body: {
+        ...monitor(),
+        config: {
+          ...monitor().config,
+          assertions: [{ code: [500], codes: ["2xx"], kind: "status" }],
+        },
+      },
+    }),
+  ],
+  [
+    "createMonitor",
+    "a heartbeat's schedule",
+    async () => ({
+      at: ["config", "schedule"],
+      body: {
+        ...heartbeat,
+        config: {
+          ...heartbeat.config,
+          schedule: { every: 60_000, everyMs: 300_000, kind: "every" },
+        },
+      },
+    }),
+  ],
+  [
+    "createMonitor",
+    "the record it expects",
+    async () => ({
+      at: ["config"],
+      body: {
+        ...monitor(),
+        config: { expcted: "192.0.2.1", name: "a.test", type: "dns" },
+      },
+    }),
+  ],
+  [
+    "testMonitor",
+    "its group",
+    async () => ({ body: { ...monitor(), grup: "Website" } }),
+  ],
+  [
+    "editMonitor",
+    "its channels",
+    async () => ({
+      body: { ...monitor(), chanels: ["a"] },
+      params: { monitorId: await makeMonitor() },
+    }),
+  ],
+  [
+    "editMonitor",
+    "a new password",
+    async () => {
+      const auth = { kind: "basic", user: "ops" };
+      const stored = {
+        ...monitor(),
+        credentials: { auth: { ...auth, password: "old" } },
+      };
+      return {
+        at: ["credentials", "auth"],
+        body: {
+          ...monitor(),
+          credentials: { auth: { ...auth, pasword: "new" } },
+        },
+        params: { monitorId: await made("createMonitor", stored) },
+      };
+    },
+  ],
+  [
+    "testStoredMonitor",
+    "its group",
+    async () => ({
+      body: { ...monitor(), grup: "Website" },
+      params: { monitorId: await makeMonitor() },
+    }),
+  ],
+  [
+    "editPage",
+    "who may open it",
+    async () => {
+      const { access, ...rest } = await fullPage();
+      const pageId = await made("createPage", page());
+      return { body: { ...rest, acces: access }, params: { pageId } };
+    },
+  ],
+  [
+    "editPage",
+    "its new password",
+    async () => {
+      const pageId = await made("createPage", page());
+      const params = { pageId };
+      const open = await fullPage();
+      const access = { mode: "password" };
+      const body = { ...open, access: { ...access, password: "old password" } };
+      await ask(managementOperations.editPage, { body, params }, "owner");
+      return {
+        at: ["access"],
+        body: { ...open, access: { ...access, pasword: "new password" } },
+        params,
+      };
+    },
+  ],
+  ...["noindx", "subscriptons"].map(
+    (key): Misspelled => [
+      "editPage",
+      `its customization as ${key}`,
+      async () => {
+        const body = await fullPage();
+        return {
+          at: ["customization"],
+          body: {
+            ...body,
+            customization: { ...body.customization, [key]: [] },
+          },
+          params: { pageId: await made("createPage", page()) },
+        };
+      },
+    ]
+  ),
+  [
+    "editPage",
+    "a footer link's part",
+    async () => {
+      const body = await fullPage();
+      const [link] = body.customization.footerLinks;
+      const footerLinks = [{ ...link, titel: "Home" }];
+      return {
+        at: ["customization", "footerLinks", 0],
+        body: {
+          ...body,
+          customization: { ...body.customization, footerLinks },
+        },
+        params: { pageId: await made("createPage", page()) },
+      };
+    },
+  ],
+  [
+    "createChannel",
+    "its language",
+    async () => ({ body: { ...channel(), lcoale: "ar" } }),
+  ],
+  [
+    "editChannel",
+    "its address",
+    async () => ({
+      at: ["values"],
+      body: { ...channel(), values: { ulr: address() } },
+      params: { channelId: await made("createChannel", channel()) },
+    }),
+  ],
+  [
+    "createIncident",
+    "who is told",
+    async () => ({
+      body: { ...incident(await makeComponent()), notfy: false },
+    }),
+  ],
+  [
+    "createIncident",
+    "a component's status",
+    async () => {
+      const componentId = await makeComponent();
+      const statuses = [
+        { componentId, staus: "major_outage", status: "operational" },
+      ];
+      return {
+        at: ["statuses", 0],
+        body: { ...incident(componentId), statuses },
+      };
+    },
+  ],
+  [
+    "postUpdate",
+    "who is told",
+    async () => ({
+      body: { ...resolving, notfy: false },
+      params: { incidentId: await makeIncident() },
+    }),
+  ],
+  [
+    "editMaintenance",
+    "its end",
+    async () => ({
+      body: { ...text, endAt: Date.now() + hour },
+      params: { windowId: await runningWindow() },
+    }),
+  ],
+];
+test.each(misspelled)(
+  "%s refuses a body that misspells %s",
+  async (name, _, callOf) => {
+    const { at = [], ...call } = await callOf();
+    const operation = managementOperations[name];
+    const response = await ask(operation, call, "owner");
+    expect(response.status).toBe(422);
+    const { issues } = await refusal(operation, response);
+    expect(issues).toEqual([issueOf({ at, code: "unknown_key" })]);
+  }
+);
+
+describe("an answer to a refused body", () => {
+  const long = "k".repeat(1000);
+  const names = Object.fromEntries(
+    Array.from({ length: 5000 }, (_, at) => [`${at}${long}`, "x"])
+  );
+
+  test.each<[string, () => object, ManagementOperationName]>([
+    ["the body", () => ({ ...heartbeat, ...names }), "createMonitor"],
+    [
+      "a channel's values",
+      () => ({ ...channel(), values: names }),
+      "createChannel",
+    ],
+  ])(
+    "5,000 unknown keys in %s: a few are named and the rest counted",
+    async (_, input, name) => {
+      const operation = managementOperations[name];
+      const response = await ask(operation, { body: input() }, "owner");
+      expect(response.status).toBe(422);
+      const answer = await response.text();
+      expect(answer).toContain("+4995");
+      expect(answer.length).toBeLessThan(2000);
+    }
+  );
+
+  test("a long key in the place of a fault: named by its start", async () => {
+    const { createChannel } = managementOperations;
+    const body = { ...channel(), values: { [long]: 1 } };
+    const response = await ask(createChannel, { body }, "owner");
+    expect(response.status).toBe(422);
+    expect((await response.text()).length).toBeLessThan(1000);
+  });
+});
+
+test("a create that asks for a paused monitor: refused, not made running", async () => {
+  const { createMonitor } = managementOperations;
+  const before = (await storage.monitors.list()).length;
+  const body = { ...monitor(), paused: true };
+  const response = await ask(createMonitor, { body }, "owner");
+  expect(response.status).toBe(422);
+  expect((await refusal(createMonitor, response)).issues).toEqual([
+    issueOf({ at: [], code: "unknown_key" }),
+  ]);
+  expect(await storage.monitors.list()).toHaveLength(before);
+});
+
+/** A record as its read answers it, changed by nothing and sent back whole. */
+const sentBack: readonly [
+  ManagementOperationName,
+  ManagementOperationName,
+  () => Promise<Readonly<Record<string, string>>>,
+][] = [
+  [
+    "readMonitor",
+    "editMonitor",
+    async () => {
+      const monitorId = await made("createMonitor", heartbeat);
+      await storage.monitors.pause([monitorId], hour);
+      return { monitorId };
+    },
+  ],
+  [
+    "readMonitor",
+    "testStoredMonitor",
+    async () => ({ monitorId: await makeMonitor() }),
+  ],
+  [
+    "readPage",
+    "editPage",
+    async () => {
+      const pageId = await made("createPage", page());
+      const body = await fullPage();
+      const { editPage } = managementOperations;
+      await ask(editPage, { body, params: { pageId } }, "owner");
+      return { pageId };
+    },
+  ],
+  [
+    "readPage",
+    "editPage",
+    async () => {
+      const pageId = await made("createPage", page());
+      const access = { mode: "password", password: "a password" };
+      const body = { ...(await fullPage()), access };
+      const { editPage } = managementOperations;
+      await ask(editPage, { body, params: { pageId } }, "owner");
+      return { pageId };
+    },
+  ],
+  [
+    "readMaintenance",
+    "editMaintenance",
+    async () => ({ windowId: await makeWindow() }),
+  ],
+];
+test.each(sentBack)(
+  "what %s answers is accepted whole by %s",
+  async (read, change, paramsOf) => {
+    const params = await paramsOf();
+    const response = await ask(managementOperations[read], { params }, "owner");
+    // The names of the stored credentials are no credentials to save.
+    const { credentials: _, ...body } = await response.json();
+    expect(body).toHaveProperty("id");
+    const operation = managementOperations[change];
+    const changed = await ask(operation, { body, params }, "owner");
+    expect(changed.status).toBe(200);
+  }
+);
+
+test("a monitor as the list answers it is accepted whole by a change", async () => {
+  const { editMonitor, listMonitors } = managementOperations;
+  const monitorId = await makeMonitor();
+  const listed = await ask(listMonitors, { query: { limit: "100" } }, "owner");
+  const { items } = await listed.json();
+  const body = items.find((each: { id: string }) => each.id === monitorId);
+  expect(body).toHaveProperty("state");
+  const changed = await ask(
+    editMonitor,
+    { body, params: { monitorId } },
+    "owner"
+  );
+  expect(changed.status).toBe(200);
 });
 
 /** One value of each JSON kind, and an object that no code can read as text. */
@@ -2043,16 +2487,20 @@ for (const [name, operation] of operations) {
     }
 
     if (operation.body) {
-      const read = operation.bodyOptional ? "read as none" : "malformed";
-      test(`a body that is not JSON is ${read}`, async () => {
+      test("a body that is not JSON is malformed", async () => {
         const { params } = await accepted();
         const response = await ask(operation, { params, raw: "{" }, least);
-        if (operation.bodyOptional) {
-          expect(response.status).toBe(operation.status);
-          return;
-        }
         expect(response.status).toBe(400);
         expect((await refusal(operation, response)).reason).toBe("malformed");
+      });
+    }
+
+    if (operation.body) {
+      test("a body that is null is invalid", async () => {
+        const { params } = await accepted();
+        const response = await ask(operation, { params, raw: "null" }, least);
+        expect(response.status).toBe(422);
+        expect((await refusal(operation, response)).reason).toBe("invalid");
       });
     }
 

@@ -15,7 +15,9 @@ import {
   type HandSetLevel,
   handSetLevelSchema,
   type StatusLevel,
+  statusLevelSchema,
 } from "./status.ts";
+import { strict } from "./strict.ts";
 
 /** How bad an incident is for visitors, Statuspage's machine values. */
 export const impactLevels = ["none", "minor", "major", "critical"] as const;
@@ -88,7 +90,17 @@ const notifySchema = z.boolean().optional();
 /** Each affected component's status; a component named twice keeps its first. */
 const statusesSchema = z
   .array(
-    z.object({ componentId: z.string().min(1), status: handSetLevelSchema })
+    z
+      .object({
+        before: statusLevelSchema
+          .optional()
+          .describe(
+            "What a read answers beside the status. It changes nothing."
+          ),
+        componentId: z.string().min(1),
+        status: handSetLevelSchema,
+      })
+      .transform(({ componentId, status }) => ({ componentId, status }))
   )
   .transform((statuses) =>
     statuses.filter(
@@ -105,7 +117,7 @@ export const incidentFieldsSchema = z.object({
 });
 
 /** A new incident: its fields and its first update, which starts it at an open stage with at least one affected component. */
-export const incidentCreateSchema = incidentFieldsSchema.extend({
+const incidentCreate = incidentFieldsSchema.extend({
   message: messageSchema,
   notify: notifySchema,
   stage: openStageSchema,
@@ -114,10 +126,12 @@ export const incidentCreateSchema = incidentFieldsSchema.extend({
     rule("no_component")
   ),
 });
+/** Dropped, here and in an update, a misspelled `notify` would mail every subscriber. */
+export const incidentCreateSchema = strict(incidentCreate);
 export type IncidentCreateInput = z.infer<typeof incidentCreateSchema>;
 
 /** An update of an open incident: an open stage with every affected component's status, or the resolving one, which keeps the status the incident set on components set by hand or returns them to the status they had before. */
-export const incidentUpdateSchema = z.discriminatedUnion("stage", [
+const incidentUpdate = z.discriminatedUnion("stage", [
   z.object({
     message: messageSchema,
     notify: notifySchema,
@@ -134,6 +148,7 @@ export const incidentUpdateSchema = z.discriminatedUnion("stage", [
     stage: z.literal("resolved"),
   }),
 ]);
+export const incidentUpdateSchema = strict(incidentUpdate);
 export type IncidentUpdateInput = z.infer<typeof incidentUpdateSchema>;
 
 export const incidentIdSchema = z.object({ id: z.string().min(1) });

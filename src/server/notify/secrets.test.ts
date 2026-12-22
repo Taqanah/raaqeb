@@ -129,13 +129,13 @@ describe("a channel's values before they are stored", () => {
     ).toBeUndefined();
   });
 
-  test("a name the type does not declare is dropped", () => {
+  test("a name the type does not declare is refused", () => {
     expect(
       mergeValues(webhookDeclaration, { extra: "x", url }, undefined, {
         generate,
         renew: false,
       })
-    ).toEqual({ secret: fresh, url });
+    ).toBeUndefined();
   });
 
   test("the secret fields are split from those stored in clear", () => {
@@ -183,7 +183,7 @@ const smtpTyped = {
 const keep = { generate: {}, renew: false };
 
 describe("an email channel's values before they are stored", () => {
-  test("only the declared fields are stored, never a value left from a sending method Raaqeb no longer has", () => {
+  test("a value left from a sending method Raaqeb no longer has is refused, never stored", () => {
     expect(
       mergeValues(
         emailDeclaration,
@@ -195,7 +195,7 @@ describe("an email channel's values before they are stored", () => {
         undefined,
         keep
       )
-    ).toEqual(smtpTyped);
+    ).toBeUndefined();
   });
 
   test("an optional user name left empty is not stored", () => {

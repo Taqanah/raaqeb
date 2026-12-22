@@ -19,6 +19,7 @@ import {
 } from "./content.ts";
 import { refuse, refuseSize, rule } from "./rule.ts";
 import { type StatusLevel, statusLevelSchema } from "./status.ts";
+import { strict } from "./strict.ts";
 
 export const pageTitleMaxLength = 100;
 export const pageDescriptionMaxLength = 500;
@@ -315,7 +316,7 @@ export const pageCreateSchema = z.object({
 export type PageCreateInput = z.infer<typeof pageCreateSchema>;
 
 /** A page as the editor saves it; its title, description, footer link labels and group names hold the page language's text. A status name may be written in any locale alone: one without a name shows the catalog's word. */
-export const pageInputSchema = z
+const pageInput = z
   .object({
     access: pageAccessInputSchema
       .optional()
@@ -352,6 +353,8 @@ export const pageInputSchema = z
       }
     }
   });
+/** Dropped, a misspelled `access` or `password` would keep the old one, and the save answer done. */
+export const pageInputSchema = strict(pageInput);
 export type PageInput = z.infer<typeof pageInputSchema>;
 
 export const pageEditSchema = z.object({

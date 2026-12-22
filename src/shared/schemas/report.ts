@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { DisplayedUptime } from "@/shared/domain/uptime.ts";
 import type { Content } from "./content.ts";
+import type { Issue } from "./issue.ts";
 import type { CheckType } from "./monitor.ts";
 import type { ReasonCode } from "./reason.ts";
 import { rule } from "./rule.ts";
@@ -146,6 +147,8 @@ export type ReportResult =
       readonly ok: false;
       readonly reason: "corrupt" | "invalid" | "not_found" | "unavailable";
       readonly id?: string;
+      /** The day of the range that was refused. */
+      readonly issues?: readonly Issue[];
     };
 
 /** What the form offers to report on. */
