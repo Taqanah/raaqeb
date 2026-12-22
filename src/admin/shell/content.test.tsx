@@ -29,7 +29,7 @@ function field(error?: string): string {
         max={100}
         onChange={noop}
         required="ar"
-        value={{ ar: "", en: "" }}
+        value={{ ar: "", en: "Status" }}
       />
     </MessagesProvider>
   );
@@ -74,7 +74,7 @@ describe("a content field's marks on its inputs", () => {
         max={100}
         onChange={noop}
         required="ar"
-        value={{ ar: "", en: "" }}
+        value={{ ar: "", en: "Status" }}
       />
     );
     expect(html.split(required)).toHaveLength(2);
@@ -106,7 +106,7 @@ describe("a content field's marks on its inputs", () => {
         max={100}
         onChange={noop}
         required="ar"
-        value={{ ar: "", en: "" }}
+        value={{ ar: "", en: "Status" }}
       />
     );
     expect(html).not.toContain(required);
@@ -141,13 +141,12 @@ function shown(html: string): { add: string[]; inputs: string[] } {
   };
 }
 
-describe("a content field that folds", () => {
+describe("a content field's other locale", () => {
   const title = (value: { ar: string; en: string }, i = i18n) =>
     shown(
       renderToStaticMarkup(
         <MessagesProvider i18n={i}>
           <ContentField
-            folds
             id="title"
             label="Title"
             max={100}
@@ -175,7 +174,6 @@ describe("a content field that folds", () => {
     const html = render(
       <>
         <ContentField
-          folds
           id="title"
           label="Title"
           max={100}

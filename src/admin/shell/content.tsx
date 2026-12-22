@@ -269,11 +269,9 @@ export function ContentInputs(
   );
 }
 
-/** One piece of content as a field: its label over one labelled input per locale, each in its own direction, then its hint and its refusal. */
+/** One piece of content as a field: its label over the inputs of the locales shown, sharing a row where the field is wide, each in its own direction, then its hint and its refusal. */
 export function ContentField(
   props: ContentInputProps & {
-    /** Whether each locale but the required one waits behind a button until it holds text; the inputs then share a row where the field is wide. */
-    readonly folds?: boolean;
     /** Shown under the inputs. */
     readonly description?: ReactNode;
     /** The field's refusal, shown under it; the inputs that break the rule are marked. */
@@ -288,15 +286,13 @@ export function ContentField(
   const { t } = useMessages();
   const onText = useOnText(props);
   const { add, folded } = useFolded(props);
-  const { description, error, folds, id, label, multiline, placeholders } =
-    props;
+  const { description, error, id, label, multiline, placeholders } = props;
   const describedBy =
     [description ? `${id}-hint` : "", error ? `${id}-error` : ""]
       .filter(Boolean)
       .join(" ") || undefined;
-  const waiting = folds ? folded : [];
   const inputs = inputsOf(props).filter(
-    ({ locale }) => !waiting.includes(locale)
+    ({ locale }) => !folded.includes(locale)
   );
   return (
     <fieldset
@@ -312,7 +308,7 @@ export function ContentField(
       <div
         className={cn(
           "flex flex-col gap-3",
-          folds && inputs.length > 1 && "@md:grid @md:grid-cols-2"
+          inputs.length > 1 && "@md:grid @md:grid-cols-2"
         )}
       >
         {inputs.map(({ breaks, locale, mark }) => {
@@ -351,9 +347,9 @@ export function ContentField(
                   <Input {...input} />
                 )}
               </div>
-              {locale === props.required && waiting.length > 0 ? (
+              {locale === props.required && folded.length > 0 ? (
                 <div className="col-start-2 row-start-1 flex">
-                  {waiting.map((each) => (
+                  {folded.map((each) => (
                     <AddLocale
                       add={add}
                       field={{ labelId: `${id}-label` }}

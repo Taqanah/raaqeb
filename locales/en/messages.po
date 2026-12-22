@@ -3689,7 +3689,7 @@ msgstr "Description"
 
 #. js-lingui-explicit-id
 msgid "component_field_description_hint"
-msgstr "A line visitors read beside the name. Optional."
+msgstr "A line visitors read beside the name."
 
 #. js-lingui-explicit-id
 msgid "component_section_monitors"
@@ -4312,10 +4312,6 @@ msgstr "The incident"
 #. js-lingui-explicit-id
 msgid "incident_field_title"
 msgstr "Title"
-
-#. js-lingui-explicit-id
-msgid "incident_field_title_hint"
-msgstr "Visitors read it at the top of the incident card."
 
 #. js-lingui-explicit-id
 msgid "incident_field_impact"

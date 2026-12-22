@@ -222,7 +222,6 @@ export function NewIncidentForm({
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
             <ContentField
-              description={t("incident_field_title_hint")}
               error={errors.title && t(errors.title)}
               id="title"
               label={t("incident_field_title")}

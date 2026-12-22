@@ -59,7 +59,7 @@ test.beforeAll(async () => {
         endsAt: Date.now() + 7_200_000,
         message: { en: "Line one\r\nLine two" },
         startsAt: Date.now() + 3_600_000,
-        title: { en: "Windows lines" },
+        title: { ar: "أسطر ويندوز", en: "Windows lines" },
       });
       windowId = window.id;
     },
@@ -196,9 +196,10 @@ test("a text typed in both languages before the page's scripts run keeps both", 
   page,
 }) => {
   await signIn(page);
+  // Written in both already, so both fields show without the scripts.
   const release = await openBeforeScripts(
     page,
-    `${origin}/admin/incidents/new`
+    `${origin}/admin/maintenance/${windowId}`
   );
   await page.fill("input[name=title-en]", "Early");
   await page.fill("input[name=title-ar]", "مبكر");

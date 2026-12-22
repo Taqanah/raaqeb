@@ -713,7 +713,6 @@ export function TitleCard<Draft extends Pick<WindowDraft, "title">>({
       <CardContent className="flex flex-col gap-5">
         <ContentField
           error={errors.title && t(errors.title)}
-          folds
           id="title"
           label={t("maintenance_field_title")}
           max={maintenanceTitleMaxLength}
@@ -746,7 +745,6 @@ export function MessageField<Draft extends Pick<WindowDraft, "message">>({
     <ContentField
       description={t("maintenance_field_message_hint")}
       error={errors.message && t(errors.message)}
-      folds
       id="message"
       label={t("maintenance_field_message")}
       max={maintenanceMessageMaxLength}

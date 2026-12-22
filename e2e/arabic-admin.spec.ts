@@ -79,9 +79,12 @@ test("in Arabic the operator adds a monitor, a component, a status page and an i
   await pathMatching(page, monitorPath);
 
   await page.goto(`${origin}/admin/components/new`);
-  // The install language's field comes first and writes right to left; the other is optional.
+  // The install language's field shows alone and writes right to left; the other is added beside it.
   await expect(page.locator("input[name=name-ar][dir=rtl]")).toHaveCount(1);
-  await expect(page.locator("input[name=name-en][dir=ltr]")).toHaveCount(1);
+  await expect(page.locator("input[name=name-en]")).toHaveCount(0);
+  const addEnglish = page.locator("[data-slot=add-locale][data-locale=en]");
+  await addEnglish.first().click();
+  await expect(page.locator("input[name=name-en][dir=ltr]")).toBeFocused();
   await page.fill("input[name=name-ar]", `الدفع ${run}`);
   await page.click("[data-slot=save-component]");
   const component = (await pathMatching(page, componentPath)).split("/").at(-1);

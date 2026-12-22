@@ -3689,7 +3689,7 @@ msgstr "الوصف"
 
 #. js-lingui-explicit-id
 msgid "component_field_description_hint"
-msgstr "سطر يقرؤه الزائر بجانب الاسم. اختياري."
+msgstr "سطر يقرؤه الزائر بجانب الاسم."
 
 #. js-lingui-explicit-id
 msgid "component_section_monitors"
@@ -4312,10 +4312,6 @@ msgstr "الحادثة"
 #. js-lingui-explicit-id
 msgid "incident_field_title"
 msgstr "العنوان"
-
-#. js-lingui-explicit-id
-msgid "incident_field_title_hint"
-msgstr "يقرؤه الزوار في عنوان بطاقة الحادثة."
 
 #. js-lingui-explicit-id
 msgid "incident_field_impact"

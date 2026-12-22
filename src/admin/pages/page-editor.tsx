@@ -633,7 +633,6 @@ function PageFields({
     <>
       <ContentField
         error={errors.title && t(errors.title)}
-        folds
         id="title"
         label={t("page_field_title")}
         max={pageTitleMaxLength}
@@ -947,7 +946,6 @@ function StatusName({
   return (
     <ContentField
       error={error && t(error)}
-      folds
       id={`label-${level}`}
       independent
       label={<StatusLevelBadge level={level} />}
@@ -994,7 +992,6 @@ function ContentFields({
           errors["customization.description"] &&
           t(errors["customization.description"])
         }
-        folds
         id="description"
         label={t("page_field_description")}
         max={pageDescriptionMaxLength}
