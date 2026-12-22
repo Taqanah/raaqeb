@@ -489,7 +489,8 @@ function signInLog(
             ctx.request !== undefined &&
             (ctx.path === "/sign-in/email" ||
               ctx.path === "/invitation/accept" ||
-              ctx.path === callbackPath ||
+              // A POST decides nothing: Better Auth sends it on as the GET. Counted, any script could fill the log.
+              (ctx.path === callbackPath && ctx.request.method !== "POST") ||
               finishingPaths.has(ctx.path ?? "")),
         },
       ],

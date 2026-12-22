@@ -662,6 +662,42 @@ describe("signing in through the provider", () => {
     ]);
   });
 
+  test("a POST to the callback leaves no entry and no line: the GET it is sent on to is the sign-in", async () => {
+    const s = await scratch();
+    const lines: string[] = [];
+    const auth = await ssoAuth(s, ssoOf(), {
+      log: (line) => {
+        lines.push(line);
+      },
+    });
+    await invite(s, "new@example.com", "editor");
+    provider.signInAs(person());
+    const started = await call(auth, "/sign-in/social", {
+      body: { callbackURL: "/admin", provider: "oidc" },
+    });
+    const { url } = await started.json();
+    const authorized = await fetch(url, { redirect: "manual" });
+    const back = new URL(authorized.headers.get("location") ?? "");
+    const headers = { [clientAddressHeader]: "203.0.113.44" };
+    // Better Auth alone: the entry refuses a POST from another site's page (e2e/sso-callback.spec.ts).
+    const posted = await auth.handler(
+      new Request(`${testOrigin}${ssoCallbackPath}`, {
+        body: back.searchParams,
+        headers: { ...headers, origin: provider.issuer },
+        method: "POST",
+      })
+    );
+    const signedIn = await auth.handler(
+      new Request(posted.headers.get("location") ?? "", {
+        headers: { ...headers, cookie: cookiesOf(started) },
+      })
+    );
+    expect(setsSession(signedIn)).toBe(true);
+    expect(lines).toEqual(["sign-in through single sign-on from 203.0.113.44"]);
+    const view = await readAuditLog(s.storage, { kind: "sign_in" }, "UTC");
+    expect(view?.entries.map((one) => one.action)).toEqual(["sign_in.succeed"]);
+  });
+
   test("of an identity an owner removes at that moment opens no session, though the account has another", async () => {
     const s = await scratch();
     const made = await ssoAuth(s);
