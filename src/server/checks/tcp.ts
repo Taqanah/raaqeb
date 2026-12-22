@@ -1,13 +1,11 @@
 /**
- * The TCP check (CONTEXT.md "Check", "Check type"; TCP):
- * the host and port accept a connection. One call is one check with its
- * retries and the degraded threshold over the time to an open connection.
- * It does no I/O beyond the injected `connect`, takes `now` and `sleep` as
- * parameters, and never throws: every runtime error is a reason. A TCP
- * check has no status code, reads no bytes and keeps no capture.
+ * The TCP check: the port accepts a connection, over TLS when asked, and the
+ * reply's first KB holds the text when one is named. No I/O beyond `connect`;
+ * never throws, every runtime error is a reason.
  */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { Monitor, TcpConfig } from "@/shared/schemas/monitor.ts";
+import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
 import { reasonForError } from "./errors.ts";
 
@@ -15,10 +13,24 @@ import { reasonForError } from "./errors.ts";
 export interface ConnectTarget {
   readonly host: string;
   readonly port: number;
+  /** A text the reply's first KB must hold before the connection resolves. */
+  readonly replyContains?: Uint8Array | undefined;
+  /** Written once connected. */
+  readonly send?: Uint8Array | undefined;
   readonly timeoutMs: number;
+  readonly tls?: boolean | undefined;
 }
 
-/** Opens a connection and closes it again; resolves once the connection is open with the address it reached, which "test now" shows; rejects with the runtime error. */
+/** The server answered, and what it said does not hold the text looked for. */
+export class ReplyError extends Error {
+  readonly reply: string;
+  constructor(reply: string) {
+    super("the reply does not hold the text");
+    this.reply = reply;
+  }
+}
+
+/** Opens a connection and closes it again; resolves once the connection is open, and the reply asked for has come, with the address it reached, which "test now" shows; rejects with the runtime error, or a `ReplyError` when the server answered something else. */
 export type Connect = (target: ConnectTarget) => Promise<string>;
 
 /** The I/O a TCP check borrows; tests hand in fakes. */
@@ -40,10 +52,45 @@ export function runTcpCheck(
   return runAttempts(monitor, io, () => attemptOnce(monitor, io));
 }
 
+const escapes = /\\(?:x([\dA-Fa-f]{2})|([0nrt\\]))/g;
+const escaped: Partial<Record<string, number>> = {
+  "0": 0,
+  "\\": 0x5c,
+  n: 0x0a,
+  r: 0x0d,
+  t: 0x09,
+};
+
+/** The bytes a typed text stands for: UTF-8, with `\r`, `\n`, `\t`, `\0`, `\\` and `\x00` as the byte each names. */
+export function sentBytes(typed: string): Uint8Array {
+  const encoder = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  let from = 0;
+  for (const match of typed.matchAll(escapes)) {
+    const [whole, hex, letter = ""] = match;
+    parts.push(
+      encoder.encode(typed.slice(from, match.index)),
+      Uint8Array.of(hex ? Number.parseInt(hex, 16) : (escaped[letter] ?? 0))
+    );
+    from = match.index + whole.length;
+  }
+  parts.push(encoder.encode(typed.slice(from)));
+  return new Uint8Array(Bun.concatArrayBuffers(parts));
+}
+
 /** One connection opened and closed, or the error it met. */
 async function attemptOnce(monitor: TcpMonitor, io: TcpIo): Promise<Attempt> {
-  const { host, port } = monitor.config;
-  const target = { host, port, timeoutMs: monitor.timeoutMs };
+  const { host, port, replyContains, send, tls } = monitor.config;
+  const target = {
+    host,
+    port,
+    // The text looked for reads the same escapes as the bytes sent, and is looked for as bytes.
+    replyContains:
+      replyContains === undefined ? undefined : sentBytes(replyContains),
+    send: send === undefined ? undefined : sentBytes(send),
+    timeoutMs: monitor.timeoutMs,
+    tls,
+  };
   const start = io.now();
   const elapsed = () => Math.min(io.now() - start, monitor.timeoutMs);
   try {
@@ -56,6 +103,18 @@ async function attemptOnce(monitor: TcpMonitor, io: TcpIo): Promise<Attempt> {
       succeeded: true,
     };
   } catch (error) {
+    if (error instanceof ReplyError) {
+      return {
+        params: {
+          expected: (replyContains ?? "").slice(0, observedMaxLength),
+          observed: error.reply.slice(0, observedMaxLength),
+          reason: "assertion_failed",
+        },
+        reason: "assertion_failed",
+        responseMs: elapsed(),
+        succeeded: false,
+      };
+    }
     const mapped = reasonForError(error, target);
     return { ...mapped, responseMs: elapsed(), succeeded: false };
   }

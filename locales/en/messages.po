@@ -1799,6 +1799,22 @@ msgid "monitor_field_port"
 msgstr "Port"
 
 #. js-lingui-explicit-id
+msgid "monitor_field_tls"
+msgstr "Connect over TLS"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_send"
+msgstr "Text to send"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_send_hint"
+msgstr "End a line with \\r\\n and write a byte in hex as \\xHH."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_reply_contains"
+msgstr "Reply contains"
+
+#. js-lingui-explicit-id
 msgid "monitor_field_starttls"
 msgstr "STARTTLS"
 

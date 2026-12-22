@@ -493,6 +493,14 @@ function BasicsSection({
         onField={onField}
         onFlag={onFlag}
       />
+      {draft.type === "tcp" ? (
+        <TcpExchange
+          draft={draft}
+          errors={errors}
+          onField={onField}
+          onFlag={onFlag}
+        />
+      ) : null}
       {draft.type === "http" || draft.type === "tcp" || draft.type === "dns" ? (
         <DomainExpiryField draft={draft} onFlag={onFlag} />
       ) : null}
@@ -537,6 +545,44 @@ function DomainExpiryField({
       name="domainExpiry"
       onFlag={onFlag}
     />
+  );
+}
+
+/** What a TCP monitor says over its connection and looks for in the reply. */
+function TcpExchange({
+  draft,
+  errors,
+  onField,
+  onFlag,
+}: Pick<SectionProps, "draft" | "errors" | "onField" | "onFlag">): ReactNode {
+  const { t } = useMessages();
+  const common = { errors, onField, variant: "token" } as const;
+  return (
+    <>
+      <FlagField
+        checked={draft.tls}
+        label={t("monitor_field_tls")}
+        name="tls"
+        onFlag={onFlag}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          {...common}
+          hint={t("monitor_field_send_hint")}
+          label={t("monitor_field_send")}
+          name="send"
+          path="config.send"
+          value={draft.send}
+        />
+        <TextField
+          {...common}
+          label={t("monitor_field_reply_contains")}
+          name="replyContains"
+          path="config.replyContains"
+          value={draft.replyContains}
+        />
+      </div>
+    </>
   );
 }
 

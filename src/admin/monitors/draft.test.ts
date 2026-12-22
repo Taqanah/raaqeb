@@ -76,7 +76,14 @@ const httpFields: MonitorFields = {
 };
 
 const tcpFields: MonitorFields = {
-  config: { host: "mail.example.test", port: 587, type: "tcp" },
+  config: {
+    host: "mail.example.test",
+    port: 465,
+    replyContains: "220 ",
+    send: "EHLO raaqeb\\r\\n",
+    tls: true,
+    type: "tcp",
+  },
   intervalMs: 60_000,
   name: "البريد",
   retries: 0,
@@ -889,6 +896,20 @@ describe("a refused field is named with its catalog message", () => {
     expect(errorsOf(typed({ timeoutSeconds: "0.5" })).timeoutMs).toEqual({
       id: "monitor_error_range",
       values: { max: 60, min: 1 },
+    });
+  });
+
+  test("a text to send without a reply to look for is refused on the reply, since nothing would judge it", () => {
+    const errors = errorsOf(
+      typed({
+        host: "redis.example.test",
+        port: "6379",
+        send: "PING",
+        type: "tcp",
+      })
+    );
+    expect(errors["config.replyContains"]).toEqual({
+      id: "monitor_error_required",
     });
   });
 

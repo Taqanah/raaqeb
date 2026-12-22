@@ -263,11 +263,15 @@ export interface MonitorDraft {
   readonly reminderMs: number;
   /** Whether saving gives the heartbeat or webhook monitor a new URL, retiring the old one. */
   readonly renewHeartbeatUrl: boolean;
+  /** The text a TCP monitor's reply must hold; empty wants an open connection alone. */
+  readonly replyContains: string;
   readonly resolver: string;
   /** The days of the monitor's own retention, kept while the install default is chosen. */
   readonly retentionDays: string;
   readonly retries: string;
   readonly scheduleKind: ScheduleKind;
+  /** What a TCP monitor sends once connected, as typed; empty sends nothing. */
+  readonly send: string;
   /** Whether its credentials travel to its probes. */
   readonly shareCredentials: boolean;
   /** The protocol a TLS monitor asks to upgrade first; `none` is TLS from the first byte. */
@@ -285,6 +289,8 @@ export interface MonitorDraft {
   /** Tags as typed, separated by commas (Latin or Arabic). */
   readonly tags: string;
   readonly timeoutSeconds: string;
+  /** Whether a TCP monitor connects over TLS. */
+  readonly tls: boolean;
   readonly tlsExpiry: boolean;
   readonly tlsExpiryDays: string;
   readonly token: string;
@@ -545,11 +551,18 @@ function websocketDraft(config: WebSocketConfig | undefined) {
   };
 }
 
-/** The host and port, which a TCP, a TLS, a UDP and a gRPC monitor share. */
+/** The host and port, which a TCP, a TLS, a UDP and a gRPC monitor share, and what a TCP monitor says and looks for. */
 function tcpDraft(
   config: TcpConfig | TlsConfig | UdpConfig | GrpcConfig | undefined
 ) {
-  return { host: config?.host ?? "", port: text(config?.port) };
+  const tcp = config?.type === "tcp" ? config : undefined;
+  return {
+    host: config?.host ?? "",
+    port: text(config?.port),
+    replyContains: tcp?.replyContains ?? "",
+    send: tcp?.send ?? "",
+    tls: tcp?.tls ?? false,
+  };
 }
 
 function udpDraft(config: UdpConfig | undefined) {
@@ -984,6 +997,12 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
       return {
         host: refusals.required("config.host", draft.host),
         port: refusals.number("config.port", draft.port, true),
+        // A space may be part of either, so neither is trimmed.
+        ...(draft.replyContains !== "" && {
+          replyContains: draft.replyContains,
+        }),
+        ...(draft.send !== "" && { send: draft.send }),
+        ...(draft.tls && { tls: true }),
         type: "tcp",
         ...domainExpiryOf(draft),
       };
@@ -1384,6 +1403,7 @@ function wordingOf(issue: z.core.$ZodIssue, path: string): FieldError {
       messagePaths: "monitor_error_json_path",
       path: "monitor_error_json_path",
       pattern: "monitor_error_pattern",
+      replyContains: "monitor_error_required",
       statePath: "monitor_error_json_path",
       token: "monitor_error_token",
       upValues: "monitor_error_state_values",
@@ -1508,9 +1528,11 @@ const textFields = [
   "proxyPassword",
   "proxyUser",
   "query",
+  "replyContains",
   "resolver",
   "retentionDays",
   "retries",
+  "send",
   "statePath",
   "tags",
   "timeoutSeconds",

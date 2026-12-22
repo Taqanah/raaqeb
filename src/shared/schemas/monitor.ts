@@ -304,14 +304,28 @@ export type WebSocketConfig = z.infer<typeof websocketConfigSchema>;
 const ipv4 = z.ipv4();
 const ipv6 = z.ipv6();
 
-export const tcpConfigSchema = z.object({
-  /** The domain expiry option: absent means on, the default; `false` switches it off. */
-  domainExpiry: domainExpirySchema,
-  /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-  host: z.union([z.hostname(), ipv6]),
-  port: z.int().min(1).max(65_535),
-  type: z.literal("tcp"),
-});
+/** The first bytes of a TCP reply a check reads, and the most it may send or look for. */
+export const tcpExchangeMaxBytes = 1024;
+
+export const tcpConfigSchema = z
+  .object({
+    /** The domain expiry option: absent means on, the default; `false` switches it off. */
+    domainExpiry: domainExpirySchema,
+    /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
+    host: z.union([z.hostname(), ipv6]),
+    port: z.int().min(1).max(65_535),
+    /** A text the first KB of the reply must hold, read with the escapes of `send`; absent, an open connection is enough. */
+    replyContains: z.string().min(1).max(tcpExchangeMaxBytes).optional(),
+    /** What is sent once connected, `\r`, `\n`, `\t`, `\0`, `\\` and `\x00` standing for their bytes; stored in clear. */
+    send: z.string().min(1).max(tcpExchangeMaxBytes).optional(),
+    /** Whether the connection is TLS, its certificate verified; absent is plain TCP. */
+    tls: z.boolean().optional(),
+    type: z.literal("tcp"),
+  })
+  .refine((config) => !config.send || config.replyContains, {
+    message: "what is sent needs a reply to look for",
+    path: ["replyContains"],
+  });
 export type TcpConfig = z.infer<typeof tcpConfigSchema>;
 
 /** The protocols whose plain connection a TLS monitor asks to upgrade (STARTTLS) before the handshake. */

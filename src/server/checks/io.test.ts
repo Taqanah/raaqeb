@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { monitorConfigSchema } from "@/shared/schemas/monitor.ts";
+import { reasons } from "@/shared/schemas/reason.ts";
 import type { PeerCertificate } from "./certificate.ts";
 import type { DnsQuery } from "./dns.ts";
 import { requestDocker } from "./docker-io.ts";
@@ -14,6 +15,7 @@ import {
   whoisReplyBytes,
 } from "./io.ts";
 import { runCheck } from "./run.ts";
+import type { ConnectTarget } from "./tcp.ts";
 
 const fixtures = `${import.meta.dir}/fixtures`;
 /** The fixture certificate's SHA-256 fingerprint, from `openssl x509 -fingerprint -sha256`. */
@@ -160,6 +162,26 @@ describe("opening a TCP connection", () => {
     expect(ended).toEqual([true]);
   });
 
+  test("a TLS connection: verified for the host by name, and a port with no TLS is a closed connection", async () => {
+    const { connect, seen } = opener({ closes: true });
+    await expect(
+      openConnection(
+        {
+          host: "mail.example.test",
+          port: 465,
+          replyContains: new TextEncoder().encode("220"),
+          timeoutMs: 1000,
+          tls: true,
+        },
+        connect
+      )
+    ).rejects.toMatchObject({ code: "ConnectionClosed" });
+    expect(seen[0]?.tls).toEqual({
+      rejectUnauthorized: true,
+      serverName: "mail.example.test",
+    });
+  });
+
   test("rejects with the platform's error when the connection fails", async () => {
     const { connect } = opener({
       fails: coded("ECONNREFUSED", "Failed to connect"),
@@ -204,6 +226,180 @@ describe("opening a TCP connection", () => {
     ).rejects.toMatchObject({ name: "TimeoutError" });
     await Bun.sleep(80);
     expect(ended).toEqual([true]);
+  });
+});
+
+describe("a TCP check that looks for a reply", () => {
+  /** Runs a TCP check through the live I/O against a loopback server that says `greeting` on connecting and answers what it is sent. */
+  async function check(
+    server: {
+      greeting?: (string | Uint8Array)[];
+      answer?: (sent: string) => string;
+    },
+    config: { replyContains: string; send?: string; tls?: boolean },
+    options: { ca?: string; timeoutMs?: number; closes?: boolean } = {}
+  ) {
+    const greet = async (socket: Bun.Socket<undefined>) => {
+      for (const part of server.greeting ?? []) {
+        socket.write(part);
+        // biome-ignore lint/performance/noAwaitInLoops: the parts go out as packets of their own
+        await Bun.sleep(5);
+      }
+      if (options.closes) {
+        socket.end();
+      }
+    };
+    const tls = config.tls && {
+      cert: await Bun.file(`${fixtures}/tls-cert.pem`).text(),
+      key: await Bun.file(`${fixtures}/tls-key.pem`).text(),
+    };
+    const listener = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      ...(tls && { tls }),
+      socket: {
+        data: (socket, data) => {
+          socket.write(server.answer?.(data.toString("latin1")) ?? "");
+        },
+        error: () => undefined,
+        [tls ? "handshake" : "open"]: greet,
+      },
+    });
+    const io = {
+      ...liveIo(),
+      connect: (target: ConnectTarget) =>
+        openConnection(target, ((given: Options) =>
+          Bun.connect(
+            given.tls && options.ca
+              ? { ...given, tls: { rejectUnauthorized: true, ca: options.ca } }
+              : given
+          )) as SocketOpener),
+    };
+    try {
+      return await runCheck(
+        {
+          config: {
+            host: "127.0.0.1",
+            port: listener.port,
+            type: "tcp",
+            ...config,
+          },
+          degradedMs: undefined,
+          id: "m1",
+          retries: 0,
+          timeoutMs: options.timeoutMs ?? 1000,
+        },
+        io
+      );
+    } finally {
+      listener.stop(true);
+    }
+  }
+
+  test("a greeting that holds the text is up, in whatever packets it comes", async () => {
+    const outcome = await check(
+      { greeting: ["220 mail.exam", "ple.test ESMTP\r\n"] },
+      { replyContains: "example.test ESMTP" }
+    );
+    expect(outcome?.check).toMatchObject({ reason: reasons.ok, result: "up" });
+  });
+
+  test("the bytes typed are sent, an escape as the byte it names, and the reply to them is read", async () => {
+    let received = "";
+    const outcome = await check(
+      {
+        answer: (sent) => {
+          received += sent;
+          return "+PONG\r\n";
+        },
+      },
+      { replyContains: "+PONG", send: "PING\\r\\n\\x00\\xffé\\\\n" }
+    );
+    expect(outcome?.check.result).toBe("up");
+    expect(received).toBe("PING\r\n\u0000\u00ff\u00c3\u00a9\\n");
+  });
+
+  test("the text looked for reads the same escapes as the bytes sent", async () => {
+    const outcome = await check(
+      { greeting: ["220 ready\r\n"] },
+      { replyContains: String.raw`ready\r\n` }
+    );
+    expect(outcome?.check.result).toBe("up");
+  });
+
+  test("bytes past 0x7f are looked for as the bytes they are, a character split across packets included", async () => {
+    const found = async (sent: Uint8Array[], replyContains: string) =>
+      (await check({ greeting: sent }, { replyContains }))?.check.result;
+    const ff = [Uint8Array.of(0xff)];
+    expect(await found(ff, String.raw`\xff`)).toBe("up");
+    expect(await found(ff, String.raw`\xfe`)).toBe("down");
+    expect(await found([Uint8Array.of(0x81, 0)], String.raw`\x82\x00`)).toBe(
+      "down"
+    );
+    expect(await found([Uint8Array.of(0xc3), Uint8Array.of(0xa9)], "é")).toBe(
+      "up"
+    );
+  });
+
+  test("another reply: a failed assertion with both texts, whether the server closes or waits", async () => {
+    for (const closes of [true, false]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each case has a server of its own
+      const outcome = await check(
+        { greeting: ["554 no service\r\n"] },
+        { replyContains: "220 " },
+        { closes, timeoutMs: 100 }
+      );
+      expect(outcome?.check).toMatchObject({
+        reason: reasons.assertion_failed,
+        result: "down",
+      });
+      expect(outcome?.detail?.params).toEqual({
+        expected: "220 ",
+        observed: "554 no service\r\n",
+        reason: "assertion_failed",
+      });
+    }
+  });
+
+  test("a server that says nothing times out", async () => {
+    const outcome = await check(
+      {},
+      { replyContains: "220" },
+      { timeoutMs: 50 }
+    );
+    expect(outcome?.check.reason).toBe(reasons.timeout);
+  });
+
+  test("the text counts in the first KB alone, and a longer reply ends the check there", async () => {
+    const before = (length: number) =>
+      check(
+        { greeting: [`${"x".repeat(length)}ready`] },
+        { replyContains: "ready" }
+      );
+    expect((await before(1019))?.check.result).toBe("up");
+    const late = await before(1020);
+    expect(late?.check).toMatchObject({
+      reason: reasons.assertion_failed,
+      result: "down",
+    });
+  });
+
+  test("over TLS the reply is read after the handshake, from a certificate the check trusts", async () => {
+    const ca = await Bun.file(`${fixtures}/tls-cert.pem`).text();
+    const trusted = await check(
+      { greeting: ["* OK IMAP4 ready\r\n"] },
+      { replyContains: "* OK", tls: true },
+      { ca }
+    );
+    expect(trusted?.check.result).toBe("up");
+    const untrusted = await check(
+      { greeting: ["* OK IMAP4 ready\r\n"] },
+      { replyContains: "* OK", tls: true }
+    );
+    expect(untrusted?.check).toMatchObject({
+      reason: reasons.certificate_invalid,
+      result: "down",
+    });
   });
 });
 

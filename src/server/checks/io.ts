@@ -8,8 +8,16 @@
  */
 // biome-ignore lint/style/noRestrictedImports: Bun.dns resolves addresses only, with no MX, TXT, NS or CNAME query, no per-resolver server and no timeout; node:dns/promises has all three
 import { Resolver } from "node:dns/promises";
-import type { DnsRecordType } from "@/shared/schemas/monitor.ts";
-import type { PeerCertificate, ReadTls, TlsTarget } from "./certificate.ts";
+import {
+  type DnsRecordType,
+  tcpExchangeMaxBytes,
+} from "@/shared/schemas/monitor.ts";
+import {
+  isIpLiteral,
+  type PeerCertificate,
+  type ReadTls,
+  type TlsTarget,
+} from "./certificate.ts";
 import type { QueryDatabase } from "./database.ts";
 import { liveDrivers, queryOnce } from "./database-io.ts";
 import {
@@ -28,7 +36,7 @@ import {
   registrationReadTimeoutMs,
 } from "./registration.ts";
 import { startTlsDialogue, startTlsRefusedCode } from "./starttls.ts";
-import type { Connect, ConnectTarget } from "./tcp.ts";
+import { type Connect, type ConnectTarget, ReplyError } from "./tcp.ts";
 import type { HandshakeTls, TlsHandshake } from "./tls.ts";
 import type { AskUdp, UdpAsk } from "./udp.ts";
 import type { AskWebSocket, WebSocketAsk } from "./websocket.ts";
@@ -92,13 +100,15 @@ function withinTimeout<T>(
     resolve: (value: T) => boolean;
     /** Whether the outcome is already settled, as by the timer while the caller was waiting on something else. */
     settled: () => boolean;
-  }) => Promise<Closable>
+  }) => Promise<Closable>,
+  /** What a timer that ran out rejects with. */
+  late: () => Error = timeoutError
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     let socket: Closable | undefined;
     const timer = setTimeout(() => {
-      finish(reject, timeoutError());
+      finish(reject, late());
       socket?.end();
     }, timeoutMs);
     function finish<V>(fn: (value: V) => void, value: V): boolean {
@@ -129,31 +139,88 @@ function withinTimeout<T>(
   });
 }
 
-/** Opens a TCP connection to the target, answers the address it reached and closes it; a connection not open by the timeout rejects with a `TimeoutError`. */
+/** Connects, over TLS when asked, sends what the target names and answers the address reached. With a text to find, it waits for the reply's first KB to hold it; a reply without it is a `ReplyError`. */
 export function openConnection(
   target: ConnectTarget,
   connect: SocketOpener
 ): Promise<string> {
-  return withinTimeout<string>(target.timeoutMs, ({ reject, resolve }) => {
-    const socket: Handlers = {
-      close: () => {
-        reject(closedError());
-      },
-      connectError: (_socket, error) => {
-        reject(error);
-      },
-      data: () => undefined,
-      error: (_socket, error) => {
-        reject(error);
-      },
-      open: (opened) => {
-        if (resolve(opened.remoteAddress)) {
-          opened.end();
+  const { replyContains } = target;
+  const chunks: Uint8Array[] = [];
+  let connected = false;
+  const heard = () =>
+    Buffer.from(Bun.concatArrayBuffers(chunks)).subarray(
+      0,
+      tcpExchangeMaxBytes
+    );
+  const reply = () => new TextDecoder().decode(heard());
+  return withinTimeout<string>(
+    target.timeoutMs,
+    ({ reject, resolve }) => {
+      const begin = (opened: Bun.Socket<unknown>) => {
+        connected = true;
+        if (replyContains === undefined) {
+          if (resolve(opened.remoteAddress)) {
+            opened.end();
+          }
+          return;
         }
-      },
-    };
-    return connect({ hostname: target.host, port: target.port, socket });
-  });
+        if (target.send) {
+          opened.write(target.send);
+        }
+      };
+      const socket: Handlers = {
+        close: () => {
+          reject(connected ? new ReplyError(reply()) : closedError());
+        },
+        connectError: (_socket, error) => {
+          reject(error);
+        },
+        data: (opened, data) => {
+          if (replyContains === undefined) {
+            return;
+          }
+          chunks.push(new Uint8Array(data));
+          const said = heard();
+          const full = said.byteLength >= tcpExchangeMaxBytes;
+          if (
+            said.includes(replyContains)
+              ? resolve(opened.remoteAddress)
+              : full && reject(new ReplyError(reply()))
+          ) {
+            opened.end();
+          }
+        },
+        error: (_socket, error) => {
+          reject(error);
+        },
+        handshake: (opened, _success, authorizationError) => {
+          if (!authorizationError) {
+            begin(opened);
+          } else if (reject(authorizationError)) {
+            opened.end();
+          }
+        },
+        open: (opened) => {
+          if (!target.tls) {
+            begin(opened);
+          }
+        },
+      };
+      return connect({
+        hostname: target.host,
+        port: target.port,
+        socket,
+        // Verification is asked for by name: with an empty option Bun 1.4.5 closes an untrusted peer without saying why.
+        ...(target.tls && {
+          tls: {
+            rejectUnauthorized: true,
+            ...(!isIpLiteral(target.host) && { serverName: target.host }),
+          },
+        }),
+      });
+    },
+    () => (chunks.length > 0 ? new ReplyError(reply()) : timeoutError())
+  );
 }
 
 /** Completes a TLS handshake without refusing an unverified peer, after the protocol's STARTTLS when the target names one, and answers the leaf certificate with what the verification found; rejects on a connection error, a refused STARTTLS or the timeout. */

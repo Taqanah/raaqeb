@@ -97,7 +97,7 @@ export function certificateTarget(
 const bracketed = /^\[(.*)\]$/;
 const ipv4 = /^\d+(\.\d+){3}$/;
 
-function isIpLiteral(host: string): boolean {
+export function isIpLiteral(host: string): boolean {
   return host.includes(":") || ipv4.test(host);
 }
 
