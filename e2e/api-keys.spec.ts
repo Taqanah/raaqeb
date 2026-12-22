@@ -259,9 +259,14 @@ test("a monitor its file manages is read-only in its form until it is released",
     page.locator("[role=menuitem][data-variant=destructive]")
   ).toHaveCount(0);
 
+  // A phone has no hover to say so: its page says where to choose who is told.
+  await page.setViewportSize({ height: 844, width: 390 });
   await page.goto(`${install.origin}/admin/monitors/${id}`);
   await expect(page.locator("[data-slot=monitor-source]")).toHaveText(
     "checkout-service"
+  );
+  await expect(page.locator("[data-slot=monitor-tells-no-one]")).toHaveText(
+    "No one is told when this goes down. Set its channels in the file."
   );
   await page.goto(`${install.origin}/admin/monitors/${id}/edit`);
   const note = page.locator("[data-slot=monitor-managed]");

@@ -2963,6 +2963,10 @@ msgid "monitor_choose_channel"
 msgstr "اختيار قناة"
 
 #. js-lingui-explicit-id
+msgid "monitor_channels_in_file"
+msgstr "حدّد قنواتها في الملف."
+
+#. js-lingui-explicit-id
 msgid "monitor_uptime_window"
 msgstr "نسبة التوفّر خلال {window}"
 

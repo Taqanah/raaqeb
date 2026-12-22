@@ -434,7 +434,6 @@ function Summary({
   const [outage] = detail.outages;
   // Its probes keep their own schedule: the install reads their results once an interval.
   const nextResultAt = latest && latest.startedAt + monitor.intervalMs;
-  const changes = useCan("monitors");
   return (
     <div
       className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm"
@@ -508,26 +507,36 @@ function Summary({
             })
           : t("monitor_no_checks")}
       </span>
-      {detail.tellsNoOne ? (
-        <p
-          className="flex basis-full flex-wrap items-center gap-x-2 text-muted-foreground"
-          data-slot="monitor-tells-no-one"
-        >
-          <TriangleAlertIcon className="size-3.5 shrink-0 text-status-degraded-text" />
-          {t("monitor_tells_no_one")}
-          {changes && !monitor.managed ? (
-            <Link
-              className="font-medium text-foreground underline underline-offset-4"
-              hash="section-notifications"
-              params={{ id: monitor.id }}
-              to="/admin/monitors/$id/edit"
-            >
-              {t("monitor_choose_channel")}
-            </Link>
-          ) : null}
-        </p>
-      ) : null}
+      {detail.tellsNoOne ? <TellsNoOne monitor={monitor} /> : null}
     </div>
+  );
+}
+
+/** Says that no one is told, and where to choose who is: in the form, or in the file that manages the monitor. */
+function TellsNoOne({ monitor }: { readonly monitor: Monitor }): ReactNode {
+  const { t } = useMessages();
+  const changes = useCan("monitors");
+  return (
+    <p
+      className="flex basis-full gap-x-2 text-muted-foreground"
+      data-slot="monitor-tells-no-one"
+    >
+      <TriangleAlertIcon className="mt-0.75 size-3.5 shrink-0 text-status-degraded-text" />
+      <span>
+        {t("monitor_tells_no_one")}{" "}
+        {changes && monitor.managed ? t("monitor_channels_in_file") : null}
+        {changes && !monitor.managed ? (
+          <Link
+            className="whitespace-nowrap font-medium text-foreground underline underline-offset-4"
+            hash="section-notifications"
+            params={{ id: monitor.id }}
+            to="/admin/monitors/$id/edit"
+          >
+            {t("monitor_choose_channel")}
+          </Link>
+        ) : null}
+      </span>
+    </p>
   );
 }
 
