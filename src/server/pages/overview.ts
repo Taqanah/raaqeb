@@ -40,7 +40,11 @@ import type {
 } from "@/shared/schemas/overview.ts";
 import { componentsOf } from "@/shared/schemas/page.ts";
 import type { StatusLevel } from "@/shared/schemas/status.ts";
-import { readComponentDays, readComponentStatuses } from "./components.ts";
+import {
+  readComponentDays,
+  readComponentStatuses,
+  totalOf,
+} from "./components.ts";
 import { pageOf, type ViewResult, viewResponse } from "./views.ts";
 
 export type OverviewStorage = Pick<
@@ -272,20 +276,6 @@ export async function readOverview(
   } catch {
     return { ok: false, reason: "unavailable" };
   }
-}
-
-/** The days' observed time and downtime summed. */
-function totalOf(days: readonly BarDay[]): {
-  downtimeMs: number;
-  observedMs: number;
-} {
-  let downtimeMs = 0;
-  let observedMs = 0;
-  for (const day of days) {
-    downtimeMs += day.downtimeMs;
-    observedMs += day.observedMs;
-  }
-  return { downtimeMs, observedMs };
 }
 
 /** The public answer at `/api/pages/<page id>/overview`: the document with `Cache-Control: public`, 404 for no such page, 503 with no database. */

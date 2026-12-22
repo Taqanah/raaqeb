@@ -5305,6 +5305,14 @@ msgid "public_history_empty"
 msgstr "لا حوادث ولا أوقات صيانة في هذا الشهر"
 
 #. js-lingui-explicit-id
+msgid "public_month_uptime"
+msgstr "نسبة التوفّر"
+
+#. js-lingui-explicit-id
+msgid "public_month_uptime_counts"
+msgstr "يُحسب الانقطاع الجزئي والكلي من زمن التعطّل، ولا تُحسب الصيانة منه."
+
+#. js-lingui-explicit-id
 msgid "public_history_previous"
 msgstr "الشهر السابق"
 

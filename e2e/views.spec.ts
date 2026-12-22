@@ -82,6 +82,13 @@ test("the history shows this month's resolved incident and completed window, and
   await expect(
     page.locator("[data-slot=history-entry][data-kind=incident] time")
   ).not.toContainText("(");
+  // Each component's figure over the month, the one the resolved incident held in partial outage below 100%.
+  await expect(page.locator("[data-slot=month-component]")).toHaveCount(2);
+  await expect(
+    page.locator("[data-slot=month-component]", {
+      hasText: publicPage.linkedComponent,
+    })
+  ).not.toContainText("100%");
   // The history reaches back to the day bar's first day, before this install's oldest entry.
   const lastMonth = new Date();
   lastMonth.setUTCDate(1);

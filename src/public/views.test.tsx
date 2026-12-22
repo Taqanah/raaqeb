@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Content } from "@/shared/schemas/content.ts";
+import type { HistoryDocument } from "@/shared/schemas/views.ts";
 import { render, september, viewIn } from "./fixture.tsx";
 import { History, IncidentView, MaintenanceView } from "./views.tsx";
 
@@ -10,6 +11,43 @@ describe("a history view's month", () => {
       <History document={september} view={viewIn("en")} />
     );
     expect(html).toContain("Rabiʻ I – Rabiʻ II 1448 AH (September 2026)");
+  });
+});
+
+describe("a history view's uptime over the month", () => {
+  const history = (components: HistoryDocument["components"]) =>
+    render(
+      "en",
+      <History document={{ ...september, components }} view={viewIn("en")} />
+    );
+  const web = {
+    downtimeMs: 4 * 3_600_000,
+    id: "web",
+    name: { en: "Website" },
+    uptime: { decimals: 2, percent: 99.46 },
+  };
+
+  test("gives each component's figure, and its downtime where it had any", () => {
+    const [, first = "", second = ""] = history([
+      web,
+      {
+        downtimeMs: 0,
+        id: "api",
+        name: { en: "API" },
+        uptime: { decimals: 0, percent: 100 },
+      },
+    ]).split('data-slot="month-component"');
+    expect(first).toContain("Website");
+    expect(first).toContain("99.46%");
+    expect(first).toContain("4 hr");
+    expect(second.split("</li>")[0]).toContain("100%");
+    expect(second.split("</li>")[0]).not.toContain("0 sec");
+  });
+
+  test("a month with no figure, or a page that hides percentages: no uptime section", () => {
+    expect(history([web])).toContain('data-slot="month-uptime"');
+    expect(history([])).not.toContain('data-slot="month-uptime"');
+    expect(history(undefined)).not.toContain('data-slot="month-uptime"');
   });
 });
 

@@ -1,20 +1,25 @@
 /**
- * A status page's history by month:
- * each resolved incident and completed maintenance window belongs to the
- * UTC month it started in. The history reaches from the month of the
- * page's oldest entry, or of the longest day bar's first day when that
- * is earlier, so every day card's month link opens a history month, to the current month, with no cap, since incidents and
- * windows are never purged. Pure: `now` is a parameter.
+ * An entry belongs to the UTC month it started in. The history reaches back at least to the longest
+ * day bar's first day, so every day card's month link opens a month.
  */
 import { barLengths } from "@/shared/schemas/page.ts";
 import type { Month } from "@/shared/schemas/views.ts";
 import { utcDayStart } from "./retention.ts";
+import type { Span } from "./uptime.ts";
 
 const dayMs = 86_400_000;
 
 /** The UTC month an instant falls in. */
 export function monthOf(ms: number): Month {
   return new Date(ms).toISOString().slice(0, 7);
+}
+
+/** The month's days as a span: from its first to the next month's first, or to `now` while it is the current one. */
+export function monthSpan(month: Month, now: number): Span {
+  return {
+    from: Date.parse(month),
+    to: Math.min(Date.parse(shift(month, 1)), now),
+  };
 }
 
 /** The month before or after, by `step`. */
@@ -32,7 +37,7 @@ export interface HistoryMonth {
   readonly previous: Month | undefined;
 }
 
-/** The history's first month: its oldest entry's, or the longest day bar's first day's when that is earlier. `starts` are the entries' start times. */
+/** `starts` are the times the page has something from: each entry's start, and its first whole months of checks. */
 export function historyFirst(starts: readonly number[], now: number): Month {
   const current = monthOf(now);
   // The longest bar any page draws, so no page's day card names a month before the history.

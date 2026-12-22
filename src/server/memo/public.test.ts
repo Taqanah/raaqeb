@@ -426,10 +426,8 @@ describe("the page that frames a not-found, from the memo's pages index", () => 
     return {
       reads: () => reads,
       storage: {
+        ...storage,
         changeCounter: count(() => storage.changeCounter()),
-        components: storage.components,
-        incidents: storage.incidents,
-        maintenance: storage.maintenance,
         pages: { ...storage.pages, list: count(() => storage.pages.list()) },
         settings: {
           ...storage.settings,

@@ -10,7 +10,13 @@ function answer(context: RequestContext, pageId: string): Promise<Response> {
   return documentAnswer(context, async () =>
     viewResponse(
       context.storage &&
-        (await readHistory(context.storage, pageId, undefined, Date.now()))
+        (await readHistory(
+          context.storage,
+          pageId,
+          undefined,
+          Date.now(),
+          context.scheduler?.recording().networkGoneSince
+        ))
     )
   );
 }

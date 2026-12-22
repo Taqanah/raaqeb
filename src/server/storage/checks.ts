@@ -128,6 +128,8 @@ export interface ChecksRepository {
   lastRecorded: (monitorId: string) => Check | undefined;
   /** The newest check of every monitor that has one; the most frequent read. It reads the head, and a sealed day only for a monitor with no head row. The check this process recorded last is the newest whatever its time, since the clock may have been set back after an earlier one. */
   latest: () => Promise<Check[]>;
+  /** The oldest sealed day each monitor still holds, by monitor id. A monitor with none is left out. */
+  oldestDays: () => Promise<Map<string, number>>;
   /**
    * Deletes one monitor's history past its retention as one transaction:
    * sealed days, head rows, failure details and captures before `raw`,
@@ -768,6 +770,21 @@ export function checksRepository(executor: Executor): ChecksRepository {
         );
         return { day: daily, rows, tier: "daily" };
       }),
+    oldestDays: async () => {
+      const day = sql.identifier("day");
+      // One seek of the primary key for each monitor, where a GROUP BY would read every day.
+      const rows = await executor.rows<{
+        day: number | null;
+        monitor_id: string;
+      }>(
+        sql`SELECT ${monitors.id} AS monitor_id, (SELECT MIN(${dailyRollups.day}) FROM ${dailyRollups} WHERE ${dailyRollups.monitorId} = ${monitors.id}) AS ${day} FROM ${monitors}`
+      );
+      return new Map(
+        rows.flatMap((row) =>
+          row.day === null ? [] : [[row.monitor_id, Number(row.day)] as const]
+        )
+      );
+    },
     purge: (monitorId, bounds) =>
       executor.transaction(async (tx) => {
         const statements = [

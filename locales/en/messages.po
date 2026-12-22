@@ -5305,6 +5305,14 @@ msgid "public_history_empty"
 msgstr "No incidents or maintenance this month"
 
 #. js-lingui-explicit-id
+msgid "public_month_uptime"
+msgstr "Uptime"
+
+#. js-lingui-explicit-id
+msgid "public_month_uptime_counts"
+msgstr "Partial and major outages count as downtime; maintenance does not."
+
+#. js-lingui-explicit-id
 msgid "public_history_previous"
 msgstr "Previous month"
 

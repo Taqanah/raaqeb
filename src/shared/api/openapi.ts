@@ -726,7 +726,7 @@ function viewDocument(
 }
 
 const historyDescription =
-  "The page's resolved incidents and completed maintenance windows that started in the month (UTC), newest first, with the months before and after inside the history, which runs from the month of the page's oldest entry, or of the day bar's first day when that is earlier, to the current month.";
+  "The page's resolved incidents and completed maintenance windows that started in the month (UTC), newest first, with the months before and after inside the history, which runs from the month of the page's oldest entry, or of the day bar's first day when that is earlier, to the current month; and each component's uptime and downtime over the month, unless the page hides percentages.";
 
 const currentHistory = viewDocument(
   historyDocumentSchema,

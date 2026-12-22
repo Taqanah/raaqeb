@@ -11,7 +11,11 @@ import { z } from "zod";
 import { contentShapeSchema } from "./content.ts";
 import { impactLevelSchema, incidentStageSchema } from "./incident.ts";
 import { maintenanceStageSchema } from "./maintenance.ts";
-import { overviewDocumentSchema } from "./overview.ts";
+import {
+  overviewDaySchema,
+  overviewDocumentSchema,
+  uptimeFigureSchema,
+} from "./overview.ts";
 
 const timestampSchema = z.iso.datetime({ offset: true });
 
@@ -73,6 +77,19 @@ export const historyEntrySchema = z.discriminatedUnion("kind", [
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
 export const historyDocumentSchema = viewDocumentSchema.extend({
+  components: z
+    .array(
+      viewComponentSchema.extend({
+        downtimeMs: overviewDaySchema.shape.downtimeMs.describe(
+          "Its downtime in the month in milliseconds."
+        ),
+        uptime: uptimeFigureSchema.describe("Its uptime over the month."),
+      })
+    )
+    .optional()
+    .describe(
+      "The page's components in its order, each with its uptime and downtime over the month's days, as its day bar counts them. A component is left out of a month nothing was observed in, and of a finished one that began before one of its monitors was made, or the component itself if it has none, or before its check history does. Absent when the page hides percentages."
+    ),
   entries: z
     .array(historyEntrySchema)
     .describe(

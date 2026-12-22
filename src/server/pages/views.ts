@@ -15,12 +15,17 @@ import {
   historyFirst,
   historyMonth,
   monthOf,
+  monthSpan,
 } from "@/shared/domain/history.ts";
 import {
   affectedComponents,
   incidentStage,
   incidentStart,
 } from "@/shared/domain/incidents.ts";
+import { utcDayStart } from "@/shared/domain/retention.ts";
+import { displayedUptime } from "@/shared/domain/uptime.ts";
+import type { Component } from "@/shared/schemas/component.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import {
   type OverviewPage,
   publicPolicy,
@@ -41,6 +46,11 @@ import type {
   ViewComponent,
   ViewFrame,
 } from "@/shared/schemas/views.ts";
+import {
+  type ComponentDaysStorage,
+  readComponentDaysIn,
+  totalOf,
+} from "./components.ts";
 
 export type ViewStorage = Pick<
   Storage,
@@ -99,8 +109,12 @@ interface PageRead {
   readonly frame: ViewFrame;
   /** The components the page shows, in its order, with their names. */
   readonly named: (ids: readonly string[]) => ViewComponent[];
+  /** Whether the page shows uptime figures. */
+  readonly percentages: boolean;
   /** Whether the page is published. */
   readonly published: boolean;
+  /** Every component the page shows, in its order. */
+  readonly shown: readonly ViewComponent[];
 }
 
 /** The page's frame and its components, or nothing for an unknown page. */
@@ -132,7 +146,9 @@ async function pageRead(
       timeZone: time.timeZone,
     },
     named: (ids) => shown.filter((each) => ids.includes(each.id)),
+    percentages: page.customization.percentages,
     published: page.published,
+    shown,
   };
 }
 
@@ -225,25 +241,124 @@ async function historyEntries(
   return entries;
 }
 
-/** The page's history for a month, the current one when none is named. */
+export type HistoryStorage = ViewStorage & ComponentDaysStorage;
+
+/** The components the page shows, each with the monitors behind it, and since when each monitor's days are all there. */
+interface HeldChecks {
+  readonly components: readonly (Component & {
+    readonly monitors: readonly StoredMonitor[];
+  })[];
+  readonly since: (monitor: StoredMonitor) => number;
+}
+
+/** Judged by the days still there, not by the retention: raising it brings back nothing already deleted. */
+async function heldChecks(
+  storage: HistoryStorage,
+  shown: PageRead["shown"],
+  now: number
+): Promise<HeldChecks> {
+  const [components, monitors, oldest] = await Promise.all([
+    storage.components.list(),
+    storage.monitors.list(),
+    storage.checks.oldestDays(),
+  ]);
+  const ids = new Set(shown.map((each) => each.id));
+  return {
+    components: components
+      .filter((each) => ids.has(each.id))
+      .map((each) => ({
+        ...each,
+        monitors: monitors.filter(({ id }) => each.monitorIds.includes(id)),
+      })),
+    since: ({ createdAt, id }) =>
+      Math.max(createdAt, oldest.get(id) ?? utcDayStart(now)),
+  };
+}
+
+/** The starts of the first month each component's monitors hold whole. */
+function firstWholeMonths(
+  { components, since }: HeldChecks,
+  now: number
+): number[] {
+  return components
+    .filter((each) => each.monitors.length > 0)
+    .map(
+      (each) =>
+        monthSpan(monthOf(Math.max(...each.monitors.map(since)) - 1), now).to
+    );
+}
+
+/** Leaves out a component whose checks do not reach back to the month's start: a figure for part of a month would read as the month's. The current month is counted from a new component's or monitor's first day. */
+async function monthFigures(
+  storage: HistoryStorage,
+  shown: readonly ViewComponent[],
+  { components, since }: HeldChecks,
+  month: Month,
+  now: number,
+  goneSince: number | undefined
+): Promise<NonNullable<HistoryDocument["components"]>> {
+  const span = monthSpan(month, goneSince ?? now);
+  const dueFrom = (createdAt: number) =>
+    month === monthOf(now) ? Math.max(span.from, createdAt) : span.from;
+  const whole = components.filter((each) =>
+    each.monitors.length > 0
+      ? each.monitors.every(
+          (monitor) => since(monitor) <= dueFrom(monitor.createdAt)
+        )
+      : each.createdAt <= dueFrom(each.createdAt)
+  );
+  const days = await readComponentDaysIn(storage, whole, span);
+  return shown.flatMap((each) => {
+    const total = totalOf(days.get(each.id) ?? []);
+    const uptime = displayedUptime(total);
+    return uptime ? [{ ...each, downtimeMs: total.downtimeMs, uptime }] : [];
+  });
+}
+
+/** The page's entries and held checks, and the times its history reaches back to. */
+async function historyRead(
+  storage: HistoryStorage,
+  { named, percentages, shown }: PageRead,
+  now: number
+): Promise<{
+  readonly entries: Awaited<ReturnType<typeof historyEntries>>;
+  readonly held: HeldChecks | undefined;
+  readonly starts: readonly number[];
+}> {
+  const [entries, held] = await Promise.all([
+    historyEntries(storage, named),
+    percentages ? heldChecks(storage, shown, now) : undefined,
+  ]);
+  return {
+    entries,
+    held,
+    starts: [
+      ...entries.map((each) => each.start),
+      ...(held ? firstWholeMonths(held, now) : []),
+    ],
+  };
+}
+
+/** The page's history for a month, the current one when none is named; its figures count up to `goneSince`, as the overview's bars do. */
 export function readHistory(
-  storage: ViewStorage,
+  storage: HistoryStorage,
   pageId: string,
   month: Month | undefined,
-  now: number
+  now: number,
+  goneSince?: number
 ): Promise<ViewResult<HistoryDocument>> {
-  return readView(storage, pageId, async ({ frame, named }) => {
-    const entries = await historyEntries(storage, named);
-    const place = historyMonth(
-      entries.map((each) => each.start),
-      month,
-      now
-    );
+  return readView(storage, pageId, async (read) => {
+    const { frame, shown } = read;
+    const { entries, held, starts } = await historyRead(storage, read, now);
+    const place = historyMonth(starts, month, now);
     if (!place) {
       return;
     }
     return {
       ...frame,
+      components:
+        held &&
+        (await monthFigures(storage, shown, held, place.month, now, goneSince)),
       confirmedAt: iso(now),
       entries: entries
         .filter((each) => monthOf(each.start) === place.month)
@@ -258,15 +373,12 @@ export function readHistory(
 
 /** The first month the page's history shows, read as its history view reads it. */
 export function readHistoryFirst(
-  storage: ViewStorage,
+  storage: HistoryStorage,
   pageId: string,
   now: number
 ): Promise<ViewResult<Month>> {
-  return readView(storage, pageId, async ({ named }) =>
-    historyFirst(
-      (await historyEntries(storage, named)).map((each) => each.start),
-      now
-    )
+  return readView(storage, pageId, async (read) =>
+    historyFirst((await historyRead(storage, read, now)).starts, now)
   );
 }
 

@@ -46,11 +46,11 @@ import {
 } from "@/server/pages/public.ts";
 import {
   apiNotFound,
+  type HistoryStorage,
   readHistoryFirst,
   readIncidentView,
   readMaintenanceView,
   type ViewResult,
-  type ViewStorage,
 } from "@/server/pages/views.ts";
 import { seeOther } from "@/server/see-other.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
@@ -68,7 +68,7 @@ import { type Month, monthSchema } from "@/shared/schemas/views.ts";
 import { createMemo, memoCap } from "./memo.ts";
 import { stillDocument, withAccessLine, withLocaleSwitch } from "./still.ts";
 
-export type PublicStorage = Pick<Storage, "changeCounter"> & ViewStorage;
+export type PublicStorage = Pick<Storage, "changeCounter"> & HistoryStorage;
 
 /** Runs the read that checks an item at the pace the entry gives this request; nothing when no turn is free. */
 export type Check = (

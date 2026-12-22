@@ -32,7 +32,7 @@ import {
   latestStatuses,
 } from "@/shared/domain/incidents.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
-import { displayedUptime } from "@/shared/domain/uptime.ts";
+import { displayedUptime, type Span } from "@/shared/domain/uptime.ts";
 import type { CheckResult } from "@/shared/schemas/check.ts";
 import {
   type Component,
@@ -236,23 +236,36 @@ function noticesOf(
   return notices;
 }
 
+/** What reading components' days takes of the storage. */
+export type ComponentDaysStorage = Pick<
+  Storage,
+  | "checks"
+  | "components"
+  | "incidents"
+  | "maintenance"
+  | "monitors"
+  | "outages"
+  | "settings"
+>;
+
 /** The days of each component over the last `days` UTC days, today included, by component id; throws what the storage throws. */
-export async function readComponentDays(
-  storage: Pick<
-    Storage,
-    | "checks"
-    | "components"
-    | "incidents"
-    | "maintenance"
-    | "monitors"
-    | "outages"
-    | "settings"
-  >,
+export function readComponentDays(
+  storage: ComponentDaysStorage,
   components: readonly Component[],
-  options: { readonly days: number; readonly now: number }
+  { days, now }: { readonly days: number; readonly now: number }
 ): Promise<Map<string, BarDay[]>> {
-  const { now } = options;
-  const from = utcDayStart(now) - (options.days - 1) * dayMs;
+  return readComponentDaysIn(storage, components, {
+    from: utcDayStart(now) - (days - 1) * dayMs,
+    to: now,
+  });
+}
+
+/** The days of each component over a span from the start of a UTC day to `to`, never past now, by component id; throws what the storage throws. */
+export async function readComponentDaysIn(
+  storage: ComponentDaysStorage,
+  components: readonly Component[],
+  { from, to: now }: Span
+): Promise<Map<string, BarDay[]>> {
   const linked = new Set(components.flatMap((each) => each.monitorIds));
   const [monitors, incidents, windows, links] = await Promise.all([
     storage.monitors.list(),
@@ -343,7 +356,7 @@ export async function listComponents(
 }
 
 /** The days' observed time and downtime summed. */
-function totalOf(days: readonly ComponentDay[]): {
+export function totalOf(days: readonly ComponentDay[]): {
   downtimeMs: number;
   observedMs: number;
 } {

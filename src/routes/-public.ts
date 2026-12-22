@@ -113,7 +113,13 @@ const readView = createIsomorphicFn()
         );
       case "history":
         return answerOf(
-          await readHistory(storage, pageId, request.month, now),
+          await readHistory(
+            storage,
+            pageId,
+            request.month,
+            now,
+            scheduler?.recording().networkGoneSince
+          ),
           (document: HistoryDocument) => ({ document, kind: "history" })
         );
       case "incident":

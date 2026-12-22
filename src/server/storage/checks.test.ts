@@ -1515,6 +1515,25 @@ describe("sealed days", () => {
   }
 
   describe("retention", () => {
+    test("the oldest day held: each monitor has its own, which the purge moves", async () => {
+      const { checks, monitors } = await repositories();
+      const a = await monitors.create(site);
+      const b = await monitors.create({ ...site, name: "Other" });
+      await monitors.create({ ...site, name: "New" });
+      await history(checks, a.id, d - 3 * dayMs, 4, d);
+      await history(checks, b.id, d - 2 * dayMs, 3, d);
+      const oldest = d - 3 * dayMs;
+      expect(await checks.oldestDays()).toEqual(
+        new Map([
+          [a.id, oldest],
+          [b.id, oldest + dayMs],
+        ])
+      );
+      const bounds = { daily: d - dayMs, hourly: d - dayMs, raw: d - dayMs };
+      await checks.purge(a.id, bounds);
+      expect((await checks.oldestDays()).get(a.id)).toBe(d - dayMs);
+    });
+
     test("the purge deletes one monitor's history past its bounds, each tier by its own bound, and answers how many rows went", async () => {
       const { checks, location, monitors } = await repositories();
       const a = await monitors.create(site);

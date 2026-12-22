@@ -81,7 +81,7 @@ A status page has four views:
 | View | What it shows |
 | --- | --- |
 | Overview | A banner with the page's status level and, in the same card under it, each open incident with its latest update and one line of its impact, stage, time and the components it touches, and one line for [an outage no one has written about yet](#detected-automatically). A card for each maintenance window in progress or scheduled. The components in the page's order with their status, day bar and uptime. A **View history** button under them, and a **Get updates** button in the header that opens the subscribe dialog. |
-| History | The resolved incidents and completed maintenance windows that started in one UTC month, newest first, with **Previous month** and **Next month**. It reaches back to the month of the page's oldest entry, or the month the longest day bar starts in when that is earlier. |
+| History | The resolved incidents and completed maintenance windows that started in one UTC month, newest first, [each component's uptime over the month](#each-month), and **Previous month** and **Next month**. It reaches back to the earliest of three months: that of the page's oldest entry, the one the longest day bar starts in, and the first one with an uptime to show. |
 | Incident | One incident: its impact, stage, start, end and duration, the page's components it affects, and every update, newest first. |
 | Maintenance window | One window: its stage, its start and end, its description, and the page's components it affects. |
 
@@ -133,6 +133,14 @@ A component's uptime is one minus its downtime over its observed time:
 - A status set by hand is not counted. A component set to major outage by hand still reads 100% unless an incident or a monitor says otherwise.
 
 Uptime is rounded down, with 2 to 5 decimals, so any downtime keeps it below 100%. A span with no observed time shows no figure.
+
+### Each month [#each-month]
+
+With **Show percentages** on, a month's history lists each component's uptime and downtime over that calendar month in UTC, counted from the same days as its bar, and says what counts: partial and major outages do, maintenance does not. The current month counts up to now.
+
+A finished month lists a component only when its history covers the whole of it. A component is left out when one of its monitors, or the component itself if it has none, was made after the month began, or when the check history no longer reaches the month's start. The current month leaves out a component while one of its monitors was first checked on a later day than the one it was made on. Time a monitor was paused is not counted, so a month with a week's pause shows the uptime of its other days.
+
+The default [retention](/en/docs/monitors#retention) of 90 days holds the current month and, on most days, the two before it. Raise it, and older months stay in the history as they pass; it brings back nothing already deleted.
 
 ## A component's status and the page's level
 

@@ -2,24 +2,36 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { calendar, clock, timeZone } from "@/server/settings/clock.ts";
+import { retentionDays } from "@/server/settings/retention.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { IncidentCreateInput } from "@/shared/schemas/incident.ts";
 import { viewPolicy } from "@/shared/schemas/overview.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
+import { reasons } from "@/shared/schemas/reason.ts";
 import {
   historyDocumentSchema,
   incidentDocumentSchema,
   maintenanceDocumentSchema,
 } from "@/shared/schemas/views.ts";
 import { createComponent } from "./components.ts";
-import { d0, day, hour, type PagesScratch, scratchPages } from "./fixture.ts";
+import {
+  checksEvery,
+  d0,
+  day,
+  hour,
+  type PagesScratch,
+  scratchPages,
+  site,
+} from "./fixture.ts";
 import { readOverview } from "./overview.ts";
 import { createPage, savePage } from "./pages.ts";
 import {
+  type HistoryStorage,
   readHistory,
+  readHistoryFirst,
   readIncidentView,
   readMaintenanceView,
   readViewFrame,
-  type ViewStorage,
   viewResponse,
 } from "./views.ts";
 
@@ -437,6 +449,255 @@ describe("one maintenance window as the page shows it", () => {
   });
 });
 
+async function hidePercentages(
+  storage: PagesScratch["storage"],
+  pageId: string
+): Promise<void> {
+  const stored = await storage.pages.find(pageId);
+  if (!stored) {
+    throw new Error("no page");
+  }
+  await storage.pages.save(
+    pageId,
+    {
+      ...stored,
+      customization: { ...stored.customization, percentages: false },
+    },
+    await storage.pages.layout(pageId)
+  );
+}
+
+describe("each component's uptime over a month", () => {
+  const hourly = { ...site, intervalMs: hour };
+
+  /**
+   * A page of two components: the site, whose monitor was checked every hour
+   * from July 31 and was down over the turn of August, and payments, which
+   * is set by hand.
+   */
+  async function months() {
+    scratch = await scratchPages(aug(1));
+    const s = scratch;
+    const monitor = await s.storage.monitors.create(hourly);
+    await checksEvery(s.storage, monitor, aug(0), now, "up", hour);
+    for (let at = aug(0); at < d0 + 10 * day; at += day) {
+      // biome-ignore lint/performance/noAwaitInLoops: one day after another, as the nightly job seals them
+      await s.storage.checks.seal(monitor.id, at, steadyLimit(2 * hour), []);
+    }
+    await s.storage.outages.open(monitor.id, aug(31, 23), reasons.timeout);
+    await s.storage.outages.close(monitor.id, sep(1, 2));
+    const linked = await createComponent(s.storage, {
+      description: undefined,
+      monitorIds: [monitor.id],
+      name: { ar: "الموقع" },
+      status: "operational",
+    });
+    if (!linked.ok) {
+      throw new Error(linked.reason);
+    }
+    const web = linked.component.id;
+    const pay = await component(s, "الدفع");
+    const pageId = await page(s, [web, pay]);
+    const read = async (month?: string, goneSince?: number, at = now) => {
+      const result = await readHistory(s.storage, pageId, month, at, goneSince);
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+      return historyDocumentSchema.parse(result.document).components;
+    };
+    return { monitor, pageId, pay, read, s, web };
+  }
+
+  test("an outage over the turn of the month: each month counts its own part", async () => {
+    const m = await months();
+    // Three hours of a partial outage, which the monitor never saw.
+    await incident(m.s, "بطء", [m.web], aug(10, 6), aug(10, 9));
+    m.s.at(now);
+    expect(await m.read("2026-08")).toEqual([
+      {
+        downtimeMs: 4 * hour,
+        id: m.web,
+        name: { ar: "الموقع" },
+        uptime: { decimals: 2, percent: 99.46 },
+      },
+      {
+        downtimeMs: 0,
+        id: m.pay,
+        name: { ar: "الدفع" },
+        uptime: { decimals: 0, percent: 100 },
+      },
+    ]);
+    const september = await m.read();
+    expect(september?.[0]).toMatchObject({
+      downtimeMs: 2 * hour,
+      uptime: { decimals: 2, percent: 99.2 },
+    });
+  });
+
+  test("while the install has no network: a month counts up to when it went, as the bars do", async () => {
+    const m = await months();
+    await m.s.storage.outages.open(m.monitor.id, now - hour, reasons.timeout);
+    m.s.at(now);
+    expect((await m.read())?.[0]?.downtimeMs).toBe(3 * hour);
+    expect((await m.read(undefined, now - 2 * hour))?.[0]?.downtimeMs).toBe(
+      2 * hour
+    );
+    // Gone since before the month turned: nothing of the new month is known, and August stops there.
+    const turned = sep(1, 1);
+    expect(await m.read(undefined, aug(31, 22), turned)).toEqual([]);
+    expect(
+      (await m.read("2026-08", aug(31, 22), turned))?.map(
+        (each) => each.downtimeMs
+      )
+    ).toEqual([0, 0]);
+  });
+
+  test("leaves a maintenance window's time out of both", async () => {
+    const m = await months();
+    // The window covers the outage's last hour of August.
+    await window(m.s, "ترقية", [m.web], aug(31, 23), sep(1));
+    await m.s.storage.maintenance.advance(now);
+    const [web] = (await m.read("2026-08")) ?? [];
+    expect(web).toMatchObject({
+      downtimeMs: 0,
+      uptime: { decimals: 0, percent: 100 },
+    });
+  });
+
+  test("days deleted from a month: only a component with no monitor has a figure, whatever the retention", async () => {
+    const m = await months();
+    await incident(m.s, "بطء", [m.web, m.pay], aug(10, 6), aug(10, 9));
+    m.s.at(now);
+    const purgeTo = (first: number) =>
+      m.s.storage.checks.purge(m.monitor.id, {
+        daily: first,
+        hourly: first,
+        raw: first,
+      });
+    await purgeTo(aug(1));
+    expect((await m.read("2026-08"))?.map((each) => each.id)).toEqual([
+      m.web,
+      m.pay,
+    ]);
+    await purgeTo(aug(2));
+    await m.s.storage.settings.set(retentionDays, 365);
+    expect((await m.read("2026-08"))?.map((each) => each.id)).toEqual([m.pay]);
+    expect((await m.read())?.map((each) => each.id)).toEqual([m.web, m.pay]);
+    await purgeTo(sep(2));
+    expect((await m.read())?.map((each) => each.id)).toEqual([m.pay]);
+  });
+
+  test("a monitor or a component made after a month began: only the current month shows it", async () => {
+    const m = await months();
+    m.s.at(aug(20));
+    const late = await m.s.storage.monitors.create(hourly);
+    await checksEvery(m.s.storage, late, aug(20), now, "up", hour);
+    for (let at = aug(20); at < d0; at += day) {
+      // biome-ignore lint/performance/noAwaitInLoops: one day after another, as the nightly job seals them
+      await m.s.storage.checks.seal(late.id, at, steadyLimit(2 * hour), []);
+    }
+    const watched = await createComponent(m.s.storage, {
+      description: undefined,
+      monitorIds: [late.id],
+      name: { ar: "البحث" },
+      status: "operational",
+    });
+    if (!watched.ok) {
+      throw new Error(watched.reason);
+    }
+    const byHand = await component(m.s, "الدعم");
+    m.s.at(sep(3));
+    const today = await component(m.s, "المدونة");
+    const pageId = await page(
+      m.s,
+      [watched.component.id, byHand, today],
+      "late"
+    );
+    const shown = async (month?: string) => {
+      const read = await readHistory(m.s.storage, pageId, month, now);
+      return read.ok && read.document.components?.map((each) => each.id);
+    };
+    expect(await shown("2026-08")).toEqual([]);
+    expect(await shown()).toEqual([watched.component.id, byHand, today]);
+  });
+
+  test("a component with monitors: a finished month goes by when they were made, not by when it was", async () => {
+    const m = await months();
+    m.s.at(aug(1, 10));
+    const morning = await m.s.storage.monitors.create(hourly);
+    await checksEvery(m.s.storage, morning, aug(1, 10), d0, "up", hour);
+    for (let at = aug(1); at < d0; at += day) {
+      // biome-ignore lint/performance/noAwaitInLoops: one day after another, as the nightly job seals them
+      await m.s.storage.checks.seal(morning.id, at, steadyLimit(2 * hour), []);
+    }
+    m.s.at(sep(3));
+    const linkedTo = async (monitorId: string) => {
+      const linked = await createComponent(m.s.storage, {
+        description: undefined,
+        monitorIds: [monitorId],
+        name: { ar: "البحث" },
+        status: "operational",
+      });
+      if (!linked.ok) {
+        throw new Error(linked.reason);
+      }
+      return linked.component.id;
+    };
+    const older = await linkedTo(m.monitor.id);
+    const pageId = await page(m.s, [older, await linkedTo(morning.id)], "made");
+    const read = await readHistory(m.s.storage, pageId, "2026-08", now);
+    // Ten hours of the 1st are missing from the other, though it holds that day.
+    expect(read.ok && read.document.components?.map((each) => each.id)).toEqual(
+      [older]
+    );
+  });
+
+  test("a check history older than the bars and every entry: the history reaches its first whole month", async () => {
+    const m = await months();
+    m.s.at(Date.UTC(2026, 2, 15));
+    const old = await m.s.storage.monitors.create(hourly);
+    const from = Date.UTC(2026, 2, 15);
+    await checksEvery(m.s.storage, old, from, from + 40 * day, "up", hour);
+    for (let at = from; at < from + 40 * day; at += day) {
+      // biome-ignore lint/performance/noAwaitInLoops: one day after another, as the nightly job seals them
+      await m.s.storage.checks.seal(old.id, at, steadyLimit(2 * hour), []);
+    }
+    const linked = await createComponent(m.s.storage, {
+      description: undefined,
+      monitorIds: [old.id],
+      name: { ar: "الأرشيف" },
+      status: "operational",
+    });
+    if (!linked.ok) {
+      throw new Error(linked.reason);
+    }
+    const pageId = await page(m.s, [linked.component.id], "old");
+    const april = await readHistory(m.s.storage, pageId, "2026-04", now);
+    expect(april).toMatchObject({
+      document: { components: [{ id: linked.component.id }] },
+      ok: true,
+    });
+    expect(april.ok && april.document.previous).toBeUndefined();
+    expect(await readHistoryFirst(m.s.storage, pageId, now)).toMatchObject({
+      document: "2026-04",
+    });
+    expect((await readHistory(m.s.storage, pageId, "2026-03", now)).ok).toBe(
+      false
+    );
+    await hidePercentages(m.s.storage, pageId);
+    expect((await readHistory(m.s.storage, pageId, "2026-04", now)).ok).toBe(
+      false
+    );
+  });
+
+  test("a page that hides percentages: the document holds no figures", async () => {
+    const m = await months();
+    expect(await m.read()).toHaveLength(2);
+    await hidePercentages(m.s.storage, m.pageId);
+    expect(await m.read()).toBeUndefined();
+  });
+});
+
 describe("an incident that began before anyone wrote", () => {
   test("an incident with a start: its view shows both times, and the history the month it began in", async () => {
     scratch = await scratchPages(d0);
@@ -609,7 +870,7 @@ describe("a view document's public answer", () => {
 
   test("a database that does not answer is unavailable, never a throw", async () => {
     const w = await world();
-    const broken: ViewStorage = {
+    const broken: HistoryStorage = {
       ...w.s.storage,
       pages: {
         ...w.s.storage.pages,

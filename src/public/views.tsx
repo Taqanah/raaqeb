@@ -8,7 +8,11 @@
  */
 import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { formatDuration, formatMonth } from "@/shared/i18n/format.ts";
+import {
+  formatDuration,
+  formatMonth,
+  formatUptime,
+} from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { ImpactLevel, IncidentStage } from "@/shared/schemas/incident.ts";
@@ -260,6 +264,52 @@ function Entry({
   );
 }
 
+/** Each component's uptime and downtime over the month, and what counts as down; nothing for a month no component has a figure in. */
+function MonthUptime({
+  components,
+}: {
+  readonly components: HistoryDocument["components"];
+}): ReactNode {
+  const { locale, t } = useMessages();
+  if (!components?.length) {
+    return null;
+  }
+  return (
+    <section className="flex flex-col gap-2" data-slot="month-uptime">
+      <h3 className="font-medium text-base">{t("public_month_uptime")}</h3>
+      <Card className="py-0">
+        <ul className="divide-y divide-border">
+          {components.map((component) => (
+            <li
+              className="flex items-baseline justify-between gap-x-4 gap-y-0.5 px-(--card-spacing) py-3 max-sm:flex-wrap"
+              data-component={component.id}
+              data-slot="month-component"
+              key={component.id}
+            >
+              <span className="font-medium text-sm">
+                <Prose content={component.name} />
+              </span>
+              <span className="flex gap-3 text-muted-foreground text-xs tabular-nums">
+                {component.downtimeMs > 0 ? (
+                  <span>
+                    {t("public_day_downtime", {
+                      duration: formatDuration(locale, component.downtimeMs),
+                    })}
+                  </span>
+                ) : null}
+                <span>{formatUptime(locale, component.uptime)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <p className="text-muted-foreground text-xs">
+        {t("public_month_uptime_counts")}
+      </p>
+    </section>
+  );
+}
+
 export function History({
   document,
   view,
@@ -330,6 +380,7 @@ export function History({
             </ul>
           </Card>
         )}
+        <MonthUptime components={document.components} />
         <nav
           aria-label={t("public_history_months")}
           className="flex items-center justify-between gap-4 text-sm"
