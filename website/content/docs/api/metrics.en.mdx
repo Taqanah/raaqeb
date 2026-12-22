@@ -1,11 +1,11 @@
 ---
 title: Metrics
-description: Every monitor's state at /metrics in the Prometheus format, behind a token you make in the settings.
+description: Every monitor's state, and Raaqeb's own, at /metrics in the Prometheus format, behind a token you make in the settings.
 ---
 
 import { ApiOperation } from "../../../docs/api/view.tsx";
 
-Raaqeb can show the state of every monitor at `/metrics` in the Prometheus text format, for Prometheus, Grafana Agent or any other scraper. It is off until you turn it on. A scrape reads each monitor's latest check, certificate record and last seven days and renders no page, so it is cheap: with 200 monitors and a day of one-minute checks it takes about 150 ms and under 50 MB more, since today's checks are summed in the database and never loaded one by one. A monitor with no check today, paused or not yet checked since midnight, costs more, since Raaqeb opens its last sealed day to find its latest check: 200 of them took about 20 ms and 30 MB per scrape.
+Raaqeb can show the state of every monitor, and its own, at `/metrics` in the Prometheus text format, for Prometheus, Grafana Agent or any other scraper. It is off until you turn it on. A scrape reads each monitor's latest check, certificate record and last seven days and renders no page, so it is cheap: with 200 monitors and a day of one-minute checks it takes about 150 ms and under 50 MB more, since today's checks are summed in the database and never loaded one by one. A monitor with no check today, paused or not yet checked since midnight, costs more, since Raaqeb opens its last sealed day to find its latest check: 200 of them took about 20 ms and 30 MB per scrape.
 
 ## Turn it on
 
@@ -27,7 +27,7 @@ scrape_configs:
 
 ## The metrics
 
-Every metric is a gauge, labelled `monitor` (the monitor's name, which two monitors may share), `monitor_id` (its id, which never repeats and keeps two monitors of one name apart), `group` (its group, empty when it has none) and `check_type` (`http`, `websocket`, `tcp`, `tls`, `udp`, `grpc`, `dns`, `postgres`, `mysql`, `redis`, `mongodb`, `docker` or `heartbeat`).
+Every metric is a gauge. Those of a monitor are labelled `monitor` (the monitor's name, which two monitors may share), `monitor_id` (its id, which never repeats and keeps two monitors of one name apart), `group` (its group, empty when it has none) and `check_type` (`http`, `websocket`, `tcp`, `tls`, `udp`, `grpc`, `dns`, `postgres`, `mysql`, `redis`, `mongodb`, `docker` or `heartbeat`).
 
 | Metric | Value |
 |---|---|
@@ -39,6 +39,17 @@ Every metric is a gauge, labelled `monitor` (the monitor's name, which two monit
 | `raaqeb_monitor_uptime_ratio` | The share of the monitor's observed time over the last seven UTC days, today included, that it was not down, from 0 to 1, labelled `window="7d"`. Maintenance windows and gaps in the checks are left out, as on the status page. Absent while the monitor has no observed time. A paused monitor keeps the ratio it earned. |
 | `raaqeb_certificate_expiry_timestamp_seconds` | When the monitor's TLS certificate expires, in seconds since the Unix epoch. Present for an HTTPS monitor with the certificate expiry option on and for a TLS certificate monitor, once Raaqeb has read the certificate. |
 | `raaqeb_build_info` | Always `1`, labelled with the running `version`. |
+
+These say how Raaqeb itself is doing. They cost a scrape one read of the notifications and one of the database's size: about 2 ms on SQLite and 3 ms on Postgres with 1,000 failed and 5,000 waiting notifications.
+
+| Metric | Value |
+|---|---|
+| `raaqeb_last_recorded_check_timestamp_seconds` | When a check of any monitor was last recorded, in seconds since the Unix epoch. Absent until one is. |
+| `raaqeb_most_overdue_check_seconds` | How late the most overdue check is, in seconds; `0` when none is late. |
+| `raaqeb_oldest_pending_notification_seconds` | How long the oldest notification not yet sent has waited, in seconds; `0` when none waits. |
+| `raaqeb_failed_notifications` | How many of the channel's last 50 notifications failed after every retry, labelled `channel` (its name) and `channel_id`. |
+| `raaqeb_database_size_bytes` | The database's used size in bytes, which the size budget is checked against. |
+| `raaqeb_resident_memory_bytes` | The memory of the Raaqeb process in bytes. |
 
 A paused monitor has no `raaqeb_monitor_up`, because its latest check is from before it stopped; its time is no data, as on the status page.
 
@@ -53,6 +64,29 @@ The metrics are the latest check, not a history, so Prometheus keeps the history
 ```
 
 For a certificate that expires within 14 days: `raaqeb_certificate_expiry_timestamp_seconds - time() < 14 * 86400`. For an uptime over a week, use `raaqeb_monitor_uptime_ratio`, which is Raaqeb's own figure and leaves maintenance windows and gaps out of the count, or `avg_over_time(raaqeb_monitor_up[7d])`, which counts maintenance windows as downtime and any window you choose.
+
+To be told when Raaqeb itself is in trouble, one rule for each of its own metrics; set the numbers to suit your install, and the ten minutes above your shortest check interval:
+
+```yaml
+groups:
+  - name: raaqeb
+    rules:
+      - alert: RaaqebRecordsNoCheck
+        expr: time() - raaqeb_last_recorded_check_timestamp_seconds > 600
+      - alert: RaaqebChecksLate
+        expr: raaqeb_most_overdue_check_seconds > 120
+      - alert: RaaqebNotificationsWait
+        expr: raaqeb_oldest_pending_notification_seconds > 900
+      - alert: RaaqebNotificationFailed
+        expr: raaqeb_failed_notifications >= 50 or delta(raaqeb_failed_notifications[1h]) > 0
+      - alert: RaaqebDatabaseLarge
+        expr: raaqeb_database_size_bytes > 5e9
+      - alert: RaaqebMemoryHigh
+        expr: raaqeb_resident_memory_bytes > 400e6
+        for: 15m
+```
+
+The first rule also fires when every monitor is paused, since nothing is recorded then. When Raaqeb is down there is no metric at all: alert on `up{job="raaqeb"} == 0` for that.
 
 Scrape no faster than the monitors check: a monitor's value changes only when its check runs, at its interval (a minute by default). `raaqeb_monitor_last_check_timestamp_seconds` tells you whether a value is current.
 

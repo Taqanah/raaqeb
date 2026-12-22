@@ -1,9 +1,6 @@
 /**
- * The Prometheus text exposition format (version 0.0.4) of the install's
- * monitors: pure, one gauge family per fact, a family with no sample left
- * out. Names follow Prometheus conventions with the `raaqeb_` prefix, base
- * units (seconds, ratios) and a unit suffix; labels are the monitor, its id (names repeat), its
- * group (empty without one) and its check type.
+ * The Prometheus text exposition format, version 0.0.4. Names keep its conventions: the `raaqeb_`
+ * prefix, base units (seconds, bytes, ratios) and the unit as a suffix.
  */
 import type { CheckResult } from "@/shared/schemas/check.ts";
 
@@ -27,6 +24,25 @@ export interface MonitorSample {
   readonly state: CheckResult | undefined;
   /** The share of its observed time over the last `uptimeDays` UTC days, today included, that the monitor was not down, 0 to 1; nothing without observed time. */
   readonly uptime: number | undefined;
+}
+
+/** What the install itself contributes; a fact it does not know has no sample. */
+export interface InstallSample {
+  /** The database's used size, as the size budget counts it. */
+  readonly databaseBytes: number;
+  /** Each notification channel with how many of its kept sends failed for good. */
+  readonly failedByChannel: readonly {
+    readonly failed: number;
+    readonly id: string;
+    readonly name: string;
+  }[];
+  /** When the last check was recorded, UTC milliseconds. */
+  readonly lastRecordedAt: number | undefined;
+  /** How late the most overdue check is; nothing before the monitors were read. */
+  readonly overdueMs: number | undefined;
+  /** How long the oldest notification still waiting to be sent has waited; 0 with none. */
+  readonly pendingMs: number;
+  readonly residentBytes: number;
 }
 
 const backslash = /\\/g;
@@ -119,6 +135,56 @@ const families: readonly Family[] = [
   },
 ];
 
+/** A gauge family as text; nothing without a line. */
+function gauge(name: string, help: string, lines: readonly string[]): string[] {
+  return lines.length === 0
+    ? []
+    : [`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, ...lines];
+}
+
+/** The gauges about the install itself, as text to follow the monitors'. */
+export function installExposition(install: InstallSample): string {
+  const one = (name: string, help: string, value: number | undefined) =>
+    gauge(name, help, value === undefined ? [] : [`${name} ${value}`]);
+  const seconds = (ms: number | undefined) =>
+    ms === undefined ? undefined : ms / 1000;
+  return `${[
+    ...one(
+      "raaqeb_last_recorded_check_timestamp_seconds",
+      "When the last check of any monitor was recorded, in seconds since the Unix epoch. Absent when none ever was.",
+      seconds(install.lastRecordedAt)
+    ),
+    ...one(
+      "raaqeb_most_overdue_check_seconds",
+      "How late the check that should have started longest ago is, in seconds; 0 when none is late.",
+      seconds(install.overdueMs)
+    ),
+    ...one(
+      "raaqeb_oldest_pending_notification_seconds",
+      "How long the oldest notification not yet sent has waited, in seconds; 0 with none waiting.",
+      seconds(install.pendingMs)
+    ),
+    ...gauge(
+      "raaqeb_failed_notifications",
+      "How many of the channel's last 50 finished notifications failed for good.",
+      install.failedByChannel.map(
+        ({ failed, id, name }) =>
+          `raaqeb_failed_notifications{channel="${labelValue(name)}",channel_id="${labelValue(id)}"} ${failed}`
+      )
+    ),
+    ...one(
+      "raaqeb_database_size_bytes",
+      "The used size of the database, as the size budget counts it.",
+      install.databaseBytes
+    ),
+    ...one(
+      "raaqeb_resident_memory_bytes",
+      "The resident memory of the Raaqeb process.",
+      install.residentBytes
+    ),
+  ].join("\n")}\n`;
+}
+
 export function exposition(
   version: string,
   monitors: readonly MonitorSample[]
@@ -136,13 +202,7 @@ export function exposition(
         : labels[index];
       return [`${family.name}{${own}} ${value}`];
     });
-    if (lines.length > 0) {
-      out.push(
-        `# HELP ${family.name} ${family.help}`,
-        `# TYPE ${family.name} gauge`,
-        ...lines
-      );
-    }
+    out.push(...gauge(family.name, family.help, lines));
   }
   out.push(
     "# HELP raaqeb_build_info The running build, as a constant 1 labelled with its version.",

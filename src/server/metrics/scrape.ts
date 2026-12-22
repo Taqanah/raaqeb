@@ -1,20 +1,23 @@
 /**
- * One scrape of `/metrics` (CONTEXT.md "Metrics endpoint"): the bearer
- * token is judged first and a refusal answers with no read of the monitors;
- * an accepted one reads the monitors, their latest checks, the certificate
- * records and the last seven days of each (the bars' read, which sums
- * today's checks in the database and holds no row per check), and renders
- * the text.
+ * One scrape of `/metrics`: the token is judged first, so a refusal reads no monitor. The bars' read
+ * of the last seven days sums today's checks in the database, so no scrape holds a row per check.
  */
 
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { readMonitorDays } from "@/server/monitors/days.ts";
 import { currentVersion } from "@/server/release/version.ts";
+import type { Liveness } from "@/server/scheduler/health.ts";
 import type { BarDay } from "@/server/status/uptime.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
-import { contentType, exposition, type MonitorSample } from "./exposition.ts";
+import {
+  contentType,
+  exposition,
+  type InstallSample,
+  installExposition,
+  type MonitorSample,
+} from "./exposition.ts";
 import { judge } from "./token.ts";
 
 export type ScrapeStorage = Pick<
@@ -24,9 +27,14 @@ export type ScrapeStorage = Pick<
   | "components"
   | "maintenance"
   | "monitors"
+  | "notifications"
   | "outages"
   | "settings"
+  | "size"
 >;
+
+/** What a scrape reads of the scheduler, from its memory. */
+export type ScrapedScheduler = Pick<Liveness, "overdueMs" | "recording">;
 
 /** The days the uptime ratio spans, today's UTC day included. */
 export const uptimeDays = 7;
@@ -98,11 +106,34 @@ export async function readSamples(
   });
 }
 
+async function readInstall(
+  storage: ScrapeStorage,
+  scheduler: ScrapedScheduler | undefined,
+  now: number
+): Promise<InstallSample> {
+  const [backlog, databaseBytes] = await Promise.all([
+    storage.notifications.backlog(),
+    storage.size.used(),
+  ]);
+  return {
+    databaseBytes,
+    failedByChannel: backlog.channels,
+    lastRecordedAt: scheduler?.recording().lastRecordedAt,
+    overdueMs: scheduler?.overdueMs(),
+    pendingMs:
+      backlog.oldestPendingAt === undefined
+        ? 0
+        : Math.max(0, now - backlog.oldestPendingAt),
+    residentBytes: process.memoryUsage.rss(),
+  };
+}
+
 /** The answer to a scrape request: 404 while the endpoint is off, 401 for a missing or wrong token, else the text. */
 export async function scrape(
   storage: ScrapeStorage,
   authorization: string | null,
-  now: number
+  now: number,
+  scheduler?: ScrapedScheduler
 ): Promise<Response> {
   const headers = { "cache-control": "no-store" };
   try {
@@ -116,11 +147,13 @@ export async function scrape(
         status: 401,
       });
     }
+    const [samples, install] = await Promise.all([
+      readSamples(storage, now),
+      readInstall(storage, scheduler, now),
+    ]);
     return new Response(
-      exposition(currentVersion, await readSamples(storage, now)),
-      {
-        headers: { ...headers, "content-type": contentType },
-      }
+      exposition(currentVersion, samples) + installExposition(install),
+      { headers: { ...headers, "content-type": contentType } }
     );
   } catch (thrown) {
     logError(`the metrics scrape failed: ${reasonOf(thrown)}`);

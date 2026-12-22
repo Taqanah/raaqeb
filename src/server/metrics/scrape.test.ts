@@ -15,6 +15,9 @@ import { contentType } from "./exposition.ts";
 import { readSamples, scrape } from "./scrape.ts";
 import { makeMetricsToken } from "./token.ts";
 
+const databaseSize = /^raaqeb_database_size_bytes [1-9]\d{4,}$/m;
+const residentMemory = /^raaqeb_resident_memory_bytes [1-9]\d{6,}$/m;
+
 let scratch: PagesScratch | undefined;
 
 afterEach(async () => {
@@ -87,6 +90,44 @@ describe("a scrape request", () => {
     expect(response.headers.get("content-type")).toBe(contentType);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).toContain("raaqeb_build_info{version=");
+  });
+
+  test("a scrape of a running install: its own gauges follow the monitors'", async () => {
+    const { bearer, storage } = await install();
+    const channel = await storage.channels.create({
+      appliesToNew: false,
+      config: {},
+      locale: undefined,
+      name: "ops",
+      type: "webhook",
+    });
+    await storage.notifications.enqueue(
+      [channel.id],
+      "operator",
+      {
+        data: { lastRecordedAt: null },
+        timestamp: new Date(noon).toISOString(),
+        type: "checks.failing",
+      },
+      noon - 60_000
+    );
+    const text = await (
+      await scrape(storage, bearer, noon, {
+        overdueMs: () => 2000,
+        recording: () => ({ failing: false, lastRecordedAt: noon - 5000 }),
+      })
+    ).text();
+    expect(text).toContain(
+      `raaqeb_last_recorded_check_timestamp_seconds ${(noon - 5000) / 1000}\n`
+    );
+    expect(text).toContain("raaqeb_most_overdue_check_seconds 2\n");
+    expect(text).toContain("raaqeb_oldest_pending_notification_seconds 60\n");
+    expect(text).toContain(
+      `raaqeb_failed_notifications{channel="ops",channel_id="${channel.id}"} 0\n`
+    );
+    expect(text).toMatch(databaseSize);
+    expect(text).toMatch(residentMemory);
+    expect(text).toContain("raaqeb_build_info{version=");
   });
 
   test("answers 503 when the database does not answer", async () => {

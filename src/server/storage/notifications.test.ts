@@ -338,6 +338,36 @@ describe("the notification queue's table", () => {
     expect(latest.size).toBe(2);
   });
 
+  test("the backlog: each channel's failures, and the oldest one still waiting", async () => {
+    const repos = await repositories();
+    expect(await repos.notifications.backlog()).toEqual({
+      channels: [],
+      oldestPendingAt: undefined,
+    });
+    const { a, b } = await twoChannels(repos);
+    for (const status of ["failed", "sent", "failed"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
+      await repos.notifications.record({
+        channelId: a,
+        kind: "operator",
+        payload: down,
+        queuedAt: t0,
+        settlement:
+          status === "sent"
+            ? { at: t0, attempts: 1, status }
+            : { at: t0, attempts: 4, failure: refused, status },
+      });
+    }
+    await repos.notifications.enqueue([a, b], "operator", down, t0 + 2000);
+    await repos.notifications.enqueue([b], "operator", down, t0 + 1000);
+    const { channels, oldestPendingAt } = await repos.notifications.backlog();
+    expect(oldestPendingAt).toBe(t0 + 1000);
+    expect(channels.toSorted((x, y) => x.name.localeCompare(y.name))).toEqual([
+      { failed: 2, id: a, name: "a" },
+      { failed: 0, id: b, name: "b" },
+    ]);
+  });
+
   test("pruning keeps the newest finished notifications and every pending one", async () => {
     const repos = await repositories();
     const { a, b } = await twoChannels(repos);

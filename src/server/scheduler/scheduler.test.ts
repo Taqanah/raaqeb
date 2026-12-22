@@ -640,6 +640,50 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(h.seen).toEqual([]);
   });
 
+  test("a due check that has not started: the scheduler says how late it is, until it runs", async () => {
+    const h = await harness();
+    await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: 60_000 })
+    );
+    const s = scheduler(h);
+    expect(s.overdueMs()).toBeUndefined();
+    await s.tick();
+    await s.idle();
+    expect(s.overdueMs()).toBe(0);
+    h.advance(90_000);
+    expect(s.overdueMs()).toBe(30_000);
+    await s.tick();
+    await s.idle();
+    expect(s.overdueMs()).toBe(0);
+  });
+
+  test("a window that waits for its running job past its end: no check is late", async () => {
+    const h = await harness();
+    const { id } = await h.storage.monitors.create(
+      input("Backup", {
+        graceMs: 60_000,
+        maxRunMs: 7_200_000,
+        schedule: { everyMs: 600_000, kind: "every" },
+        type: "heartbeat",
+      })
+    );
+    const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+    h.advance(1000);
+    const s = scheduler(h);
+    await s.tick();
+    await s.idle();
+    await h.storage.heartbeats.start(token, h.io.now());
+    h.advance(3_600_000);
+    await s.tick();
+    await s.idle();
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    expect(s.overdueMs()).toBe(0);
+    h.advance(3_600_000);
+    await s.tick();
+    await s.idle();
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+
   test("the tick records its time, and the watchdog asks the entry to exit once the last tick is five minutes old", async () => {
     const h = await harness();
     const stale: number[] = [];

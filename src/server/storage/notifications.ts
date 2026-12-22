@@ -78,7 +78,20 @@ export interface FinishedNotification {
   >;
 }
 
+/** What the queue owes, for a scrape: when its oldest waiting notification was queued, and each channel's failures. */
+export interface NotificationBacklog {
+  /** Every channel, with how many of its kept notifications failed for good. */
+  readonly channels: readonly {
+    readonly failed: number;
+    readonly id: string;
+    readonly name: string;
+  }[];
+  readonly oldestPendingAt: number | undefined;
+}
+
 export interface NotificationsRepository {
+  /** What the queue owes, in one read. */
+  backlog: () => Promise<NotificationBacklog>;
   /** The channels whose finished notifications queued from `since` on may have been pruned to the newest `keep`. */
   cutSince: (keep: number, since: number) => Promise<ReadonlySet<string>>;
   /** Deletes a notification that will never be sent: its subscription no longer takes it. */
@@ -228,6 +241,25 @@ export function notificationsRepository(
   };
 
   return {
+    backlog: async () => {
+      const pending = sql`SELECT MIN(${other("queued_at")}) FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("status")} = ${"pending"}`;
+      // One row more than the channels, for an install that has none: subscribers' notifications wait too.
+      const rows = await executor.rows<{
+        failed: number | string;
+        id: string | null;
+        name: string | null;
+        oldest: number | null;
+      }>(
+        sql`SELECT ${channels.id} AS id, ${channels.name} AS name, COUNT(${notifications.id}) AS failed, NULL AS oldest FROM ${channels} LEFT JOIN ${notifications} ON ${notifications.channelId} = ${channels.id} AND ${notifications.status} = ${"failed"} GROUP BY ${channels.id}, ${channels.name} UNION ALL SELECT NULL, NULL, 0, (${pending})`
+      );
+      const oldest = rows.find((row) => row.id === null)?.oldest ?? undefined;
+      return {
+        channels: rows.flatMap(({ failed, id, name }) =>
+          id === null ? [] : [{ failed: Number(failed), id, name: name ?? "" }]
+        ),
+        oldestPendingAt: oldest === undefined ? undefined : Number(oldest),
+      };
+    },
     cutSince: async (keep, since) => {
       const rows = await executor.rows<{ channel_id: string }>(
         sql`SELECT ${notifications.channelId} AS channel_id FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND ${notifications.status} <> ${"pending"} GROUP BY ${notifications.channelId} HAVING COUNT(*) >= ${keep} AND MIN(${notifications.queuedAt}) >= ${since}`

@@ -11,9 +11,11 @@ import {
 } from "@/shared/schemas/health.ts";
 import type { CheckRecording } from "./recording.ts";
 
-/** What the endpoint reads of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; and whether its checks are recorded. */
+/** What `/health` and `/metrics` read of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; how late the most overdue check is; and whether its checks are recorded. */
 export interface Liveness {
   readonly lastTickAt: () => number | undefined;
+  /** 0 when none is late; nothing before the monitors were read. */
+  readonly overdueMs: () => number | undefined;
   readonly recording: () => CheckRecording;
 }
 
@@ -43,7 +45,7 @@ export function tickVerdict(
 /** The report at `now` on the monotonic clock: onboarding without a storage; otherwise the database is asked one question, the last tick is judged, and checks that are not recorded are named, which leaves the answer 200. */
 export async function healthReport(
   storage: Pick<Storage, "changeCounter"> | undefined,
-  liveness: Liveness | undefined,
+  liveness: Omit<Liveness, "overdueMs"> | undefined,
   now: number
 ): Promise<HealthReport> {
   if (!storage) {

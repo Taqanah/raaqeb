@@ -11,7 +11,8 @@ export const Route = createFileRoute("/metrics")({
           ? scrape(
               context.storage,
               request.headers.get("authorization"),
-              Date.now()
+              Date.now(),
+              context.scheduler
             )
           : new Response(null, { status: 404 }),
     },

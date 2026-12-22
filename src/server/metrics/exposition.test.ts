@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { exposition, type MonitorSample } from "./exposition.ts";
+import {
+  exposition,
+  type InstallSample,
+  installExposition,
+  type MonitorSample,
+} from "./exposition.ts";
 
 const idle: MonitorSample = {
   certificateExpiresAt: undefined,
@@ -150,5 +155,46 @@ describe("the text a scrape answers", () => {
     expect(lines(text)).toContain('raaqeb_build_info{version="0.2.0"} 1');
     expect(text.endsWith("\n")).toBe(true);
     expect(text).not.toContain("raaqeb_monitor_");
+  });
+});
+
+describe("the gauges about the install itself", () => {
+  const install: InstallSample = {
+    databaseBytes: 5_242_880,
+    failedByChannel: [
+      { failed: 3, id: "c1", name: 'On "call"' },
+      { failed: 0, id: "c2", name: "Mail" },
+    ],
+    lastRecordedAt: 1_700_000_000_500,
+    overdueMs: 1500,
+    pendingMs: 90_000,
+    residentBytes: 104_857_600,
+  };
+
+  test("a scrape names each fact in base units, and each channel by name and id", () => {
+    expect(
+      lines(installExposition(install)).filter((line) => !line.startsWith("#"))
+    ).toEqual([
+      "raaqeb_last_recorded_check_timestamp_seconds 1700000000.5",
+      "raaqeb_most_overdue_check_seconds 1.5",
+      "raaqeb_oldest_pending_notification_seconds 90",
+      'raaqeb_failed_notifications{channel="On \\"call\\"",channel_id="c1"} 3',
+      'raaqeb_failed_notifications{channel="Mail",channel_id="c2"} 0',
+      "raaqeb_database_size_bytes 5242880",
+      "raaqeb_resident_memory_bytes 104857600",
+    ]);
+  });
+
+  test("a new install: no family for a check never recorded, or for channels it does not have", () => {
+    const text = installExposition({
+      ...install,
+      failedByChannel: [],
+      lastRecordedAt: undefined,
+      overdueMs: undefined,
+    });
+    expect(text).not.toContain("raaqeb_last_recorded_check");
+    expect(text).not.toContain("raaqeb_most_overdue_check");
+    expect(text).not.toContain("raaqeb_failed_notifications");
+    expect(text).toContain("raaqeb_oldest_pending_notification_seconds 90");
   });
 });

@@ -357,6 +357,8 @@ export function createScheduler(
   const requested = new Set<string>();
   /** The first start of each heartbeat monitor's job since its last heartbeat, as this run saw it. */
   const firstStarts = new Map<string, number>();
+  /** The monitors whose window waits for a job that runs, as the last tick found them: past its end, and not late. */
+  let waiting: ReadonlySet<string> = new Set();
   /** The settlements past their stop guard, whose writes stop waits for. */
   const settling = new Set<Promise<unknown>>();
   /** Each unpaused monitor's parents that may hold its notifications (CONTEXT.md "Dependency"), as last read with the monitors. */
@@ -1635,11 +1637,11 @@ export function createScheduler(
     // Before the due windows, so a failure heard inside one is evaluated as itself, with its message, and not lost to a later heartbeat that says the job ran; what it starts is in flight, and the due loop leaves it.
     const latest = await startHeard(now);
     // A job still in its time keeps its window open: it is not late while it runs.
-    const running = await startOverran(now, latest);
+    waiting = await startOverran(now, latest);
     // The schedule as startHeard left it: its evaluations opened their next windows.
     for (const monitor of dueMonitors(
       schedule,
-      new Set([...inFlight.keys(), ...running]),
+      new Set([...inFlight.keys(), ...waiting]),
       now
     )) {
       start(monitor, now, { heardAt: latest.get(monitor.id)?.arrivedAt });
@@ -1740,6 +1742,16 @@ export function createScheduler(
       await bumps;
     },
     lastTickAt: () => lastTickAt,
+    overdueMs: () => {
+      if (!schedule) {
+        return;
+      }
+      const now = clock();
+      const due = [...schedule.values()]
+        .filter(({ monitor }) => !waiting.has(monitor.id))
+        .map(({ nextDueAt }) => nextDueAt);
+      return now - Math.min(now, ...due);
+    },
     recording: recording.now,
     start: () => {
       stopped = false;
