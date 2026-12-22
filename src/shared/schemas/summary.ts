@@ -1,12 +1,6 @@
 /**
- * The Statuspage-compatible summary: one
- * status page in the shape of Statuspage's `/api/v2/summary.json`, so an
- * aggregator that reads Statuspage pages reads a Raaqeb page unchanged. It
- * carries machine values and the page's own text, never interface words;
- * times are ISO 8601 in UTC with milliseconds. Fields Raaqeb has no data for
- * carry Statuspage's neutral value. Served at the page's
- * plain address plus `/api/v2/summary.json`, one document for both locales;
- * the OpenAPI document embeds this schema.
+ * The shape of Statuspage's `/api/v2` documents, so what reads a Statuspage page reads a Raaqeb page
+ * unchanged. Fields Raaqeb has no data for carry Statuspage's neutral value.
  */
 import { z } from "zod";
 import {
@@ -203,3 +197,15 @@ export const summaryDocumentSchema = z.object({
     .describe("The page's state as Statuspage gives it."),
 });
 export type SummaryDocument = z.infer<typeof summaryDocumentSchema>;
+
+/** `/api/v2/status.json`: how the page is, for a product that shows its own status. */
+export const statusDocumentSchema = summaryDocumentSchema.pick({
+  page: true,
+  status: true,
+});
+
+/** `/api/v2/components.json`: the page's components with their statuses. */
+export const componentsDocumentSchema = summaryDocumentSchema.pick({
+  components: true,
+  page: true,
+});

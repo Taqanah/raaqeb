@@ -306,12 +306,20 @@ export interface PagePaths {
   readonly origin: string | undefined;
 }
 
-/** A page's badge, feed and Statuspage-compatible summary, each after its plain address. The badge and the feed have the other locale under its prefix; the summary is one document at the page's own plain address. */
-export const resourceNames = ["badge", "feed", "summary"] as const;
+/** The badge and the feed have the other locale under its prefix; the rest carry no words, so one address each. */
+export const resourceNames = [
+  "badge",
+  "components",
+  "feed",
+  "status",
+  "summary",
+] as const;
 export type ResourceName = (typeof resourceNames)[number];
 export const resourceSuffixes: Readonly<Record<ResourceName, string>> = {
   badge: "/badge.svg",
+  components: "/api/v2/components.json",
   feed: "/feed.atom",
+  status: "/api/v2/status.json",
   summary: "/api/v2/summary.json",
 };
 

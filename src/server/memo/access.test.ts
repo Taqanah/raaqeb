@@ -200,8 +200,16 @@ function routes(
     { kind: "feed", path: "/feed.atom" },
     { kind: "feed in the other locale", path: "/en/feed.atom" },
     { kind: "summary", path: "/api/v2/summary.json" },
+    { kind: "status", path: "/api/v2/status.json" },
+    { kind: "components", path: "/api/v2/components.json" },
   ];
 }
+
+/** Whether a kind is one a script on another site reads: not the views, their documents or the feed. */
+const readableAnywhere = (kind: string) =>
+  ["badge", "components", "status", "summary"].some((each) =>
+    kind.startsWith(each)
+  );
 
 /** The route's renders: each answers a public 200 naming its target; the access page and the not-found answer as Start's not-found does, 404. */
 function app() {
@@ -317,6 +325,11 @@ describe("the access matrix: every public route kind, every access mode, with an
               expect(body.includes("secret view"), `${path} ${way}`).toBe(
                 allowed && method === "GET"
               );
+              // Any site's script may read a public page's machine answers, and nothing of a private one, which it could read through a visitor inside the allowed network.
+              expect(
+                answer?.headers.get("access-control-allow-origin") ?? null,
+                `${path} ${way}`
+              ).toBe(name === "public" && readableAnywhere(kind) ? "*" : null);
               if (name === "public") {
                 expect(answer?.headers.get("cache-control")).toContain(
                   "public"
@@ -333,7 +346,7 @@ describe("the access matrix: every public route kind, every access mode, with an
           }
         }
       }
-      expect(asked.length).toBe(2 * 16 * ways.length * 2);
+      expect(asked.length).toBe(2 * 18 * ways.length * 2);
     });
   }
 
@@ -475,6 +488,36 @@ describe("a page index that may be stale never answers a private page as public"
     const answer = await ask(memo, broken, route);
     expect(answer?.status).toBe(403);
     expect(await answer?.text()).not.toContain("secret view");
+  });
+
+  test("a page whose access cannot be read: no other site's script may read it, even one just allowed", async () => {
+    const { main, s } = await install();
+    const memo = memoOf(await installKey());
+    const route = app();
+    const status = (storage: Parameters<PublicMemo["answer"]>[1], etag = "") =>
+      memo.answer(
+        new Request(`https://${host}/api/v2/status.json`, {
+          headers: {
+            "if-none-match": etag,
+            [requestOriginHeader]: `https://${host}`,
+          },
+        }),
+        storage,
+        route.render
+      );
+    const first = await status(s.storage);
+    const held = await status(s.storage, first?.headers.get("etag") ?? "");
+    expect(held?.status).toBe(304);
+    expect(held?.headers.get("access-control-allow-origin")).toBe("*");
+    await setAccess(s, main, modes.addresses);
+    const gone = () => Promise.reject(new Error("gone"));
+    const closed = await status({
+      ...s.storage,
+      changeCounter: gone,
+      pages: { ...s.storage.pages, find: gone },
+    });
+    expect(closed?.status).toBe(403);
+    expect(closed?.headers.has("access-control-allow-origin")).toBe(false);
   });
 
   test("a page save moves the change counter in its own write, so a separate bump that fails cannot leave the page private and the index public", async () => {

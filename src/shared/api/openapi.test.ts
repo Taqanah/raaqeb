@@ -12,7 +12,11 @@ import {
   subscriberEventTypes,
   subscriberWebhookSchema,
 } from "@/shared/schemas/subscription.ts";
-import { summaryDocumentSchema } from "@/shared/schemas/summary.ts";
+import {
+  componentsDocumentSchema,
+  statusDocumentSchema,
+  summaryDocumentSchema,
+} from "@/shared/schemas/summary.ts";
 import {
   historyDocumentSchema,
   incidentDocumentSchema,
@@ -147,12 +151,16 @@ describe("the OpenAPI document", () => {
         "/api/pages/{id}/{kind}",
         "/api/probe/v1/assignments",
         "/api/probe/v1/results",
+        "/api/v2/components.json",
+        "/api/v2/status.json",
         "/api/v2/summary.json",
         "/api/webhook/{token}",
         "/badge.svg",
         "/feed.atom",
         "/health",
         "/metrics",
+        "/status/{slug}/api/v2/components.json",
+        "/status/{slug}/api/v2/status.json",
         "/status/{slug}/api/v2/summary.json",
         "/status/{slug}/badge.svg",
         "/status/{slug}/feed.atom",
@@ -411,7 +419,7 @@ describe("the OpenAPI document", () => {
     expect(result.valid).toBe(false);
   });
 
-  test("the summary is a GET or HEAD at a page's plain address answering the shared schema, revalidated with its ETag", () => {
+  test("the summary, status and components documents: a GET or HEAD answers its schema and an ETag", () => {
     const slug = {
       description: expect.any(String),
       in: "path",
@@ -419,16 +427,22 @@ describe("the OpenAPI document", () => {
       required: true,
       schema: { type: "string" },
     };
-    for (const [path, parameters] of [
-      ["/api/v2/summary.json", []],
-      ["/status/{slug}/api/v2/summary.json", [slug]],
+    for (const [path, parameters, schema] of [
+      ["/api/v2/summary.json", [], summaryDocumentSchema],
+      ["/status/{slug}/api/v2/summary.json", [slug], summaryDocumentSchema],
+      ["/api/v2/status.json", [], statusDocumentSchema],
+      [
+        "/status/{slug}/api/v2/components.json",
+        [slug],
+        componentsDocumentSchema,
+      ],
     ] as const) {
       for (const method of ["get", "head"]) {
         const summary = operation(path, method);
         expect(summary.parameters ?? [], path).toEqual([...parameters]);
         expect(summary.responses["200"], path).toMatchObject({
           content: {
-            "application/json": { schema: schemaOf(summaryDocumentSchema) },
+            "application/json": { schema: schemaOf(schema) },
           },
         });
         expect(Object.keys(summary.responses).toSorted(byName), path).toEqual([

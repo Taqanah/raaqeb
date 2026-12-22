@@ -1,19 +1,6 @@
 /**
- * Which status page a request shows: the
- * host selects the page, the path the view and the locale. On the public
- * address's host, and on any host no page claims, the default page sits at
- * `/` and every page at `/status/<slug>`; a page's custom domain serves that
- * page alone at `/`. The page language is the plain address and the other
- * locale sits under its prefix (`/en`, `/en/status/<slug>`); a prefix in the
- * page's own language is no address. The other views
- * hang from a page's plain address: `/history`, `/history/<yyyy-mm>`,
- * `/incidents/<id>`, `/maintenance/<id>`, and so do
- * its badge and feed, `/badge.svg` and `/feed.atom`, and its summary,
- * `/api/v2/summary.json`, at the plain address alone. A view's JSON document is `/api/pages/<page id>/overview`, or the
- * view's own part after the page id, on any host. An unpublished page
- * resolves at the same addresses, marked so, for the memo to answer the
- * operator alone. Pure: the entry builds the index from the pages
- * and hands every request through here.
+ * An unpublished page resolves at the same addresses, marked so, for the memo to answer the operator
+ * alone. A prefix in the page's own language is no address.
  */
 import { type Locale, locales, pathLocale } from "@/shared/i18n/locale.ts";
 import {
@@ -279,8 +266,8 @@ export function publicTarget(
   const resource = resourceNames.find(
     (name) => resourceSuffixes[name] === suffix
   );
-  // The summary carries no words: one address, the page's own.
-  if (!resource || (resource === "summary" && prefix)) {
+  // The summary and its parts carry no words: one address each, the page's own.
+  if (!resource || (prefix && suffix.startsWith("/api/v2/"))) {
     return;
   }
   return { ...shown, kind: "resource", resource };
@@ -330,7 +317,7 @@ export type Unresolved = "api" | "page" | "route";
 /** The API's routes, as src/routes/api names them; Better Auth answers its own not-found under `/api/auth/`. */
 const apiRoutes: readonly RegExp[] = [
   /^\/api\/auth\/./,
-  /^\/api\/(custom-domain|openapi\.json|v2\/summary\.json)$/,
+  /^\/api\/(custom-domain|openapi\.json|v2\/(components|status|summary)\.json)$/,
   /^\/api\/heartbeat\/[^/]+(\/(fail|start))?$/,
   /^\/api\/webhook\/[^/]+$/,
   /^\/api\/probe\/v1\/(assignments|results)$/,
@@ -350,7 +337,7 @@ const appRoutes: readonly RegExp[] = [
   new RegExp(
     `^(/(${locales.join("|")}))?(/status/[^/]+)?/(badge\\.svg|feed\\.atom)$`
   ),
-  /^\/status\/[^/]+\/api\/v2\/summary\.json$/,
+  /^\/status\/[^/]+\/api\/v2\/(components|status|summary)\.json$/,
 ];
 
 /** Start answers its server functions under this base, matched as spelled. */
@@ -392,7 +379,7 @@ const notDocuments: readonly RegExp[] = [
   new RegExp(
     `^(/(${locales.join("|")}))?(/status/[^/]+)?/(badge\\.svg|feed\\.atom)$`
   ),
-  /^\/status\/[^/]+\/api\/v2\/summary\.json$/,
+  /^\/status\/[^/]+\/api\/v2\/(components|status|summary)\.json$/,
   /^\/subscriptions\/[^/]+\/(confirm|unsubscribe)\/?$/,
 ];
 

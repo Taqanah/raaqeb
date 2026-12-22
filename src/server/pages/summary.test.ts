@@ -27,6 +27,7 @@ import {
   readIncidentEvent,
   readSummary,
   type SummaryStorage,
+  summaryResponse,
 } from "./summary.ts";
 
 let scratch: PagesScratch | undefined;
@@ -631,6 +632,18 @@ describe("the Statuspage-compatible summary", () => {
       ["الموقع", 1],
     ]);
     expect((await summaryOf(w)).scheduled_maintenances).toEqual([]);
+  });
+
+  test("the status and components documents: the summary's page and that part alone, no incident", async () => {
+    const w = await world();
+    const result = await readSummary(w.s.storage, w.pageId, paths);
+    const whole = await summaryResponse(result, "summary").json();
+    expect(whole.incidents.length).toBeGreaterThan(0);
+    for (const part of ["components", "status"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: one answer at a time
+      const alone = await summaryResponse(result, part).json();
+      expect(alone).toStrictEqual({ [part]: whole[part], page: whole.page });
+    }
   });
 
   test("an unknown page is not found", async () => {

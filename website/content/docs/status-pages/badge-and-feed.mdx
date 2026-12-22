@@ -13,9 +13,11 @@ description: عناوين شارة SVG لصفحة الحالة وموجز Atom �
 | --- | --- | --- |
 | الشارة | `/status/acme/badge.svg` | `/en/status/acme/badge.svg` |
 | الموجز | `/status/acme/feed.atom` | `/en/status/acme/feed.atom` |
-| ملخّص الصفحة | `/status/acme/api/v2/summary.json` | لا شيء: لا كلمات في ملخّص الصفحة تُترجم. |
+| ملخّص الصفحة | `/status/acme/api/v2/summary.json` | لا شيء: لا كلمات فيه تُترجم. |
+| حالتها وحدها | `/status/acme/api/v2/status.json` | لا شيء |
+| مكوّناتها وحدها | `/status/acme/api/v2/components.json` | لا شيء |
 
-للصفحة الافتراضية، احذف `/status/acme`: `/badge.svg` و`/en/badge.svg` و`/feed.atom` و`/en/feed.atom` و`/api/v2/summary.json`. وعلى [النطاق المخصص](/docs/status-pages/custom-domains)، تقع المسارات نفسها في جذر النطاق.
+للصفحة الافتراضية، احذف `/status/acme`: `/badge.svg` و`/en/badge.svg` و`/feed.atom` و`/en/feed.atom` و`/api/v2/summary.json`، وبجانبه `status.json` و`components.json`. وعلى [النطاق المخصص](/docs/status-pages/custom-domains)، تقع المسارات نفسها في جذر النطاق.
 
 أما مستندات واجهات العرض فتستخدم معرّف الصفحة بدلًا من ذلك، وتجيب على أي مضيف يعرض راقب:
 
@@ -84,6 +86,33 @@ description: عناوين شارة SVG لصفحة الحالة وموجز Atom �
 
 يحمل ملخّص الصفحة القيم الآلية ونصك أنت، ولا يحمل كلمات الواجهة أبدًا، فله عنوان واحد للغتين. ونصك فيه بلغة الصفحة. والأوقات بصيغة ISO 8601 بتوقيت UTC. والحقول التي لا بيانات لها في راقب تحمل القيم المحايدة في Statuspage، مثل `null` في `start_date`.
 
+يحمل `status.json` من ملخّص الصفحة `page` و`status` وحدهما، ويحمل `components.json` منه `page` و`components`، كما في Statuspage.
+
+## اعرض الحالة في تطبيقك [#in-your-app]
+
+يستطيع برنامج نصي في أي موقع أن يقرأ `status.json` و`components.json` والملخّص والشارة لصفحة عامة، فهي تحمل `Access-Control-Allow-Origin: *`. تحوّل هذه الأسطر رابط الصفحة إلى حالتها حين يكون فيها خلل، وتتركه رابطًا عاديًا حين لا تجيب الصفحة:
+
+```html title="Show the status in your app"
+<a id="status" href="https://status.example.com/status/acme">الحالة</a>
+<script type="module">
+  const words = {
+    maintenance: "قيد الصيانة",
+    minor: "متعثّر",
+    major: "انقطاع جزئي",
+    critical: "انقطاع كلي",
+  };
+  const link = document.querySelector("#status");
+  const page = link.href.replace(/\/$/, "");
+  const answer = await fetch(`${page}/api/v2/status.json`);
+  const { status } = await answer.json();
+  if (status.indicator !== "none") {
+    link.textContent = words[status.indicator];
+  }
+</script>
+```
+
+لا ترسل [الصفحة الخاصة](/docs/status-pages/private-pages) هذه الترويسة أبدًا، أيًّا كان السائل، وإلا لقرأها أي موقع عبر زائر يُسمح له بالوصول. وإن كان التثبيت لا يُفتح إلا من شبكتك، قرأ أي موقع يفتحه أهلها الصفحةَ العامة بالطريقة نفسها، فاجعل صفحة كهذه خاصة بخيار **العناوين المسموح بها**.
+
 ## مستندات واجهات العرض
 
 تُبنى كل واجهة عرض لصفحة الحالة من مستند JSON واحد ولا شيء غيره، والمستند عام. يحمل مستند النظرة العامة مستوى حالة الصفحة، وحوادثها المفتوحة، وأوقات صيانتها الجارية أو المُجدوَلة، ومكوّناتها مع حالتها وشريط أيامها ونسبة توفّرها ما لم تُخفها الصفحة. ويحمل كل يوم من الشريط زمن تعطّله، ووقته المرصود، ومتوسط مدة الاستجابة، والحوادث وأوقات الصيانة التي جرت فيه.
@@ -103,6 +132,4 @@ description: عناوين شارة SVG لصفحة الحالة وموجز Atom �
 
 لا يجد أحد شارة الصفحة غير المنشورة ولا موجزها ولا ملخّصها. ولا تجيب مستندات واجهات عرضها إلا المشغّلَ المسجّل الدخول، مع `Cache-Control: no-store`.
 
-<Callout>
-لا يرسل راقب ترويسات CORS، فلا يستطيع برنامج نصي في موقع آخر أن يقرأ هذه المخرجات من متصفح الزائر. اقرأها من خادم، أو ضمّن الشارة صورةً.
-</Callout>
+لا يحمل الموجز ولا مستندات واجهات العرض `Access-Control-Allow-Origin`، فلا يستطيع برنامج نصي في موقع آخر أن يقرأها من متصفح الزائر. اقرأها من خادم.

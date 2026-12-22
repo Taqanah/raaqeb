@@ -57,7 +57,11 @@ import type { Storage } from "@/server/storage/storage.ts";
 import { historyMonth, monthOf } from "@/shared/domain/history.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import { locales, pathLocale } from "@/shared/i18n/locale.ts";
-import { type PublicView, viewPath } from "@/shared/schemas/overview.ts";
+import {
+  type PublicView,
+  type ResourceName,
+  viewPath,
+} from "@/shared/schemas/overview.ts";
 import type { PageAccess } from "@/shared/schemas/page.ts";
 import { type Month, monthSchema } from "@/shared/schemas/views.ts";
 import { createMemo, memoCap } from "./memo.ts";
@@ -197,6 +201,24 @@ function privately(
     headers,
     status: rewrite.status ?? response.status,
   });
+}
+
+/** What a script on another site may read in a visitor's browser, so a product shows its own status inside itself. */
+const readableAnywhere: ReadonlySet<ResourceName> = new Set([
+  "badge",
+  "components",
+  "status",
+  "summary",
+]);
+
+/** A public page's answer as it leaves. The header is added here and never kept, since on a private page any site could read the answer through a visitor inside the allowed network. */
+function openly(target: PublicTarget, response: Response): Response {
+  if (target.kind !== "resource" || !readableAnywhere.has(target.resource)) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set("access-control-allow-origin", "*");
+  return new Response(response.body, { headers, status: response.status });
 }
 
 /** The answer to a private page's document, badge, feed or summary for a request without access. */
@@ -689,7 +711,7 @@ export function createPublicMemo(options: {
               { counter, day: utcDayStart(options.now()) },
               shown
             );
-      return open ? answer : privately(answer);
+      return open ? openly(target, answer) : privately(answer);
     },
     notFound: async (request, storage, renderMissing, counted, gone) => {
       const counter = storage ? await (counted ?? read(storage)) : noDatabase;

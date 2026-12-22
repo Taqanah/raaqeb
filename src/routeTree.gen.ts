@@ -64,6 +64,8 @@ import { Route as AdminSettingsSingleSignOnRouteImport } from "./routes/admin/se
 import { Route as AdminSettingsStorageRouteImport } from "./routes/admin/settings/storage.tsx";
 import { Route as ApiAuthSplatRouteImport } from "./routes/api/auth/$.ts";
 import { Route as ApiV1SplatRouteImport } from "./routes/api/v1/$.ts";
+import { Route as ApiV2ComponentsDotjsonRouteImport } from "./routes/api/v2/components[.]json.ts";
+import { Route as ApiV2StatusDotjsonRouteImport } from "./routes/api/v2/status[.]json.ts";
 import { Route as ApiV2SummaryDotjsonRouteImport } from "./routes/api/v2/summary[.]json.ts";
 import { Route as ApiWebhookTokenRouteImport } from "./routes/api/webhook/$token.ts";
 import { Route as SubscriptionsTokenIndexRouteImport } from "./routes/subscriptions/$token/index.tsx";
@@ -93,6 +95,8 @@ import { Route as ApiPagesIdHistoryIndexRouteImport } from "./routes/api/pages/$
 import { Route as ApiPagesIdHistoryMonthRouteImport } from "./routes/api/pages/$id/history/$month.ts";
 import { Route as ApiPagesIdIncidentsIncidentIdRouteImport } from "./routes/api/pages/$id/incidents/$incidentId.ts";
 import { Route as ApiPagesIdMaintenanceWindowIdRouteImport } from "./routes/api/pages/$id/maintenance/$windowId.ts";
+import { Route as StatusSlugApiV2ComponentsDotjsonRouteImport } from "./routes/status/$slug/api/v2/components[.]json.ts";
+import { Route as StatusSlugApiV2StatusDotjsonRouteImport } from "./routes/status/$slug/api/v2/status[.]json.ts";
 import { Route as StatusSlugApiV2SummaryDotjsonRouteImport } from "./routes/status/$slug/api/v2/summary[.]json.ts";
 import { Route as Char123LocaleChar125StatusSlugHistoryIndexRouteImport } from "./routes/{-$locale}/status/$slug/history/index.tsx";
 import { Route as Char123LocaleChar125StatusSlugHistoryMonthRouteImport } from "./routes/{-$locale}/status/$slug/history/$month.tsx";
@@ -379,6 +383,16 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: "/api/v1/$",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ApiV2ComponentsDotjsonRoute = ApiV2ComponentsDotjsonRouteImport.update({
+  id: "/api/v2/components.json",
+  path: "/api/v2/components.json",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ApiV2StatusDotjsonRoute = ApiV2StatusDotjsonRouteImport.update({
+  id: "/api/v2/status.json",
+  path: "/api/v2/status.json",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const ApiV2SummaryDotjsonRoute = ApiV2SummaryDotjsonRouteImport.update({
   id: "/api/v2/summary.json",
   path: "/api/v2/summary.json",
@@ -537,6 +551,18 @@ const ApiPagesIdMaintenanceWindowIdRoute =
     path: "/api/pages/$id/maintenance/$windowId",
     getParentRoute: () => rootRouteImport,
   } as any);
+const StatusSlugApiV2ComponentsDotjsonRoute =
+  StatusSlugApiV2ComponentsDotjsonRouteImport.update({
+    id: "/status/$slug/api/v2/components.json",
+    path: "/status/$slug/api/v2/components.json",
+    getParentRoute: () => rootRouteImport,
+  } as any);
+const StatusSlugApiV2StatusDotjsonRoute =
+  StatusSlugApiV2StatusDotjsonRouteImport.update({
+    id: "/status/$slug/api/v2/status.json",
+    path: "/status/$slug/api/v2/status.json",
+    getParentRoute: () => rootRouteImport,
+  } as any);
 const StatusSlugApiV2SummaryDotjsonRoute =
   StatusSlugApiV2SummaryDotjsonRouteImport.update({
     id: "/status/$slug/api/v2/summary.json",
@@ -616,6 +642,8 @@ export interface FileRoutesByFullPath {
   "/admin/settings/storage": typeof AdminSettingsStorageRoute;
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/v1/$": typeof ApiV1SplatRoute;
+  "/api/v2/components.json": typeof ApiV2ComponentsDotjsonRoute;
+  "/api/v2/status.json": typeof ApiV2StatusDotjsonRoute;
   "/api/v2/summary.json": typeof ApiV2SummaryDotjsonRoute;
   "/api/webhook/$token": typeof ApiWebhookTokenRoute;
   "/subscriptions/$token/confirm": typeof SubscriptionsTokenConfirmRoute;
@@ -652,6 +680,8 @@ export interface FileRoutesByFullPath {
   "/api/pages/$id/history/$month": typeof ApiPagesIdHistoryMonthRoute;
   "/api/pages/$id/incidents/$incidentId": typeof ApiPagesIdIncidentsIncidentIdRoute;
   "/api/pages/$id/maintenance/$windowId": typeof ApiPagesIdMaintenanceWindowIdRoute;
+  "/status/$slug/api/v2/components.json": typeof StatusSlugApiV2ComponentsDotjsonRoute;
+  "/status/$slug/api/v2/status.json": typeof StatusSlugApiV2StatusDotjsonRoute;
   "/status/$slug/api/v2/summary.json": typeof StatusSlugApiV2SummaryDotjsonRoute;
   "/{-$locale}/status/$slug/history/$month": typeof Char123LocaleChar125StatusSlugHistoryMonthRoute;
   "/{-$locale}/status/$slug/incidents/$id": typeof Char123LocaleChar125StatusSlugIncidentsIdRoute;
@@ -704,6 +734,8 @@ export interface FileRoutesByTo {
   "/admin/settings/storage": typeof AdminSettingsStorageRoute;
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/v1/$": typeof ApiV1SplatRoute;
+  "/api/v2/components.json": typeof ApiV2ComponentsDotjsonRoute;
+  "/api/v2/status.json": typeof ApiV2StatusDotjsonRoute;
   "/api/v2/summary.json": typeof ApiV2SummaryDotjsonRoute;
   "/api/webhook/$token": typeof ApiWebhookTokenRoute;
   "/subscriptions/$token/confirm": typeof SubscriptionsTokenConfirmRoute;
@@ -740,6 +772,8 @@ export interface FileRoutesByTo {
   "/api/pages/$id/history/$month": typeof ApiPagesIdHistoryMonthRoute;
   "/api/pages/$id/incidents/$incidentId": typeof ApiPagesIdIncidentsIncidentIdRoute;
   "/api/pages/$id/maintenance/$windowId": typeof ApiPagesIdMaintenanceWindowIdRoute;
+  "/status/$slug/api/v2/components.json": typeof StatusSlugApiV2ComponentsDotjsonRoute;
+  "/status/$slug/api/v2/status.json": typeof StatusSlugApiV2StatusDotjsonRoute;
   "/status/$slug/api/v2/summary.json": typeof StatusSlugApiV2SummaryDotjsonRoute;
   "/{-$locale}/status/$slug/history/$month": typeof Char123LocaleChar125StatusSlugHistoryMonthRoute;
   "/{-$locale}/status/$slug/incidents/$id": typeof Char123LocaleChar125StatusSlugIncidentsIdRoute;
@@ -796,6 +830,8 @@ export interface FileRoutesById {
   "/admin/settings/storage": typeof AdminSettingsStorageRoute;
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/v1/$": typeof ApiV1SplatRoute;
+  "/api/v2/components.json": typeof ApiV2ComponentsDotjsonRoute;
+  "/api/v2/status.json": typeof ApiV2StatusDotjsonRoute;
   "/api/v2/summary.json": typeof ApiV2SummaryDotjsonRoute;
   "/api/webhook/$token": typeof ApiWebhookTokenRoute;
   "/subscriptions/$token/confirm": typeof SubscriptionsTokenConfirmRoute;
@@ -832,6 +868,8 @@ export interface FileRoutesById {
   "/api/pages/$id/history/$month": typeof ApiPagesIdHistoryMonthRoute;
   "/api/pages/$id/incidents/$incidentId": typeof ApiPagesIdIncidentsIncidentIdRoute;
   "/api/pages/$id/maintenance/$windowId": typeof ApiPagesIdMaintenanceWindowIdRoute;
+  "/status/$slug/api/v2/components.json": typeof StatusSlugApiV2ComponentsDotjsonRoute;
+  "/status/$slug/api/v2/status.json": typeof StatusSlugApiV2StatusDotjsonRoute;
   "/status/$slug/api/v2/summary.json": typeof StatusSlugApiV2SummaryDotjsonRoute;
   "/{-$locale}/status/$slug/history/$month": typeof Char123LocaleChar125StatusSlugHistoryMonthRoute;
   "/{-$locale}/status/$slug/incidents/$id": typeof Char123LocaleChar125StatusSlugIncidentsIdRoute;
@@ -889,6 +927,8 @@ export interface FileRouteTypes {
     | "/admin/settings/storage"
     | "/api/auth/$"
     | "/api/v1/$"
+    | "/api/v2/components.json"
+    | "/api/v2/status.json"
     | "/api/v2/summary.json"
     | "/api/webhook/$token"
     | "/subscriptions/$token/confirm"
@@ -925,6 +965,8 @@ export interface FileRouteTypes {
     | "/api/pages/$id/history/$month"
     | "/api/pages/$id/incidents/$incidentId"
     | "/api/pages/$id/maintenance/$windowId"
+    | "/status/$slug/api/v2/components.json"
+    | "/status/$slug/api/v2/status.json"
     | "/status/$slug/api/v2/summary.json"
     | "/{-$locale}/status/$slug/history/$month"
     | "/{-$locale}/status/$slug/incidents/$id"
@@ -977,6 +1019,8 @@ export interface FileRouteTypes {
     | "/admin/settings/storage"
     | "/api/auth/$"
     | "/api/v1/$"
+    | "/api/v2/components.json"
+    | "/api/v2/status.json"
     | "/api/v2/summary.json"
     | "/api/webhook/$token"
     | "/subscriptions/$token/confirm"
@@ -1013,6 +1057,8 @@ export interface FileRouteTypes {
     | "/api/pages/$id/history/$month"
     | "/api/pages/$id/incidents/$incidentId"
     | "/api/pages/$id/maintenance/$windowId"
+    | "/status/$slug/api/v2/components.json"
+    | "/status/$slug/api/v2/status.json"
     | "/status/$slug/api/v2/summary.json"
     | "/{-$locale}/status/$slug/history/$month"
     | "/{-$locale}/status/$slug/incidents/$id"
@@ -1068,6 +1114,8 @@ export interface FileRouteTypes {
     | "/admin/settings/storage"
     | "/api/auth/$"
     | "/api/v1/$"
+    | "/api/v2/components.json"
+    | "/api/v2/status.json"
     | "/api/v2/summary.json"
     | "/api/webhook/$token"
     | "/subscriptions/$token/confirm"
@@ -1104,6 +1152,8 @@ export interface FileRouteTypes {
     | "/api/pages/$id/history/$month"
     | "/api/pages/$id/incidents/$incidentId"
     | "/api/pages/$id/maintenance/$windowId"
+    | "/status/$slug/api/v2/components.json"
+    | "/status/$slug/api/v2/status.json"
     | "/status/$slug/api/v2/summary.json"
     | "/{-$locale}/status/$slug/history/$month"
     | "/{-$locale}/status/$slug/incidents/$id"
@@ -1130,6 +1180,8 @@ export interface RootRouteChildren {
   Char123LocaleChar125IndexRoute: typeof Char123LocaleChar125IndexRoute;
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
   ApiV1SplatRoute: typeof ApiV1SplatRoute;
+  ApiV2ComponentsDotjsonRoute: typeof ApiV2ComponentsDotjsonRoute;
+  ApiV2StatusDotjsonRoute: typeof ApiV2StatusDotjsonRoute;
   ApiV2SummaryDotjsonRoute: typeof ApiV2SummaryDotjsonRoute;
   ApiWebhookTokenRoute: typeof ApiWebhookTokenRoute;
   SubscriptionsTokenConfirmRoute: typeof SubscriptionsTokenConfirmRoute;
@@ -1152,6 +1204,8 @@ export interface RootRouteChildren {
   ApiPagesIdHistoryMonthRoute: typeof ApiPagesIdHistoryMonthRoute;
   ApiPagesIdIncidentsIncidentIdRoute: typeof ApiPagesIdIncidentsIncidentIdRoute;
   ApiPagesIdMaintenanceWindowIdRoute: typeof ApiPagesIdMaintenanceWindowIdRoute;
+  StatusSlugApiV2ComponentsDotjsonRoute: typeof StatusSlugApiV2ComponentsDotjsonRoute;
+  StatusSlugApiV2StatusDotjsonRoute: typeof StatusSlugApiV2StatusDotjsonRoute;
   StatusSlugApiV2SummaryDotjsonRoute: typeof StatusSlugApiV2SummaryDotjsonRoute;
   Char123LocaleChar125StatusSlugHistoryMonthRoute: typeof Char123LocaleChar125StatusSlugHistoryMonthRoute;
   Char123LocaleChar125StatusSlugIncidentsIdRoute: typeof Char123LocaleChar125StatusSlugIncidentsIdRoute;
@@ -1547,6 +1601,20 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ApiV1SplatRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/api/v2/components.json": {
+      id: "/api/v2/components.json";
+      path: "/api/v2/components.json";
+      fullPath: "/api/v2/components.json";
+      preLoaderRoute: typeof ApiV2ComponentsDotjsonRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/v2/status.json": {
+      id: "/api/v2/status.json";
+      path: "/api/v2/status.json";
+      fullPath: "/api/v2/status.json";
+      preLoaderRoute: typeof ApiV2StatusDotjsonRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/api/v2/summary.json": {
       id: "/api/v2/summary.json";
       path: "/api/v2/summary.json";
@@ -1750,6 +1818,20 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ApiPagesIdMaintenanceWindowIdRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/status/$slug/api/v2/components.json": {
+      id: "/status/$slug/api/v2/components.json";
+      path: "/status/$slug/api/v2/components.json";
+      fullPath: "/status/$slug/api/v2/components.json";
+      preLoaderRoute: typeof StatusSlugApiV2ComponentsDotjsonRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/status/$slug/api/v2/status.json": {
+      id: "/status/$slug/api/v2/status.json";
+      path: "/status/$slug/api/v2/status.json";
+      fullPath: "/status/$slug/api/v2/status.json";
+      preLoaderRoute: typeof StatusSlugApiV2StatusDotjsonRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/status/$slug/api/v2/summary.json": {
       id: "/status/$slug/api/v2/summary.json";
       path: "/status/$slug/api/v2/summary.json";
@@ -1923,6 +2005,8 @@ const rootRouteChildren: RootRouteChildren = {
   Char123LocaleChar125IndexRoute: Char123LocaleChar125IndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
+  ApiV2ComponentsDotjsonRoute: ApiV2ComponentsDotjsonRoute,
+  ApiV2StatusDotjsonRoute: ApiV2StatusDotjsonRoute,
   ApiV2SummaryDotjsonRoute: ApiV2SummaryDotjsonRoute,
   ApiWebhookTokenRoute: ApiWebhookTokenRoute,
   SubscriptionsTokenConfirmRoute: SubscriptionsTokenConfirmRoute,
@@ -1949,6 +2033,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPagesIdHistoryMonthRoute: ApiPagesIdHistoryMonthRoute,
   ApiPagesIdIncidentsIncidentIdRoute: ApiPagesIdIncidentsIncidentIdRoute,
   ApiPagesIdMaintenanceWindowIdRoute: ApiPagesIdMaintenanceWindowIdRoute,
+  StatusSlugApiV2ComponentsDotjsonRoute: StatusSlugApiV2ComponentsDotjsonRoute,
+  StatusSlugApiV2StatusDotjsonRoute: StatusSlugApiV2StatusDotjsonRoute,
   StatusSlugApiV2SummaryDotjsonRoute: StatusSlugApiV2SummaryDotjsonRoute,
   Char123LocaleChar125StatusSlugHistoryMonthRoute:
     Char123LocaleChar125StatusSlugHistoryMonthRoute,

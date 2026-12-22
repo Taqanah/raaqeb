@@ -29,10 +29,13 @@ import type {
   SubscriberIncident,
   SubscriberMaintenance,
 } from "@/shared/schemas/subscription.ts";
-import type {
-  Indicator,
-  SummaryComponent,
-  SummaryDocument,
+import {
+  componentsDocumentSchema,
+  type Indicator,
+  type SummaryComponent,
+  type SummaryDocument,
+  statusDocumentSchema,
+  summaryDocumentSchema,
 } from "@/shared/schemas/summary.ts";
 import { readComponentStatuses } from "./components.ts";
 import type { OverviewStorage } from "./overview.ts";
@@ -356,14 +359,20 @@ export async function readSummary(
   }
 }
 
-/** The summary's public answer: the JSON with `Cache-Control: public`, 404 for no such page, 503 with no database. */
+/** The part of the summary each address answers; a schema keeps what it names and drops the rest. */
+const partSchemas = {
+  components: componentsDocumentSchema,
+  status: statusDocumentSchema,
+  summary: summaryDocumentSchema,
+} as const;
+
+/** The public answer of the summary or of one part of it: the JSON with `Cache-Control: public`, 404 for no such page, 503 with no database. */
 export function summaryResponse(
-  result: ViewResult<SummaryDocument> | undefined
+  result: ViewResult<SummaryDocument> | undefined,
+  part: keyof typeof partSchemas
 ): Response {
-  return publicResponse(
-    result,
-    "application/json; charset=utf-8",
-    JSON.stringify
+  return publicResponse(result, "application/json; charset=utf-8", (document) =>
+    JSON.stringify(partSchemas[part].parse(document))
   );
 }
 

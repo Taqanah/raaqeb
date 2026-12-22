@@ -486,8 +486,8 @@ describe("the cap", () => {
     expect(memoCap(0)).toBe(entriesPerPage);
   });
 
-  test("a page's entries are two locales of four views as HTML and as documents, the summary, and a feed and a badge in each locale", () => {
-    expect(entriesPerPage).toBe(2 * 4 * 2 + 1 + 2 + 2);
+  test("a page's entries: four views twice in two locales, three summaries, two feeds and two badges", () => {
+    expect(entriesPerPage).toBe(2 * 4 * 2 + 3 + 2 + 2);
   });
 });
 

@@ -29,9 +29,12 @@ export async function resourceAnswer(
       return feedResponse(
         storage && (await readFeed(storage, pageId, locale, paths))
       );
+    case "components":
+    case "status":
     case "summary":
       return summaryResponse(
-        storage && (await readSummary(storage, pageId, paths))
+        storage && (await readSummary(storage, pageId, paths)),
+        resource
       );
     default:
       return resource satisfies never;

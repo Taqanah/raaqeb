@@ -72,6 +72,8 @@ import {
   subscriptionTokenSchema,
 } from "@/shared/schemas/subscription.ts";
 import {
+  componentsDocumentSchema,
+  statusDocumentSchema,
   summaryComponentSchema,
   summaryDocumentSchema,
   summaryUpdateSchema,
@@ -247,6 +249,8 @@ for (const [id, schema] of [
   ["SubscriberWebhook", subscriberWebhookSchema],
   ["SummaryComponent", summaryComponentSchema],
   ["SummaryDocument", summaryDocumentSchema],
+  ["StatusDocument", statusDocumentSchema],
+  ["ComponentsDocument", componentsDocumentSchema],
   ["SummaryUpdate", summaryUpdateSchema],
   ...notificationPayloadSchema.options.map(
     (option) =>
@@ -783,6 +787,16 @@ function pageResource(
 const summaryDescription =
   "The page in the shape of Statuspage's `/api/v2/summary.json`: its components in its order, a group before its members; its open incidents with their updates newest first; its maintenance windows in progress and scheduled; and `status.indicator`, the worse of the page's status level mapped (under maintenance to `maintenance`, degraded performance to `minor`, partial outage to `major`, major outage to `critical`) and the highest impact of its open incidents. Machine values only, one document for both locales.";
 
+const statusDescription =
+  "The summary's `page` and `status` alone, in the shape of Statuspage's `/api/v2/status.json`: `status.indicator` is `none`, `maintenance`, `minor`, `major` or `critical`, and `status.description` Statuspage's sentence for it.";
+
+const componentsDescription =
+  "The summary's `page` and `components` alone, in the shape of Statuspage's `/api/v2/components.json`.";
+
+/** What a public page's machine answers carry and a private page's never do. */
+const readAnywhere =
+  "On a public page it carries `Access-Control-Allow-Origin: *`, so a script on any site may read it.";
+
 const badgeDescription =
   "An SVG badge: a dot in the colour of the page's status level and the level's name in the address's language, or the page's own name for it. Served under a sandbox Content-Security-Policy.";
 
@@ -806,17 +820,38 @@ function pageResources(): Record<string, unknown> {
     ["", [], ""],
     ["/status/{slug}", [slugParameter], "BySlug"],
   ] as const) {
-    add(
-      `${base}/api/v2/summary.json`,
-      `Summary${by}`,
-      pageResource(
-        "application/json",
-        { schema: refTo(summaryDocumentSchema) },
-        parameters,
+    for (const [file, schema, summary, description] of [
+      [
+        "summary",
+        summaryDocumentSchema,
         "A status page's summary",
-        summaryDescription
-      )
-    );
+        summaryDescription,
+      ],
+      [
+        "status",
+        statusDocumentSchema,
+        "A status page's status",
+        statusDescription,
+      ],
+      [
+        "components",
+        componentsDocumentSchema,
+        "A status page's components",
+        componentsDescription,
+      ],
+    ] as const) {
+      add(
+        `${base}/api/v2/${file}.json`,
+        `${capitalized(file)}${by}`,
+        pageResource(
+          "application/json",
+          { schema: refTo(schema) },
+          parameters,
+          summary,
+          `${description} ${readAnywhere}`
+        )
+      );
+    }
   }
   for (const [base, parameters, by] of [
     ["", [], ""],
@@ -836,7 +871,7 @@ function pageResources(): Record<string, unknown> {
         {},
         parameters,
         "A status page's badge",
-        badgeDescription
+        `${badgeDescription} ${readAnywhere}`
       )
     );
     add(

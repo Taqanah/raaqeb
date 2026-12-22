@@ -13,9 +13,11 @@ The badge, feed and summary hang from the page's plain address. For a page with 
 | --- | --- | --- |
 | Badge | `/status/acme/badge.svg` | `/en/status/acme/badge.svg` |
 | Feed | `/status/acme/feed.atom` | `/en/status/acme/feed.atom` |
-| Summary | `/status/acme/api/v2/summary.json` | None: the summary has no words to translate. |
+| Summary | `/status/acme/api/v2/summary.json` | None: it has no words to translate. |
+| Its status alone | `/status/acme/api/v2/status.json` | None |
+| Its components alone | `/status/acme/api/v2/components.json` | None |
 
-For the default page, drop `/status/acme`: `/badge.svg`, `/en/badge.svg`, `/feed.atom`, `/en/feed.atom` and `/api/v2/summary.json`. On a [custom domain](/en/docs/status-pages/custom-domains), the same paths sit at the domain's root.
+For the default page, drop `/status/acme`: `/badge.svg`, `/en/badge.svg`, `/feed.atom`, `/en/feed.atom` and `/api/v2/summary.json`, with `status.json` and `components.json` beside it. On a [custom domain](/en/docs/status-pages/custom-domains), the same paths sit at the domain's root.
 
 The view documents use the page's id instead, and answer on any host that serves Raaqeb:
 
@@ -84,6 +86,27 @@ The indicator is the worse of two values: the page's status level, mapped throug
 
 The summary carries machine values and your own text, never interface words, so it has one address for both languages. Your text is in the page language. Times are ISO 8601 in UTC. Fields Raaqeb has no data for carry Statuspage's neutral values, such as `null` for `start_date`.
 
+`status.json` holds the summary's `page` and `status` alone, and `components.json` its `page` and `components`, as Statuspage's do.
+
+## Show the status in your own app [#in-your-app]
+
+A script on any site may read a public page's `status.json`, `components.json`, summary and badge: they carry `Access-Control-Allow-Origin: *`. These lines turn a link to the page into its status when something is wrong, and leave it a plain link when the page does not answer:
+
+```html title="Show the status in your app"
+<a id="status" href="https://status.example.com/status/acme">Status</a>
+<script type="module">
+  const link = document.querySelector("#status");
+  const page = link.href.replace(/\/$/, "");
+  const answer = await fetch(`${page}/api/v2/status.json`);
+  const { status } = await answer.json();
+  if (status.indicator !== "none") {
+    link.textContent = status.description;
+  }
+</script>
+```
+
+A [private page](/en/docs/status-pages/private-pages) never sends that header, whoever asks: any site could otherwise read it through a visitor its access lets in. A public page on an install only your own network reaches can be read the same way by any site your people open, so make such a page private with **Allowed addresses**.
+
 ## View documents
 
 Each view of a status page renders from one JSON document and nothing else, and the document is public. The overview document holds the page's status level, its open incidents, its maintenance windows in progress or scheduled, and its components with their status, day bar and uptime unless the page hides them. Each day of a bar carries its downtime, observed time, mean response time, and the incidents and maintenance windows that ran on it.
@@ -103,6 +126,4 @@ Every output carries an `ETag` and is revalidated on every visit: the badge, fee
 
 An unpublished page's badge, feed and summary are not found by anyone. Its view documents answer only the signed-in operator, with `Cache-Control: no-store`.
 
-<Callout>
-Raaqeb sends no CORS headers, so a script on another site cannot read these outputs from a visitor's browser. Read them from a server, or embed the badge as an image.
-</Callout>
+The feed and the view documents carry no `Access-Control-Allow-Origin`, so a script on another site cannot read them from a visitor's browser. Read them from a server.

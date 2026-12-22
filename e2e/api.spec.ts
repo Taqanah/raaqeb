@@ -9,6 +9,13 @@ import { openApiDocument } from "@/shared/api/openapi.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { englishOrigin, publicPage } from "./support/servers.ts";
 
+/** The docs' lines that turn a link into the page's status. */
+const statusSnippet = /```html title="[^"]*"\n(<a id="status"[\s\S]*?)```/;
+const snippetHref = /href="[^"]*"/;
+const arabicWords = /^[\u0600-\u06ff ]+$/;
+/** The snippet's link while nothing is wrong, or while the page did not answer. */
+const plainLink = /^(Status|الحالة)$/;
+
 interface Operation {
   readonly responses: Readonly<
     Record<string, { readonly content?: Readonly<Record<string, unknown>> }>
@@ -97,7 +104,7 @@ test("every path in the OpenAPI document answers with a status and a type the do
   }
 });
 
-test("the summary, the badge and the feed of every address are answered and kept by the memo", async ({
+test("the summary and its parts, the badge and the feed of every address are answered and kept by the memo", async ({
   page,
   request,
 }) => {
@@ -105,6 +112,8 @@ test("the summary, the badge and the feed of every address are answered and kept
   for (const path of [
     "/api/v2/summary.json",
     `/status/${publicPage.slug}/api/v2/summary.json`,
+    "/api/v2/status.json",
+    `/status/${publicPage.slug}/api/v2/components.json`,
     "/badge.svg",
     "/ar/badge.svg",
     `/ar/status/${publicPage.slug}/badge.svg`,
@@ -140,6 +149,72 @@ test("the page's own prefix and a locale prefix on the summary are no address", 
     expect(response.status(), path).toBe(404);
   }
 });
+
+test("a script on another site reads a public page's status and components in the visitor's browser", async ({
+  page,
+}) => {
+  // The harness's own header would make Chrome ask leave first, which a plain script's request never does.
+  await page.context().setExtraHTTPHeaders({});
+  await using site = Bun.serve({
+    fetch: () =>
+      new Response("<p>", { headers: { "content-type": "text/html" } }),
+    port: 0,
+  });
+  await page.goto(`http://127.0.0.1:${site.port}/`);
+  const [status, components] = await page.evaluate(async (origin) => {
+    const ask = async (name: string) =>
+      (await fetch(`${origin}/api/v2/${name}.json`)).json();
+    return [await ask("status"), await ask("components")];
+  }, englishOrigin);
+  expect(status.page.name).toBe(publicPage.title);
+  expect(["none", "maintenance", "minor", "major", "critical"]).toContain(
+    status.status.indicator
+  );
+  expect(components.components.length).toBeGreaterThan(0);
+});
+
+for (const [language, file] of [
+  ["English", "badge-and-feed.en.mdx"],
+  ["Arabic", "badge-and-feed.mdx"],
+] as const) {
+  test(`the ${language} docs' snippet: the link says what is wrong at each address a page has`, async ({
+    context,
+    request,
+  }) => {
+    const docs = await Bun.file(
+      `website/content/docs/status-pages/${file}`
+    ).text();
+    const [, snippet = ""] = docs.match(statusSnippet) ?? [];
+    const { status } = await (
+      await request.get(`${englishOrigin}/api/v2/status.json`)
+    ).json();
+    const words = language === "English" ? status.description : arabicWords;
+    let href = "";
+    await using site = Bun.serve({
+      fetch: () =>
+        new Response(snippet.replace(snippetHref, `href="${href}"`), {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+      port: 0,
+    });
+    // The harness's own header would make Chrome ask leave first, which a plain script's request never does.
+    await context.setExtraHTTPHeaders({});
+    const page = await context.newPage();
+    for (const address of [
+      "",
+      "/",
+      `/status/${publicPage.slug}`,
+      `/status/${publicPage.slug}/`,
+    ]) {
+      href = `${englishOrigin}${address}`;
+      // biome-ignore lint/performance/noAwaitInLoops: one address after another
+      await page.goto(`http://127.0.0.1:${site.port}/`);
+      const link = page.locator("#status");
+      await expect(link, address).not.toHaveText(plainLink);
+      await expect(link, address).toHaveText(words);
+    }
+  });
+}
 
 test("the summary names the English page, its open incident and its scheduled window", async ({
   page,

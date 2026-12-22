@@ -561,33 +561,31 @@ describe("a page's badge, feed and summary addresses", () => {
     );
   });
 
-  test("the summary sits at the page's plain address alone, in the page language", () => {
-    expect(resourceAt(host, "/api/v2/summary.json")).toEqual({
-      locale: "ar",
-      pageId: "p-main",
-      resource: "summary",
-    });
-    expect(resourceAt(host, "/status/api/api/v2/summary.json")).toEqual({
-      locale: "ar",
-      pageId: "p-api",
-      resource: "summary",
-    });
-    expect(resourceAt("status.shop.test", "/api/v2/summary.json")).toEqual({
-      locale: "en",
-      pageId: "p-shop",
-      resource: "summary",
-    });
-  });
-
-  test("the summary has no address under a locale prefix", () => {
-    expect(resourceAt(host, "/en/api/v2/summary.json")).toBe(undefined);
-    expect(resourceAt(host, "/ar/status/shop/api/v2/summary.json")).toBe(
-      undefined
-    );
-    expect(resourceAt("status.shop.test", "/ar/api/v2/summary.json")).toBe(
-      undefined
-    );
-  });
+  test.each(["components", "status", "summary"])(
+    "the %s document sits at the page's plain address alone, in the page language",
+    (resource) => {
+      const at = `/api/v2/${resource}.json`;
+      expect(resourceAt(host, at)).toEqual({
+        locale: "ar",
+        pageId: "p-main",
+        resource,
+      });
+      expect(resourceAt(host, `/status/api${at}`)).toEqual({
+        locale: "ar",
+        pageId: "p-api",
+        resource,
+      });
+      expect(resourceAt("status.shop.test", at)).toEqual({
+        locale: "en",
+        pageId: "p-shop",
+        resource,
+      });
+      // It carries no words of a locale, so a prefix makes no second address.
+      expect(resourceAt(host, `/en${at}`)).toBe(undefined);
+      expect(resourceAt(host, `/ar/status/shop${at}`)).toBe(undefined);
+      expect(resourceAt("status.shop.test", `/ar${at}`)).toBe(undefined);
+    }
+  );
 
   test("a prefix in the page's own language, a path past one and a near name are no address", () => {
     for (const path of [
@@ -597,7 +595,7 @@ describe("a page's badge, feed and summary addresses", () => {
       "/badge.png",
       "/feed.rss",
       "/feed.atom.xml",
-      "/api/v2/status.json",
+      "/api/v2/incidents.json",
       "/api/v2/summary",
     ]) {
       expect(publicTarget(index(), host, path), path).toBe(undefined);
@@ -606,7 +604,12 @@ describe("a page's badge, feed and summary addresses", () => {
 
   test("with no default page the bare host's badge, feed and summary show nothing", () => {
     const none = publicIndexOf([stored("p-api", "api")], address);
-    for (const path of ["/badge.svg", "/feed.atom", "/api/v2/summary.json"]) {
+    for (const path of [
+      "/badge.svg",
+      "/feed.atom",
+      "/api/v2/summary.json",
+      "/api/v2/status.json",
+    ]) {
       expect(publicTarget(none, host, path), path).toBe(undefined);
     }
   });
@@ -875,6 +878,8 @@ describe("who answers an address no page resolves", () => {
       "/status/slug/badge.svg",
       "/en/status/slug/feed.atom",
       "/status/slug/api/v2/summary.json",
+      "/status/slug/api/v2/status.json",
+      "/status/slug/api/v2/components.json",
     ]) {
       expect(unresolvedAt(path), path).toBe("route");
     }
@@ -957,6 +962,8 @@ describe("a document the app renders", () => {
       "/badge.svg",
       "/en/status/slug/feed.atom",
       "/status/slug/api/v2/summary.json",
+      "/status/slug/api/v2/status.json",
+      "/status/slug/api/v2/components.json",
       "/subscriptions/token/confirm",
       "/subscriptions/token/unsubscribe",
     ]) {
