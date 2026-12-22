@@ -159,10 +159,12 @@ interface Settled {
   readonly outcome: CheckOutcome;
 }
 
-/** What brought a heartbeat monitor's evaluation forward, neither at the window's end. */
+/** What the caller knows of a heartbeat monitor's evaluation: what it heard, and what brought it forward from the window's end. */
 interface Early {
   /** A heartbeat that said the job failed, or that it ran longer than the monitor allows. */
   readonly cause?: Heartbeat | undefined;
+  /** When the monitor's latest heartbeat arrived. */
+  readonly heardAt?: number | undefined;
   /** A started job did not end within this long. */
   readonly overranMs?: number;
 }
@@ -1146,7 +1148,7 @@ export function createScheduler(
       monitor.id,
       now,
       timeZone,
-      early.cause && early.cause.arrivedAt + 1
+      early.cause?.arrivedAt ?? early.heardAt
     );
     const flight = run
       .then((settled) => {
@@ -1240,7 +1242,7 @@ export function createScheduler(
       flying
     );
     for (const monitor of recovered) {
-      start(monitor, now);
+      start(monitor, now, { heardAt: latest.get(monitor.id)?.arrivedAt });
     }
     for (const monitor of judged) {
       start(monitor, now, { cause: causes.get(monitor.id) });
@@ -1398,7 +1400,7 @@ export function createScheduler(
       new Set([...inFlight.keys(), ...running]),
       now
     )) {
-      start(monitor, now);
+      start(monitor, now, { heardAt: latest.get(monitor.id)?.arrivedAt });
     }
     if (monitorsRead) {
       operator.remind(now, monitors, (id) => states.get(id) === "down");

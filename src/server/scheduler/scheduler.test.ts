@@ -60,6 +60,7 @@ import {
   probeSilentAfterMs,
 } from "@/shared/schemas/probe.ts";
 import { reasonName, reasons } from "@/shared/schemas/reason.ts";
+import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import { exitAfterMs } from "./health.ts";
 import {
   type MonitorEvent,
@@ -1640,6 +1641,60 @@ describe("heartbeat monitors", () => {
     expect(await h.storage.changeCounter()).toBeGreaterThan(c0);
   });
 
+  describe("a daily job with an hour of grace", () => {
+    const { hour, day } = rollupSpanMs;
+    const daily: MonitorInput["config"] = {
+      graceMs: hour,
+      schedule: { everyMs: day, kind: "every" },
+      type: "heartbeat",
+    };
+
+    /** The monitor saved at 0 and called at each of these times; answers when it was told down, looking a second before and after each hour and each time in `looks`. */
+    async function toldAt(calls: readonly number[], looks: readonly number[]) {
+      const h = await harness();
+      const b = await beat(h, daily);
+      const s = scheduler(h);
+      const savedAt = h.io.now();
+      const end = Math.max(...looks);
+      const times = [
+        ...calls,
+        ...looks.flatMap((at) => [at - 1000, at + 1000]),
+        ...Array.from({ length: Math.ceil(end / hour) }, (_, n) => n * hour),
+      ].toSorted((one, other) => one - other);
+      for (const at of times) {
+        h.advance(savedAt + at - h.io.now());
+        if (calls.includes(at)) {
+          // biome-ignore lint/performance/noAwaitInLoops: one moment after another
+          await b.send();
+        }
+        await s.tick();
+        await s.idle();
+      }
+      const checks = await h.storage.checks.range(b.id, 0, h.io.now() + 1);
+      const late = checks.find(({ result }) => result === "down");
+      return late && late.startedAt - savedAt;
+    }
+
+    test("no call ever came: late 25 hours after it was saved", async () => {
+      const due = day + hour;
+      expect(await toldAt([], [due])).toBe(due + 1000);
+    });
+
+    test("one call ten minutes after it was saved: late 25 hours after that call", async () => {
+      const call = 600_000;
+      const due = call + day + hour;
+      expect(await toldAt([call], [due, 2 * day + 3 * hour])).toBe(due + 1000);
+    });
+
+    test("a call every day, then none: late 25 hours after the last one", async () => {
+      const first = 600_000;
+      const last = first + 5 * day;
+      const calls = [0, 1, 2, 3, 4, 5].map((n) => first + n * day);
+      const due = last + day + hour;
+      expect(await toldAt(calls, [due, due + 2 * day])).toBe(due + 1000);
+    });
+  });
+
   test("a heartbeat while down is evaluated at the next tick: one up check, the outage closes, recovered is raised", async () => {
     const h = await harness();
     const b = await beat(h);
@@ -1975,9 +2030,9 @@ describe("heartbeat monitors", () => {
         "every 5 minutes with 10 of grace",
         { graceMs, schedule: minutes(5) },
         5 * minute,
-        25 * minute,
+        15 * minute,
         "heartbeat_late",
-        25 * minute,
+        15 * minute,
       ],
       [
         "hourly with a longest run of 2 hours",
@@ -1991,7 +2046,7 @@ describe("heartbeat monitors", () => {
         "every 30 minutes with a longest run of 20",
         { graceMs, maxRunMs: 20 * minute, schedule: minutes(30) },
         30 * minute,
-        75 * minute,
+        40 * minute,
         "heartbeat_overran",
         20 * minute,
       ],

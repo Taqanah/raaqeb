@@ -8,6 +8,7 @@ import {
   timeoutMaxMs,
 } from "@/shared/schemas/monitor.ts";
 import { type ReasonCode, reasons } from "@/shared/schemas/reason.ts";
+import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import {
   afterCheck,
   arrivedWhileDown,
@@ -311,6 +312,40 @@ describe("what is due", () => {
     expect(dueAt(exactly, "a")).toBe(t0 + 60_000 + 60_000);
   });
 
+  describe("a cron heartbeat monitor judged on a call", () => {
+    const { hour } = rollupSpanMs;
+    const noon = Date.UTC(2026, 0, 5, 12);
+    /** The next time a job of 14:00 and every two hours after is judged, once it was judged on a call at `heardAt`. */
+    const judgedAfter = (heardAt: number, graceMs: number) => {
+      const beats = spreadFirstRuns(
+        [
+          monitor("h", {
+            config: {
+              graceMs,
+              schedule: { expression: "0 */2 * * *", kind: "cron" },
+              type: "heartbeat",
+            },
+          }),
+        ],
+        noon,
+        "UTC"
+      );
+      const judgedAt = noon + 2 * hour + graceMs;
+      const next = afterCheck(beats, "h", judgedAt, "UTC", heardAt);
+      return dueAt(next, "h");
+    };
+
+    test("a call just before its time: the next one is judged, not the same again", () => {
+      const early = noon + 2 * hour - 1000;
+      expect(judgedAfter(early, hour)).toBe(noon + 5 * hour);
+    });
+
+    test("a grace longer than the period: judged by the call, not by when it was judged", () => {
+      const onTime = noon + 2 * hour + 1000;
+      expect(judgedAfter(onTime, 3 * hour)).toBe(noon + 7 * hour);
+    });
+  });
+
   test("a check of a monitor no longer on the schedule changes nothing", () => {
     expect(afterCheck(schedule, "zz", t0, "UTC")).toBe(schedule);
   });
@@ -602,7 +637,7 @@ describe("the window after a failure", () => {
       "UTC"
     );
     const evaluatedAt = t0 + 5000;
-    const next = afterCheck(beats, "h", evaluatedAt, "UTC", t0 + 3001).get("h");
+    const next = afterCheck(beats, "h", evaluatedAt, "UTC", t0 + 3000).get("h");
     expect(next?.since).toBe(t0 + 3001);
     expect(next?.nextDueAt).toBeGreaterThan(evaluatedAt);
   });

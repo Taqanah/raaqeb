@@ -164,19 +164,35 @@ export function dueMonitors<M extends Scheduled>(
 }
 
 /**
- * The schedule after a check started: the next run is one interval after
- * this one was due, so the tick's lateness never adds up; a check that
- * started more than an interval late anchors on its own start instead, so
- * runs never pile up to catch up. After a heartbeat evaluation the next
- * window opens at the evaluation, or at `opensAt` when a failing heartbeat
- * brought the evaluation forward.
+ * From the last call and not from the evaluation, which would add its own delay to every window: a
+ * daily job that stopped was called late up to a day after its grace. A call since still counts.
+ */
+function nextOpening(
+  { graceMs, monitor, nextDueAt, since }: ScheduleEntry<Scheduled>,
+  startedAt: number,
+  heardAt = Number.NEGATIVE_INFINITY
+): number {
+  if (heardAt < since) {
+    return startedAt;
+  }
+  const { config } = monitor;
+  const isCron = config.type === "heartbeat" && config.schedule.kind === "cron";
+  // A cron job's call from just before its time was for that time, or it would be late the same day.
+  return isCron && nextDueAt <= startedAt
+    ? Math.max(heardAt + 1, nextDueAt - graceMs)
+    : heardAt + 1;
+}
+
+/**
+ * One interval after the check was due, so the tick's lateness never adds up; one that started more than
+ * an interval late counts from its own start, so runs never pile up to catch up.
  */
 export function afterCheck<M extends Scheduled>(
   schedule: Schedule<M>,
   monitorId: string,
   startedAt: number,
   timeZone: string,
-  opensAt?: number
+  heardAt?: number
 ): Schedule<M> {
   const entry = schedule.get(monitorId);
   if (!entry) {
@@ -184,10 +200,13 @@ export function afterCheck<M extends Scheduled>(
   }
   const next = new Map(schedule);
   if (entry.monitor.config.type === "heartbeat") {
-    // The next window opens at this evaluation, or just after the failing heartbeat that caused it: a heartbeat that says the job ran after the failure then counts for the window, and recovers the monitor.
     next.set(
       monitorId,
-      windowEntry(entry.monitor, opensAt ?? startedAt, timeZone)
+      windowEntry(
+        entry.monitor,
+        nextOpening(entry, startedAt, heardAt),
+        timeZone
+      )
     );
     return next;
   }
