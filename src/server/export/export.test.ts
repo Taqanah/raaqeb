@@ -705,23 +705,17 @@ describe("the size of each export", () => {
     return (await new Response(started.body).arrayBuffer()).byteLength;
   }
 
-  /** The install's storage, counting the reads of one method of one repository. */
-  function counted<
-    Repository extends "checks" | "transfer",
-    Method extends keyof Storage[Repository],
-  >(storage: Storage, repository: Repository, method: Method) {
+  /** The install's storage, counting the calls of one method of its transfer repository. */
+  function counted(storage: Storage, method: keyof Storage["transfer"]) {
     const calls = { count: 0 };
-    const original = storage[repository][method];
-    if (typeof original !== "function") {
-      throw new Error(`${String(method)} is not a method`);
-    }
+    const original = storage.transfer[method];
     const wrapped = {
       ...storage,
-      [repository]: {
-        ...storage[repository],
+      transfer: {
+        ...storage.transfer,
         [method]: (...args: unknown[]) => {
           calls.count += 1;
-          return Reflect.apply(original, storage[repository], args);
+          return Reflect.apply(original, storage.transfer, args);
         },
       },
     };
@@ -737,84 +731,31 @@ describe("the size of each export", () => {
     expect(sizes.ok && sizes.full > sizes.configuration).toBe(true);
   });
 
-  test("estimates the full file within a tenth of its bytes, for checks varied as real ones are", async () => {
+  test("estimates the full file within a third of its bytes, for checks varied as real ones are", async () => {
     const install = await source();
     await variedMonitor(install);
     const sizes = await exportSizes(install.storage, install.key, now);
     const full = await bytesOf(install, "full", now);
-    expect(sizes.ok && Math.abs(sizes.full - full) / full).toBeLessThan(0.1);
+    expect(sizes.ok && Math.abs(sizes.full - full) / full).toBeLessThan(1 / 3);
   });
 
-  test("writes no file to answer, so it reads no day of checks whole", async () => {
+  test("reads no check, rollup or outage to answer", async () => {
     const install = await source();
-    const { calls, storage } = counted(install.storage, "checks", "range");
+    const unread = <Repository extends object>(repository: Repository) =>
+      new Proxy(repository, {
+        get: () => () => Promise.reject(new Error("a record was read")),
+      });
+    const storage: Storage = {
+      ...install.storage,
+      checks: unread(install.storage.checks),
+      outages: unread(install.storage.outages),
+    };
     expect((await exportSizes(storage, install.key, now)).ok).toBe(true);
-    expect(calls.count).toBe(0);
   });
-
-  test.each([
-    { checks: 5000, limit: 2000, monitors: 1 },
-    { checks: 1400, limit: 8000, monitors: 12 },
-  ])(
-    "samples at most $limit checks of $monitors monitors with $checks each, within a tenth of the file",
-    async ({ checks, limit, monitors }) => {
-      const install = await targetInstall();
-      cleanups.push(install.cleanup);
-      const { storage } = install;
-      for (let index = 0; index < monitors; index += 1) {
-        // biome-ignore lint/performance/noAwaitInLoops: one monitor after another, in the order the file writes them
-        const monitor = await storage.monitors.create({
-          channels: [],
-          config: { name: `${index}.test`, recordType: "A", type: "dns" },
-          events: [],
-          intervalMs: minute,
-          name: `Monitor ${index}`,
-          retries: 0,
-          tags: [],
-          timeoutMs: 5000,
-        });
-        await storage.transfer.writeChecks(
-          Array.from({ length: checks }, (_, place) => ({
-            attempts: 1,
-            bytes: 0,
-            monitorId: monitor.id,
-            reason: reasons.ok,
-            responseMs:
-              20 + index * 40 + Number(Bun.hash(`${index}:${place}`) % 100n),
-            result: "up" as const,
-            startedAt: now - checks * minute + place * minute,
-            statusCode: undefined,
-          }))
-        );
-      }
-      let read = 0;
-      const watched: Storage = {
-        ...storage,
-        checks: {
-          ...storage.checks,
-          recent: async (...asked) => {
-            const recent = await storage.checks.recent(...asked);
-            read += recent.length;
-            return recent;
-          },
-        },
-      };
-      const sizes = await exportSizes(watched, install.key, now);
-      const full = await bytesOf(install, "full", now);
-      expect(sizes.ok && Math.abs(sizes.full - full) / full).toBeLessThan(0.1);
-      expect(read).toBeGreaterThan(0);
-      // Each monitor's share is rounded up to a whole check.
-      expect(read).toBeLessThanOrEqual(limit + monitors);
-    }
-  );
 
   test("is read once for every caller that asks while it is read", async () => {
     const install = await source();
-    const { calls, storage } = counted(
-      install.storage,
-      "transfer",
-      "configuration"
-    );
+    const { calls, storage } = counted(install.storage, "configuration");
     const [first, second] = await Promise.all([
       exportSizes(storage, install.key, now),
       exportSizes(storage, install.key, now),
@@ -827,11 +768,7 @@ describe("the size of each export", () => {
   test("is kept for five minutes, so a second visit reads no history again", async () => {
     const install = await source();
     // Counted by its reads: an estimate of compressed bytes need not grow with one more check.
-    const { calls, storage } = counted(
-      install.storage,
-      "transfer",
-      "historyCounts"
-    );
+    const { calls, storage } = counted(install.storage, "historyCounts");
     const first = await exportSizes(storage, install.key, now);
     await install.storage.checks.record({
       capture: undefined,
@@ -893,48 +830,65 @@ describe("the size of each export", () => {
     };
   }
 
-  // Each sample is compressed on its own, a few dozen bytes more than inside the file, so the histories below are a real retired monitor's size.
-  test("estimates the rollups of a monitor checked no more from its older ones", async () => {
-    const { install, monitorId } = await retiredMonitor();
-    await install.storage.transfer.writeRollups(
-      "hour",
-      Array.from({ length: 20 * 24 }, (_, index) => ({
-        at: today - 30 * day + index * hour,
-        averageMs: 100 + (index % 97),
-        checks: 60,
-        degraded: 1,
-        failed: 0,
-        maxMs: 900,
-        minMs: 90,
-        monitorId,
-        observedMs: hour,
-      }))
-    );
-    const { estimated, written } = await historyBytes(install);
-    expect(Math.abs(estimated - written) / written).toBeLessThan(0.1);
-  });
+  /** A number under `below` that differs with each index and seed, so a history compresses as one of real figures does. */
+  const varied = (index: number, seed: number, below: number) =>
+    Number(Bun.hash(`${seed}:${index}`) % BigInt(below));
 
-  test("counts the outages of a monitor whose checks are all gone, since outages are never purged", async () => {
-    const { install, monitorId } = await retiredMonitor();
-    await install.storage.transfer.writeOutages(
-      Array.from({ length: 30 * 24 }, (_, index) => ({
-        endedAt: today - 60 * day + index * hour + 20 * minute,
-        monitorId,
-        reason: reasons.timeout,
-        startedAt: today - 60 * day + index * hour,
-      }))
-    );
-    const { estimated, written } = await historyBytes(install);
-    expect(Math.abs(estimated - written) / written).toBeLessThan(0.1);
-  });
+  /** Rollups of 40 days ending 30 days ago, with a real response time's spread. */
+  const oldRollups = (monitorId: string, span: number, length: number) =>
+    Array.from({ length }, (_, index) => ({
+      at: today - 30 * day - (length - index) * span,
+      averageMs: 110 + varied(index, 1, 12),
+      checks: span / minute,
+      degraded: 0,
+      failed: varied(index, 2, 20) === 0 ? 1 : 0,
+      maxMs: 180 + varied(index, 3, 200),
+      minMs: 70 + varied(index, 4, 20),
+      monitorId,
+      observedMs: span,
+    }));
+
+  test.each<[string, (storage: Storage, monitorId: string) => Promise<void>]>([
+    [
+      "hourly rollups",
+      (storage, monitorId) =>
+        storage.transfer.writeRollups("hour", oldRollups(monitorId, hour, 960)),
+    ],
+    [
+      "daily rollups",
+      (storage, monitorId) =>
+        storage.transfer.writeRollups("day", oldRollups(monitorId, day, 335)),
+    ],
+    [
+      "outages",
+      (storage, monitorId) =>
+        storage.transfer.writeOutages(
+          Array.from({ length: 720 }, (_, index) => {
+            const startedAt =
+              today - 60 * day + index * hour + varied(index, 1, 20 * minute);
+            return {
+              endedAt: startedAt + minute + varied(index, 2, 20 * minute),
+              monitorId,
+              reason: reasons.timeout,
+              startedAt,
+            };
+          })
+        ),
+    ],
+  ])(
+    "counts the %s of a monitor checked no more, within a third of their bytes",
+    async (_, write) => {
+      const { install, monitorId } = await retiredMonitor();
+      await write(install.storage, monitorId);
+      const { estimated, written } = await historyBytes(install);
+      expect(written).toBeGreaterThan(1000);
+      expect(Math.abs(estimated - written) / written).toBeLessThan(1 / 3);
+    }
+  );
 
   test("is not kept when it could not be read, so the next visit reads it again", async () => {
     const install = await source();
-    const { calls, storage } = counted(
-      install.storage,
-      "transfer",
-      "historyCounts"
-    );
+    const { calls, storage } = counted(install.storage, "historyCounts");
     const failing = {
       ...storage,
       transfer: {

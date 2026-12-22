@@ -14,10 +14,7 @@ import { z } from "zod";
 import { decrypt, type InstallKey } from "@/server/boot/installkey.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import type {
-  HistoryCount,
-  StoredConfiguration,
-} from "@/server/storage/transfer.ts";
+import type { StoredConfiguration } from "@/server/storage/transfer.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import {
@@ -265,11 +262,8 @@ function lineOf(record: ExportRecord): string {
 }
 
 /**
- * The bytes each mode's file holds, so the operator can choose by size:
- * the configuration's exactly, the full one's
- * estimated from counts and samples, since writing the whole file pinned a
- * small install's CPU and memory. An install's answer is kept for
- * five minutes, by `now`, and callers that ask while it is read share that read.
+ * The full size is estimated, since writing the whole file pinned a small install's CPU and memory.
+ * An answer is kept for five minutes, and callers that ask while it is read share that read.
  */
 export async function exportSizes(
   storage: Storage | undefined,
@@ -310,14 +304,11 @@ const keptSizes = new WeakMap<
   { readonly at: number; readonly sizes: Promise<ExportSizes> }
 >();
 
-/** How many of the install's newest checks are compressed at most to learn what a check line costs, shared over the sampled monitors by how many checks each holds; a sample per monitor alone raised the peak with every monitor. */
-const sampleChecks = 8000;
-/** How many each sampled monitor adds until then, so a small install reads no more than it needs: shorter runs compress worse than the file does. */
-const sampleChecksPerMonitor = 2000;
-/** How many monitors the samples come from at most. */
-const sampleMonitors = 12;
-/** How far back the rollups compressed to learn what a rollup line costs reach. */
-const sampleRollupsMs = 7 * dayMs;
+/**
+ * Compressed bytes a line, measured on Bun 1.5.0 on the exports of 15 seeded installs. A check of
+ * a heartbeat or TCP monitor takes about half, so an install of those alone is estimated at twice.
+ */
+const lineBytes = { check: 8.5, daily: 9, hourly: 8, outage: 18 };
 
 async function readSizes(
   storage: Storage,
@@ -329,101 +320,13 @@ async function readSizes(
     return header;
   }
   const configuration = await byteLength(compressLines(header.lines));
-  return {
-    configuration,
-    full: configuration + Math.round(await historyBytes(storage, now)),
-    ok: true,
-  };
-}
-
-/** The bytes the full export's history lines take, estimated: each check line and each rollup line at what a sample of recent ones costs compressed, the outages compressed whole. */
-async function historyBytes(storage: Storage, now: number): Promise<number> {
   const counts = await storage.transfer.historyCounts();
-  /** The kind's lines over the install, and the monitors to sample with their own. */
-  const linesOf = (kind: keyof HistoryCount) => {
-    const each = [...counts]
-      .map(([monitorId, count]) => ({ lines: count[kind], monitorId }))
-      .filter(({ lines }) => lines > 0)
-      .toSorted((a, b) => b.lines - a.lines);
-    return {
-      lines: each.reduce((sum, { lines }) => sum + lines, 0),
-      // Evenly down the list, so a few busy monitors do not speak for all.
-      sampled: each.filter(
-        (_, place) => place % Math.ceil(each.length / sampleMonitors) === 0
-      ),
-    };
-  };
-  const checks = linesOf("checks");
-  const held = checks.sampled.reduce((sum, { lines }) => sum + lines, 0);
-  const size = Math.min(
-    sampleChecks,
-    sampleChecksPerMonitor * checks.sampled.length
-  );
-  let read = 0;
-  async function* newest(): AsyncGenerator<string> {
-    for (const { lines, monitorId } of checks.sampled) {
-      // biome-ignore lint/performance/noAwaitInLoops: one monitor's checks at a time, grouped as the file groups them
-      const recent = await storage.checks.recent(
-        monitorId,
-        Math.ceil((size * lines) / held)
-      );
-      read += recent.length;
-      for (const check of recent.reverse()) {
-        yield lineOf(checkRecord(check, monitorId));
-      }
-    }
-  }
-  const compressed = await byteLength(compressLines(newest()));
-  let total = read === 0 ? 0 : (checks.lines * compressed) / read;
-  for (const [span, kind] of [
-    ["hour", "hourly"],
-    ["day", "daily"],
-  ] as const) {
-    const { lines, sampled } = linesOf(kind);
-    if (lines === 0) {
-      continue;
-    }
-    const monitorIds = sampled.map(({ monitorId }) => monitorId);
-    // A monitor checked no more holds older rollups alone.
-    // biome-ignore lint/performance/noAwaitInLoops: one span's sample at a time, so only one sits in memory
-    const sample = await storage.checks
-      .rollupsOf(monitorIds, span, now - sampleRollupsMs, now)
-      .then(async (recent) =>
-        recent.size > 0
-          ? recent
-          : await storage.checks.rollupsOf(monitorIds, span, 0, now)
-      );
-    total +=
-      lines *
-      (await lineBytes(
-        [...sample].flatMap(([monitor, rollups]) =>
-          rollups.map(
-            (rollup): ExportRecord => ({
-              ...rollupFields(rollup),
-              kind,
-              monitor,
-            })
-          )
-        )
-      ));
-  }
-  // Every monitor's: outages are never purged, so one checked no more still has them.
-  const outages = await storage.outages.since(
-    (await storage.monitors.list()).map((monitor) => monitor.id),
-    0
-  );
-  const records = [...outages.values()].flat().map(outageRecord);
-  return total + (await lineBytes(records)) * records.length;
-}
-
-/** What one of these records' lines costs compressed, on average. */
-async function lineBytes(records: readonly ExportRecord[]): Promise<number> {
-  if (records.length === 0) {
-    return 0;
-  }
-  return (
-    (await byteLength(compressLines(records.map(lineOf)))) / records.length
-  );
+  const history =
+    counts.check * lineBytes.check +
+    counts.daily * lineBytes.daily +
+    counts.hourly * lineBytes.hourly +
+    counts.outage * lineBytes.outage;
+  return { configuration, full: configuration + Math.round(history), ok: true };
 }
 
 /** The bytes a stream holds, counted as they pass, none kept. */

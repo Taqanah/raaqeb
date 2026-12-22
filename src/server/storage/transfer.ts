@@ -12,6 +12,7 @@ import { type Check, resultCode } from "@/shared/schemas/check.ts";
 import {
   type Configuration,
   type ConfigurationTable,
+  type HistoryRecord,
   travellingSettings,
 } from "@/shared/schemas/export.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
@@ -40,16 +41,6 @@ export interface Restored {
   readonly tags: readonly string[];
 }
 
-/** How many lines of each kind the full export writes for one monitor's days. */
-export interface HistoryCount {
-  /** Checks, sealed and in the head table. */
-  readonly checks: number;
-  /** Daily rollups of days with neither checks nor hourly rollups. */
-  readonly daily: number;
-  /** Hourly rollups of days with no checks. */
-  readonly hourly: number;
-}
-
 /** A page image's row as the configuration carries it. */
 export type ImageRow = Configuration["pageImages"][number];
 
@@ -61,8 +52,8 @@ export type StoredConfiguration = Omit<Configuration, "pageImages"> & {
 export interface TransferRepository {
   /** Every table the configuration carries, read as one transaction; the settings only those that travel. Credentials are sealed as stored, and page images come without their bytes, so the configuration stays small however many pages hold images. */
   configuration: () => Promise<StoredConfiguration>;
-  /** Each monitor's history as the full export writes it, counted without reading it, by monitor id; a monitor with none is left out. */
-  historyCounts: () => Promise<Map<string, HistoryCount>>;
+  /** How many lines of each kind the full export writes, counted without reading them: a day's in its finest kind alone. */
+  historyCounts: () => Promise<Record<HistoryRecord["kind"], number>>;
   /** Whether the install holds a monitor, a status page or a component, which refuses an import; an incident or a window an older version left with no component counts too. */
   holdsContent: () => Promise<boolean>;
   /** One page image's row with its bytes, as the configuration carries it; nothing once it is gone. */
@@ -435,27 +426,19 @@ export function transferRepository(executor: Executor): TransferRepository {
         sql`NOT EXISTS (SELECT 1 FROM ${sealedDays} WHERE ${sealedDays.monitorId} = ${monitorId} AND ${sealedDays.day} = ${start}) AND NOT EXISTS (SELECT 1 FROM ${checks} WHERE ${checks.monitorId} = ${monitorId} AND ${checks.startedAt} >= ${start} AND ${checks.startedAt} < ${start} + ${dayMs})`;
       const hourStart = sql`(${hourlyRollups.hour} / ${dayMs}) * ${dayMs}`;
       const rows = await executor.rows<{
-        kind: keyof HistoryCount;
+        kind: HistoryRecord["kind"];
         lines: number | string;
-        monitor_id: string;
       }>(
-        sql`SELECT ${sealedDays.monitorId} AS monitor_id, 'checks' AS kind, SUM(${sealedDays.checks}) AS lines FROM ${sealedDays} GROUP BY ${sealedDays.monitorId}
-          UNION ALL SELECT ${checks.monitorId}, 'checks', COUNT(*) FROM ${checks} GROUP BY ${checks.monitorId}
-          UNION ALL SELECT ${hourlyRollups.monitorId}, 'hourly', COUNT(*) FROM ${hourlyRollups} WHERE ${noChecks(sql`${hourlyRollups.monitorId}`, hourStart)} GROUP BY ${hourlyRollups.monitorId}
-          UNION ALL SELECT ${dailyRollups.monitorId}, 'daily', COUNT(*) FROM ${dailyRollups} WHERE ${noChecks(sql`${dailyRollups.monitorId}`, sql`${dailyRollups.day}`)} AND NOT EXISTS (SELECT 1 FROM ${hourlyRollups} WHERE ${hourlyRollups.monitorId} = ${dailyRollups.monitorId} AND ${hourlyRollups.hour} >= ${dailyRollups.day} AND ${hourlyRollups.hour} < ${dailyRollups.day} + ${dayMs}) GROUP BY ${dailyRollups.monitorId}`
+        sql`SELECT 'check' AS kind, COALESCE(SUM(${sealedDays.checks}), 0) AS lines FROM ${sealedDays}
+          UNION ALL SELECT 'check', COUNT(*) FROM ${checks}
+          UNION ALL SELECT 'hourly', COUNT(*) FROM ${hourlyRollups} WHERE ${noChecks(sql`${hourlyRollups.monitorId}`, hourStart)}
+          UNION ALL SELECT 'daily', COUNT(*) FROM ${dailyRollups} WHERE ${noChecks(sql`${dailyRollups.monitorId}`, sql`${dailyRollups.day}`)} AND NOT EXISTS (SELECT 1 FROM ${hourlyRollups} WHERE ${hourlyRollups.monitorId} = ${dailyRollups.monitorId} AND ${hourlyRollups.hour} >= ${dailyRollups.day} AND ${hourlyRollups.hour} < ${dailyRollups.day} + ${dayMs})
+          UNION ALL SELECT 'outage', COUNT(*) FROM ${outages}`
       );
-      const counts = new Map<string, HistoryCount>();
-      for (const row of rows) {
-        const count = counts.get(row.monitor_id) ?? {
-          checks: 0,
-          daily: 0,
-          hourly: 0,
-        };
+      const counts = { check: 0, daily: 0, hourly: 0, outage: 0 };
+      for (const { kind, lines } of rows) {
         // Postgres answers a count or a sum as a bigint, which the driver reads as text.
-        counts.set(row.monitor_id, {
-          ...count,
-          [row.kind]: count[row.kind] + Number(row.lines),
-        });
+        counts[kind] += Number(lines);
       }
       return counts;
     },

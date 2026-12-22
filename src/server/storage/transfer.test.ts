@@ -21,7 +21,6 @@ import { reasons } from "@/shared/schemas/reason.ts";
 import { tables } from "./connection.ts";
 import { runSql } from "./fixture.ts";
 import type { Storage } from "./storage.ts";
-import type { HistoryCount } from "./transfer.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -490,11 +489,10 @@ describe("the days a monitor has checks on", () => {
 });
 
 describe("the history counts", () => {
-  test("are each monitor's lines of each kind as the full export writes them, a day in its finest kind alone", async () => {
+  test("every kind of history: as many as the lines the full export writes", async () => {
     const { storage } = await source();
-    const written = new Map<string, HistoryCount>();
+    const written = { check: 0, daily: 0, hourly: 0, outage: 0 };
     for (const monitor of await storage.monitors.list()) {
-      const lines = { checks: 0, daily: 0, hourly: 0 };
       // biome-ignore lint/performance/noAwaitInLoops: one monitor's records after another, as the export writes them
       for await (const record of historyRecords(
         storage,
@@ -502,21 +500,48 @@ describe("the history counts", () => {
         0,
         Number.MAX_SAFE_INTEGER
       )) {
-        if (record.kind === "check") {
-          lines.checks += 1;
-        } else if (record.kind !== "outage") {
-          lines[record.kind] += 1;
-        }
-      }
-      if (lines.checks + lines.daily + lines.hourly > 0) {
-        written.set(monitor.id, lines);
+        written[record.kind] += 1;
       }
     }
     // The source holds every kind, so a count that leaves one out cannot match by accident.
-    const kinds = [...written.values()];
-    expect(kinds.some((each) => each.checks > 0)).toBe(true);
-    expect(kinds.some((each) => each.hourly > 0)).toBe(true);
-    expect(kinds.some((each) => each.daily > 0)).toBe(true);
+    expect(Object.values(written)).not.toContain(0);
     expect(await storage.transfer.historyCounts()).toEqual(written);
+  });
+
+  test("leave a day's daily rollup out for an hourly one at its first midnight, and keep the day's before", async () => {
+    const { ids, storage } = await source();
+    const before = await storage.transfer.historyCounts();
+    const rollup = {
+      averageMs: 100,
+      checks: 60,
+      degraded: 0,
+      failed: 0,
+      maxMs: 200,
+      minMs: 50,
+      monitorId: ids.backup,
+      observedMs: hour,
+    };
+    const midnight = today - 700 * day;
+    await storage.transfer.writeRollups("hour", [{ ...rollup, at: midnight }]);
+    await storage.transfer.writeRollups("day", [
+      { ...rollup, at: midnight - day },
+      { ...rollup, at: midnight },
+    ]);
+    expect(await storage.transfer.historyCounts()).toEqual({
+      ...before,
+      daily: before.daily + 1,
+      hourly: before.hourly + 1,
+    });
+  });
+
+  test("an install with no history: none of any kind", async () => {
+    const { cleanup, storage } = await targetInstall();
+    cleanups.push(cleanup);
+    expect(await storage.transfer.historyCounts()).toEqual({
+      check: 0,
+      daily: 0,
+      hourly: 0,
+      outage: 0,
+    });
   });
 });
