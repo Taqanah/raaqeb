@@ -3,7 +3,7 @@
 // group, an open incident and a scheduled window (e2e/support/serve-en.ts).
 // Nothing here changes that install.
 
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Route } from "@playwright/test";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { englishOrigin, publicPage } from "./support/servers.ts";
 
@@ -342,6 +342,60 @@ test("a failed refresh: the live banner says when the page was last confirmed un
   await page.clock.fastForward(60_000);
   await expect(confirmed).toHaveCount(0);
 });
+
+for (const path of ["/", "/ar"]) {
+  test(`a failed refresh at ${path}: a stage and an impact lose their colour until an answer`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto(`${englishOrigin}${path}`);
+    const documentUrl = `**/api/pages/${await page
+      .locator("[data-slot=status-page]")
+      .getAttribute("data-page")}/overview`;
+    const answer = (route: Route) =>
+      route.fetch().then(async (response) => {
+        const document = await response.json();
+        const [window] = document.maintenance;
+        const maintenance = [{ ...window, stage: "in_progress" }];
+        await route.fulfill({
+          json: { ...document, maintenance },
+          response,
+        });
+      });
+    const stage = page.locator("[data-slot=window-stage]");
+    const present = [
+      stage,
+      stage.locator("[data-slot=badge-mark]"),
+      page.locator("[data-slot=incident-impact]"),
+    ];
+    const meta = page.locator("[data-slot=incident-meta]");
+    const grey = await meta.evaluate((line) => getComputedStyle(line).color);
+
+    await page.route(documentUrl, answer);
+    await page.clock.fastForward(60_000);
+    await expect(stage).toHaveAttribute("data-stage", "in_progress");
+    for (const each of present) {
+      // biome-ignore lint/performance/noAwaitInLoops: one colour after another
+      await expect(each).not.toHaveCSS("color", grey);
+    }
+
+    await page.unroute(documentUrl);
+    await page.route(documentUrl, (route) => route.abort());
+    await page.clock.fastForward(60_000);
+    for (const each of present) {
+      // biome-ignore lint/performance/noAwaitInLoops: one colour after another
+      await expect(each).toHaveCSS("color", grey);
+    }
+
+    await page.unroute(documentUrl);
+    await page.route(documentUrl, answer);
+    await page.clock.fastForward(60_000);
+    for (const each of present) {
+      // biome-ignore lint/performance/noAwaitInLoops: one colour after another
+      await expect(each).not.toHaveCSS("color", grey);
+    }
+  });
+}
 
 test("a document over ten minutes old: the server's clock decides, not a visitor's an hour fast", async ({
   page,

@@ -108,6 +108,10 @@ export function Affected({
   );
 }
 
+/** What says the present on a page nothing confirms any longer (`useLiveRefresh`): a mark or a word, and a word's own mark. */
+export const unconfirmed =
+  "text-muted-foreground [&>svg]:text-muted-foreground";
+
 /** An open incident as a row of the status card: its title, its latest update, then one line of its impact, stage, when it was last updated and what it touches. */
 export function IncidentRow({
   incident,
@@ -139,7 +143,7 @@ export function IncidentRow({
       data-slot="incident-card"
     >
       <StatusLevelIcon
-        className={cn("mt-0.5", stale && "text-muted-foreground")}
+        className={cn("mt-0.5", stale && unconfirmed)}
         level={level}
       />
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -161,6 +165,7 @@ export function IncidentRow({
           data-slot="incident-meta"
         >
           <Badge
+            className={cn(stale && unconfirmed)}
             data-impact={incident.impact}
             data-slot="incident-impact"
             mark={false}
@@ -204,11 +209,14 @@ const windowWords: Readonly<Record<OverviewMaintenance["stage"], MessageId>> = {
 
 export function MaintenanceCard({
   names,
+  stale,
   time,
   view,
   window,
 }: {
   readonly names: ReadonlyMap<string, Content>;
+  /** Whether nothing confirms its stage any longer. */
+  readonly stale: boolean;
   readonly time: TimeContext;
   readonly view: PublicView;
   readonly window: OverviewMaintenance;
@@ -224,6 +232,7 @@ export function MaintenanceCard({
     >
       <div className="flex flex-wrap items-center gap-2">
         <Badge
+          className={cn(stale && unconfirmed)}
           data-slot="window-stage"
           data-stage={window.stage}
           variant={window.stage === "in_progress" ? "maintenance" : "secondary"}

@@ -45,7 +45,12 @@ import {
 import { spanShown } from "@/shared/ui/uptime-bar.tsx";
 import { websiteHome } from "@/shared/ui/website.ts";
 import { UptimeBar } from "./bar.tsx";
-import { Affected, IncidentRow, MaintenanceCard } from "./cards.tsx";
+import {
+  Affected,
+  IncidentRow,
+  MaintenanceCard,
+  unconfirmed,
+} from "./cards.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
 import { useLiveRefresh } from "./live.ts";
 import { PageProse, Prose, useContent } from "./prose.tsx";
@@ -81,9 +86,6 @@ const levelTokens: Readonly<Record<StatusLevel, string>> = {
   partial_outage: "partial",
   under_maintenance: "maintenance",
 };
-
-/** A status mark or word nothing confirms any longer. */
-const unconfirmed = "text-muted-foreground";
 
 const bannerText: Readonly<Record<StatusLevel, string>> = {
   degraded_performance: "text-status-degraded-text",
@@ -750,6 +752,7 @@ export function Overview({
         <MaintenanceCard
           key={window.id}
           names={names}
+          stale={stale}
           time={time}
           view={view}
           window={window}
