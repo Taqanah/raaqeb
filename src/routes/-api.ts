@@ -8,7 +8,13 @@
  */
 import type { z } from "zod";
 import type { RequestContext } from "@/handler.ts";
-import { matchOperation, pageOfList, refusal } from "@/server/api/answer.ts";
+import {
+  bodyItemsMax,
+  itemsIn,
+  matchOperation,
+  pageOfList,
+  refusal,
+} from "@/server/api/answer.ts";
 import { callerOfRequest, permittedCaller } from "@/server/api/caller.ts";
 import { wordedIssues } from "@/server/api/issues.ts";
 import { probeGate } from "@/server/probes/api.ts";
@@ -19,6 +25,7 @@ import {
 } from "@/shared/api/management.ts";
 import {
   channelDetailSchema,
+  issuesMax,
   maintenanceWindowRecordSchema,
   monitorDetailSchema,
   monitorItemSchema,
@@ -28,7 +35,7 @@ import {
 import { probeStateOf } from "@/shared/domain/probes.ts";
 import { brokenRule, type RuleIssue } from "@/shared/schemas/broken-rule.ts";
 import { channelInputSchema } from "@/shared/schemas/channel.ts";
-import type { Issue } from "@/shared/schemas/issue.ts";
+import { type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import { maintenanceEditInputSchema } from "@/shared/schemas/maintenance.ts";
 import { type Monitor, monitorInputSchema } from "@/shared/schemas/monitor.ts";
 import { pageInputSchema } from "@/shared/schemas/page.ts";
@@ -124,7 +131,11 @@ async function refusedAnswer({
 }: Omit<Refused, "ok">): Promise<Response> {
   return refusal({
     ...(id !== undefined && { id }),
-    ...(issues && { issues: await wordedIssues(issues) }),
+    ...(issues && { issues: await wordedIssues(issues.slice(0, issuesMax)) }),
+    ...(issues &&
+      issues.length > issuesMax && {
+        issuesOmitted: issues.length - issuesMax,
+      }),
     reason,
   });
 }
@@ -673,20 +684,25 @@ function issuesOf(
   });
 }
 
-/** The request body as JSON; `malformed` when it is not JSON. */
+/** The request body as JSON; `malformed` when it is not JSON, and too many items refused before it is parsed. */
 async function bodyOf(
   request: Request
-): Promise<
-  { readonly ok: true; readonly body: unknown } | { readonly ok: false }
-> {
+): Promise<{ readonly ok: true; readonly body: unknown } | Refused> {
   const text = await request.text();
   if (text === "") {
     return { body: undefined, ok: true };
   }
+  if (itemsIn(text, bodyItemsMax) > bodyItemsMax) {
+    return invalidAt({
+      code: "too_many",
+      path: [],
+      values: { max: bodyItemsMax },
+    });
+  }
   try {
     return { body: JSON.parse(text), ok: true };
   } catch {
-    return { ok: false };
+    return { ok: false, reason: "malformed" };
   }
 }
 
@@ -756,7 +772,7 @@ export async function answerApi(
   }
   const read = "body" in operation ? await bodyOf(request) : undefined;
   if (read && !read.ok) {
-    return refusal({ reason: "malformed" });
+    return refusedAnswer(read);
   }
   const outcome = await called(match.name, {
     body: read?.body,

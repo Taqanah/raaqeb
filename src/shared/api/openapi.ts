@@ -1171,7 +1171,7 @@ const refusalWords = {
   401: "`unauthenticated`: the request carries no API key, or one that expired, was revoked, or whose account is deactivated. It answers with `WWW-Authenticate: Bearer`.",
   403: "`forbidden`: the key's role does not allow this; or `second_step`: an owner requires a second step of every operator and the key's account has none on; or `not_allowed`: a change to the email channel auth mail goes through, which only an owner makes, in the admin area.",
   404: "`not_found`: no record has this id.",
-  422: "`invalid`: the input was refused; `issues` names each part and why.",
+  422: "`invalid`: the input was refused; `issues` names each part and why, the first hundred at most, and `issuesOmitted` counts the rest. A body holds at most 10,000 list items and fields in all.",
   429: "`rate_limited`: the key made 120 calls in a burst, then more than one a second; `Retry-After` says how many seconds to wait.",
   500: "`corrupt`: a stored record this version of Raaqeb cannot read; `id` names it.",
   503: "`unavailable`: the database is not open, or did not answer.",

@@ -258,6 +258,18 @@ const answersOf = ({ method, path }: ManagementOperation) =>
   documented.parse(z.record(z.string(), z.unknown()).parse(paths[path])[method])
     .responses;
 
+const taking = z.object({
+  requestBody: z.object({
+    content: z.object({
+      "application/json": z.object({ schema: z.looseObject({}) }),
+    }),
+  }),
+});
+/** The schema of the body the document says the operation takes. */
+const requestOf = ({ method, path }: ManagementOperation) =>
+  taking.parse(z.record(z.string(), z.unknown()).parse(paths[path])[method])
+    .requestBody.content["application/json"].schema;
+
 /** An issue in one line: where, what, and for a union each option's own issues. A list's index is a star, so one difference in every item is one. */
 function lineOf(issue: z.core.$ZodIssue): string {
   const at = issue.path.map((key) => (typeof key === "number" ? "*" : key));
@@ -292,7 +304,7 @@ async function refusal(
   operation: ManagementOperation,
   response: Response,
   differs: Differences = []
-): Promise<{ issues?: unknown[]; reason: string }> {
+): Promise<{ issues?: unknown[]; issuesOmitted?: number; reason: string }> {
   const body = await response.json();
   const { refusals = [] } = operation;
   expect([
@@ -1559,6 +1571,122 @@ const breaches: Breaches = {
     params: { channelId: await made("createChannel", channel()) },
   }),
 };
+
+/** The place of every list and every map of values a schema of the document names, an item's own lists at the first item. */
+function listsOf(schema: unknown, at: readonly string[] = []): string[][] {
+  if (typeof schema !== "object" || schema === null) {
+    return [];
+  }
+  const { additionalProperties, allOf, anyOf, items, oneOf, properties } = z
+    .looseObject({
+      allOf: z.array(z.unknown()).default([]),
+      anyOf: z.array(z.unknown()).default([]),
+      oneOf: z.array(z.unknown()).default([]),
+      properties: z.record(z.string(), z.unknown()).default({}),
+    })
+    .parse(schema);
+  const held =
+    items ?? (typeof additionalProperties === "object" && additionalProperties);
+  return [
+    ...(held ? [[...at], ...listsOf(held, [...at, "0"])] : []),
+    ...[...allOf, ...anyOf, ...oneOf].flatMap((each) => listsOf(each, at)),
+    ...Object.entries(properties).flatMap(([name, each]) =>
+      listsOf(each, [...at, name])
+    ),
+  ];
+}
+
+/** The value with a list at the place, made on the way where the value has nothing. */
+function withList(
+  value: unknown,
+  at: readonly string[],
+  list: unknown[]
+): unknown {
+  const [name, ...rest] = at;
+  if (name === undefined) {
+    return list;
+  }
+  if (name === "0") {
+    return [withList(Array.isArray(value) ? value[0] : undefined, rest, list)];
+  }
+  const parts = z.record(z.string(), z.unknown()).catch({}).parse(value);
+  return { ...parts, [name]: withList(parts[name], rest, list) };
+}
+
+describe("a list in a body", () => {
+  const takers = operations.flatMap(([name, operation]) => {
+    const places = new Set(
+      operation.body && !operation.bodyOptional
+        ? listsOf(requestOf(operation)).map((at) => at.join("."))
+        : []
+    );
+    return [...places].map((place) => [name, place, operation] as const);
+  });
+
+  test("of a body is found wherever the document names one", () => {
+    const places = takers.map(([name, place]) => `${name} ${place}`);
+    expect(places).toContain("addToGroup monitorIds");
+    expect(places).toContain("createChannel values");
+    expect(places).toContain("editPage layout.0.componentIds");
+  });
+
+  test.each(takers)(
+    "%s %s: 200,000 items are refused as too many, unread",
+    async (name, place, operation) => {
+      const { body, params } = isRow(name) ? await rows[name].accepted() : {};
+      const sent = withList(body, place.split("."), new Array(200_000).fill(1));
+      const response = await ask(operation, { body: sent, params }, "owner");
+      expect(response.status).toBe(422);
+      expect(await refusal(operation, response)).toEqual({
+        issues: [issueOf({ at: [], code: "too_many" })],
+        reason: "invalid",
+      });
+    }
+  );
+
+  test.each(takers)(
+    "%s %s: of 9,000 wrong items the answer names a hundred parts at most",
+    async (name, place, operation) => {
+      const { body, params } = isRow(name) ? await rows[name].accepted() : {};
+      const sent = withList(body, place.split("."), new Array(9000).fill({}));
+      const response = await ask(operation, { body: sent, params }, "owner");
+      // A list that the body's own type does not take is ignored.
+      expect(response.status).toBeOneOf([operation.status, 422]);
+      const answer = await response.text();
+      expect(answer.length).toBeLessThan(64 * 1024);
+      expect(JSON.parse(answer).issues?.length ?? 0).toBeLessThanOrEqual(100);
+    }
+  );
+
+  test("too long beside a pause's length is refused, and nothing is paused", async () => {
+    const { pauseMonitor } = managementOperations;
+    const monitorId = await makeMonitor();
+    const body = { durationMs: 1_800_000, x: new Array(10_001).fill(1) };
+    const response = await ask(
+      pauseMonitor,
+      { body, params: { monitorId } },
+      "owner"
+    );
+    expect(response.status).toBe(422);
+    expect(await refusal(pauseMonitor, response)).toEqual({
+      issues: [issueOf({ at: [], code: "too_many" })],
+      reason: "invalid",
+    });
+    expect(await storage.monitors.find(monitorId)).toMatchObject({
+      paused: false,
+    });
+  });
+
+  test("of 9,000 wrong items is refused with the parts left out of the answer counted", async () => {
+    const operation = managementOperations.addToGroup;
+    const body = { monitorIds: new Array(9000).fill(1) };
+    const params = { groupName: "Core" };
+    const response = await ask(operation, { body, params }, "owner");
+    const { issues, issuesOmitted } = await refusal(operation, response);
+    expect(issues).toHaveLength(100);
+    expect(issuesOmitted).toBe(8900);
+  });
+});
 
 const isRow = (name: string): name is ManagementOperationName =>
   Object.hasOwn(rows, name);

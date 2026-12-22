@@ -463,6 +463,9 @@ export const notificationRecordSchema = z.object({
   status: z.enum(notificationStatuses),
 });
 
+/** The most refused parts one answer names; a script that sends more wrong ones has one fault, not thousands. */
+export const issuesMax = 100;
+
 /** Every refusal: a reason code, and for an input the API refused, which part and why. */
 export const apiErrorSchema = z.object({
   id: z
@@ -492,7 +495,13 @@ export const apiErrorSchema = z.object({
       })
     )
     .optional()
-    .describe("With `invalid`: each part of the input that was refused."),
+    .describe(
+      `With \`invalid\`: each part of the input that was refused, the first ${issuesMax} at most.`
+    ),
+  issuesOmitted: z
+    .int()
+    .optional()
+    .describe("How many more parts were refused than `issues` names."),
   reason: z
     .string()
     .describe(

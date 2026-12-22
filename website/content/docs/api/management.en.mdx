@@ -106,6 +106,8 @@ Each entry of `issues` names one part of the input that was refused:
 - `code` is the rule it broke. A code never changes for the same rule, so match on it in a script. A later release may add codes.
 - `message` says the rule in English, for a person to read. Its wording may change in any release, so do not match on it.
 
+An answer names the first 100 parts at most. When it leaves some out, `issuesOmitted` says how many. A body may hold at most 10,000 list items and fields in all; one with more answers `too_many` with an empty `path`, and nothing in it is read.
+
 | Code | What it means |
 |---|---|
 | `required` | The value is missing or empty. |
