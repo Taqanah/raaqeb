@@ -24,6 +24,8 @@ export interface OidcProviderFixture {
   readonly clientId: string;
   readonly clientSecret: string;
   readonly discoveryUrl: string;
+  /** An id token of the person's got outside Raaqeb's own flow, as one page or app sharing the client id holds it. */
+  readonly idTokenOf: (person: OidcPerson) => Promise<string>;
   readonly issuer: string;
   /** Who the next authorization signs in. */
   readonly signInAs: (person: OidcPerson) => void;
@@ -99,6 +101,26 @@ export async function startOidcProvider(
     return `${head}.${body}.${base64url(signature)}`;
   };
 
+  const idTokenOf = (
+    origin: string,
+    person: OidcPerson,
+    nonce: string | null
+  ): Promise<string> => {
+    const now = Math.floor(Date.now() / 1000);
+    return sign({
+      aud: clientId,
+      email: person.email,
+      email_verified: person.emailVerified,
+      exp: now + 300,
+      iat: now,
+      iss: origin,
+      name: person.name,
+      sub: person.sub,
+      ...(nonce === null ? {} : { nonce }),
+      ...person.claims,
+    });
+  };
+
   /** The grant the token request names, when its client, redirect and PKCE verifier match. */
   const grantOf = async (
     request: Request,
@@ -131,23 +153,10 @@ export async function startOidcProvider(
         { status: grant === "invalid_client" ? 401 : 400 }
       );
     }
-    const now = Math.floor(Date.now() / 1000);
-    const idToken = await sign({
-      aud: clientId,
-      email: grant.person.email,
-      email_verified: grant.person.emailVerified,
-      exp: now + 300,
-      iat: now,
-      iss: origin,
-      name: grant.person.name,
-      sub: grant.person.sub,
-      ...(grant.nonce === null ? {} : { nonce: grant.nonce }),
-      ...grant.person.claims,
-    });
     return Response.json({
       access_token: crypto.randomUUID(),
       expires_in: 300,
-      id_token: idToken,
+      id_token: await idTokenOf(origin, grant.person, grant.nonce),
       token_type: "Bearer",
     });
   };
@@ -214,6 +223,7 @@ export async function startOidcProvider(
     clientId,
     clientSecret,
     discoveryUrl: `${issuer}/.well-known/openid-configuration`,
+    idTokenOf: (person) => idTokenOf(issuer, person, null),
     issuer,
     signInAs: (person) => {
       next = person;

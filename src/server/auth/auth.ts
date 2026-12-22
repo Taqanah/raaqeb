@@ -348,6 +348,9 @@ const signingInPaths = new Set([
   ...finishingPaths,
 ]);
 
+/** The code an id token posted by the browser is refused with. */
+const idTokenRefusedCode = "ID_TOKEN_REFUSED";
+
 /** Whether an endpoint answered with a refusal; the provider's callback answers a sign-in with a redirect, which Better Auth throws as an error too. */
 function refused(returned: unknown): returned is APIError {
   return isAPIError(returned) && returned.statusCode >= 400;
@@ -369,6 +372,30 @@ function signInLog(
 ): BetterAuthPlugin {
   return {
     hooks: {
+      before: [
+        {
+          // An id token posted here would sign in past every step that knows the provider by its callback, with no nonce to tie it to this browser, and no page of Raaqeb's sends one. No after hook runs once this refuses, so the attempt is written here.
+          handler: createAuthMiddleware(async (ctx) => {
+            const address =
+              ctx.request?.headers.get(clientAddressHeader) ?? undefined;
+            log(
+              `sign-in through single sign-on refused from ${address ?? "an unknown address"}`
+            );
+            await audit?.({
+              action: "sign_in.refuse",
+              actor: undefined,
+              address,
+              input: { method: "provider", reason: idTokenRefusedCode },
+            });
+            throw new APIError("FORBIDDEN", {
+              code: idTokenRefusedCode,
+              message: "a sign-in through the provider goes by its redirect",
+            });
+          }),
+          matcher: (ctx) =>
+            ctx.path === "/sign-in/social" && Boolean(ctx.body?.idToken),
+        },
+      ],
       after: [
         {
           handler: createAuthMiddleware(async (ctx) => {

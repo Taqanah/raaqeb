@@ -26,6 +26,19 @@ const auth = createAuth({
   log: () => undefined,
   mail: silentMail,
   secrets: "1:test-secret-test-secret-test-secret-test",
+  // On, so an endpoint its plugin came to mount is triaged too; nothing answers its discovery.
+  sso: {
+    clientId: "raaqeb-test",
+    clientSecret: "a-test-client-secret",
+    defaultRole: "viewer",
+    discoveryUrl: "http://127.0.0.1:1/.well-known/openid-configuration",
+    domains: [],
+    name: "Company login",
+    requireSso: false,
+    roleClaim: "",
+    roleRules: [],
+    signUp: "invitation",
+  },
 });
 const mounted = [
   ...new Set(
@@ -48,6 +61,27 @@ describe("every endpoint Better Auth mounts is triaged", () => {
       ...unblockablePaths,
     ]);
     expect(mounted.filter((path) => !accounted.has(path))).toEqual([]);
+  });
+
+  test("single sign-on opens the start of a sign-in through the provider and no other disabled path", async () => {
+    const statuses = await Promise.all(
+      disabledPaths.map(async (path) => {
+        const { method } =
+          Object.values(auth.api).find((one) => one.path === path)?.options ??
+          {};
+        const { status } = await auth.handler(
+          new Request(`http://raaqeb.test/api/auth${path}`, {
+            body: method === "GET" ? undefined : "{}",
+            headers: { "content-type": "application/json" },
+            method: method === "GET" ? "GET" : "POST",
+          })
+        );
+        return { path, status };
+      })
+    );
+    expect(statuses.filter(({ status }) => status !== 404)).toEqual([
+      { path: "/sign-in/social", status: 400 },
+    ]);
   });
 
   test("each listed path still exists upstream, so a rename cannot leave a dead entry and a live route", () => {

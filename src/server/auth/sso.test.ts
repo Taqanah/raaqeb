@@ -103,14 +103,18 @@ function ssoOf(over: Partial<SsoProvider> = {}): SsoProvider {
 }
 
 /** An instance with the operator (an owner) and single sign-on as given. */
-async function ssoAuth(s: Scratch, sso: SsoProvider = ssoOf()): Promise<Auth> {
+async function ssoAuth(
+  s: Scratch,
+  sso: SsoProvider = ssoOf(),
+  log: (line: string) => void = () => undefined
+): Promise<Auth> {
   const auth = createAuth({
     audit: (event) => record(s.storage, { ...event, now: Date.now() }),
     baseURL: testOrigin,
     database: s.storage.authDatabase,
     installKey: s.boot.installKey,
     invitations: invitationGate(s.storage),
-    log: () => undefined,
+    log,
     mail: silentMail,
     secrets: testSecrets,
     sso,
@@ -617,6 +621,80 @@ describe("starting a sign-in through the provider", () => {
       statuses.push((await start(auth, "203.0.113.40")).status);
     }
     expect(statuses).toEqual(new Array(8).fill(200));
+  });
+});
+
+// The provider signed the token, but Raaqeb never asked for it: no state and no nonce tie it to this browser.
+describe("an id token posted straight to the start of a sign-in", () => {
+  const post = async (auth: Auth, who: OidcPerson, address?: string) =>
+    call(auth, "/sign-in/social", {
+      address,
+      body: {
+        idToken: { token: await provider.idTokenOf(who) },
+        provider: "oidc",
+      },
+    });
+
+  test("makes no account and leaves the invitation open, whose role the provider's own flow then gives", async () => {
+    const s = await scratch();
+    const auth = await ssoAuth(s);
+    await invite(s, "new@example.com", "editor");
+    await post(auth, person());
+    expect(await s.storage.invitations.list()).toHaveLength(1);
+    await ssoSignIn(auth, person());
+    expect(
+      (await s.storage.operatorAccounts.findByEmail("new@example.com"))?.role
+    ).toBe("editor");
+  });
+
+  test("opens no session on an account the provider signs in, so none is recorded as a password's", async () => {
+    const s = await scratch();
+    const auth = await ssoAuth(s);
+    await invite(s, "new@example.com", "editor");
+    await ssoSignIn(auth, person());
+    const answer = await post(auth, person());
+    const id = await accountIdOf(s.storage, "new@example.com");
+    expect(
+      await runSql(
+        s.location,
+        `SELECT method FROM auth_session WHERE user_id = '${id}'`
+      )
+    ).toEqual([{ method: "oidc" }]);
+    expect(answer.status).toBe(403);
+    expect(setsSession(answer)).toBe(false);
+  });
+
+  test("a posted id token leaves a line in the log with the client's address", async () => {
+    const lines: string[] = [];
+    const auth = await ssoAuth(await scratch(), ssoOf(), (line) => {
+      lines.push(line);
+    });
+    await post(
+      auth,
+      person({ email: testEmail, sub: "the-operator" }),
+      "203.0.113.41"
+    );
+    expect(lines).toEqual([
+      "sign-in through single sign-on refused from 203.0.113.41",
+    ]);
+  });
+
+  test("a posted id token is a refused sign-in in the audit log", async () => {
+    const s = await scratch();
+    const auth = await ssoAuth(s);
+    await post(
+      auth,
+      person({ email: testEmail, sub: "the-operator" }),
+      "203.0.113.42"
+    );
+    const view = await readAuditLog(s.storage, { kind: "sign_in" }, "UTC");
+    expect(view?.entries).toMatchObject([
+      {
+        action: "sign_in.refuse",
+        address: "203.0.113.42",
+        detail: { method: "provider", reason: "ID_TOKEN_REFUSED" },
+      },
+    ]);
   });
 });
 
