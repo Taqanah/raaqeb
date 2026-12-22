@@ -1659,6 +1659,18 @@ msgid "monitor_error_invalid"
 msgstr "This value is not valid."
 
 #. js-lingui-explicit-id
+msgid "rule_no_channel"
+msgstr "Name only channels that exist."
+
+#. js-lingui-explicit-id
+msgid "rule_no_location"
+msgstr "Name only locations that exist."
+
+#. js-lingui-explicit-id
+msgid "rule_no_monitor"
+msgstr "Name only monitors that exist."
+
+#. js-lingui-explicit-id
 msgid "rule_no_component"
 msgstr "Name only components that exist, and at least one."
 

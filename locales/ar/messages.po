@@ -1659,6 +1659,18 @@ msgid "monitor_error_invalid"
 msgstr "هذه القيمة غير صالحة."
 
 #. js-lingui-explicit-id
+msgid "rule_no_channel"
+msgstr "اذكر قنوات موجودة فقط."
+
+#. js-lingui-explicit-id
+msgid "rule_no_location"
+msgstr "اذكر مواقع فحص موجودة فقط."
+
+#. js-lingui-explicit-id
+msgid "rule_no_monitor"
+msgstr "اذكر مراقبات موجودة فقط."
+
+#. js-lingui-explicit-id
 msgid "rule_no_component"
 msgstr "اذكر مكوّنات موجودة فقط، وواحدًا منها على الأقل."
 

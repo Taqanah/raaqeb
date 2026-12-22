@@ -141,10 +141,8 @@ const timeSchema = z.int().nonnegative();
 
 /** A new window, or every field of a scheduled one. A component named twice is affected once. */
 export const maintenanceInputSchema = z.object({
-  componentIds: z
-    .array(z.string().min(1))
-    .min(1, rule("no_component"))
-    .transform((ids) => [...new Set(ids)]),
+  // As sent, so a refusal names the place of one.
+  componentIds: z.array(z.string().min(1)).min(1, rule("no_component")),
   endsAt: timeSchema,
   message: messageSchema,
   startsAt: timeSchema,

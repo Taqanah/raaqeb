@@ -117,6 +117,15 @@ describe("the components repository", () => {
     expect(created.monitorIds).toEqual([a.id, b.id]);
   });
 
+  test("a monitor named twice is linked once", async () => {
+    const { components, monitors } = await repositories();
+    const a = await monitors.create({ ...site, name: "A" });
+    const created = await components.create(
+      fields({ monitorIds: [a.id, a.id] })
+    );
+    expect(created.monitorIds).toEqual([a.id]);
+  });
+
   test("a link to a monitor that does not exist is skipped", async () => {
     const { components, monitors } = await repositories();
     const a = await monitors.create(site);

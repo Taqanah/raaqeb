@@ -21,13 +21,6 @@ describe("what the component form posts", () => {
     ).toBe(false);
   });
 
-  test("a monitor linked twice is linked once", () => {
-    expect(
-      componentInputSchema.parse({ ...input, monitorIds: ["a", "b", "a"] })
-        .monitorIds
-    ).toEqual(["a", "b"]);
-  });
-
   test("the description is optional and up to 500 characters", () => {
     expect(componentInputSchema.parse(input).description).toBeUndefined();
     expect(

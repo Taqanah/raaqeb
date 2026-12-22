@@ -51,7 +51,8 @@ export interface Component extends ComponentFields {
 export const componentInputSchema = z.object({
   description: optionalContentSchema(componentDescriptionMaxLength),
   // A monitor named twice is linked once.
-  monitorIds: z.array(z.string().min(1)).transform((ids) => [...new Set(ids)]),
+  // As sent, so a refusal names the place of one: the save links one named twice once.
+  monitorIds: z.array(z.string().min(1)),
   name: contentSchema(componentNameMaxLength),
   status: handSetLevelSchema,
 });

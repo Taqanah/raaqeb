@@ -99,6 +99,13 @@ describe("the maintenance windows repository", () => {
     expect(await maintenance.list()).toEqual([created]);
   });
 
+  test("a component named twice is affected once", async () => {
+    const { components, maintenance } = await repositories();
+    const web = await components.create(component("الموقع"));
+    const created = await maintenance.create(fields([web.id, web.id]));
+    expect(created.componentIds).toEqual([web.id]);
+  });
+
   test("a component that does not exist is skipped", async () => {
     const { components, maintenance } = await repositories();
     const web = await components.create(component("الموقع"));

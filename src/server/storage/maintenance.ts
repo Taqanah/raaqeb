@@ -288,7 +288,7 @@ export function maintenanceRepository(
     );
   };
 
-  /** Writes the components of a window or a series and answers how many landed; a component id that does not exist is skipped by the select. */
+  /** Writes the components of a window or a series and answers how many landed; one named twice is affected once, and one that does not exist is skipped by the select. */
   const link = async (
     run: Executor,
     to: { readonly seriesId: string } | { readonly windowId: string },
@@ -299,7 +299,7 @@ export function maintenanceRepository(
         ? [maintenanceSeriesComponents, "series_id", to.seriesId]
         : [maintenanceComponents, "window_id", to.windowId];
     let written = 0;
-    for (const componentId of componentIds) {
+    for (const componentId of new Set(componentIds)) {
       // biome-ignore lint/performance/noAwaitInLoops: a transaction's statements run one after another on its one connection
       written += await run.run(
         sql`INSERT INTO ${table} (${column(key)}, ${column("component_id")}) SELECT ${id}, ${components.id} FROM ${components} WHERE ${components.id} = ${componentId}`

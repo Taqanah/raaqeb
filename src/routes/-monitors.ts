@@ -9,6 +9,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
+import { listsOf, missingFrom } from "@/server/api/missing.ts";
 import { requestOriginHeader } from "@/server/boot/proxies.ts";
 import {
   containerListTimeoutMs,
@@ -120,7 +121,8 @@ export const createMonitorFn = createServerFn({ method: "POST" })
   .middleware([permitted("monitors")])
   .validator(monitorInputSchema)
   .handler(
-    ({ context, data }): Promise<MonitorSaveResult> =>
+    async ({ context, data }): Promise<MonitorSaveResult> =>
+      (await missingFrom(context, listsOf.monitor, data)) ??
       createMonitor(context.storage, context.boot.installKey, data)
   );
 
@@ -128,7 +130,8 @@ export const editMonitorFn = createServerFn({ method: "POST" })
   .middleware([permitted("monitors")])
   .validator(monitorEditSchema)
   .handler(
-    ({ context, data }): Promise<MonitorSaveResult> =>
+    async ({ context, data }): Promise<MonitorSaveResult> =>
+      (await missingFrom(context, listsOf.monitor, data.input)) ??
       editMonitor(
         context.storage,
         context.boot.installKey,
@@ -214,14 +217,17 @@ const testHoldSeconds =
 export const testMonitorFn = createServerFn({ method: "POST" })
   .middleware([permitted("monitors")])
   .validator(monitorTestSchema)
-  .handler(({ context, data }): Promise<MonitorTestResult> => {
+  .handler(async ({ context, data }): Promise<MonitorTestResult> => {
     context.holdOpen(testHoldSeconds);
-    return testMonitor(
-      context.storage,
-      context.boot.installKey,
-      liveIo(),
-      data.input,
-      data.id
+    return (
+      (await missingFrom(context, listsOf.monitor, data.input)) ??
+      testMonitor(
+        context.storage,
+        context.boot.installKey,
+        liveIo(),
+        data.input,
+        data.id
+      )
     );
   });
 

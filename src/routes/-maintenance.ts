@@ -8,6 +8,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { listsOf, missingFrom } from "@/server/api/missing.ts";
 import {
   createWindow,
   deleteWindow,
@@ -66,7 +67,8 @@ export const createMaintenanceFn = createServerFn({ method: "POST" })
   .middleware([permitted("maintenance")])
   .validator(maintenanceInputSchema)
   .handler(
-    ({ context, data }): Promise<MaintenanceSaveResult> =>
+    async ({ context, data }): Promise<MaintenanceSaveResult> =>
+      (await missingFrom(context, listsOf.notice, data)) ??
       createWindow(
         context.storage,
         data,
@@ -79,7 +81,8 @@ export const editMaintenanceFn = createServerFn({ method: "POST" })
   .middleware([permitted("maintenance")])
   .validator(maintenanceEditSchema)
   .handler(
-    ({ context, data }): Promise<MaintenanceSaveResult> =>
+    async ({ context, data }): Promise<MaintenanceSaveResult> =>
+      (await missingFrom(context, listsOf.notice, data.input)) ??
       editWindow(
         context.storage,
         data.id,
@@ -109,7 +112,8 @@ export const createSeriesFn = createServerFn({ method: "POST" })
   .middleware([permitted("maintenance")])
   .validator(seriesInputSchema)
   .handler(
-    ({ context, data }): Promise<MaintenanceSeriesSaveResult> =>
+    async ({ context, data }): Promise<MaintenanceSeriesSaveResult> =>
+      (await missingFrom(context, listsOf.notice, data)) ??
       createSeries(
         context.storage,
         data,
@@ -122,7 +126,8 @@ export const editSeriesFn = createServerFn({ method: "POST" })
   .middleware([permitted("maintenance")])
   .validator(seriesEditSchema)
   .handler(
-    ({ context, data }): Promise<MaintenanceSeriesSaveResult> =>
+    async ({ context, data }): Promise<MaintenanceSeriesSaveResult> =>
+      (await missingFrom(context, listsOf.notice, data.input)) ??
       editSeries(
         context.storage,
         data.id,

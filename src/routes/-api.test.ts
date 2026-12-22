@@ -1434,6 +1434,9 @@ const breaches: Breaches = {
     operation: "editMaintenance",
     params: { windowId: await makeWindow() },
   }),
+  no_channel: monitorWith({ channels: ["gone"] }, "channels", 0),
+  no_location: monitorWith({ locations: ["gone"] }, "locations", 0),
+  no_monitor: monitorWith({ dependsOn: ["gone"] }, "dependsOn", 0),
   no_component: windowWith({ componentIds: [] }, "componentIds"),
   component_left_out: async () => {
     const statuses = [
@@ -1944,6 +1947,201 @@ test.each<[string, object]>([
   );
   expect(created.status).toBe(422);
   expect(await changed.json()).toEqual(await created.json());
+});
+
+/** The lists of ids an operation takes, each with a real record's id, the same again, and then one no record has. */
+const lists: readonly [
+  "Component" | "Maintenance" | "Monitor" | "Page" | "Series",
+  string,
+  RuleCode,
+  (string | number)[],
+  () => Promise<object>,
+][] = [
+  [
+    "Monitor",
+    "channels",
+    "no_channel",
+    ["channels", 2],
+    async () => {
+      const id = await made("createChannel", channel());
+      return { ...monitor(), channels: [id, id, "gone"] };
+    },
+  ],
+  [
+    "Monitor",
+    "locations",
+    "no_location",
+    ["locations", 1],
+    async () => ({ ...monitor(), locations: ["main", "gone"] }),
+  ],
+  [
+    "Monitor",
+    "monitors it depends on",
+    "no_monitor",
+    ["dependsOn", 1],
+    async () => ({ ...monitor(), dependsOn: [await makeMonitor(), "gone"] }),
+  ],
+  [
+    "Component",
+    "monitors",
+    "no_monitor",
+    ["monitorIds", 2],
+    async () => {
+      const id = await makeMonitor();
+      return { ...component, monitorIds: [id, id, "gone"] };
+    },
+  ],
+  [
+    "Page",
+    "components",
+    "no_component",
+    ["layout", 1, "componentId"],
+    async () => ({
+      ...(await fullPage()),
+      layout: [
+        { componentId: await makeComponent(), kind: "component" },
+        { componentId: "gone", kind: "component" },
+      ],
+    }),
+  ],
+  [
+    "Page",
+    "components in a group",
+    "no_component",
+    ["layout", 0, "componentIds", 1],
+    async () => ({
+      ...(await fullPage()),
+      layout: [
+        {
+          componentIds: [await makeComponent(), "gone"],
+          kind: "group",
+          name: { en: "Core" },
+        },
+      ],
+    }),
+  ],
+  [
+    "Maintenance",
+    "components",
+    "no_component",
+    ["componentIds", 2],
+    async () => {
+      const id = await makeComponent();
+      return { ...maintenance(id), componentIds: [id, id, "gone"] };
+    },
+  ],
+  [
+    "Series",
+    "components",
+    "no_component",
+    ["componentIds", 2],
+    async () => {
+      const id = await makeComponent();
+      return { ...series(id), componentIds: [id, id, "gone"] };
+    },
+  ],
+];
+const editParams = {
+  Component: async () => ({ componentId: await makeComponent() }),
+  Maintenance: async () => ({ windowId: await makeWindow() }),
+  Monitor: async () => ({ monitorId: await makeMonitor() }),
+  Page: async () => ({ pageId: await made("createPage", page()) }),
+  Series: async () => ({ seriesId: await makeSeries() }),
+};
+
+describe("a record that does not exist in a list of ids", () => {
+  const counted = async () => [
+    (await storage.monitors.list()).length,
+    (await storage.components.list()).length,
+    (await storage.maintenance.list()).length,
+    (await storage.maintenance.listSeries()).length,
+  ];
+  for (const [record, list, code, at, body] of lists) {
+    // A page is made with no layout.
+    for (const verb of record === "Page"
+      ? (["edit"] as const)
+      : (["create", "edit"] as const)) {
+      test(`${verb}${record} names it at its place among the ${list}, and stores nothing`, async () => {
+        const params = verb === "edit" ? await editParams[record]() : undefined;
+        const sent = await body();
+        const before = await counted();
+        const operation: ManagementOperation =
+          managementOperations[`${verb}${record}` as const];
+        const response = await ask(operation, { body: sent, params }, "owner");
+        expect(response.status).toBe(422);
+        expect((await refusal(operation, response)).issues).toEqual([
+          issueOf({ at, code }),
+        ]);
+        expect(await counted()).toEqual(before);
+      });
+    }
+  }
+
+  for (const [record, list, code, at, body] of lists) {
+    test(`edit${record} names it among the ${list} of a record read and sent back whole, and changes nothing`, async () => {
+      const params = await editParams[record]();
+      const read = managementOperations[`read${record}` as const];
+      const stored = await (await ask(read, { params }, "owner")).json();
+      // The names of the stored credentials are no credentials to save.
+      const { credentials: _, ...whole } = stored;
+      const sent = Object.entries(await body()).filter(
+        ([part]) => part === at[0]
+      );
+      const operation: ManagementOperation =
+        managementOperations[`edit${record}` as const];
+      const response = await ask(
+        operation,
+        { body: { ...whole, ...Object.fromEntries(sent) }, params },
+        "owner"
+      );
+      expect(response.status).toBe(422);
+      expect((await refusal(operation, response)).issues).toEqual([
+        issueOf({ at, code }),
+      ]);
+      expect(await (await ask(read, { params }, "owner")).json()).toEqual(
+        stored
+      );
+    });
+  }
+
+  test.each(["testMonitor", "testStoredMonitor"] as const)(
+    "%s refuses a list that names it, as a save does",
+    async (name) => {
+      const operation: ManagementOperation = managementOperations[name];
+      const params =
+        name === "testMonitor" ? undefined : await editParams.Monitor();
+      const body = { ...monitor(), channels: ["gone"] };
+      const response = await ask(operation, { body, params }, "owner");
+      expect(response.status).toBe(422);
+      expect((await refusal(operation, response)).issues).toEqual([
+        issueOf({ at: ["channels", 0], code: "no_channel" }),
+      ]);
+    }
+  );
+
+  test.each([
+    ["createMaintenance", maintenance],
+    ["createSeries", series],
+  ] as const)(
+    "%s refuses the whole list when no component in it exists",
+    async (name, body) => {
+      const operation = managementOperations[name];
+      const response = await ask(operation, { body: body("gone") }, "owner");
+      expect(response.status).toBe(422);
+      expect((await refusal(operation, response)).issues).toEqual([
+        issueOf({ at: ["componentIds"], code: "no_component" }),
+      ]);
+    }
+  );
+
+  test("a key that may not write is told so, and not which records exist", async () => {
+    const response = await ask(
+      managementOperations.createMonitor,
+      { body: { ...monitor(), channels: ["gone"] } },
+      "viewer"
+    );
+    expect(response.status).toBe(403);
+  });
 });
 
 describe("a test in the audit log", () => {

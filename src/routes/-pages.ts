@@ -7,6 +7,7 @@
  * Zod schema and calls one module.
  */
 import { createServerFn } from "@tanstack/react-start";
+import { listsOf, missingFrom } from "@/server/api/missing.ts";
 import {
   createComponent,
   deleteComponent,
@@ -77,7 +78,8 @@ export const createComponentFn = createServerFn({ method: "POST" })
   .middleware([permitted("pages")])
   .validator(componentInputSchema)
   .handler(
-    ({ context, data }): Promise<ComponentSaveResult> =>
+    async ({ context, data }): Promise<ComponentSaveResult> =>
+      (await missingFrom(context, listsOf.component, data)) ??
       createComponent(context.storage, data)
   );
 
@@ -85,7 +87,8 @@ export const editComponentFn = createServerFn({ method: "POST" })
   .middleware([permitted("pages")])
   .validator(componentEditSchema)
   .handler(
-    ({ context, data }): Promise<ComponentSaveResult> =>
+    async ({ context, data }): Promise<ComponentSaveResult> =>
+      (await missingFrom(context, listsOf.component, data.input)) ??
       editComponent(context.storage, data.id, data.input)
   );
 
@@ -130,7 +133,8 @@ export const savePageFn = createServerFn({ method: "POST" })
   .middleware([permitted("pages")])
   .validator(pageEditSchema)
   .handler(
-    ({ context, data }): Promise<PageSaveResult> =>
+    async ({ context, data }): Promise<PageSaveResult> =>
+      (await missingFrom(context, listsOf.page, data.input)) ??
       savePage(context.storage, data.id, data.input)
   );
 
