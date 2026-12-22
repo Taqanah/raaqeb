@@ -15,6 +15,7 @@ import { connectTo, runSql, scratchDatabase } from "./fixture.ts";
 import { migrateDatabase } from "./migrate.ts";
 import { type MonitorsRepository, monitorsRepository } from "./monitors.ts";
 import type { DatabaseLocation } from "./storage.ts";
+import { type TransferRepository, transferRepository } from "./transfer.ts";
 
 const dayMs = 86_400_000;
 const minuteMs = 60_000;
@@ -51,6 +52,7 @@ async function install(): Promise<{
   location: DatabaseLocation;
   monitors: MonitorsRepository;
   run: Executor;
+  transfer: TransferRepository;
 }> {
   const scratch = await scratchDatabase();
   const connection = await connectTo(scratch.location);
@@ -73,6 +75,7 @@ async function install(): Promise<{
       }
     ),
     run,
+    transfer: transferRepository(run),
   };
 }
 
@@ -156,7 +159,7 @@ describe("a summary against the monitor's checks summed one by one", () => {
   const seeds = Array.from({ length: 8 }, (_, index) => index + 1);
   for (const seed of seeds) {
     test(`on the random history of seed ${seed}`, async () => {
-      const { checks, monitors } = await install();
+      const { checks, monitors, transfer } = await install();
       const next = random(seed);
       const to = d + 3 * dayMs + 12 * 60 * minuteMs;
       const reads = new Map<string, SummaryRead>();
@@ -165,6 +168,7 @@ describe("a summary against the monitor's checks summed one by one", () => {
         const monitor = await monitors.create({ ...site, name: `M${index}` });
         const step = [5, 10, 20, 30][Math.floor(next() * 4)] ?? 10;
         let at = d + Math.floor(next() * 300) * minuteMs;
+        const rows: Check[] = [];
         while (at < to + 60 * minuteMs) {
           if (next() < 0.05) {
             at += Math.floor(next() * 200) * minuteMs;
@@ -173,14 +177,10 @@ describe("a summary against the monitor's checks summed one by one", () => {
           const result = resultAt(roll);
           const responseMs =
             next() < 0.1 ? undefined : Math.floor(next() * 900);
-          // biome-ignore lint/performance/noAwaitInLoops: rows in order
-          await checks.record({
-            capture: undefined,
-            check: check(monitor.id, at, result, responseMs),
-            detail: undefined,
-          });
+          rows.push(check(monitor.id, at, result, responseMs));
           at += step * minuteMs + (next() < 0.3 ? 17_000 : 0);
         }
+        await transfer.writeChecks(rows);
         const sealed = Math.floor(next() * 4);
         // A day left unsealed while the later ones are sealed.
         const skipped = next() < 0.3 ? 0 : -1;
@@ -206,7 +206,7 @@ describe("a summary against the monitor's checks summed one by one", () => {
 
 /** Monitors with yesterday's last two hours and today's first ten, a check a minute, all still in the head. */
 async function twoDaysInTheHead(
-  checks: ChecksRepository,
+  transfer: TransferRepository,
   monitors: MonitorsRepository,
   count: number
 ): Promise<string[]> {
@@ -215,18 +215,11 @@ async function twoDaysInTheHead(
     // biome-ignore lint/performance/noAwaitInLoops: monitors one after another, as the form creates them
     const monitor = await monitors.create({ ...site, name: `M${index}` });
     ids.push(monitor.id);
-    for (
-      let at = d + dayMs - 120 * minuteMs;
-      at < d + dayMs + 600 * minuteMs;
-      at += minuteMs
-    ) {
-      // biome-ignore lint/performance/noAwaitInLoops: rows in order
-      await checks.record({
-        capture: undefined,
-        check: check(monitor.id, at, "up", 100),
-        detail: undefined,
-      });
-    }
+    await transfer.writeChecks(
+      Array.from({ length: 720 }, (_, minute) =>
+        check(monitor.id, d + dayMs + (minute - 120) * minuteMs, "up", 100)
+      )
+    );
   }
   return ids;
 }
@@ -236,8 +229,8 @@ describe("a day sealed while a summary reads it", () => {
   const to = d + dayMs + 600 * minuteMs;
 
   test("is read from its sums again, never check by check, and counted once", async () => {
-    const { checks, monitors, run } = await install();
-    const ids = await twoDaysInTheHead(checks, monitors, 3);
+    const { checks, monitors, run, transfer } = await install();
+    const ids = await twoDaysInTheHead(transfer, monitors, 3);
     let rowsRead = 0;
     let sealed = false;
     // The sealer's pass over yesterday lands right after the summary's first read.
@@ -270,8 +263,8 @@ describe("a day sealed while a summary reads it", () => {
   });
 
   test("leaves a monitor that stays apart to its checks after one more pass", async () => {
-    const { checks, monitors, run } = await install();
-    const ids = await twoDaysInTheHead(checks, monitors, 2);
+    const { checks, monitors, run, transfer } = await install();
+    const ids = await twoDaysInTheHead(transfer, monitors, 2);
     for (const id of ids) {
       // biome-ignore lint/performance/noAwaitInLoops: one monitor's seal after another, as the sealer runs
       await checks.seal(id, d, 2 * minuteMs, []);
@@ -304,14 +297,14 @@ describe("a day sealed while a summary reads it", () => {
   });
 
   test("started in another turn of the event loop than the seal, never finds the day on neither side", async () => {
-    const { checks, monitors } = await install();
+    const { checks, monitors, transfer } = await install();
     // Each way back to the event loop resumes in its own phase; a summary is started from each, one and two turns after the seal.
     const turns: (() => Promise<unknown>)[] = [
       () => Bun.sleep(0),
       () => new Promise((resolve) => setTimeout(resolve, 0)),
       () => new Promise((resolve) => setImmediate(resolve)),
     ];
-    const ids = await twoDaysInTheHead(checks, monitors, 2 * turns.length);
+    const ids = await twoDaysInTheHead(transfer, monitors, 2 * turns.length);
     for (const [index, id] of ids.entries()) {
       const sealing = checks.seal(id, d, 2 * minuteMs, []);
       // On SQLite a summary's reads share the seal's connection and see its open transaction: only a seal that never yields to the event loop keeps them out of it.
