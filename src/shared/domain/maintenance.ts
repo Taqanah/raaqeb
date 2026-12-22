@@ -1,9 +1,7 @@
 /**
- * A maintenance window's times (CONTEXT.md "Maintenance window"): typed to the minute. A time in the current minute
- * counts as now; anything earlier is past, and a window never starts or
- * ends in the past (a backdated window is a ledger row). A window's end falls in a
- * later minute than its start. Pure: `now` is a parameter; the form and the
- * module judge with the same rules.
+ * A maintenance window's times, typed to the minute. A time in the current minute counts as now;
+ * anything earlier is past, and a window never starts or ends in the past. The form and the module
+ * judge with the same rules.
  */
 
 export const minuteMs = 60_000;

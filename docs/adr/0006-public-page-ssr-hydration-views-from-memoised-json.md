@@ -8,19 +8,19 @@ The public status page is a TanStack Start route tree in the default `ssr: true`
 
 ## Decisions bundled here
 
-- **Hydration on.** The public page ships React, the router and its route code. The first paint needs none of it; hydration only adds behaviour. Server Components are not used: TanStack Start marks them experimental and they need a separate Vite plugin. They are on the deferred list with a re-evaluate trigger.
+- **Hydration on.** The public page ships React, the router and its route code. The first paint needs none of it; hydration only adds behaviour. Server Components are not used: TanStack Start marks them experimental and they need a separate Vite plugin.
 - **One JSON document per view, read by the loader on both sides.** During server rendering the loader calls the same function that produces the JSON, so the memoised HTML is one database read per change. In the browser the loader fetches the document's URL, which is itself memoised and answered with a 304 while nothing changed. No public loader calls a server function that reads the database.
 - **Client-side navigation** between the views of one status page, the Start default. Every navigation is a JSON fetch through the memo. The language switcher is the one link that forces a full document load, because each rendered locale inlines its own message catalog (ADR-0003).
 - **Live refresh** re-reads the current view's document every 60 seconds and on window focus, stopped while the tab is hidden. Every refetch carries the memo's ETag, so an unchanged view costs the server a hash comparison. The view invalidates its own route match and the browser's cache sends the ETag; the public page loads no TanStack Query.
 - **Subscribe form** submits through a server function once hydrated. It has no plain-POST fallback; a `<noscript>` line inside the form says JavaScript is needed to subscribe by email or webhook and links the Atom feed, which is a plain link.
 - **Theme** is three-state (system, light, dark), kept in local storage and applied by an inline script in `<head>` before first paint. With nothing in local storage the fallback is the page's own theme default from its customization, not the system setting. Never sent to the server, so there is still one rendered document per locale.
-- **JavaScript size** of the public route is measured by the floor benchmark, not gated. A build-time size gate is on the deferred list.
+- **JavaScript size** of the public route is measured by the floor benchmark, not gated.
 
 ## Considered options
 
 - **No hydration: finished HTML plus a few small scripts of our own** (relative time, ETag poll and reload, theme). Smallest possible page for a visitor on a slow phone. Rejected: the hydrated page gives the same first paint from the memo and adds in-place refresh, a real form and router navigation without a second, hand-rolled client layer.
 - **Islands: hydrate only the subscribe form and the toggle.** Start has no islands mode; it would mean a second entry bundle maintained by hand. Rejected.
-- **Server Components.** Experimental in Start today. Deferred.
+- **Server Components.** Experimental in Start today. Not used.
 - **Loaders calling server functions that read the database.** Simplest to write, but every poll from every open tab and every navigation becomes a query, which is the load the memo exists to avoid. Rejected.
 - **Full document loads on every link.** Keeps the memo as the only path with nothing else to think about. Rejected in favour of the Start default; the JSON-per-view rule keeps navigation on the memo anyway.
 - **Poll and reload the whole page on ETag change.** Works without hydration; pointless once the page is hydrated. Rejected.
