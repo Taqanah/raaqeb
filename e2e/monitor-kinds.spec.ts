@@ -7,14 +7,17 @@
 // channel ticked, so its down events notify nobody.
 
 import type { Page } from "@playwright/test";
+import type { CheckType } from "@/shared/schemas/monitor.ts";
 import { chooseChannelType } from "./support/channel-type.ts";
 import { declineOffer, expect, expectPath, test } from "./support/fixtures.ts";
+import { chooseCheckType } from "./support/monitors.ts";
 import {
   englishOrigin,
   operatorEmail,
   operatorPassword,
   sinkOrigin,
 } from "./support/servers.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 // A monitor's detail page: its id is a UUID, so /admin/monitors/new never matches.
 const detailPath = /^\/admin\/monitors\/[0-9a-f-]{36}$/;
@@ -57,9 +60,10 @@ async function createTcpMonitor(
 ): Promise<string> {
   await page.goto(`${englishOrigin}/admin/monitors/new`);
   await page.fill("input[name=name]", monitor.name);
-  await page.click("[role=radio][data-value=tcp]");
+  await chooseCheckType(page, "tcp");
   await page.fill("input[name=host]", "127.0.0.1");
   await page.fill("input[name=port]", "1");
+  await openAdvanced(page);
   // Down on the first refused check, so an outage opens at once.
   await page.fill("input[name=retries]", "0");
   await page.fill("input[name=group]", monitor.group);
@@ -71,8 +75,6 @@ async function createTcpMonitor(
 }
 
 interface Kind {
-  /** The database type picked under the database check type. */
-  readonly database?: string;
   /** Each input the form shows for the type, and what is typed in it. */
   readonly fields: Readonly<Record<string, string>>;
   /** A choice other than the check type's, and the option picked in it. */
@@ -83,7 +85,7 @@ interface Kind {
   readonly stored?: Readonly<Record<string, string>>;
   /** What the detail page shows as the monitor's target. */
   readonly target: string;
-  readonly type: string;
+  readonly type: CheckType;
 }
 
 const kinds: readonly Kind[] = [
@@ -134,7 +136,6 @@ const kinds: readonly Kind[] = [
     type: "dns",
   },
   {
-    database: "postgres",
     fields: {
       answerExpected: "1",
       connectionUrl: "postgres://watch:pg-secret-pass@127.0.0.1:1/app",
@@ -142,10 +143,9 @@ const kinds: readonly Kind[] = [
     },
     stored: { connectionUrl: "" },
     target: "127.0.0.1:1",
-    type: "database",
+    type: "postgres",
   },
   {
-    database: "mysql",
     fields: {
       answerExpected: "1",
       connectionUrl: "mysql://watch:my-secret-pass@127.0.0.1:2/app",
@@ -153,10 +153,9 @@ const kinds: readonly Kind[] = [
     },
     stored: { connectionUrl: "" },
     target: "127.0.0.1:2",
-    type: "database",
+    type: "mysql",
   },
   {
-    database: "redis",
     fields: {
       answerExpected: "PONG",
       connectionUrl: "redis://:rd-secret-pass@127.0.0.1:3/0",
@@ -164,10 +163,9 @@ const kinds: readonly Kind[] = [
     },
     stored: { connectionUrl: "" },
     target: "127.0.0.1:3",
-    type: "database",
+    type: "redis",
   },
   {
-    database: "mongodb",
     fields: {
       answerExpected: "1",
       connectionUrl:
@@ -176,7 +174,7 @@ const kinds: readonly Kind[] = [
     },
     stored: { connectionUrl: "" },
     target: "127.0.0.1:4,127.0.0.1:5",
-    type: "database",
+    type: "mongodb",
   },
   {
     fields: {
@@ -189,20 +187,15 @@ const kinds: readonly Kind[] = [
 ];
 
 for (const kind of kinds) {
-  const label = kind.database ?? kind.type;
-  test(`a ${label} monitor saves from the form, shows its target, and its edit form holds what was typed${kind.stored ? ", the connection URL kept out of sight" : ""}`, async ({
+  test(`a saved ${kind.type} monitor: its page shows the target, its edit form what was typed`, async ({
     page,
   }) => {
-    const name = unique(label);
+    const name = unique(kind.type);
     await signIn(page);
     await page.goto(`${englishOrigin}/admin/monitors/new`);
     await page.fill("input[name=name]", name);
-    await page.click(`[data-name=type] [role=radio][data-value=${kind.type}]`);
-    if (kind.database) {
-      await page.click(
-        `[data-name=databaseType] [role=radio][data-value=${kind.database}]`
-      );
-    }
+    await chooseCheckType(page, kind.type);
+    await openAdvanced(page);
     const form = page.locator("[data-slot=monitor-form]");
     const radio =
       kind.radio &&
@@ -231,16 +224,7 @@ for (const kind of kinds) {
     const detail = new URL(page.url()).pathname;
     await page.click("[data-slot=edit-monitor]");
     await expectPath(page, `${detail}/edit`);
-    await expect(
-      page.locator(`[data-name=type] [role=radio][data-value=${kind.type}]`)
-    ).toHaveAttribute("aria-checked", "true");
-    if (kind.database) {
-      await expect(
-        page.locator(
-          `[data-name=databaseType] [role=radio][data-value=${kind.database}]`
-        )
-      ).toHaveAttribute("aria-checked", "true");
-    }
+    await expect(page.locator("input[name=type]")).toHaveValue(kind.type);
     const stored = { ...kind.fields, ...kind.stored };
     await Promise.all(
       Object.entries(stored).map(([field, value]) =>
@@ -276,11 +260,12 @@ test("the domain expiry switch is on for a domain name and brings its event, is 
   await signIn(page);
   await page.goto(`${englishOrigin}/admin/monitors/new`);
   await page.fill("input[name=name]", name);
-  await page.click("[data-name=type] [role=radio][data-value=dns]");
+  await chooseCheckType(page, "dns");
   const form = page.locator("[data-slot=monitor-form]");
   const option = form.locator(
     "[role=switch][aria-labelledby=domainExpiry-label]"
   );
+  await openAdvanced(page);
   const event = form.locator("[data-event=domain_expiring]");
   await form.locator("[name=dnsName]").fill("raaqeb.dev");
   await form.locator("[name=resolver]").fill("127.0.0.1:1");
@@ -312,9 +297,10 @@ test("a heartbeat monitor on a cron schedule saves, opens its edit page, and kee
   await signIn(page);
   await page.goto(`${englishOrigin}/admin/monitors/new`);
   await page.fill("input[name=name]", name);
-  await page.click("[data-name=type] [role=radio][data-value=heartbeat]");
+  await chooseCheckType(page, "heartbeat");
   await page.click("[data-name=scheduleKind] [role=radio][data-value=cron]");
   await page.fill("input[name=cron]", "30 2 * * *");
+  await openAdvanced(page);
   await page.fill("input[name=grace]", "15");
   await page.click("[data-name=graceUnit] [role=radio][data-value=minutes]");
   await page.fill("input[name=group]", name);
@@ -346,9 +332,10 @@ test("a monitor ticks the monitor it depends on, and its edit form shows it tick
   });
   await page.goto(`${englishOrigin}/admin/monitors/new`);
   await page.fill("input[name=name]", `${group}-site`);
-  await page.click("[role=radio][data-value=tcp]");
+  await chooseCheckType(page, "tcp");
   await page.fill("input[name=host]", "127.0.0.1");
   await page.fill("input[name=port]", "1");
+  await openAdvanced(page);
   await page.fill("input[name=group]", group);
   await page.fill("input[name=monitor-filter]", `${group}-database`);
   const tick = page.locator(`[data-monitor="${database}"] [role=checkbox]`);
@@ -369,10 +356,11 @@ test("a webhook monitor goes down on the tool's open call and recovers on its cl
   await signIn(page);
   await page.goto(`${englishOrigin}/admin/monitors/new`);
   await page.fill("input[name=name]", name);
-  await page.click("[data-name=type] [role=radio][data-value=webhook]");
+  await chooseCheckType(page, "webhook");
   await expect(
     page.locator("[data-name=webhookTool] [role=radio][data-value=axiom]")
   ).toHaveAttribute("aria-checked", "true");
+  await openAdvanced(page);
   await page.fill("input[name=group]", name);
   await untickChannels(page);
   await page.click("[data-slot=save-monitor]");
@@ -420,7 +408,7 @@ test("the form refuses a bad field of each check type beside the field, focuses 
   await page.fill("input[name=name]", name);
   const refusal = (path: string) => page.locator(`[data-error-for='${path}']`);
 
-  await page.click("[data-name=type] [role=radio][data-value=tcp]");
+  await chooseCheckType(page, "tcp");
   await page.fill("input[name=port]", "70000");
   await page.click("[data-slot=save-monitor]");
   await expect(refusal("config.host")).toBeVisible();
@@ -431,22 +419,20 @@ test("the form refuses a bad field of each check type beside the field, focuses 
     "true"
   );
 
-  await page.click("[data-name=type] [role=radio][data-value=dns]");
+  await chooseCheckType(page, "dns");
   await page.fill("input[name=dnsName]", "not a name!");
+  await openAdvanced(page);
   await page.fill("input[name=resolver]", "not-an-address");
   await page.click("[data-slot=save-monitor]");
   await expect(refusal("config.name")).toBeVisible();
   await expect(refusal("config.resolver")).toBeVisible();
 
-  await page.click("[data-name=type] [role=radio][data-value=database]");
-  await page.click(
-    "[data-name=databaseType] [role=radio][data-value=postgres]"
-  );
+  await chooseCheckType(page, "postgres");
   await page.fill("input[name=connectionUrl]", "mysql://u:p@127.0.0.1:1/app");
   await page.click("[data-slot=save-monitor]");
   await expect(refusal("credentials.url")).toBeVisible();
 
-  await page.click("[data-name=type] [role=radio][data-value=heartbeat]");
+  await chooseCheckType(page, "heartbeat");
   await page.click("[data-name=scheduleKind] [role=radio][data-value=cron]");
   await page.fill("input[name=cron]", "61 * * *");
   await page.click("[data-slot=save-monitor]");
@@ -611,6 +597,7 @@ test("an HTTP monitor's bearer token is stored out of sight, and its capture mod
   await page.goto(`${englishOrigin}/admin/monitors/new`);
   await page.fill("input[name=name]", name);
   await page.fill("input[name=url]", "http://127.0.0.1:1/kinds");
+  await openAdvanced(page);
   await page.click("[data-name=auth] [role=radio][data-value=bearer]");
   await page.fill("input[name=token]", token);
   await page.click(

@@ -5,6 +5,7 @@ import { MessagesProvider } from "@/shared/i18n/react.tsx";
 import { noCredentials } from "@/shared/schemas/credentials.ts";
 import type { DatabaseCheckType } from "@/shared/schemas/monitor.ts";
 import { messages as en } from "../../../locales/en/messages.ts";
+import { DatabaseOptions } from "./check-options.tsx";
 import { draftOf } from "./draft.ts";
 import { DatabaseTarget, DependsOnSection } from "./form.tsx";
 
@@ -16,13 +17,11 @@ const askForTls = i18n
   .replaceAll("'", "&#x27;");
 
 function target(type: DatabaseCheckType): string {
+  const draft = { ...draftOf(undefined, noCredentials), type };
   return renderToString(
     <MessagesProvider i18n={i18n}>
-      <DatabaseTarget
-        draft={{ ...draftOf(undefined, noCredentials), type }}
-        errors={{}}
-        onField={noop}
-      />
+      <DatabaseTarget draft={draft} errors={{}} onField={noop} />
+      <DatabaseOptions draft={draft} errors={{}} onField={noop} />
     </MessagesProvider>
   );
 }

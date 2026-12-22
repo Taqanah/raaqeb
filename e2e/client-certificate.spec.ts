@@ -14,6 +14,7 @@ import {
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 const anyText = /\S/;
 const detailPath = /^\/admin\/monitors\/[0-9a-f-]{36}$/;
@@ -50,6 +51,7 @@ test("a client certificate carries the test and the check, a key that is not its
   await signIn(page, "/admin/monitors/new");
   await page.fill("input[name=name]", "Partner API");
   await page.fill("input[name=url]", server.url);
+  await openAdvanced(page);
   await page.fill("textarea[name=caCertificates]", certs.ca);
   // The key and its passphrase come with the certificate.
   await expect(page.locator("textarea[name=clientKey]")).toHaveCount(0);

@@ -7,18 +7,17 @@ A database monitor connects to a Postgres, MySQL, Redis or MongoDB server with i
 
 ## Add a database monitor
 
-Select **Add monitor**, choose **Database** as the **Check type**, then choose the **Database type**: **Postgres**, **MySQL**, **Redis** or **MongoDB**. The fields every check type shares are on [Monitors](/en/docs/monitors).
+Select **Add monitor**, and choose **Postgres**, **MySQL**, **Redis** or **MongoDB** as the **Check type**. The fields every check type shares are on [Monitors](/en/docs/monitors).
 
 | Field | What it means | Default and limits |
 |---|---|---|
-| **Database type** | Which server the URL reaches. | Postgres. |
 | **Connection URL** | The server's address with the user and password, such as `postgres://user:password@db.example.com:5432/app`. | Required, up to 2048 characters. Must name a host. See the schemes below. |
 | **Query** (Postgres, MySQL) or **Command** (Redis, MongoDB) | What each check runs. | Empty, which runs `SELECT 1`, `PING` for Redis or `{"ping": 1}` for MongoDB. Up to 4000 characters. A MongoDB command must be one that only reads, see [MongoDB](#mongodb). |
 | **Expected value** | Text the first value of the answer must equal. | Empty, which accepts any answer. Up to 200 characters. |
 
 The connection URL must start with one of its type's schemes:
 
-| Database type | Schemes | Port when the URL names none |
+| Check type | Schemes | Port when the URL names none |
 |---|---|---|
 | Postgres | `postgres://`, `postgresql://` | `5432` |
 | MySQL | `mysql://`, `mariadb://` | `3306` |
@@ -85,7 +84,7 @@ The reasons a failed check reports:
 
 ## Example
 
-To check that a Postgres primary has not become a replica, set **Database type** to Postgres, **Connection URL** to `postgres://monitor:secret@db.example.com:5432/app`, **Query** to `SELECT pg_is_in_recovery()` and **Expected value** to `false`.
+To check that a Postgres primary has not become a replica, set **Check type** to Postgres, **Connection URL** to `postgres://monitor:secret@db.example.com:5432/app`, **Query** to `SELECT pg_is_in_recovery()` and **Expected value** to `false`.
 
 After a failover leaves this server as a replica, the check is down with "An assertion failed", expected `false`, observed `true`. If someone changes the `monitor` user's password, it is down with "The server refused the sign-in" and the code `28P01`.
 

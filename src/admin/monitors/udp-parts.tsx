@@ -20,7 +20,6 @@ export function UdpTarget({
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
         <TextField
           {...common}
-          hint={t("monitor_field_host_hint")}
           label={t("monitor_field_host")}
           name="host"
           path="config.host"
@@ -58,14 +57,27 @@ export function UdpTarget({
         path="config.payload"
         value={draft.udpPayload}
       />
-      <TextField
-        {...common}
-        hint={t("monitor_field_udp_expected_hint")}
-        label={t("monitor_field_expected")}
-        name="udpExpected"
-        path="config.expected"
-        value={draft.udpExpected}
-      />
     </>
+  );
+}
+
+/** What the reply must contain; without it, any reply will do. */
+export function UdpOptions({
+  draft,
+  errors,
+  onField,
+}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
+  const { t } = useMessages();
+  return (
+    <TextField
+      errors={errors}
+      hint={t("monitor_field_expected_hint")}
+      label={t("monitor_field_expected")}
+      name="udpExpected"
+      onField={onField}
+      path="config.expected"
+      value={draft.udpExpected}
+      variant="token"
+    />
   );
 }

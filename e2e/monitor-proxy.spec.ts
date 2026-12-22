@@ -8,6 +8,7 @@ import { startProxy, type TestProxy } from "@/server/checks/proxy-fixture.ts";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 const editPath = /^\/admin\/monitors\/[^/]+\/edit$/;
 const anyText = /\S/;
@@ -43,6 +44,7 @@ test("a monitor's own proxy carries its test and its check, and the edit form sh
   await page.fill("input[name=name]", "Through a proxy");
   // A host that resolves nowhere: only the proxy can answer for it.
   await page.fill("input[name=url]", "http://web.proxied.test:8080/health");
+  await openAdvanced(page);
   await expect(page.locator("input[name=proxyUser]")).toHaveCount(0);
   await page.fill("input[name=proxy]", proxy.url);
   await page.fill("input[name=proxyUser]", "ops");

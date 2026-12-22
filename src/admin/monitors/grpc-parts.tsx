@@ -19,7 +19,6 @@ export function GrpcTarget({
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
         <TextField
           {...common}
-          hint={t("monitor_field_host_hint")}
           label={t("monitor_field_host")}
           name="host"
           path="config.host"
@@ -42,15 +41,26 @@ export function GrpcTarget({
         name="grpcTls"
         onFlag={onFlag}
       />
-      <TextField
-        {...common}
-        hint={t("monitor_field_grpc_service_hint")}
-        label={t("monitor_field_grpc_service")}
-        name="grpcService"
-        path="config.service"
-        placeholder="shop.v1.Orders"
-        value={draft.grpcService}
-      />
     </>
+  );
+}
+
+export function GrpcOptions({
+  draft,
+  errors,
+  onField,
+}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
+  const { t } = useMessages();
+  const common = { errors, onField, variant: "token" } as const;
+  return (
+    <TextField
+      {...common}
+      hint={t("monitor_field_grpc_service_hint")}
+      label={t("monitor_field_grpc_service")}
+      name="grpcService"
+      path="config.service"
+      placeholder="shop.v1.Orders"
+      value={draft.grpcService}
+    />
   );
 }

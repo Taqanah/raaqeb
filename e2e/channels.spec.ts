@@ -20,6 +20,7 @@ import {
   sinkPort,
 } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 // A token in the URL's path, as a Slack or Discord webhook carries one; the channel's name must not repeat it.
 const run = Date.now().toString(36);
@@ -597,6 +598,7 @@ test("a phone's events: down and recovered at first, one added, and the monitor 
   );
   await choice.click();
   await expect(missed).toHaveText("Not sent here: Domain expiring");
+  await openAdvanced(page);
   await page
     .locator("[data-slot=monitor-events] [data-event=domain_expiring]")
     .click();

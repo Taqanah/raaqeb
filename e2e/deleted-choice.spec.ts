@@ -7,6 +7,7 @@ import { managementOperations } from "@/shared/api/management.ts";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 const key = "rqk_e2e-deleted-choice";
 const hour = 3_600_000;
@@ -165,6 +166,7 @@ for (const stored of [false, true]) {
     await page.fill("input[name=name]", "Shop");
     if (!stored) {
       await page.fill("input[name=url]", "https://shop.example.test/");
+      await openAdvanced(page);
     }
     const row = `[data-slot=monitor-locations] [data-location="${probe}"]`;
     await page.click(row);

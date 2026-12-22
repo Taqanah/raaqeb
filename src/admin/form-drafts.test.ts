@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { channelInputSchema } from "@/shared/schemas/channel.ts";
 import { noCredentials } from "@/shared/schemas/credentials.ts";
 import {
   type Incident,
@@ -57,18 +58,31 @@ interface Parse {
 
 /** Every form's draft, filled, in each state its controls put it in: what its Save sends. */
 const saves: Record<string, () => Iterable<Parse>> = {
-  "a channel": () => [
-    channelInputOf(
+  "a channel": () => {
+    const sent = channelInputOf(
       {
         ...channelDraftOf(undefined, "webhook"),
         locale: "ar",
         name: "Ops",
+        events: ["down"],
+        headers: [
+          {
+            key: "n1",
+            name: "Authorization",
+            storedName: undefined,
+            value: "Bearer secret",
+          },
+        ],
         renewGenerated: true,
         values: { url: "https://hooks.example.test/ops" },
       },
       []
-    ),
-  ],
+    );
+    // Its parse names the fields; the schema is the server's word.
+    return [sent, channelInputSchema.safeParse(sent.ok && sent.input)].map(
+      (parse) => ({ ok: "ok" in parse ? parse.ok : parse.success })
+    );
+  },
   "a component": () => [
     componentInputOf(
       { ...componentDraftOf(undefined), monitorIds: ["m1"], name: text },

@@ -10,6 +10,7 @@ import type {
 } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import {
+  type AssertionDraft,
   assertionStates,
   captureBytesPerDay,
   copyDraftOf,
@@ -19,10 +20,12 @@ import {
   type FieldErrors,
   inputOf,
   intervalChoicesMs,
+  jsonOperatorOf,
   type MonitorDraft,
   newAssertion,
   registrationHostOf,
   reminderChoicesMs,
+  ruleChoiceOf,
   serverErrorsOf,
   tagsOf,
   withChannel,
@@ -347,15 +350,6 @@ describe("a database monitor's fields", () => {
     expect(errorsOf(draft)["credentials.url"]?.id).toBe(
       "monitor_error_required"
     );
-  });
-
-  test("choosing a database starts at Postgres and keeps the database already chosen; a database is chosen by its own type", () => {
-    const http = draftOf(undefined, noCredentials);
-    expect(withField(http, "type", "database").type).toBe("postgres");
-    const redis = withField(http, "type", "redis");
-    expect(redis.type).toBe("redis");
-    expect(withField(redis, "type", "database").type).toBe("redis");
-    expect(withField(redis, "type", "tcp").type).toBe("tcp");
   });
 });
 
@@ -1280,6 +1274,54 @@ describe("each assertion's state in a test", () => {
   });
 });
 
+describe("a success rule on a JSON value", () => {
+  const start = draftOf(undefined, noCredentials);
+  const json = withField(start, "assertions.0.kind", "json");
+  const judged = (operator: string) =>
+    withField(json, "assertions.0.operator", operator).assertions[0];
+
+  test("the one JSON choice: it starts at equals", () => {
+    expect(json.assertions[0]).toMatchObject({ kind: "json_equals" });
+    expect(json.assertions.map(ruleChoiceOf)).toEqual(["json"]);
+  });
+
+  test("each operator: the rule is stored as the kind it always was", () => {
+    expect(judged("=")).toMatchObject({ kind: "json_equals" });
+    expect(judged("matches")).toMatchObject({ kind: "json_matches" });
+    expect(judged("one_of")).toMatchObject({ kind: "json_one_of" });
+    expect(judged("exists")).toMatchObject({ kind: "json_exists" });
+    expect(judged("length")).toMatchObject({ kind: "json_length" });
+    for (const comparison of [">", ">=", "<", "<="]) {
+      expect(judged(comparison)).toMatchObject({
+        comparison,
+        kind: "json_number",
+      });
+    }
+  });
+
+  test("a stored rule of every JSON kind: the form shows its operator", () => {
+    const shown = (kind: AssertionDraft["kind"], comparison = ">=") =>
+      jsonOperatorOf({ comparison, kind });
+    expect(shown("json_equals")).toBe("=");
+    expect(shown("json_matches")).toBe("matches");
+    expect(shown("json_one_of")).toBe("one_of");
+    expect(shown("json_exists")).toBe("exists");
+    expect(shown("json_length", "=")).toBe("length");
+    expect(shown("json_number", "<")).toBe("<");
+    expect(shown("json_number", "=")).toBe("number =");
+    expect(shown("status")).toBeUndefined();
+  });
+
+  test("choosing JSON again: the operator and what was typed stay", () => {
+    const filled = withField(
+      withField(json, "assertions.0.operator", ">"),
+      "assertions.0.path",
+      "queue.size"
+    );
+    expect(withField(filled, "assertions.0.kind", "json")).toEqual(filled);
+  });
+});
+
 describe("an input changes the draft field it names", () => {
   const draft = typed({});
 
@@ -1298,8 +1340,9 @@ describe("an input changes the draft field it names", () => {
     const changed = withField(two, "assertions.1.text", "ok");
     expect(changed.assertions.map((row) => row.text)).toEqual(["", "ok"]);
     expect(
-      withField(changed, "assertions.1.kind", "json_equals").assertions[1]?.kind
-    ).toBe("json_equals");
+      withField(changed, "assertions.1.kind", "header_equals").assertions[1]
+        ?.kind
+    ).toBe("header_equals");
     expect(
       withField(changed, "assertions.1.comparison", "<").assertions[1]
         ?.comparison

@@ -9,14 +9,25 @@
 
 import type { Page } from "@playwright/test";
 import { gettingStartedClosed } from "@/server/settings/getting-started.ts";
-import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
-import { seedLongMonitor, seedMonitors } from "./support/monitors.ts";
+import {
+  english,
+  expect,
+  expectPath,
+  hydrated,
+  test,
+} from "./support/fixtures.ts";
+import {
+  chooseCheckType,
+  seedLongMonitor,
+  seedMonitors,
+} from "./support/monitors.ts";
 import {
   englishOrigin,
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
 import { spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 // The created monitor's exact name: the seeded API monitor's target also ends in /health.
 const healthName = /^Health$/;
@@ -463,6 +474,7 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await signIn(page, "/admin/monitors/new");
     await page.fill("input[name=name]", "Health");
     await page.fill("input[name=url]", `${englishOrigin}/health`);
+    await openAdvanced(page);
     await page.click("[data-slot=add-assertion]");
     await page.selectOption(
       "select[name='assertions.1.kind']",
@@ -491,8 +503,10 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await signIn(page, "/admin/monitors/new");
     await page.fill("input[name=name]", "Release");
     await page.fill("input[name=url]", `${englishOrigin}/health`);
+    await openAdvanced(page);
     await page.click("[data-slot=add-assertion]");
-    await page.selectOption("select[name='assertions.1.kind']", "json_matches");
+    await page.selectOption("select[name='assertions.1.kind']", "json");
+    await page.selectOption("select[name='assertions.1.operator']", "matches");
     await page.fill("input[name='assertions.1.path']", "status");
     const pattern = page.locator("input[name='assertions.1.pattern']");
     await pattern.fill("^o(?=k)");
@@ -716,7 +730,7 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await expect(resumes).toHaveCount(0);
   });
 
-  test("the notifications card switches an event off and a reminder on, the edit keeps both, and the reminder waits for the down event", async ({
+  test("a monitor's events and reminder: the edit keeps both, and a reminder needs the down event", async ({
     page,
   }) => {
     await signIn(page);
@@ -839,12 +853,74 @@ test("a refused field shows its message beside it and nothing is saved", async (
   ).toHaveCount(0);
 });
 
+test("a new monitor's form: Advanced is closed, and says which settings under it are changed", async ({
+  page,
+}) => {
+  await signIn(page, "/admin/monitors/new");
+  const advanced = page.locator("[data-slot=advanced]");
+  const changed = page.locator("[data-slot=advanced-changed]");
+  await expect(advanced).not.toHaveAttribute("open");
+  await expect(changed).toHaveCount(0);
+  await expect(page.locator("input[name=url]")).toBeVisible();
+  await expect(page.locator("select[name=intervalMs]")).toBeVisible();
+  await expect(page.locator("input[name=retries]")).toBeHidden();
+  await openAdvanced(page);
+  await page.fill("input[name=retries]", "0");
+  await page.fill("textarea[name=description]", "Pages the storage team.");
+  await page.selectOption("select[name=method]", "POST");
+  await advanced.locator("> summary").click();
+  await expect(changed).toContainText(english("monitor_section_schedule"));
+  // Every changed group is read whole on a phone, never cut.
+  await page.setViewportSize({ height: 844, width: 390 });
+  expect(
+    await changed.evaluate((line) => line.scrollWidth <= line.clientWidth)
+  ).toBe(true);
+});
+
+test("a refused field under a closed Advanced: saving opens it and focuses the field", async ({
+  page,
+}) => {
+  await signIn(page, "/admin/monitors/new");
+  const advanced = page.locator("[data-slot=advanced]");
+  await page.fill("input[name=name]", "Refused below");
+  await page.fill("input[name=url]", "http://127.0.0.1:1/");
+  await openAdvanced(page);
+  await page.fill("input[name=timeoutSeconds]", "0");
+  for (const button of ["save-monitor", "test-now"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: one button after the other, each from a closed section
+    await advanced.locator("> summary").click();
+    await expect(advanced).not.toHaveAttribute("open");
+    await page.click(`[data-slot=${button}]`);
+    await expect(advanced).toHaveAttribute("open");
+    await expect(page.locator("input[name=timeoutSeconds]")).toBeFocused();
+  }
+});
+
+test("the check type picker: a search in the engineer's own word finds the type, by keyboard alone", async ({
+  page,
+}) => {
+  await signIn(page, "/admin/monitors/new");
+  await page.focus("[data-slot=check-type-picker]");
+  await page.keyboard.press("Enter");
+  // The rows line up whether or not they carry the mark of the chosen one.
+  const starts = await page
+    .locator("[role=option] > span:last-child")
+    .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().left));
+  expect(starts.length).toBeGreaterThan(1);
+  expect(new Set(starts).size).toBe(1);
+  await page.keyboard.type("mariadb");
+  await expect(page.locator("[role=option]")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("input[name=type]")).toHaveValue("mysql");
+  await expect(page.locator("input[name=connectionUrl]")).toBeVisible();
+});
+
 test("test now on a TCP monitor shows the address it connected to as a token", async ({
   page,
 }) => {
   await signIn(page, "/admin/monitors/new");
   await page.fill("input[name=name]", "Own port");
-  await page.click("[role=radio][data-value=tcp]");
+  await chooseCheckType(page, "tcp");
   await page.fill("input[name=host]", "127.0.0.1");
   await page.fill("input[name=port]", new URL(englishOrigin).port);
   await page.click("[data-slot=test-now]");
@@ -862,7 +938,7 @@ test("a job that reports failure takes its heartbeat monitor down at once with i
 }) => {
   await signIn(page, "/admin/monitors/new");
   await page.fill("input[name=name]", "Report job");
-  await page.click("[role=radio][data-value=heartbeat]");
+  await chooseCheckType(page, "heartbeat");
   await page.fill("input[name=every]", "2");
   await page.click(
     "[role=radiogroup][data-name=everyUnit] [role=radio][data-value=hours]"
@@ -933,7 +1009,7 @@ test("a Docker monitor's form lists the daemon's containers until the endpoint c
   try {
     await signIn(page, "/admin/monitors/new");
     await page.fill("input[name=name]", "API container");
-    await page.click("[role=radio][data-value=docker]");
+    await chooseCheckType(page, "docker");
     await expect(page.locator("input[name=dockerEndpoint]")).toHaveValue(
       "/var/run/docker.sock"
     );
@@ -975,7 +1051,7 @@ test.describe("a heartbeat monitor's URL", () => {
   }) => {
     await signIn(page, "/admin/monitors/new");
     await page.fill("input[name=name]", "Hourly sync");
-    await page.click("[role=radio][data-value=heartbeat]");
+    await chooseCheckType(page, "heartbeat");
     await page.fill("input[name=every]", "2");
     await page.click(
       "[role=radiogroup][data-name=everyUnit] [role=radio][data-value=hours]"

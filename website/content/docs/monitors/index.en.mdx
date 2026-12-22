@@ -23,7 +23,7 @@ Raaqeb has fourteen check types, grouped in the form as eleven choices:
 
 ## Add a monitor
 
-Open **Monitors** and select **Add monitor**. Choose a **Check type**, fill in what it checks, and select **Save**. Every check type except heartbeat and webhook has a **Test now** panel beside the form: it runs one check of the form as it stands, without retries, and saves and records nothing.
+Open **Monitors** and select **Add monitor**. Choose a **Check type**, by its name or by a word for what you watch, such as `website`, `ssl` or `cron`; fill in what it checks, how often and the channels to notify, and select **Save**. The rest has a working default and waits under **Advanced**; while it is closed, its line names the groups you changed. Every check type except heartbeat and webhook has a **Test now** panel beside the form: it runs one check of the form as it stands, without retries, and saves and records nothing.
 
 These fields are common to every check type:
 
@@ -40,7 +40,7 @@ These fields are common to every check type:
 | **Failing checks before the down notice** | How many checks in a row must be down before the down notification goes. The state, the outage and uptime still follow every check. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
 | **Good checks before the recovered notice** | How many checks in a row must succeed before the recovered notification goes, once a down one went. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
 
-The schedule fields apply to every check type except heartbeat, which has its own schedule, and webhook, which has none:
+The interval, and the timeout and retries under **Advanced**, apply to every check type except heartbeat, which has its own schedule, and webhook, which has none:
 
 | Field | What it means | Default and limits |
 |---|---|---|

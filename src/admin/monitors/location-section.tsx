@@ -5,6 +5,7 @@
  * install has a probe, so a form without one is as it was.
  */
 import { type ReactNode, useCallback } from "react";
+import { AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   checkableByProbe,
@@ -22,12 +23,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
-import {
-  FlagField,
-  Problem,
-  Section,
-  type SectionProps,
-} from "./form-parts.tsx";
+import { FlagField, Problem, type SectionProps } from "./form-parts.tsx";
 
 export function LocationsSection({
   draft,
@@ -46,23 +42,20 @@ export function LocationsSection({
   }
   if (!checkableByProbe(draft.type)) {
     return (
-      <Section slot="locations" title={t("monitor_section_locations")}>
+      <AdvancedGroup title={t("monitor_section_locations")}>
         <p className="text-muted-foreground text-sm">
           {t("monitor_locations_unsupported")}
         </p>
-      </Section>
+      </AdvancedGroup>
     );
   }
   const ticked = draft.locations.length;
   const probed = draft.locations.some((id) => id !== mainLocation);
   const counts = Array.from({ length: ticked }, (_, at) => at + 1);
   return (
-    <Section
-      description={t("monitor_locations_hint")}
-      slot="locations"
-      title={t("monitor_section_locations")}
-    >
+    <AdvancedGroup title={t("monitor_section_locations")}>
       <FieldGroup className="gap-3">
+        <FieldDescription>{t("monitor_locations_hint")}</FieldDescription>
         <div className="flex flex-col gap-3" data-slot="monitor-locations">
           <LocationChoice
             checked={draft.locations.includes(mainLocation)}
@@ -129,7 +122,7 @@ export function LocationsSection({
           ) : null}
         </FieldGroup>
       ) : null}
-    </Section>
+    </AdvancedGroup>
   );
 }
 

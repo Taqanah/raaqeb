@@ -294,26 +294,46 @@ export function ComponentForm({
   );
 }
 
-/** The monitors to link, filtered by what the operator types; under another `title` and `hint`, the monitors a monitor depends on. */
-export function MonitorLinks({
+/** The component's monitors, which its status is derived from. */
+function MonitorLinks({
   footer,
-  hint = "component_section_monitors_hint",
-  linked,
-  monitors,
-  onLink,
-  problem,
-  title = "component_section_monitors",
-}: {
+  ...props
+}: Pick<MonitorChoicesProps, "linked" | "monitors" | "onLink"> & {
   /** The form's save, while this is its last section. */
-  readonly footer?: ReactNode;
-  readonly hint?: MessageId;
+  readonly footer: ReactNode;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Card>
+      <CardHeader divided>
+        <CardTitle>{t("component_section_monitors")}</CardTitle>
+        <CardDescription>
+          {t("component_section_monitors_hint")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <MonitorChoices {...props} />
+      </CardContent>
+      {footer}
+    </Card>
+  );
+}
+
+interface MonitorChoicesProps {
   readonly linked: readonly string[];
   readonly monitors: readonly LinkableMonitor[];
   readonly onLink: (monitorId: string, linked: boolean) => void;
   /** The choice's refusal, shown above the list. */
   readonly problem?: ReactNode;
-  readonly title?: MessageId;
-}): ReactNode {
+}
+
+/** Monitors to tick, filtered by what the operator types: a component's, or those a monitor depends on. */
+export function MonitorChoices({
+  linked,
+  monitors,
+  onLink,
+  problem,
+}: MonitorChoicesProps): ReactNode {
   const { t } = useMessages();
   const [filter, setFilter] = useState("");
   const onFilter = useCallback((event: ChangeEvent<HTMLInputElement>) => {
@@ -321,49 +341,42 @@ export function MonitorLinks({
   }, []);
   const shown = filterMonitors(monitors, filter);
   return (
-    <Card>
-      <CardHeader divided>
-        <CardTitle>{t(title)}</CardTitle>
-        <CardDescription>{t(hint)}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {problem}
-        {monitors.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            {t("component_monitors_none")}
-          </p>
-        ) : (
-          <>
-            <Input
-              aria-label={t("component_monitors_filter")}
-              dir="auto"
-              name="monitor-filter"
-              onChange={onFilter}
-              placeholder={t("component_monitors_filter")}
-              type="search"
-              value={filter}
-            />
-            {shown.length === 0 ? (
-              <p className="text-muted-foreground text-sm">
-                {t("component_monitors_no_match")}
-              </p>
-            ) : (
-              <ul className="flex flex-col" data-slot="component-monitors">
-                {shown.map((monitor) => (
-                  <MonitorRow
-                    key={monitor.id}
-                    linked={linked.includes(monitor.id)}
-                    monitor={monitor}
-                    onLink={onLink}
-                  />
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </CardContent>
-      {footer}
-    </Card>
+    <div className="flex flex-col gap-3">
+      {problem}
+      {monitors.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {t("component_monitors_none")}
+        </p>
+      ) : (
+        <>
+          <Input
+            aria-label={t("component_monitors_filter")}
+            dir="auto"
+            name="monitor-filter"
+            onChange={onFilter}
+            placeholder={t("component_monitors_filter")}
+            type="search"
+            value={filter}
+          />
+          {shown.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              {t("component_monitors_no_match")}
+            </p>
+          ) : (
+            <ul className="flex flex-col" data-slot="component-monitors">
+              {shown.map((monitor) => (
+                <MonitorRow
+                  key={monitor.id}
+                  linked={linked.includes(monitor.id)}
+                  monitor={monitor}
+                  onLink={onLink}
+                />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

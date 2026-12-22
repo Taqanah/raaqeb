@@ -35,13 +35,7 @@ import { reasonMessageId } from "@/shared/schemas/reason.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Badge } from "@/shared/ui/badge.tsx";
 import { Button } from "@/shared/ui/button.tsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card.tsx";
+import { Card, CardContent } from "@/shared/ui/card.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import {
   CapturedResponse,
@@ -55,7 +49,10 @@ export type TestState =
   | { readonly kind: "idle" }
   | { readonly kind: "running" }
   /** Refused before the check ran; "invalid" is the form itself, its fields marked. */
-  | { readonly kind: "refused"; readonly reason: MonitorSaveRefusal }
+  | {
+      readonly kind: "refused";
+      readonly reason: MonitorSaveRefusal;
+    }
   | {
       readonly kind: "done";
       /** The assertions the test ran with, so a later edit of the form does not relabel the result. */
@@ -87,10 +84,6 @@ export function TestPanel({
   const { t } = useMessages();
   return (
     <Card className="lg:sticky lg:top-20" data-slot="test-panel">
-      <CardHeader divided>
-        <CardTitle>{t("monitor_test_title")}</CardTitle>
-        <CardDescription>{t("monitor_test_hint")}</CardDescription>
-      </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <Button
           className="self-start"
@@ -105,6 +98,9 @@ export function TestPanel({
             ? t("monitor_test_running")
             : t("monitor_test_run")}
         </Button>
+        <p className="text-muted-foreground text-sm">
+          {t("monitor_test_hint")}
+        </p>
         <TestOutcome state={state} />
       </CardContent>
     </Card>
@@ -113,8 +109,8 @@ export function TestPanel({
 
 /** What a refused test says; a refusal that is the server's, not the form's or the database's, reads as the test being unavailable. */
 const testRefusals: Readonly<Record<MonitorSaveRefusal, MessageId>> = {
-  ca_certificates: "monitor_save_ca_certificates",
-  client_certificate: "monitor_save_client_certificate",
+  ca_certificates: "app_form_invalid",
+  client_certificate: "app_form_invalid",
   invalid: "app_form_invalid",
   not_found: "monitor_save_not_found",
   unavailable: "monitor_test_unavailable",

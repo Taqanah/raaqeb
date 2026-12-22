@@ -3,9 +3,11 @@
  * also seeded into an install of a test's own that measures the list
  * where no other spec's monitors, groups or tags can reach it. Not product code.
  */
+import type { Page } from "@playwright/test";
 import type { Storage } from "@/server/storage/storage.ts";
-import type { MonitorInput } from "@/shared/schemas/monitor.ts";
+import type { CheckType, MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import { expect } from "./fixtures.ts";
 
 type Config = MonitorInput["config"];
 
@@ -93,4 +95,14 @@ export async function seedLongMonitor(storage: Storage): Promise<void> {
       "A long group name for production services"
     )
   );
+}
+
+/** Picks the check type in the monitor form as an operator does: opens the picker and clicks the type. */
+export async function chooseCheckType(
+  page: Page,
+  type: CheckType
+): Promise<void> {
+  await page.click("[data-slot=check-type-picker]");
+  await page.click(`[role=option][data-value=${type}]`);
+  await expect(page.locator("input[name=type]")).toHaveValue(type);
 }

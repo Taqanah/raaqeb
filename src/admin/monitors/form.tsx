@@ -1,11 +1,7 @@
 /**
- * The monitor form: create and edit for HTTP,
- * TCP, DNS, database, Docker and heartbeat monitors. One draft in state; every input names its
- * field and one handler updates it (draft.ts). The sections sit on the start
- * side and the test panel, or a heartbeat monitor's URL panel, on the end
- * side, as direction B draws the screen (ADR-0009); save and cancel sit in
- * the last section's footer, as on every form. A refusal marks its
- * field once the operator has tried to save or test.
+ * The monitor form. The first screen asks what a first monitor is wrong without; every option
+ * with a working default waits under Advanced, whose closed line names the groups that hold one
+ * (advanced.ts).
  */
 
 import { Link } from "@tanstack/react-router";
@@ -14,27 +10,25 @@ import {
   type ReactNode,
   type SubmitEvent,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { MonitorLinks } from "@/admin/pages/component-form.tsx";
+import { MonitorChoices } from "@/admin/pages/component-form.tsx";
+import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { useFocusRefused } from "@/admin/shell/use-focus-refused.ts";
 import { formatUnit, type TimeOptions } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CredentialsView } from "@/shared/schemas/credentials.ts";
 import type { HeartbeatView } from "@/shared/schemas/heartbeat.ts";
 import {
-  databaseCheckTypes,
-  defaultQueries,
   dnsRecordTypes,
-  httpMethods,
   isCalled,
   isDatabaseCheckType,
   type Monitor,
@@ -48,6 +42,7 @@ import {
 } from "@/shared/schemas/monitor.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
+import { Card, CardContent } from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
 import { TriangleAlertIcon } from "@/shared/ui/icons.tsx";
@@ -57,7 +52,14 @@ import {
 } from "@/shared/ui/native-select.tsx";
 import { Textarea } from "@/shared/ui/textarea.tsx";
 import { checkTypeDocs } from "@/shared/ui/website.ts";
+import {
+  type AdvancedGroupName,
+  advancedGroups,
+  changedGroups,
+} from "./advanced.ts";
+import { CheckOptions } from "./check-options.tsx";
 import { checkTypeLabels } from "./check-parts.tsx";
+import { CheckTypeField } from "./check-type-field.tsx";
 import { DockerTarget, type ListContainers } from "./docker-parts.tsx";
 import {
   copyDraftOf,
@@ -65,16 +67,11 @@ import {
   type FieldErrors,
   inputOf,
   intervalChoicesMs,
-  ipVersionChoices,
   keptIn,
   type MonitorDraft,
   newAssertion,
-  registrationHostOf,
-  responseCodeChoices,
   serverErrorsOf,
   tagsOf,
-  typeChoiceOf,
-  typeChoices,
   withChannel,
   withDependency,
   withEvent,
@@ -87,15 +84,13 @@ import {
   type FieldChange,
   type FieldChoice,
   type FlagChange,
-  FlagField,
   intervalLabel,
   Problem,
-  Section,
   type SectionProps,
   TextField,
 } from "./form-parts.tsx";
 import { GrpcTarget } from "./grpc-parts.tsx";
-import { HeartbeatPanel, HeartbeatSection } from "./heartbeat-parts.tsx";
+import { HeartbeatPanel, HeartbeatSchedule } from "./heartbeat-parts.tsx";
 import {
   CaptureSection,
   indexOf,
@@ -106,11 +101,14 @@ import {
   useHeaderRows,
 } from "./http-sections.tsx";
 import { LocationsSection } from "./location-section.tsx";
-import { NotificationsSection } from "./notification-section.tsx";
+import {
+  ChannelChoices,
+  NotificationsSection,
+} from "./notification-section.tsx";
 import { TestPanel, type TestState } from "./test-panel.tsx";
 import { TlsTarget } from "./tls-parts.tsx";
 import { UdpTarget } from "./udp-parts.tsx";
-import { WebhookSection } from "./webhook-parts.tsx";
+import { WebhookTarget } from "./webhook-parts.tsx";
 
 /** What a save carries beside the input. */
 export interface SaveOptions {
@@ -147,14 +145,47 @@ export interface MonitorFormProps {
 }
 
 const saveRefusals: Readonly<Record<MonitorSaveRefusal, MessageId>> = {
-  ca_certificates: "monitor_save_ca_certificates",
-  client_certificate: "monitor_save_client_certificate",
+  ca_certificates: "app_form_invalid",
+  client_certificate: "app_form_invalid",
   invalid: "app_form_invalid",
   not_found: "monitor_save_not_found",
   unavailable: "monitor_unavailable",
 };
 
+/** Each group's title, but the check type's own, which is the type's name. */
+const groupTitles: Readonly<
+  Record<Exclude<AdvancedGroupName, "check">, MessageId>
+> = {
+  capture: "monitor_section_capture",
+  certificates: "monitor_section_tls",
+  dependsOn: "monitor_section_depends_on",
+  locations: "monitor_section_locations",
+  notifications: "monitor_section_notifications",
+  organization: "monitor_section_organization",
+  request: "monitor_section_request",
+  schedule: "monitor_section_schedule",
+  successRules: "monitor_section_success_rule",
+};
+
 const noErrors: FieldErrors = {};
+
+/** The fields only the server can judge, each marked as the form's own checks mark theirs. */
+const serverErrors: Partial<Record<MonitorSaveRefusal, FieldErrors>> = {
+  ca_certificates: {
+    "config.caCertificates": { id: "monitor_save_ca_certificates" },
+  },
+  client_certificate: {
+    "config.clientCertificate": { id: "monitor_save_client_certificate" },
+  },
+};
+
+/** Every field a refused save or test marks, by the refusal's reason and by its issues. */
+const refusedIn = (
+  answer: Extract<MonitorSaveResult, { ok: false }> | undefined
+): FieldErrors => ({
+  ...(answer && serverErrors[answer.reason]),
+  ...serverErrorsOf(answer?.issues),
+});
 const listPath = "/admin/monitors";
 const formId = "monitor-form";
 
@@ -203,6 +234,7 @@ export function MonitorForm({
   const [marked, setMarked] = useState(false);
   const [testing, setTesting] = useState<TestState>({ kind: "idle" });
   const parsed = useMemo(() => inputOf(draft), [draft]);
+  const { line } = saving;
   // What the server refused in one draft's input; an edit makes another input, which nothing has refused yet.
   const [refused, setRefused] = useState({ errors: noErrors, parsed });
   const served = refused.parsed === parsed ? refused.errors : noErrors;
@@ -236,13 +268,10 @@ export function MonitorForm({
     setDraft((current) => withEvent(current, kind, on));
   }, []);
 
-  // After a refused save, the first marked field takes the focus; read after render, never in render scope.
-  const { line } = saving;
-  useEffect(() => {
-    if (line.kind === "failed" && line.reason === "invalid") {
-      document.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
-    }
-  }, [line]);
+  // Whatever the reason, a refused save or test opens Advanced on the field it is about.
+  const form = useRef<HTMLFormElement>(null);
+  useFocusRefused(form, line.kind === "failed" ? line : undefined);
+  useFocusRefused(form, testing.kind === "refused" ? testing : undefined);
 
   const onSubmit = useCallback(
     (event: SubmitEvent<HTMLFormElement>) => {
@@ -265,7 +294,7 @@ export function MonitorForm({
             onSaved(result.monitor);
             return;
           }
-          setRefused({ errors: serverErrorsOf(result?.issues), parsed });
+          setRefused({ errors: refusedIn(result), parsed });
           report({
             draft,
             kind: "failed",
@@ -302,7 +331,7 @@ export function MonitorForm({
             test: result.test,
           });
         } else {
-          setRefused({ errors: serverErrorsOf(result.issues), parsed });
+          setRefused({ errors: refusedIn(result), parsed });
           setTesting({ kind: "refused", reason: result.reason });
         }
       },
@@ -310,6 +339,10 @@ export function MonitorForm({
     );
   }, [parsed, test, tookOut]);
 
+  const changed = changedGroups(draft);
+  // A save to another address removes the stored credentials the install key cannot open.
+  const dropsCredentials =
+    credentialsUnreadable && draft.type === "http" && !keptIn(draft).headers;
   const sections: SectionProps = { draft, errors, onChoice, onField, onFlag };
   const footer = (
     <SaveFooter
@@ -367,46 +400,48 @@ export function MonitorForm({
         method="post"
         noValidate
         onSubmit={onSubmit}
+        ref={form}
       >
         <div className="flex min-w-0 flex-col gap-6">
-          <BasicsSection {...sections} listContainers={listContainers} />
-          <CheckSection {...sections} {...rowActions} />
-          {draft.type === "http" ? (
-            <>
-              <SuccessRuleSection {...sections} {...rowActions} />
-              <RequestSection
+          <FirstScreen
+            {...sections}
+            listContainers={listContainers}
+            onChannel={onChannel}
+            options={options}
+          />
+          <Advanced
+            changed={changed.map((group) =>
+              t(
+                group === "check"
+                  ? checkTypeLabels[draft.type]
+                  : groupTitles[group]
+              )
+            )}
+            footer={footer}
+            // A copy's sign-in, or one the install key cannot open, is typed again: a database's on the first screen, any other inside.
+            holds={
+              changed.length > 0 ||
+              ((credentialsUnreadable || original?.hadCredentials === true) &&
+                !isDatabaseCheckType(draft.type))
+            }
+            warning={
+              dropsCredentials ? t("monitor_credentials_dropped") : undefined
+            }
+          >
+            {advancedGroups.map((group) => (
+              <GroupFields
                 {...sections}
                 {...rowActions}
-                dropsCredentials={
-                  credentialsUnreadable && !keptIn(draft).headers
-                }
+                dropsCredentials={dropsCredentials}
+                group={group}
+                key={group}
+                onDependency={onDependency}
+                onEvent={onEvent}
+                onLocation={onLocation}
+                options={options}
               />
-              <TlsSection {...sections} />
-              <CaptureSection {...sections} />
-            </>
-          ) : null}
-          <LocationsSection
-            {...sections}
-            onLocation={onLocation}
-            probes={options.probes}
-          />
-          <OrganizationSection {...sections} options={options} />
-          <DependsOnSection
-            errors={errors}
-            linked={draft.dependsOn}
-            monitors={options.monitors}
-            onLink={onDependency}
-          />
-          <NotificationsSection
-            channels={options.channels}
-            draft={draft}
-            errors={errors}
-            footer={footer}
-            onChannel={onChannel}
-            onEvent={onEvent}
-            onField={onField}
-            onFlag={onFlag}
-          />
+            ))}
+          </Advanced>
         </div>
         {isCalled(draft.type) ? (
           <HeartbeatPanel
@@ -424,15 +459,73 @@ export function MonitorForm({
   );
 }
 
-/** What says when the monitor is checked: a heartbeat's schedule, a webhook's alerting tool, or the check's own schedule. */
-function CheckSection(props: SectionProps & RowActions): ReactNode {
-  if (props.draft.type === "heartbeat") {
-    return <HeartbeatSection {...props} />;
+/** One group under Advanced; nothing where the check type or the install has no use for it. */
+export function GroupFields({
+  dropsCredentials,
+  group,
+  onDependency,
+  onEvent,
+  onLocation,
+  options,
+  ...props
+}: SectionProps &
+  RowActions & {
+    readonly dropsCredentials: boolean;
+    readonly group: AdvancedGroupName;
+    readonly onDependency: (id: string, on: boolean) => void;
+    readonly onEvent: (kind: MonitorEventKind, on: boolean) => void;
+    readonly onLocation: (id: string, on: boolean) => void;
+    readonly options: MonitorFormOptions;
+  }): ReactNode {
+  const { draft, errors, onField, onFlag } = props;
+  const http = draft.type === "http";
+  switch (group) {
+    case "successRules":
+      return http ? <SuccessRuleSection {...props} /> : null;
+    case "request":
+      return http ? (
+        <RequestSection {...props} dropsCredentials={dropsCredentials} />
+      ) : null;
+    case "certificates":
+      return http ? <TlsSection {...props} /> : null;
+    case "capture":
+      return http ? <CaptureSection {...props} /> : null;
+    case "check":
+      return <CheckOptions {...props} />;
+    case "schedule":
+      return isCalled(draft.type) ? null : <ScheduleSection {...props} />;
+    case "locations":
+      return (
+        <LocationsSection
+          {...props}
+          onLocation={onLocation}
+          probes={options.probes}
+        />
+      );
+    case "notifications":
+      return (
+        <NotificationsSection
+          draft={draft}
+          errors={errors}
+          onEvent={onEvent}
+          onField={onField}
+          onFlag={onFlag}
+        />
+      );
+    case "dependsOn":
+      return (
+        <DependsOnSection
+          errors={errors}
+          linked={draft.dependsOn}
+          monitors={options.monitors}
+          onLink={onDependency}
+        />
+      );
+    case "organization":
+      return <OrganizationSection {...props} options={options} />;
+    default:
+      return group satisfies never;
   }
-  if (props.draft.type === "webhook") {
-    return <WebhookSection {...props} />;
-  }
-  return <ScheduleSection {...props} />;
 }
 
 /** Adding and removing assertion and header rows; a new row gets a key no other row had. */
@@ -461,199 +554,57 @@ function useRowActions(
   return { onAddAssertion, onRemoveAssertion, ...useHeaderRows(setDraft) };
 }
 
-function BasicsSection({
-  draft,
-  errors,
+/** What a first monitor is wrong without: its name, what it checks and how often, and who is told. */
+export function FirstScreen({
   listContainers,
-  onChoice,
-  onField,
-  onFlag,
-}: SectionProps & { readonly listContainers: ListContainers }): ReactNode {
+  onChannel,
+  options,
+  ...props
+}: SectionProps & {
+  readonly listContainers: ListContainers;
+  readonly onChannel: (id: string, on: boolean) => void;
+  readonly options: MonitorFormOptions;
+}): ReactNode {
   const { t } = useMessages();
+  const { draft, errors, onChoice, onField } = props;
   return (
-    <Section
-      description={t("monitor_section_basics_hint")}
-      slot="basics"
-      title={t("monitor_section_basics")}
-    >
-      <TextField
-        dir="auto"
-        errors={errors}
-        label={t("monitor_field_name")}
-        name="name"
-        onField={onField}
-        path="name"
-        value={draft.name}
-      />
-      <ChoiceField
-        choices={typeChoices.map((choice) => ({
-          label: t(
-            choice === "database"
-              ? "monitor_type_database"
-              : checkTypeLabels[choice]
-          ),
-          value: choice,
-        }))}
-        // More options than one row holds: rows of three on a phone and of four beside the test panel, one radio group still.
-        className="grid grid-cols-3 sm:grid-cols-4"
-        label={t("monitor_field_check_type")}
-        name="type"
-        onChoice={onChoice}
-        value={typeChoiceOf(draft.type)}
-      />
-      {isDatabaseCheckType(draft.type) ? (
-        <ChoiceField
-          choices={databaseCheckTypes.map((type) => ({
-            label: t(checkTypeLabels[type]),
-            value: type,
-          }))}
-          label={t("monitor_field_database_type")}
-          name="databaseType"
-          onChoice={onChoice}
-          value={draft.type}
-        />
-      ) : null}
-      <DocsLink
-        name={t(checkTypeLabels[draft.type])}
-        page={checkTypeDocs[draft.type]}
-      />
-      <Target
-        draft={draft}
-        errors={errors}
-        listContainers={listContainers}
-        onChoice={onChoice}
-        onField={onField}
-        onFlag={onFlag}
-      />
-      {draft.type === "tcp" ? (
-        <TcpExchange
-          draft={draft}
-          errors={errors}
-          onField={onField}
-          onFlag={onFlag}
-        />
-      ) : null}
-      {draft.type === "http" || draft.type === "tcp" ? (
-        <IpVersionField draft={draft} onField={onField} />
-      ) : null}
-      {draft.type === "http" || draft.type === "tcp" || draft.type === "dns" ? (
-        <DomainExpiryField draft={draft} onFlag={onFlag} />
-      ) : null}
-      <Field>
-        <FieldLabel htmlFor="description">
-          {t("monitor_field_description")}
-        </FieldLabel>
-        <Textarea
-          aria-invalid={errors.description ? true : undefined}
+    <Card data-slot="monitor-basics">
+      <CardContent className="flex flex-col gap-5">
+        <TextField
           dir="auto"
-          id="description"
-          name="description"
-          onChange={onField}
-          value={draft.description}
+          errors={errors}
+          label={t("monitor_field_name")}
+          name="name"
+          onField={onField}
+          path="name"
+          value={draft.name}
         />
-        <FieldDescription>
-          {t("monitor_field_description_hint")}
-        </FieldDescription>
-        <Problem errors={errors} path="description" />
-      </Field>
-    </Section>
+        <CheckTypeField onChoice={onChoice} type={draft.type} />
+        <DocsLink
+          name={t(checkTypeLabels[draft.type])}
+          page={checkTypeDocs[draft.type]}
+        />
+        <Target {...props} listContainers={listContainers} />
+        <When {...props} />
+        <ChannelChoices
+          channels={options.channels}
+          draft={draft}
+          onChannel={onChannel}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
-/** The domain expiry option under the target it reads: greyed, and saying why, while the target is not a name a registry holds. */
-function DomainExpiryField({
-  draft,
-  onFlag,
-}: Pick<SectionProps, "draft" | "onFlag">): ReactNode {
-  const { t } = useMessages();
-  const registered = registrationHostOf(draft) !== undefined;
-  return (
-    <FlagField
-      checked={registered && draft.domainExpiry}
-      disabled={!registered}
-      hint={t(
-        registered
-          ? "monitor_field_domain_expiry_hint"
-          : "monitor_field_domain_expiry_disabled"
-      )}
-      label={t("monitor_field_domain_expiry")}
-      name="domainExpiry"
-      onFlag={onFlag}
-    />
-  );
-}
-
-/** The IP version the check keeps to when the target is a name. */
-function IpVersionField({
-  draft,
-  onField,
-}: Pick<SectionProps, "draft" | "onField">): ReactNode {
-  const { t } = useMessages();
-  return (
-    <Field>
-      <FieldLabel htmlFor="ipVersion">
-        {t("monitor_field_ip_version")}
-      </FieldLabel>
-      <NativeSelect
-        className="w-full sm:w-56"
-        id="ipVersion"
-        name="ipVersion"
-        onChange={onField}
-        value={draft.ipVersion}
-      >
-        {ipVersionChoices.map((version) => (
-          <NativeSelectOption key={version} value={version}>
-            {version === "auto"
-              ? t("monitor_field_ip_version_auto")
-              : `IPv${version}`}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      {draft.type === "http" && draft.ipVersion !== "auto" ? (
-        <FieldDescription>
-          {t("monitor_field_ip_version_hint")}
-        </FieldDescription>
-      ) : null}
-    </Field>
-  );
-}
-
-/** What a TCP monitor says over its connection and looks for in the reply. */
-function TcpExchange({
-  draft,
-  errors,
-  onField,
-  onFlag,
-}: Pick<SectionProps, "draft" | "errors" | "onField" | "onFlag">): ReactNode {
-  const { t } = useMessages();
-  const common = { errors, onField, variant: "token" } as const;
-  return (
-    <>
-      <FlagField
-        checked={draft.tls}
-        label={t("monitor_field_tls")}
-        name="tls"
-        onFlag={onFlag}
-      />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          {...common}
-          hint={t("monitor_field_send_hint")}
-          label={t("monitor_field_send")}
-          name="send"
-          path="config.send"
-          value={draft.send}
-        />
-        <TextField
-          {...common}
-          label={t("monitor_field_reply_contains")}
-          name="replyContains"
-          path="config.replyContains"
-          value={draft.replyContains}
-        />
-      </div>
-    </>
-  );
+/** What says when the monitor is checked: a heartbeat's schedule, a webhook's alerting tool, or an interval. */
+function When(props: SectionProps): ReactNode {
+  if (props.draft.type === "heartbeat") {
+    return <HeartbeatSchedule {...props} />;
+  }
+  if (props.draft.type === "webhook") {
+    return <WebhookTarget {...props} />;
+  }
+  return <IntervalField {...props} />;
 }
 
 /** What the check reaches, by its type. */
@@ -708,49 +659,23 @@ function Target({
         />
       );
     case "tls":
-      return (
-        <TlsTarget
-          draft={draft}
-          errors={errors}
-          onField={onField}
-          onFlag={onFlag}
-        />
-      );
+      return <TlsTarget draft={draft} errors={errors} onField={onField} />;
     case "websocket":
       return (
-        <>
-          <TextField
-            {...common}
-            label={t("monitor_field_url")}
-            name="wsUrl"
-            path="config.url"
-            placeholder="wss://example.com/socket"
-            value={draft.wsUrl}
-          />
-          <TextField
-            {...common}
-            hint={t("monitor_field_websocket_message_hint")}
-            label={t("monitor_field_websocket_message")}
-            name="wsMessage"
-            path="config.message"
-            value={draft.wsMessage}
-          />
-          <TextField
-            {...common}
-            hint={t("monitor_field_websocket_expected_hint")}
-            label={t("monitor_field_expected")}
-            name="wsExpected"
-            path="config.expected"
-            value={draft.wsExpected}
-          />
-        </>
+        <TextField
+          {...common}
+          label={t("monitor_field_url")}
+          name="wsUrl"
+          path="config.url"
+          placeholder="wss://example.com/socket"
+          value={draft.wsUrl}
+        />
       );
     case "tcp":
       return (
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
           <TextField
             {...common}
-            hint={t("monitor_field_host_hint")}
             label={t("monitor_field_host")}
             name="host"
             path="config.host"
@@ -769,106 +694,45 @@ function Target({
       );
     case "dns":
       return (
-        <>
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
-            <TextField
-              {...common}
-              label={t("monitor_field_dns_name")}
-              name="dnsName"
-              path="config.name"
-              placeholder="example.com"
-              value={draft.dnsName}
-            />
-            <Field>
-              <FieldLabel htmlFor="recordType">
-                {t("monitor_field_record_type")}
-              </FieldLabel>
-              <NativeSelect
-                className="w-full"
-                id="recordType"
-                name="recordType"
-                onChange={onField}
-                value={draft.recordType}
-              >
-                {dnsRecordTypes.map((type) => (
-                  <NativeSelectOption key={type} value={type}>
-                    {type}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="responseCode">
-                {t("monitor_field_response_code")}
-              </FieldLabel>
-              <NativeSelect
-                className="w-full"
-                id="responseCode"
-                name="responseCode"
-                onChange={onField}
-                value={draft.responseCode}
-              >
-                {responseCodeChoices.map((code) => (
-                  <NativeSelectOption key={code} value={code}>
-                    {code}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-            {draft.responseCode === "NOERROR" ? (
-              <TextField
-                {...common}
-                hint={t("monitor_field_expected_hint")}
-                label={t("monitor_field_expected")}
-                name="expected"
-                path="config.expected"
-                value={draft.expected}
-              />
-            ) : null}
-          </div>
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <TextField
             {...common}
-            hint={t("monitor_field_resolver_hint")}
-            label={t("monitor_field_resolver")}
-            name="resolver"
-            path="config.resolver"
-            placeholder="192.0.2.53"
-            value={draft.resolver}
+            label={t("monitor_field_dns_name")}
+            name="dnsName"
+            path="config.name"
+            placeholder="example.com"
+            value={draft.dnsName}
           />
-        </>
-      );
-    default:
-      return (
-        <div className="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
           <Field>
-            <FieldLabel htmlFor="method">
-              {t("monitor_field_method")}
+            <FieldLabel htmlFor="recordType">
+              {t("monitor_field_record_type")}
             </FieldLabel>
             <NativeSelect
               className="w-full"
-              id="method"
-              name="method"
+              id="recordType"
+              name="recordType"
               onChange={onField}
-              value={draft.method}
+              value={draft.recordType}
             >
-              {httpMethods.map((method) => (
-                <NativeSelectOption key={method} value={method}>
-                  {method}
+              {dnsRecordTypes.map((type) => (
+                <NativeSelectOption key={type} value={type}>
+                  {type}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </Field>
-          <TextField
-            {...common}
-            label={t("monitor_field_url")}
-            name="url"
-            path="config.url"
-            placeholder="https://example.com/health"
-            value={draft.url}
-          />
         </div>
+      );
+    default:
+      return (
+        <TextField
+          {...common}
+          label={t("monitor_field_url")}
+          name="url"
+          path="config.url"
+          placeholder="https://example.com/health"
+          value={draft.url}
+        />
       );
   }
 }
@@ -893,26 +757,30 @@ export function DependsOnSection({
   readonly monitors: MonitorFormOptions["monitors"];
   readonly onLink: (monitorId: string, linked: boolean) => void;
 }): ReactNode {
+  const { t } = useMessages();
   if (monitors.length === 0) {
     return null;
   }
   return (
-    <MonitorLinks
-      hint="monitor_section_depends_on_hint"
-      linked={linked}
-      monitors={monitors.map((other) => ({
-        ...other,
-        paused: false,
-        state: undefined,
-      }))}
-      onLink={onLink}
-      problem={<Problem errors={errors} path="dependsOn" />}
-      title="monitor_section_depends_on"
-    />
+    <AdvancedGroup title={t("monitor_section_depends_on")}>
+      <FieldDescription>
+        {t("monitor_section_depends_on_hint")}
+      </FieldDescription>
+      <MonitorChoices
+        linked={linked}
+        monitors={monitors.map((other) => ({
+          ...other,
+          paused: false,
+          state: undefined,
+        }))}
+        onLink={onLink}
+        problem={<Problem errors={errors} path="dependsOn" />}
+      />
+    </AdvancedGroup>
   );
 }
 
-/** A database monitor's connection URL, written once and never shown again, its query and the value the query must answer. */
+/** A database monitor's connection URL, written once and never shown again. */
 export function DatabaseTarget({
   draft,
   errors,
@@ -924,105 +792,66 @@ export function DatabaseTarget({
   }
   const { type } = draft;
   return (
-    <>
-      <TextField
-        autoComplete="off"
-        dir="ltr"
-        errors={errors}
-        // MySQL 8 signs in only over TLS by default, so its URL asks for it.
-        hint={
-          type === "mysql"
-            ? `${t("monitor_field_connection_url_hint")} ${t("monitor_field_connection_url_mysql_hint")}`
-            : t("monitor_field_connection_url_hint")
-        }
-        label={t("monitor_field_connection_url")}
-        name="connectionUrl"
-        onField={onField}
-        path="credentials.url"
-        placeholder={
-          draft.storedUrlType === type
-            ? t("monitor_url_kept")
-            : connectionUrlExamples[type]
-        }
-        type="password"
-        value={draft.connectionUrl}
-      />
-      <Field>
-        <FieldLabel htmlFor="query">
-          {t(
-            type === "redis" || type === "mongodb"
-              ? "monitor_field_command"
-              : "monitor_field_query"
-          )}
-        </FieldLabel>
-        <Textarea
-          aria-invalid={errors["config.query"] ? true : undefined}
-          className="min-h-16 font-mono"
-          dir="ltr"
-          id="query"
-          name="query"
-          onChange={onField}
-          placeholder={defaultQueries[type]}
-          spellCheck={false}
-          value={draft.query}
-        />
-        <FieldDescription>
-          {t(
-            type === "mongodb"
-              ? "monitor_field_command_mongodb_hint"
-              : "monitor_field_query_hint"
-          )}
-        </FieldDescription>
-        <Problem errors={errors} path="config.query" />
-      </Field>
-      <TextField
-        errors={errors}
-        hint={t("monitor_field_answer_expected_hint")}
-        label={t("monitor_field_expected")}
-        name="answerExpected"
-        onField={onField}
-        path="config.expected"
-        value={draft.answerExpected}
-        variant="token"
-      />
-    </>
+    <TextField
+      autoComplete="off"
+      dir="ltr"
+      errors={errors}
+      // MySQL 8 signs in only over TLS by default, so its URL asks for it.
+      hint={
+        type === "mysql"
+          ? `${t("monitor_field_connection_url_hint")} ${t("monitor_field_connection_url_mysql_hint")}`
+          : t("monitor_field_connection_url_hint")
+      }
+      label={t("monitor_field_connection_url")}
+      name="connectionUrl"
+      onField={onField}
+      path="credentials.url"
+      placeholder={
+        draft.storedUrlType === type
+          ? t("monitor_url_kept")
+          : connectionUrlExamples[type]
+      }
+      type="password"
+      value={draft.connectionUrl}
+    />
   );
 }
 
-/** An interval in the largest unit that divides it: 20 seconds, 5 minutes, 24 hours. */
-
-function ScheduleSection({ draft, errors, onField }: SectionProps): ReactNode {
+function IntervalField({ draft, errors, onField }: SectionProps): ReactNode {
   const { locale, t } = useMessages();
   // A stored interval the list does not offer stays offered, so an edit never changes it silently.
   const intervals = intervalChoicesMs.includes(draft.intervalMs)
     ? intervalChoicesMs
     : [...intervalChoicesMs, draft.intervalMs].sort((a, b) => a - b);
   return (
-    <Section
-      description={t("monitor_section_schedule_hint")}
-      slot="schedule"
-      title={t("monitor_section_schedule")}
-    >
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field>
-          <FieldLabel htmlFor="intervalMs">
-            {t("monitor_field_interval")}
-          </FieldLabel>
-          <NativeSelect
-            className="w-full"
-            id="intervalMs"
-            name="intervalMs"
-            onChange={onField}
-            value={String(draft.intervalMs)}
-          >
-            {intervals.map((ms) => (
-              <NativeSelectOption key={ms} value={String(ms)}>
-                {intervalLabel(locale, ms)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Problem errors={errors} path="intervalMs" />
-        </Field>
+    <Field>
+      <FieldLabel htmlFor="intervalMs">
+        {t("monitor_field_interval")}
+      </FieldLabel>
+      <NativeSelect
+        className="w-full sm:w-56"
+        id="intervalMs"
+        name="intervalMs"
+        onChange={onField}
+        value={String(draft.intervalMs)}
+      >
+        {intervals.map((ms) => (
+          <NativeSelectOption key={ms} value={String(ms)}>
+            {intervalLabel(locale, ms)}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <Problem errors={errors} path="intervalMs" />
+    </Field>
+  );
+}
+
+/** How long an attempt waits, how many failures make it down, and when a slow one is degraded. */
+function ScheduleSection({ draft, errors, onField }: SectionProps): ReactNode {
+  const { t } = useMessages();
+  return (
+    <AdvancedGroup title={t("monitor_section_schedule")}>
+      <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           errors={errors}
           inputMode="numeric"
@@ -1054,7 +883,7 @@ function ScheduleSection({ draft, errors, onField }: SectionProps): ReactNode {
         unit={t("monitor_unit_ms")}
         value={draft.degradedMs}
       />
-    </Section>
+    </AdvancedGroup>
   );
 }
 
@@ -1089,7 +918,24 @@ function OrganizationSection({
     { label: t("monitor_retention_custom"), value: "custom" },
   ];
   return (
-    <Section slot="organization" title={t("monitor_section_organization")}>
+    <AdvancedGroup title={t("monitor_section_organization")}>
+      <Field>
+        <FieldLabel htmlFor="description">
+          {t("monitor_field_description")}
+        </FieldLabel>
+        <Textarea
+          aria-invalid={errors.description ? true : undefined}
+          dir="auto"
+          id="description"
+          name="description"
+          onChange={onField}
+          value={draft.description}
+        />
+        <FieldDescription>
+          {t("monitor_field_description_hint")}
+        </FieldDescription>
+        <Problem errors={errors} path="description" />
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           dir="auto"
@@ -1137,7 +983,7 @@ function OrganizationSection({
           value={draft.retentionDays}
         />
       ) : null}
-    </Section>
+    </AdvancedGroup>
   );
 }
 

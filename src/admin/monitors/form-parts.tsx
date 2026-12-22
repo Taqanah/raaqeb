@@ -7,13 +7,6 @@
 import { type ChangeEvent, type ReactNode, useCallback } from "react";
 import { formatUnit, type Unit } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import {
   Field,
@@ -58,29 +51,13 @@ export interface SectionProps {
   readonly onFlag: FlagChange;
 }
 
-export function Section({
-  children,
-  description,
-  footer,
-  slot,
-  title,
-}: {
-  readonly children: ReactNode;
-  readonly description?: string;
-  /** The form's save, on its last section. */
-  readonly footer?: ReactNode;
-  readonly slot: string;
-  readonly title: string;
-}): ReactNode {
+/** The one mark of a field that may stay empty beside others that may not. */
+export function OptionalMark(): ReactNode {
+  const { t } = useMessages();
   return (
-    <Card data-section={slot} id={`section-${slot}`}>
-      <CardHeader divided>
-        <CardTitle>{title}</CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">{children}</CardContent>
-      {footer}
-    </Card>
+    <span className="font-normal text-muted-foreground text-xs">
+      {t("app_optional")}
+    </span>
   );
 }
 
@@ -110,6 +87,7 @@ export function TextField({
   label,
   name,
   onField,
+  optional = false,
   path,
   value,
   ...rest
@@ -123,6 +101,7 @@ export function TextField({
   readonly list?: string;
   readonly name: string;
   readonly onField: FieldChange;
+  readonly optional?: boolean;
   readonly path: string;
   readonly placeholder?: string;
   readonly type?: "password";
@@ -132,7 +111,10 @@ export function TextField({
 }): ReactNode {
   return (
     <Field>
-      <FieldLabel htmlFor={name}>{label}</FieldLabel>
+      <FieldLabel htmlFor={name}>
+        {label}
+        {optional ? <OptionalMark /> : null}
+      </FieldLabel>
       <Input
         aria-invalid={errors[path] ? true : undefined}
         dir={dir}

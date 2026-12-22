@@ -6,18 +6,20 @@
  * empty and says so, and the server keeps it.
  */
 import { type MouseEvent, type ReactNode, useCallback, useRef } from "react";
+import { AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { assertionLabels } from "@/shared/domain/assertions.ts";
 import { formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { oauthMethods } from "@/shared/schemas/credentials.ts";
 import {
-  assertionKinds,
   captureModes,
   comparisons,
+  httpMethods,
 } from "@/shared/schemas/monitor.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Button } from "@/shared/ui/button.tsx";
+import { cn } from "@/shared/ui/cn.ts";
 import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
 import { PlusIcon, XIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
@@ -34,17 +36,22 @@ import {
   type FieldErrors,
   type HeadersDraft,
   isHttps,
+  type JsonOperator,
+  jsonOperatorOf,
+  jsonOperators,
   keptIn,
+  ruleChoiceOf,
+  ruleChoices,
 } from "./draft.ts";
 import {
   ChoiceField,
   type FieldChange,
   FlagField,
   Problem,
-  Section,
   type SectionProps,
   TextField,
 } from "./form-parts.tsx";
+import { DomainExpiryField, IpVersionField } from "./target-options.tsx";
 
 /** Adds or removes a row; the button's `data-index` names the row to remove. */
 export interface RowActions {
@@ -97,11 +104,10 @@ export function SuccessRuleSection({
 }: SectionProps & RowActions): ReactNode {
   const { t } = useMessages();
   return (
-    <Section
-      description={t("monitor_section_success_rule_hint")}
-      slot="success-rule"
-      title={t("monitor_section_success_rule")}
-    >
+    <AdvancedGroup title={t("monitor_section_success_rule")}>
+      <FieldDescription>
+        {t("monitor_section_success_rule_hint")}
+      </FieldDescription>
       <ol className="flex flex-col divide-y">
         {draft.assertions.map((row, index) => (
           <AssertionRow
@@ -125,7 +131,7 @@ export function SuccessRuleSection({
         <PlusIcon />
         {t("monitor_add_assertion")}
       </Button>
-    </Section>
+    </AdvancedGroup>
   );
 }
 
@@ -157,11 +163,15 @@ function AssertionRow({
           className="w-full sm:w-56"
           name={`assertions.${index}.kind`}
           onChange={onField}
-          value={row.kind}
+          value={ruleChoiceOf(row)}
         >
-          {assertionKinds.map((kind) => (
-            <NativeSelectOption key={kind} value={kind}>
-              {t(assertionLabels[kind])}
+          {ruleChoices.map((choice) => (
+            <NativeSelectOption key={choice} value={choice}>
+              {t(
+                choice === "json"
+                  ? "monitor_assertion_json"
+                  : assertionLabels[choice]
+              )}
             </NativeSelectOption>
           ))}
         </NativeSelect>
@@ -206,8 +216,13 @@ function AssertionInput({
         errors[`config.assertions.${index}.${field}`] ? true : undefined
       }
       aria-label={t(label)}
-      // A 10rem floor wraps a header's name and value onto their own line before either is cut to a few letters.
-      className="min-w-0 flex-1 basis-40"
+      // The floor wraps a header's name and value before either is cut; a JSON operand stays by its operator.
+      className={cn(
+        "min-w-0 flex-1",
+        row.kind.startsWith("json") && field !== "path"
+          ? "basis-28"
+          : "basis-40"
+      )}
       // A number of milliseconds is a quantity, not a token: it follows the page's direction.
       dir={field === "ms" ? undefined : dir}
       name={`assertions.${index}.${field}`}
@@ -243,8 +258,102 @@ function ComparisonSelect({ index, onField, row }: RowProps): ReactNode {
   );
 }
 
+/** The operators in words where a sign does not say it. */
+const operatorWords: Readonly<Partial<Record<JsonOperator, MessageId>>> = {
+  exists: "monitor_json_exists",
+  length: "monitor_json_length",
+  matches: "monitor_json_matches",
+  "number =": "monitor_json_number_equals",
+  one_of: "monitor_json_one_of",
+};
+
+/** A JSON value's rule: the path, how its value is judged, and what it is held to. */
+function JsonInputs({
+  operator,
+  ...props
+}: RowProps & { readonly operator: JsonOperator }): ReactNode {
+  const { t } = useMessages();
+  const { index, onField } = props;
+  return (
+    <>
+      <AssertionInput {...props} field="path" label="monitor_assertion_path" />
+      <NativeSelect
+        aria-label={t("monitor_assertion_comparison")}
+        className="w-36 max-sm:w-32"
+        name={`assertions.${index}.operator`}
+        onChange={onField}
+        value={operator}
+      >
+        {jsonOperators
+          .filter((each) => each !== "number =" || each === operator)
+          .map((each) => {
+            const words = operatorWords[each];
+            // Isolated left to right, or an Arabic page mirrors "<" into ">".
+            const label =
+              words === undefined ? `\u2066${each}\u2069` : t(words);
+            return (
+              <NativeSelectOption key={each} value={each}>
+                {label}
+              </NativeSelectOption>
+            );
+          })}
+      </NativeSelect>
+      {operator === "length" ? <ComparisonSelect {...props} /> : null}
+      <JsonOperand operator={operator} {...props} />
+    </>
+  );
+}
+
+function JsonOperand({
+  operator,
+  ...props
+}: RowProps & { readonly operator: JsonOperator }): ReactNode {
+  switch (operator) {
+    case "exists":
+      return null;
+    case "matches":
+      return (
+        <AssertionInput
+          {...props}
+          field="pattern"
+          label="monitor_assertion_pattern"
+        />
+      );
+    case "one_of":
+      return (
+        <AssertionInput
+          {...props}
+          dir="auto"
+          field="value"
+          label="monitor_assertion_values"
+        />
+      );
+    case "=":
+      return (
+        <AssertionInput
+          {...props}
+          dir="auto"
+          field="value"
+          label="monitor_assertion_value"
+        />
+      );
+    default:
+      return (
+        <AssertionInput
+          {...props}
+          field="value"
+          label="monitor_assertion_value"
+        />
+      );
+  }
+}
+
 /** The inputs of one assertion row, by its kind. */
 function AssertionInputs(props: RowProps): ReactNode {
+  const operator = jsonOperatorOf(props.row);
+  if (operator) {
+    return <JsonInputs {...props} operator={operator} />;
+  }
   switch (props.row.kind) {
     case "status":
       return (
@@ -264,62 +373,6 @@ function AssertionInputs(props: RowProps): ReactNode {
           label="monitor_assertion_text"
         />
       );
-    case "json_equals":
-      return (
-        <>
-          <AssertionInput
-            {...props}
-            field="path"
-            label="monitor_assertion_path"
-          />
-          <AssertionInput
-            {...props}
-            dir="auto"
-            field="value"
-            label="monitor_assertion_value"
-          />
-        </>
-      );
-    case "json_matches":
-      return (
-        <>
-          <AssertionInput
-            {...props}
-            field="path"
-            label="monitor_assertion_path"
-          />
-          <AssertionInput
-            {...props}
-            field="pattern"
-            label="monitor_assertion_pattern"
-          />
-        </>
-      );
-    case "json_exists":
-      return (
-        <AssertionInput
-          {...props}
-          field="path"
-          label="monitor_assertion_path"
-        />
-      );
-    case "json_length":
-    case "json_number":
-      return (
-        <>
-          <AssertionInput
-            {...props}
-            field="path"
-            label="monitor_assertion_path"
-          />
-          <ComparisonSelect {...props} />
-          <AssertionInput
-            {...props}
-            field="value"
-            label="monitor_assertion_value"
-          />
-        </>
-      );
     case "resolved_ip":
       return (
         <AssertionInput
@@ -327,22 +380,6 @@ function AssertionInputs(props: RowProps): ReactNode {
           field="value"
           label="monitor_assertion_ip_ranges"
         />
-      );
-    case "json_one_of":
-      return (
-        <>
-          <AssertionInput
-            {...props}
-            field="path"
-            label="monitor_assertion_path"
-          />
-          <AssertionInput
-            {...props}
-            dir="auto"
-            field="value"
-            label="monitor_assertion_values"
-          />
-        </>
       );
     case "header_equals":
       return (
@@ -393,28 +430,40 @@ export function RequestSection({
   const kept = t("monitor_secret_kept");
   const keeps = keptIn(draft);
   return (
-    <Section
-      description={t("monitor_section_request_hint")}
-      slot="request"
-      title={t("monitor_section_request")}
-    >
+    <AdvancedGroup title={t("monitor_section_request")}>
       <Field>
-        <FieldLabel htmlFor="body">{t("monitor_field_body")}</FieldLabel>
-        <Textarea
-          className="font-mono"
-          dir="ltr"
-          disabled={bodyless}
-          id="body"
-          name="body"
+        <FieldLabel htmlFor="method">{t("monitor_field_method")}</FieldLabel>
+        <NativeSelect
+          className="w-full sm:w-56"
+          id="method"
+          name="method"
           onChange={onField}
-          spellCheck={false}
-          value={draft.body}
-        />
-        {bodyless ? (
-          <FieldDescription>{t("monitor_field_body_hint")}</FieldDescription>
-        ) : null}
-        <Problem errors={errors} path="config.body" />
+          value={draft.method}
+        >
+          {httpMethods.map((method) => (
+            <NativeSelectOption key={method} value={method}>
+              {method}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
       </Field>
+      {bodyless ? null : (
+        <Field>
+          <FieldLabel htmlFor="body">{t("monitor_field_body")}</FieldLabel>
+          <Textarea
+            aria-invalid={errors["config.body"] ? true : undefined}
+            className="font-mono"
+            dir="ltr"
+            id="body"
+            name="body"
+            onChange={onField}
+            spellCheck={false}
+            value={draft.body}
+          />
+          <Problem errors={errors} path="config.body" />
+        </Field>
+      )}
+      <IpVersionField draft={draft} onField={onField} />
       <FlagField
         checked={draft.followRedirects}
         label={t("monitor_field_follow_redirects")}
@@ -433,6 +482,7 @@ export function RequestSection({
           label: t(authLabels[kind]),
           value: kind,
         }))}
+        className="max-sm:grid max-sm:grid-cols-2"
         label={t("monitor_field_auth")}
         name="auth"
         onChoice={onChoice}
@@ -540,7 +590,7 @@ export function RequestSection({
           />
         </div>
       )}
-    </Section>
+    </AdvancedGroup>
   );
 }
 
@@ -603,6 +653,7 @@ function OAuthFields({
           label={t("monitor_field_oauth_scope")}
           name="oauthScope"
           onField={onField}
+          optional
           path="credentials.auth.scope"
           value={draft.oauthScope}
           variant="token"
@@ -615,6 +666,7 @@ function OAuthFields({
           label={t("monitor_field_oauth_audience")}
           name="oauthAudience"
           onField={onField}
+          optional
           path="credentials.auth.audience"
           value={draft.oauthAudience}
           variant="token"
@@ -695,11 +747,7 @@ export function TlsSection({
   const kept = t("monitor_secret_kept");
   const presenting = draft.clientCertificate.trim() !== "";
   return (
-    <Section
-      description={t("monitor_section_tls_hint")}
-      slot="tls"
-      title={t("monitor_section_tls")}
-    >
+    <AdvancedGroup title={t("monitor_section_tls")}>
       <PemField
         errors={errors}
         hint={t("monitor_field_ca_certificates_hint")}
@@ -738,6 +786,7 @@ export function TlsSection({
             label={t("monitor_field_client_passphrase")}
             name="clientPassphrase"
             onField={onField}
+            optional
             path="credentials.clientKey.passphrase"
             // Kept while the stored key is; a key typed anew brings its own passphrase, or none.
             placeholder={
@@ -750,7 +799,7 @@ export function TlsSection({
           />
         </>
       ) : null}
-    </Section>
+    </AdvancedGroup>
   );
 }
 
@@ -872,7 +921,8 @@ export function CaptureSection({
     ),
   });
   return (
-    <Section slot="capture" title={t("monitor_section_capture")}>
+    <AdvancedGroup title={t("monitor_section_capture")}>
+      <DomainExpiryField draft={draft} onFlag={onFlag} />
       <FlagField
         checked={https && draft.tlsExpiry}
         disabled={!https}
@@ -916,6 +966,6 @@ export function CaptureSection({
           {t("monitor_field_capture_mode_hint")}
         </FieldDescription>
       )}
-    </Section>
+    </AdvancedGroup>
   );
 }

@@ -9,7 +9,7 @@ A webhook monitor expects no call on a schedule: silence is never late. To learn
 
 ## Add a webhook monitor
 
-Select **Add monitor** and choose **Webhook** as the **Check type**. Under **Alerting tool**, choose the **Tool**: **Axiom**, **Alertmanager** or **Grafana** fills in where that tool's default webhook body says an alert opened or closed. **Other** shows those fields, to fit any tool that posts JSON:
+Select **Add monitor** and choose **Webhook** as the **Check type**. Choose the **Alerting tool**: **Axiom**, **Alertmanager** or **Grafana** fills in where that tool's default webhook body says an alert opened or closed. **Other** shows those fields, to fit any tool that posts JSON:
 
 | Field | What it means | Default and limits |
 |---|---|---|
@@ -34,7 +34,7 @@ The **Webhook URL** panel shows the URL once the monitor is saved, and the **Lat
 
 ## Connect Axiom [#axiom]
 
-1. In Raaqeb, add a webhook monitor with **Tool** set to **Axiom**. To ask for a secret, add a required header, for example the name `X-Raaqeb-Secret` and a long random value. Select **Save** and copy the URL from the **Webhook URL** panel.
+1. In Raaqeb, add a webhook monitor with **Alerting tool** set to **Axiom**. To ask for a secret, add a required header under **Advanced**, for example the name `X-Raaqeb-Secret` and a long random value. Select **Save** and copy the URL from the **Webhook URL** panel.
 2. In Axiom, select **Notifiers**, then **New notifier**, name it, and select **Custom webhook**.
 3. In **Webhook URL**, paste the monitor's URL. Axiom takes only `https://` URLs, so the install needs its public address on HTTPS.
 4. Leave **Webhook body** as Axiom's default. It carries what the monitor reads:

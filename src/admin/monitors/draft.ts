@@ -28,7 +28,6 @@ import {
 import type { Issue } from "@/shared/schemas/issue.ts";
 import {
   type Assertion,
-  assertionKinds,
   type CaptureMode,
   type CheckType,
   captureModes,
@@ -39,7 +38,6 @@ import {
   type DnsRecordType,
   type DnsResponseCode,
   type DockerConfig,
-  databaseCheckTypes,
   defaultAssertions,
   dnsRecordTypes,
   dnsResponseCodes,
@@ -79,27 +77,6 @@ import {
   type WebhookConfig,
   type WebSocketConfig,
 } from "@/shared/schemas/monitor.ts";
-
-/** The form's first choice of check type: the three databases sit under one, with a choice of their own beside it. */
-export const typeChoices = [
-  "http",
-  "websocket",
-  "tcp",
-  "tls",
-  "udp",
-  "grpc",
-  "dns",
-  "database",
-  "docker",
-  "heartbeat",
-  "webhook",
-] as const;
-export type TypeChoice = (typeof typeChoices)[number];
-
-/** The first choice a check type sits under. */
-export function typeChoiceOf(type: CheckType): TypeChoice {
-  return isDatabaseCheckType(type) ? "database" : type;
-}
 
 export type HttpMethod = Extract<
   MonitorInput["config"],
@@ -221,6 +198,96 @@ const webhookPresets = {
 
 export const authKinds = ["none", "basic", "bearer", "oauth2"] as const;
 export type AuthKind = (typeof authKinds)[number];
+
+/** The first choice of a success rule: a kind, or for every JSON kind the one "JSON value", whose operator tells them apart. */
+export const ruleChoices = [
+  "status",
+  "body_contains",
+  "body_not_contains",
+  "json",
+  "header_equals",
+  "response_time_under",
+  "resolved_ip",
+] as const;
+export type RuleChoice = (typeof ruleChoices)[number];
+
+/** How a JSON value is judged. `number =` is offered only to a rule stored with it: beside `=`, which compares any value as text, it reads as the same thing twice. */
+export const jsonOperators = [
+  "=",
+  "matches",
+  "one_of",
+  "exists",
+  ">",
+  ">=",
+  "<",
+  "<=",
+  "length",
+  "number =",
+] as const;
+export type JsonOperator = (typeof jsonOperators)[number];
+
+const operatorKinds = {
+  exists: "json_exists",
+  length: "json_length",
+  matches: "json_matches",
+  one_of: "json_one_of",
+  "=": "json_equals",
+} as const satisfies Partial<Record<JsonOperator, Assertion["kind"]>>;
+
+/** The operator of a JSON rule; nothing for a rule of another kind. */
+export function jsonOperatorOf(
+  row: Pick<AssertionDraft, "comparison" | "kind">
+): JsonOperator | undefined {
+  if (row.kind === "json_number") {
+    return row.comparison === "="
+      ? "number ="
+      : oneOf(jsonOperators, row.comparison);
+  }
+  return jsonOperators.find(
+    (operator) =>
+      operator in operatorKinds &&
+      Reflect.get(operatorKinds, operator) === row.kind
+  );
+}
+
+export function ruleChoiceOf(
+  row: Pick<AssertionDraft, "comparison" | "kind">
+): RuleChoice {
+  return ruleChoices.find((choice) => choice === row.kind) ?? "json";
+}
+
+/** What choosing the operator changes in the row. */
+function operatorPatch(
+  value: string
+): Partial<Pick<AssertionDraft, "comparison" | "kind">> | undefined {
+  const operator = oneOf(jsonOperators, value);
+  switch (operator) {
+    case undefined:
+      return;
+    case "=":
+    case "exists":
+    case "length":
+    case "matches":
+    case "one_of":
+      return { kind: operatorKinds[operator] };
+    case "number =":
+      return { comparison: "=", kind: "json_number" };
+    default:
+      return { comparison: operator, kind: "json_number" };
+  }
+}
+
+/** What choosing the rule changes in the row: a JSON value starts at `=`, and one already chosen keeps its operator. */
+function rulePatch(
+  row: AssertionDraft,
+  value: string
+): Partial<Pick<AssertionDraft, "kind">> | undefined {
+  const choice = oneOf(ruleChoices, value);
+  if (choice !== "json") {
+    return choice && { kind: choice };
+  }
+  return ruleChoiceOf(row) === "json" ? {} : { kind: "json_equals" };
+}
 
 export interface MonitorDraft {
   /** The text a database monitor's first answered value must equal; empty accepts any answer. */
@@ -1776,9 +1843,17 @@ export function withField(
   const [head, position, field] = name.split(".");
   const index = Number(position);
   if (head === "assertions" && field !== undefined) {
-    const kind = field === "kind" ? oneOf(assertionKinds, value) : undefined;
     const key = oneOf(assertionFields, field);
-    const patch = kind ? { kind } : key && { [key]: value };
+    const patchOf = (row: AssertionDraft) => {
+      if (field === "kind") {
+        return rulePatch(row, value);
+      }
+      return field === "operator"
+        ? operatorPatch(value)
+        : key && { [key]: value };
+    };
+    const chosen = draft.assertions[index];
+    const patch = chosen && patchOf(chosen);
     return patch
       ? {
           ...draft,
@@ -1852,13 +1927,8 @@ function withChoice(
       return set("udpEncoding", oneOf(["text", "hex"], value));
     case "startTls":
       return set("startTls", oneOf(["none", ...startTlsProtocols], value));
-    case "databaseType":
-      return set("type", oneOf(databaseCheckTypes, value));
     case "type":
-      // The database choice keeps the database already chosen, and starts at Postgres.
-      return value === "database"
-        ? set("type", isDatabaseCheckType(draft.type) ? draft.type : "postgres")
-        : set("type", oneOf(checkTypes, value));
+      return set("type", oneOf(checkTypes, value));
     default:
       return draft;
   }

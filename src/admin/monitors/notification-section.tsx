@@ -9,6 +9,7 @@
  */
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useCallback } from "react";
+import { AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import {
   formatUnit,
   joinNames,
@@ -50,7 +51,6 @@ import {
   type FlagChange,
   FlagField,
   intervalLabel,
-  Section,
   TextField,
 } from "./form-parts.tsx";
 
@@ -64,63 +64,68 @@ export const eventLabels: Readonly<Record<MonitorEventKind, MessageId>> = {
   recovered: "monitor_event_recovered",
 };
 
-export function NotificationsSection({
+/** The channels the monitor notifies, or with none yet the way to add one. */
+export function ChannelChoices({
   channels,
   draft,
-  errors,
-  footer,
   onChannel,
+}: {
+  readonly channels: readonly ChannelChoice[];
+  readonly draft: MonitorDraft;
+  readonly onChannel: (id: string, on: boolean) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  const sent = sentEvents(draft);
+  return (
+    // The checklist and a silent monitor's page link here.
+    <FieldGroup className="gap-3" id="section-notifications">
+      <FieldLabel>{t("monitor_section_channels")}</FieldLabel>
+      {channels.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-muted-foreground">
+            {t("monitor_channels_empty")}
+          </span>
+          <Link
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+            to="/admin/channels/new"
+          >
+            {t("channel_add")}
+          </Link>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3" data-slot="monitor-channels">
+          {channels.map((channel) => (
+            <ChannelChoiceRow
+              channel={channel}
+              checked={draft.channels.includes(channel.id)}
+              key={channel.id}
+              onChannel={onChannel}
+              sent={sent}
+            />
+          ))}
+        </div>
+      )}
+    </FieldGroup>
+  );
+}
+
+/** What notifies the channels: the events, and the reminder while it stays down. */
+export function NotificationsSection({
+  draft,
+  errors,
   onEvent,
   onField,
   onFlag,
 }: {
-  readonly channels: readonly ChannelChoice[];
   readonly draft: MonitorDraft;
   readonly errors: FieldErrors;
-  /** The form's save; this is its last section. */
-  readonly footer: ReactNode;
-  readonly onChannel: (id: string, on: boolean) => void;
   readonly onEvent: (kind: MonitorEventKind, on: boolean) => void;
   readonly onField: FieldChange;
   readonly onFlag: FlagChange;
 }): ReactNode {
   const { t } = useMessages();
-  const sent = sentEvents(draft);
   return (
-    <Section
-      footer={footer}
-      slot="notifications"
-      title={t("monitor_section_notifications")}
-    >
-      <FieldGroup className="gap-3">
-        <FieldLabel>{t("monitor_section_channels")}</FieldLabel>
-        <FieldDescription>{t("monitor_channels_hint")}</FieldDescription>
-        {channels.length === 0 ? (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-muted-foreground">
-              {t("monitor_channels_empty")}
-            </span>
-            <Link
-              className={buttonVariants({ size: "sm", variant: "outline" })}
-              to="/admin/channels/new"
-            >
-              {t("channel_add")}
-            </Link>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3" data-slot="monitor-channels">
-            {channels.map((channel) => (
-              <ChannelChoiceRow
-                channel={channel}
-                checked={draft.channels.includes(channel.id)}
-                key={channel.id}
-                onChannel={onChannel}
-                sent={sent}
-              />
-            ))}
-          </div>
-        )}
-      </FieldGroup>
+    <AdvancedGroup title={t("monitor_section_notifications")}>
       <EventChoices draft={draft} onEvent={onEvent} />
       {isCalled(draft.type) ? null : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -146,7 +151,7 @@ export function NotificationsSection({
         </div>
       )}
       <ReminderChoice draft={draft} onField={onField} onFlag={onFlag} />
-    </Section>
+    </AdvancedGroup>
   );
 }
 

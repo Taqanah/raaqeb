@@ -6,12 +6,7 @@ import type { ReactNode } from "react";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { type WebhookTool, webhookTools } from "./draft.ts";
-import {
-  ChoiceField,
-  Section,
-  type SectionProps,
-  TextField,
-} from "./form-parts.tsx";
+import { ChoiceField, type SectionProps, TextField } from "./form-parts.tsx";
 import { Headers, type RowActions } from "./http-sections.tsx";
 
 const toolLabels: Readonly<Record<WebhookTool, MessageId>> = {
@@ -21,30 +16,23 @@ const toolLabels: Readonly<Record<WebhookTool, MessageId>> = {
   other: "monitor_webhook_tool_other",
 };
 
-export function WebhookSection({
+export function WebhookTarget({
   draft,
   errors,
-  onAddHeader,
   onChoice,
   onField,
-  onRemoveHeader,
-}: SectionProps &
-  Pick<RowActions, "onAddHeader" | "onRemoveHeader">): ReactNode {
+}: SectionProps): ReactNode {
   const { t } = useMessages();
   const common = { errors, onField, variant: "token" } as const;
   return (
-    <Section
-      description={t("monitor_section_webhook_hint")}
-      slot="webhook"
-      title={t("monitor_section_webhook")}
-    >
+    <>
       <ChoiceField
         choices={webhookTools.map((tool) => ({
           label: t(toolLabels[tool]),
           value: tool,
         }))}
         className="max-sm:grid max-sm:grid-cols-2"
-        label={t("monitor_field_webhook_tool")}
+        label={t("monitor_section_webhook")}
         name="webhookTool"
         onChoice={onChoice}
         value={draft.webhookTool}
@@ -82,6 +70,7 @@ export function WebhookSection({
             {...common}
             label={t("monitor_field_message_paths")}
             name="messagePaths"
+            optional
             path="config.messagePaths"
             placeholder="title, description"
             value={draft.messagePaths}
@@ -91,22 +80,36 @@ export function WebhookSection({
             hint={t("monitor_field_key_path_hint")}
             label={t("monitor_field_key_path")}
             name="keyPath"
+            optional
             path="config.keyPath"
             placeholder="id"
             value={draft.keyPath}
           />
         </>
       ) : null}
-      <Headers
-        draft={draft}
-        errors={errors}
-        hint="monitor_field_required_headers_hint"
-        kept={t("monitor_secret_kept")}
-        label="monitor_field_required_headers"
-        onAddHeader={onAddHeader}
-        onField={onField}
-        onRemoveHeader={onRemoveHeader}
-      />
-    </Section>
+    </>
+  );
+}
+
+export function RequiredHeaders({
+  draft,
+  errors,
+  onAddHeader,
+  onField,
+  onRemoveHeader,
+}: SectionProps &
+  Pick<RowActions, "onAddHeader" | "onRemoveHeader">): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Headers
+      draft={draft}
+      errors={errors}
+      hint="monitor_field_required_headers_hint"
+      kept={t("monitor_secret_kept")}
+      label="monitor_field_required_headers"
+      onAddHeader={onAddHeader}
+      onField={onField}
+      onRemoveHeader={onRemoveHeader}
+    />
   );
 }

@@ -7,13 +7,12 @@ An HTTP monitor sends a request to a URL and judges the response by its success 
 
 ## Add an HTTP monitor
 
-Select **Add monitor**, choose **HTTP** as the **Check type**, and fill in the sections below. The fields every check type shares (name, schedule, organization and retention, notifications) are on [Monitors](/en/docs/monitors).
+Select **Add monitor**, choose **HTTP** as the **Check type**, and type the **URL**. Everything else has a working default and waits under **Advanced**, in the sections below. The fields every check type shares (name, interval, channels, timeout and retries, organization and retention, notifications) are on [Monitors](/en/docs/monitors).
 
 ### Monitor
 
 | Field | What it means | Default and limits |
 |---|---|---|
-| **Method** | The request method. | `GET`. Also `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`. |
 | **URL** | The address to request. | Required. Starts with `http://` or `https://`. An IP address and `localhost` work. A user name or password in the URL is refused: use **Authentication**. |
 | **IP version** | Resolves the host to its IPv4 or IPv6 addresses and sends the request once, to the first that opens a connection, redirects included; each address but the last has up to 2 seconds to open, or its equal share of the time left when that is shorter. An address that opens and then does not answer ends the check as a timeout. On a name with several addresses the check first opens and closes a connection to pick a reachable one, so the target sees one extra connection per request, redirects included. The certificate warning reads that version's certificate. A name with none of that version fails as "DNS lookup failed". Through a proxy, the proxy picks the address. | **Automatic**, which takes whichever the system prefers. |
 | **Warn before the domain's registration expires** | Reads the domain's registration once a day and sends the domain expiring event. See [Domain registration](/en/docs/monitors/domains). | On. For a domain name only. |
@@ -27,15 +26,21 @@ A check is up when every assertion passes, in order. The first one that fails en
 | **Status code in** | **Status codes** | The status code is in the list. Each entry is a class (`2xx`), a code (`204`) or a range (`200-299`), separated by commas. |
 | **Body contains** | **Text** | The body contains the text, case-sensitive. |
 | **Body does not contain** | **Text** | The body does not contain the text. |
-| **JSON value equals** | **Path, such as data.status**, **Value** | The body is JSON, the path exists, and its value as text equals **Value**. |
-| **JSON value matches** | **Path, such as data.status**, **Pattern** | The body is JSON, the path exists, and its value as text matches the regular expression. |
-| **JSON path exists** | **Path, such as data.status** | The body is JSON and the path exists, even when its value is `null`. |
-| **JSON array length** | **Path, such as data.status**, **Comparison**, **Value** | The value at the path is an array, and its number of items is `=`, `<`, `<=`, `>` or `>=` to **Value**. |
-| **JSON number** | **Path, such as data.status**, **Comparison**, **Value** | The value at the path is a number, or text that is one, and it is `=`, `<`, `<=`, `>` or `>=` to **Value**. |
-| **JSON value in** | **Path, such as data.status**, **Values, separated by commas** | The body is JSON, the path exists, and its value as text equals one of the values. |
+| **JSON value** | **Path, such as data.status**, **Comparison**, **Value** | The body is JSON, and the value at the path passes the comparison below. |
 | **Header equals** | **Header name**, **Value** | The response has the header and its value equals **Value** exactly. A missing header fails, even against an empty value. |
 | **Resolved IP in** | **IP addresses or CIDR ranges, separated by commas** | The address that answered the last request is one of them or inside one, such as `203.0.113.0/24`. The address is picked as under **IP version**. A range of one IP version holds no address of the other. Through a proxy the address is not known, and the assertion fails. |
 | **Response time under** | **Time** (ms) | The response time is below this many milliseconds, 1 to 60000. |
+
+A JSON value is compared in one of these ways:
+
+| Comparison | Passes when |
+|---|---|
+| `=` | The value as text equals **Value**. |
+| **matches** | The value as text matches the regular expression. |
+| **is one of** | The value as text equals one of the values, separated by commas. |
+| **exists** | The path exists, even when its value is `null`. |
+| `>`, `>=`, `<`, `<=` | The value is a number, or text that is one, and compares so with **Value**. |
+| **array length** | The value is an array, and its number of items is `=`, `<`, `<=`, `>` or `>=` to **Value**. |
 
 A JSON path is keys separated by dots, with indexes in square brackets: `status`, `data.items[0].status`. A leading `$` is the body itself, so `$` is a body that is an array and `$[0].id` its first item's. Wildcards, filters and slices are not supported. A string value is compared as it is; any other value is compared as JSON text, so a number reads `12`, a boolean `true` and an object `{"a":1}`. A pattern is a regular expression with no flags, so add `^` and `$` to match the whole value.
 
@@ -55,6 +60,7 @@ Raaqeb reads at most 1 MB of the body and cancels the rest; the assertions run o
 
 | Field | What it means | Default and limits |
 |---|---|---|
+| **Method** | The request method. | `GET`. Also `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`. |
 | **Request body** | Sent with the request. `GET` and `HEAD` send no body. | Empty. Up to 65536 characters. |
 | **Follow redirects** | Follows `301`, `302`, `303`, `307` and `308` responses to their `Location`. Off, the redirect response itself is judged. | On. At most 10 redirects. |
 | **Ignore TLS errors** | Accepts expired and self-signed certificates. | Off. |
@@ -109,7 +115,7 @@ openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
   -days 365 -out client.pem
 ```
 
-### Certificate and capture
+### Expiry and capture
 
 | Field | What it means | Default and limits |
 |---|---|---|
@@ -158,7 +164,7 @@ An API's health endpoint, `https://api.example.com/health`, answers:
 { "status": "ok", "db": { "latency_ms": 12 } }
 ```
 
-Set **URL** to `https://api.example.com/health`, keep **Status code in** `2xx`, add **JSON value equals** with the path `status` and **Value** `ok`, and set **Degraded threshold** to `800`.
+Set **URL** to `https://api.example.com/health`, keep **Status code in** `2xx`, add **JSON value** with the path `status`, the comparison `=` and **Value** `ok`, and set **Degraded threshold** to `800`.
 
 - A `503` response is down with "Unexpected status code", expected `2xx`, observed `503`. The JSON assertion is not evaluated.
 - A `200` with `"status": "starting"` is down with "An assertion failed", expected `ok`, observed `starting`.

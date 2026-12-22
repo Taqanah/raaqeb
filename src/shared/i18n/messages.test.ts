@@ -50,7 +50,18 @@ describe("a catalog as the text a document carries", () => {
 /** A size with no isolate (U+2066) opening before it. */
 const bareSize = /(?<!\u2066)\b\d+(?:\.\d+)? ?[KMGT]B\b/;
 
+/** A comparison written by its sign, as "< {limit}"; a tag's bracket stands against its name. */
+const comparison = /(?<!\w)[<>≤≥]=? /;
+
 describe("the Arabic messages", () => {
+  test('say each limit in words, since an Arabic line turns "< 5" into "> 5"', () => {
+    const signs = Object.entries(ar).filter(([, text]) =>
+      comparison.test(String(text))
+    );
+    expect(signs).toEqual([]);
+    expect(String(en.reason_value_under)).toMatch(comparison);
+  });
+
   test('hold each size with its unit inside an isolate, or the bidi algorithm reads "4 GB" as "GB 4"', () => {
     const bare = Object.entries(ar).filter(([, text]) =>
       bareSize.test(String(text))

@@ -851,10 +851,6 @@ msgid "monitor_section_channels"
 msgstr "Notification channels"
 
 #. js-lingui-explicit-id
-msgid "monitor_channels_hint"
-msgstr "This monitor's notifications go to the selected channels."
-
-#. js-lingui-explicit-id
 msgid "monitor_channel_not_taken"
 msgstr "Not sent here: {events}"
 
@@ -892,7 +888,7 @@ msgstr "Certificate expiring"
 
 #. js-lingui-explicit-id
 msgid "monitor_event_degraded_hint"
-msgstr "Sent once a degraded threshold is set in the schedule."
+msgstr "Sent once a degraded threshold is set."
 
 #. js-lingui-explicit-id
 msgid "monitor_event_certificate_hint"
@@ -1025,6 +1021,10 @@ msgstr "Unsaved changes"
 #. js-lingui-explicit-id
 msgid "app_advanced"
 msgstr "Advanced"
+
+#. js-lingui-explicit-id
+msgid "app_advanced_changed"
+msgstr "Changed: {groups}"
 
 #. js-lingui-explicit-id
 msgid "app_no_changes"
@@ -1441,10 +1441,6 @@ msgstr "Redis"
 #. js-lingui-explicit-id
 msgid "monitor_type_mongodb"
 msgstr "MongoDB"
-
-#. js-lingui-explicit-id
-msgid "monitor_type_database"
-msgstr "Database"
 
 #. js-lingui-explicit-id
 msgid "monitor_type_docker"
@@ -1955,14 +1951,6 @@ msgid "monitor_save_ca_certificates"
 msgstr "The CA certificates are not valid PEM certificates."
 
 #. js-lingui-explicit-id
-msgid "monitor_section_basics"
-msgstr "Monitor"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_basics_hint"
-msgstr "The name, the check type and what it checks."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_name"
 msgstr "Name"
 
@@ -1977,6 +1965,74 @@ msgstr "Sent in the monitor's notifications."
 #. js-lingui-explicit-id
 msgid "monitor_field_check_type"
 msgstr "Check type"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_search"
+msgstr "Search by name, such as Postgres"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_empty"
+msgstr "No check type has this name. A TCP check reaches any open port."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_web"
+msgstr "Websites and APIs"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_network"
+msgstr "Network"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_data"
+msgstr "Databases and containers"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_called"
+msgstr "Jobs and alerting tools"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_http_lead"
+msgstr "A website or an API answers a request."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_websocket_lead"
+msgstr "A WebSocket opens."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_grpc_lead"
+msgstr "A gRPC service says it is healthy."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_tcp_lead"
+msgstr "A port accepts a connection."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_udp_lead"
+msgstr "A port answers what is sent to it."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_dns_lead"
+msgstr "A name has its DNS record."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_tls_lead"
+msgstr "A server's certificate is valid and not about to expire."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_database_lead"
+msgstr "The database accepts a sign-in and answers a query."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_docker_lead"
+msgstr "A container is running and healthy."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_heartbeat_lead"
+msgstr "Your job calls Raaqeb each time it runs."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_webhook_lead"
+msgstr "An alerting tool tells Raaqeb when something is down."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_method"
@@ -2004,15 +2060,11 @@ msgstr "Message to send"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_message_hint"
-msgstr "Optional. Once sent, the check waits for the server's first message."
+msgstr "Once sent, the check waits for the server's first message."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_expected_hint"
-msgstr "Optional. The first message the server sends must contain this text."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_database_type"
-msgstr "Database type"
+msgstr "The first message the server sends must contain this text."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_connection_url"
@@ -2036,15 +2088,15 @@ msgstr "Command"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_query_hint"
-msgstr "Optional. Raaqeb runs it as written, so keep it read-only and sign in as a user that can only read."
+msgstr "Raaqeb runs it as written, so keep it read-only and sign in as a user that can only read."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_command_mongodb_hint"
-msgstr "Optional. One JSON document whose first key is a read-only command: ping, hello, buildInfo, serverStatus, hostInfo, connectionStatus, dbStats, collStats, count, distinct, listDatabases or replSetGetStatus."
+msgstr "One JSON document whose first key is a read-only command: ping, hello, buildInfo, serverStatus, hostInfo, connectionStatus, dbStats, collStats, count, distinct, listDatabases or replSetGetStatus."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_answer_expected_hint"
-msgstr "Optional. The check is up when the first value of the answer equals this text: the first column of the first row, the Redis reply, or the first field of the MongoDB reply."
+msgstr "The check is up when the first value of the answer equals this text: the first column of the first row, the Redis reply, or the first field of the MongoDB reply."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_docker_endpoint"
@@ -2085,10 +2137,6 @@ msgstr "The containers could not be listed; type the name instead."
 #. js-lingui-explicit-id
 msgid "monitor_field_host"
 msgstr "Host"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_host_hint"
-msgstr "A host name, an IPv4 address or an IPv6 address. Write an IPv6 address without square brackets."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_port"
@@ -2151,10 +2199,6 @@ msgid "monitor_field_udp_payload_hex_hint"
 msgstr "Pairs of hex digits, with or without spaces: 1b 00 00."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_udp_expected_hint"
-msgstr "Optional. The reply must contain it, written the same way as the payload."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_grpc_tls"
 msgstr "Connect over TLS"
 
@@ -2168,7 +2212,7 @@ msgstr "Service"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_grpc_service_hint"
-msgstr "Optional. Empty asks about the server as a whole."
+msgstr "Empty asks about the server as a whole."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"
@@ -2200,11 +2244,7 @@ msgstr "Leave it empty to use the system's resolver."
 
 #. js-lingui-explicit-id
 msgid "monitor_section_schedule"
-msgstr "Schedule"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_schedule_hint"
-msgstr "How often the check runs, how long it waits and how often it retries."
+msgstr "Timeout and retries"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_interval"
@@ -2269,6 +2309,30 @@ msgstr "Remove assertion"
 #. js-lingui-explicit-id
 msgid "monitor_assertion_kind"
 msgstr "Assertion kind"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json"
+msgstr "JSON value"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_exists"
+msgstr "exists"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_length"
+msgstr "array length"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_matches"
+msgstr "matches"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_one_of"
+msgstr "is one of"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_number_equals"
+msgstr "= as a number"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_status"
@@ -2359,24 +2423,12 @@ msgid "monitor_section_request"
 msgstr "Request"
 
 #. js-lingui-explicit-id
-msgid "monitor_section_request_hint"
-msgstr "What each attempt sends."
-
-#. js-lingui-explicit-id
 msgid "monitor_section_tls"
 msgstr "Certificates"
 
 #. js-lingui-explicit-id
-msgid "monitor_section_tls_hint"
-msgstr "For a server that requires the client to present a certificate, or whose certificate a private authority signed."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_body"
 msgstr "Request body"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_body_hint"
-msgstr "GET and HEAD send no body."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_follow_redirects"
@@ -2408,7 +2460,7 @@ msgstr "PEM text. Stored encrypted and never shown again."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_client_passphrase"
-msgstr "Key passphrase (optional)"
+msgstr "Key passphrase"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_client_passphrase_hint"
@@ -2472,7 +2524,7 @@ msgstr "Client secret"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_scope"
-msgstr "Scope (optional)"
+msgstr "Scope"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_scope_hint"
@@ -2480,7 +2532,7 @@ msgstr "Separate several scopes with spaces."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_audience"
-msgstr "Audience (optional)"
+msgstr "Audience"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_audience_hint"
@@ -2544,7 +2596,7 @@ msgstr "Value"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_capture"
-msgstr "Certificate and capture"
+msgstr "Expiry and capture"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_tls_expiry"
@@ -2621,14 +2673,6 @@ msgstr "The install default ({days})"
 #. js-lingui-explicit-id
 msgid "monitor_retention_custom"
 msgstr "Its own"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_heartbeat"
-msgstr "Heartbeat schedule"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_heartbeat_hint"
-msgstr "When your job calls its URL. A heartbeat later than the grace period marks the monitor down."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_schedule_kind"
@@ -2745,10 +2789,6 @@ msgstr "A new URL on save"
 #. js-lingui-explicit-id
 msgid "monitor_heartbeat_renew_hint"
 msgstr "The current URL stops working when you save."
-
-#. js-lingui-explicit-id
-msgid "monitor_test_title"
-msgstr "Test now"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_hint"
@@ -8038,14 +8078,6 @@ msgstr "The assertion's pattern is not supported; change it in the monitor"
 #. js-lingui-explicit-id
 msgid "monitor_section_webhook"
 msgstr "Alerting tool"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_webhook_hint"
-msgstr "Have the tool post when an alert opens and when it closes."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_webhook_tool"
-msgstr "Tool"
 
 #. js-lingui-explicit-id
 msgid "monitor_webhook_tool_axiom"

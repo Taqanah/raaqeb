@@ -16,6 +16,7 @@ import {
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 const anyText = /\S/;
 const detailPath = /^\/admin\/monitors\/[0-9a-f-]{36}$/;
@@ -52,6 +53,7 @@ test("OAuth 2.0 client credentials carry the test and the check, a refused secre
   await signIn(page, "/admin/monitors/new");
   await page.fill("input[name=name]", "Partner API");
   await page.fill("input[name=url]", api.url);
+  await openAdvanced(page);
   await expect(page.locator("input[name=oauthTokenUrl]")).toHaveCount(0);
   await page.click("[role=radio][data-value=oauth2]");
   await page.fill("input[name=oauthTokenUrl]", endpoint.url);

@@ -534,11 +534,13 @@ export function formatDuration(locale: Locale, ms: number): string {
   }).format(empty ? { seconds: 0 } : parts);
 }
 
-/** A check's response time in the locale's millisecond unit; under 1 ms reads "< 1 ms", never 0. */
+/** A check's response time in the locale's millisecond unit; under 1 ms reads "< 1 ms", never 0, and in words in Arabic, whose lines mirror a bare sign. */
 export function formatResponseTime(locale: Locale, ms: number): string {
-  return ms < 1
-    ? `< ${formatUnit(locale, 1, "millisecond")}`
-    : formatUnit(locale, ms, "millisecond");
+  if (ms >= 1) {
+    return formatUnit(locale, ms, "millisecond");
+  }
+  const limit = formatUnit(locale, 1, "millisecond");
+  return locale === "ar" ? `أقل من ${limit}` : `< ${limit}`;
 }
 
 /** How long a job ran: a second or more in the units a person reads. */

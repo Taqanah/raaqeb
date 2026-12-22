@@ -39,7 +39,6 @@ import {
   ChoiceField,
   type FlagChange,
   FlagField,
-  Section,
   type SectionProps,
   TextField,
 } from "./form-parts.tsx";
@@ -112,7 +111,7 @@ function DurationField({
   );
 }
 
-export function HeartbeatSection({
+export function HeartbeatSchedule({
   draft,
   errors,
   onChoice,
@@ -120,11 +119,7 @@ export function HeartbeatSection({
 }: SectionProps): ReactNode {
   const { t } = useMessages();
   return (
-    <Section
-      description={t("monitor_section_heartbeat_hint")}
-      slot="heartbeat"
-      title={t("monitor_section_heartbeat")}
-    >
+    <>
       <ChoiceField
         choices={[
           { label: t("monitor_schedule_every"), value: "every" },
@@ -159,29 +154,40 @@ export function HeartbeatSection({
           unit={draft.everyUnit}
         />
       )}
+    </>
+  );
+}
+
+/** How late a heartbeat may come, and how long its job may run. */
+export function HeartbeatLimits({
+  draft,
+  errors,
+  onChoice,
+  onField,
+}: SectionProps): ReactNode {
+  const { t } = useMessages();
+  const common = { errors, onChoice, onField };
+  return (
+    <>
       <DurationField
+        {...common}
         amount={draft.grace}
-        errors={errors}
         hint={t("monitor_field_grace_hint")}
         label={t("monitor_field_grace")}
         name="grace"
-        onChoice={onChoice}
-        onField={onField}
         path="config.graceMs"
         unit={draft.graceUnit}
       />
       <DurationField
+        {...common}
         amount={draft.maxRun}
-        errors={errors}
         hint={t("monitor_field_max_run_hint")}
         label={t("monitor_field_max_run")}
         name="maxRun"
-        onChoice={onChoice}
-        onField={onField}
         path="config.maxRunMs"
         unit={draft.maxRunUnit}
       />
-    </Section>
+    </>
   );
 }
 

@@ -68,6 +68,19 @@ describe("the failure detail of a value too long for a pattern", () => {
   });
 });
 
+test("a job that ran too long: its limit is said in words in Arabic, by the sign in English", () => {
+  const overran = (limitMs: number) => (
+    <FailureDetail
+      failure={{
+        error: undefined,
+        params: { limitMs, observedMs: undefined, reason: "heartbeat_overran" },
+      }}
+    />
+  );
+  expect(render("ar", overran(120_000))).toContain("2 د على الأكثر");
+  expect(render("en", overran(120_000))).toContain("&lt;= 2 min");
+});
+
 describe("the failure detail of an unexpected status", () => {
   test("keeps the expected and observed codes as machine tokens", () => {
     const html = render(
@@ -320,7 +333,7 @@ describe("the failure detail of a container that is not running", () => {
 
 describe("a check's response time", () => {
   test("under 1 ms reads less than 1 ms, never 0, in each locale", () => {
-    expect(formatResponseTime("ar", 0)).toBe("< 1 ملي ث");
+    expect(formatResponseTime("ar", 0)).toBe("أقل من 1 ملي ث");
     expect(formatResponseTime("en", 0)).toBe("< 1 ms");
     expect(formatResponseTime("en", 0.4)).toBe("< 1 ms");
   });

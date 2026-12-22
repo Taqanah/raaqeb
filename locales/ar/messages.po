@@ -851,10 +851,6 @@ msgid "monitor_section_channels"
 msgstr "قنوات الإشعار"
 
 #. js-lingui-explicit-id
-msgid "monitor_channels_hint"
-msgstr "تصل إشعارات هذه المراقبة إلى القنوات المحددة."
-
-#. js-lingui-explicit-id
 msgid "monitor_channel_not_taken"
 msgstr "لا يصل إليها: {events}"
 
@@ -892,7 +888,7 @@ msgstr "قرب انتهاء الشهادة"
 
 #. js-lingui-explicit-id
 msgid "monitor_event_degraded_hint"
-msgstr "يُرسل حين يُحدَّد حد التعثّر في الجدولة."
+msgstr "يُرسل حين يُحدَّد حد التعثّر."
 
 #. js-lingui-explicit-id
 msgid "monitor_event_certificate_hint"
@@ -1025,6 +1021,10 @@ msgstr "تغييرات غير محفوظة"
 #. js-lingui-explicit-id
 msgid "app_advanced"
 msgstr "خيارات متقدمة"
+
+#. js-lingui-explicit-id
+msgid "app_advanced_changed"
+msgstr "المُعدَّل: {groups}"
 
 #. js-lingui-explicit-id
 msgid "app_no_changes"
@@ -1441,10 +1441,6 @@ msgstr "Redis"
 #. js-lingui-explicit-id
 msgid "monitor_type_mongodb"
 msgstr "MongoDB"
-
-#. js-lingui-explicit-id
-msgid "monitor_type_database"
-msgstr "قاعدة بيانات"
 
 #. js-lingui-explicit-id
 msgid "monitor_type_docker"
@@ -1955,14 +1951,6 @@ msgid "monitor_save_ca_certificates"
 msgstr "شهادات سلطات الشهادات ليست شهادات PEM صالحة."
 
 #. js-lingui-explicit-id
-msgid "monitor_section_basics"
-msgstr "المراقبة"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_basics_hint"
-msgstr "الاسم ونوع الفحص وما يفحصه."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_name"
 msgstr "الاسم"
 
@@ -1977,6 +1965,74 @@ msgstr "يُرسل في إشعارات المراقبة."
 #. js-lingui-explicit-id
 msgid "monitor_field_check_type"
 msgstr "نوع الفحص"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_search"
+msgstr "ابحث بالاسم، مثل Postgres"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_empty"
+msgstr "لا نوع فحص بهذا الاسم. يصل فحص TCP إلى أي منفذ مفتوح."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_web"
+msgstr "المواقع والواجهات البرمجية"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_network"
+msgstr "الشبكة"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_data"
+msgstr "قواعد البيانات والحاويات"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_group_called"
+msgstr "المهام وأدوات التنبيه"
+
+#. js-lingui-explicit-id
+msgid "monitor_type_http_lead"
+msgstr "يجيب موقع أو واجهة برمجية عن طلب."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_websocket_lead"
+msgstr "يُفتح اتصال WebSocket."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_grpc_lead"
+msgstr "تقول خدمة gRPC إنها سليمة."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_tcp_lead"
+msgstr "يقبل منفذ الاتصال."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_udp_lead"
+msgstr "يجيب منفذ عمّا يُرسل إليه."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_dns_lead"
+msgstr "للاسم سجل DNS."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_tls_lead"
+msgstr "شهادة الخادم صالحة ولم يقترب انتهاؤها."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_database_lead"
+msgstr "تقبل قاعدة البيانات تسجيل الدخول وتجيب عن استعلام."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_docker_lead"
+msgstr "الحاوية تعمل وسليمة."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_heartbeat_lead"
+msgstr "تستدعي مهمتك راقب في كل مرة تعمل."
+
+#. js-lingui-explicit-id
+msgid "monitor_type_webhook_lead"
+msgstr "يصل إلى راقب تنبيه من أداة أخرى حين يتعطّل شيء."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_method"
@@ -2004,15 +2060,11 @@ msgstr "الرسالة المرسلة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_message_hint"
-msgstr "اختيارية. بعد إرسالها ينتظر الفحص أول رسالة من الخادم."
+msgstr "بعد إرسالها ينتظر الفحص أول رسالة من الخادم."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_expected_hint"
-msgstr "اختيارية. يجب أن تتضمن أول رسالة يرسلها الخادم هذا النص."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_database_type"
-msgstr "نوع قاعدة البيانات"
+msgstr "يجب أن تتضمن أول رسالة يرسلها الخادم هذا النص."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_connection_url"
@@ -2036,15 +2088,15 @@ msgstr "الأمر"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_query_hint"
-msgstr "اختياري. يشغّله راقب كما كتبته، فاجعله للقراءة فقط وسجّل الدخول بمستخدم لا يملك إلا القراءة."
+msgstr "يشغّله راقب كما كتبته، فاجعله للقراءة فقط وسجّل الدخول بمستخدم لا يملك إلا القراءة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_command_mongodb_hint"
-msgstr "اختياري. مستند JSON واحد مفتاحه الأول أمر للقراءة فقط: ping أو hello أو buildInfo أو serverStatus أو hostInfo أو connectionStatus أو dbStats أو collStats أو count أو distinct أو listDatabases أو replSetGetStatus."
+msgstr "مستند JSON واحد مفتاحه الأول أمر للقراءة فقط: ping أو hello أو buildInfo أو serverStatus أو hostInfo أو connectionStatus أو dbStats أو collStats أو count أو distinct أو listDatabases أو replSetGetStatus."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_answer_expected_hint"
-msgstr "اختيارية. ينجح الفحص حين تساوي أول قيمة في الإجابة هذا النص: أول عمود من أول صف، أو ردّ Redis، أو أول حقل من ردّ MongoDB."
+msgstr "ينجح الفحص حين تساوي أول قيمة في الإجابة هذا النص: أول عمود من أول صف، أو ردّ Redis، أو أول حقل من ردّ MongoDB."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_docker_endpoint"
@@ -2085,10 +2137,6 @@ msgstr "تعذّر عرض الحاويات، فاكتب الاسم بنفسك."
 #. js-lingui-explicit-id
 msgid "monitor_field_host"
 msgstr "المضيف"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_host_hint"
-msgstr "اسم مضيف أو عنوان IPv4 أو عنوان IPv6. اكتب عنوان IPv6 بلا أقواس مربعة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_port"
@@ -2151,10 +2199,6 @@ msgid "monitor_field_udp_payload_hex_hint"
 msgstr "أزواج من الأرقام الست عشرية، بمسافات أو بدونها: ⁦1b 00 00⁩."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_udp_expected_hint"
-msgstr "اختيارية. يجب أن تتضمنها الإجابة، مكتوبةً بصيغة المحتوى نفسها."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_grpc_tls"
 msgstr "اتصل عبر TLS"
 
@@ -2168,7 +2212,7 @@ msgstr "الخدمة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_grpc_service_hint"
-msgstr "اختيارية. اتركها فارغة للسؤال عن الخادم كله."
+msgstr "اتركها فارغة للسؤال عن الخادم كله."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"
@@ -2200,11 +2244,7 @@ msgstr "اتركه فارغًا لاستخدام خادم DNS الخاص بال�
 
 #. js-lingui-explicit-id
 msgid "monitor_section_schedule"
-msgstr "الجدولة"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_schedule_hint"
-msgstr "متى يعمل الفحص، وكم ينتظر، وكم مرة يعيد المحاولة."
+msgstr "المهلة وإعادة المحاولة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_interval"
@@ -2269,6 +2309,30 @@ msgstr "إزالة المعيار"
 #. js-lingui-explicit-id
 msgid "monitor_assertion_kind"
 msgstr "نوع المعيار"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json"
+msgstr "قيمة JSON"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_exists"
+msgstr "موجودة"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_length"
+msgstr "طول الصفيفة"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_matches"
+msgstr "تطابق النمط"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_one_of"
+msgstr "ضمن"
+
+#. js-lingui-explicit-id
+msgid "monitor_json_number_equals"
+msgstr "= كعدد"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_status"
@@ -2359,24 +2423,12 @@ msgid "monitor_section_request"
 msgstr "الطلب"
 
 #. js-lingui-explicit-id
-msgid "monitor_section_request_hint"
-msgstr "ما ترسله كل محاولة."
-
-#. js-lingui-explicit-id
 msgid "monitor_section_tls"
 msgstr "الشهادات"
 
 #. js-lingui-explicit-id
-msgid "monitor_section_tls_hint"
-msgstr "لخادم يشترط أن يقدّم العميل شهادة، أو وقّعت شهادته سلطة خاصة."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_body"
 msgstr "محتوى الطلب"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_body_hint"
-msgstr "لا ترسل الطريقتان GET وHEAD محتوى."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_follow_redirects"
@@ -2408,7 +2460,7 @@ msgstr "نص PEM. يُحفظ مشفّرًا ولا يُعرض مجددًا."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_client_passphrase"
-msgstr "عبارة السر (اختيارية)"
+msgstr "عبارة السر"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_client_passphrase_hint"
@@ -2472,7 +2524,7 @@ msgstr "سر العميل"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_scope"
-msgstr "النطاق (اختياري)"
+msgstr "النطاق"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_scope_hint"
@@ -2480,7 +2532,7 @@ msgstr "افصل بين عدة نطاقات بمسافة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_audience"
-msgstr "الجمهور (اختياري)"
+msgstr "الجمهور"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_audience_hint"
@@ -2544,7 +2596,7 @@ msgstr "القيمة"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_capture"
-msgstr "الشهادة وحفظ الاستجابة"
+msgstr "انتهاء الصلاحية وحفظ الاستجابة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_tls_expiry"
@@ -2621,14 +2673,6 @@ msgstr "افتراضي التثبيت ({days})"
 #. js-lingui-explicit-id
 msgid "monitor_retention_custom"
 msgstr "مدة خاصة بهذه المراقبة"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_heartbeat"
-msgstr "جدولة النبضات"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_heartbeat_hint"
-msgstr "متى تستدعي مهمتك رابطها. إذا تأخرت النبضة أكثر من فترة السماح صارت المراقبة متعطّلة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_schedule_kind"
@@ -2745,10 +2789,6 @@ msgstr "رابط جديد عند الحفظ"
 #. js-lingui-explicit-id
 msgid "monitor_heartbeat_renew_hint"
 msgstr "يتوقف الرابط الحالي عن العمل حين تحفظ."
-
-#. js-lingui-explicit-id
-msgid "monitor_test_title"
-msgstr "الاختبار الفوري"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_hint"
@@ -8038,14 +8078,6 @@ msgstr "نمط المعيار غير مدعوم؛ غيّره في المراقب
 #. js-lingui-explicit-id
 msgid "monitor_section_webhook"
 msgstr "أداة التنبيه"
-
-#. js-lingui-explicit-id
-msgid "monitor_section_webhook_hint"
-msgstr "اضبط الأداة لترسل حين يُفتح التنبيه وحين يُغلق."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_webhook_tool"
-msgstr "الأداة"
 
 #. js-lingui-explicit-id
 msgid "monitor_webhook_tool_axiom"
