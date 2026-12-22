@@ -238,10 +238,8 @@ export function chatText(text: NotificationText): string {
 }
 
 /**
- * What markdown reads in a text: a URL, which is left whole for its reader to
- * link; the marks a backslash escapes, but for a `_` inside a word, which no
- * reader takes for a mark and an address may hold; and what no backslash stops, a tag, a
- * mention, a reference to an issue and the middle of a link.
+ * A URL is left whole for its reader to link, as is a `_` inside a word. No backslash stops a tag,
+ * a mention, a hashtag or the middle of a link, so a space no one sees parts those.
  */
 const markup =
   /(https?:\/\/(?:(?!\]\()[^\s<])+)|([*~`]|_(?![A-Za-z0-9])|(?<![A-Za-z0-9])_)|#|<(?=\S)|(?<![A-Za-z0-9])@|\](?=\()/g;

@@ -52,7 +52,6 @@ function recorder(now = Date.parse("2026-09-25T18:49:05.000Z")) {
   const posts: string[] = [];
   const mails: { message: MailMessage; server: SmtpServer }[] = [];
   const transport: Transport = {
-    json: () => Promise.reject(new Error("email asks for no answer")),
     now: () => now,
     post: (url) => {
       posts.push(url);

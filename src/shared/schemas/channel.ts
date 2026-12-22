@@ -40,9 +40,6 @@ export const channelTypes = [
   "zulip",
   "matrix",
   "webex",
-  "github",
-  "gitlabissues",
-  "gitea",
 ] as const;
 export const channelTypeSchema = z.enum(channelTypes);
 export type ChannelType = z.infer<typeof channelTypeSchema>;
@@ -799,49 +796,13 @@ export const twilioDeclaration: ChannelDeclaration = {
   type: "twilio",
 };
 
-/** A repository's page: its owner and name, after the path of a server that is under one or the groups a project is in; never its clone address or its issues page. */
-const repositoryShape =
-  /^https?:\/\/[^/?#\s@]+(?:\/[\w.-]+)*\/[\w.-]+\/[\w.-]+(?<!\.git|\/issues)$/;
-
-/** An issue tracker: a repository and the token of the account that opens its issues. */
-const issueTracker = (
-  type: ChannelType,
-  label: MessageId
-): ChannelDeclaration => ({
-  fields: [
-    {
-      kind: "url",
-      label: "channel_field_repository",
-      name: "repository",
-      refusal: "channel_refused_repository",
-      secret: false,
-      value: webhookUrl.refine((url) => repositoryShape.test(url)),
-    },
-    keyField("token", "channel_field_access_token"),
-  ],
-  label,
-  localized: true,
-  summary: (values) => hostOf(values.repository),
-  type,
-});
-
-export const githubDeclaration = issueTracker("github", "channel_type_github");
-export const gitlabissuesDeclaration = issueTracker(
-  "gitlabissues",
-  "channel_type_gitlabissues"
-);
-export const giteaDeclaration = issueTracker("gitea", "channel_type_gitea");
-
 export const channelDeclarations: Readonly<
   Record<ChannelType, ChannelDeclaration>
 > = {
   datadog: datadogDeclaration,
   discord: discordDeclaration,
   email: emailDeclaration,
-  gitea: giteaDeclaration,
-  github: githubDeclaration,
   gitlab: gitlabDeclaration,
-  gitlabissues: gitlabissuesDeclaration,
   googlechat: googlechatDeclaration,
   gotify: gotifyDeclaration,
   ilert: ilertDeclaration,

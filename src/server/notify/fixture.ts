@@ -174,7 +174,6 @@ export function recordPosts(now = Date.parse("2026-09-25T18:49:05.000Z")): {
 } {
   const posts: RecordedPost[] = [];
   const transport: Transport = {
-    json: () => Promise.reject(new Error("the channel asks for no answer")),
     now: () => now,
     post: (url, request) => {
       posts.push({ ...request, url });

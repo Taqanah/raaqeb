@@ -89,10 +89,7 @@ const shownBy: Readonly<
       subject: text.subject,
     };
   },
-  gitea: titled,
-  github: titled,
   gitlab: titled,
-  gitlabissues: titled,
   googlechat: titled,
   gotify: titled,
   ilert: titled,

@@ -164,21 +164,6 @@ const moreChannels: readonly {
     type: "matrix",
   },
   { config: { roomId: "abcdef" }, secrets: { token: "abcdef" }, type: "webex" },
-  {
-    config: { repository: "https://github.com/ops/web" },
-    secrets: { token: "ghp_abcdef" },
-    type: "github",
-  },
-  {
-    config: { repository: "https://gitlab.example.test/ops/web" },
-    secrets: { token: "glpat-abcdef" },
-    type: "gitlabissues",
-  },
-  {
-    config: { repository: "https://gitea.example.test/ops/web" },
-    secrets: { token: "abcdef" },
-    type: "gitea",
-  },
 ];
 
 /** The monitors the fixture lacks: its install holds an HTTP, a DNS and a heartbeat monitor. A database monitor's connection URL is its credential. */

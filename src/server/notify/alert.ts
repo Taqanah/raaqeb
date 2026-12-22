@@ -19,7 +19,6 @@ import {
   jsonHeaders,
   type NotificationChannel,
   StatusError,
-  type Transport,
 } from "./channel.ts";
 import { notificationText, plainText } from "./text.ts";
 
@@ -128,15 +127,11 @@ export interface AlertOptions {
   readonly nothingOpen?: number;
 }
 
-/** A channel type that tells a tool of each notification as an alert. */
-export function alertSender(
+/** A channel type that posts each notification as an alert. */
+export function alertChannel(
   declaration: ChannelDeclaration,
-  tell: (
-    values: ChannelValues,
-    alert: AlertEvent,
-    transport: Transport
-  ) => Promise<void>,
-  { keepsAlerts = true }: Pick<AlertOptions, "keepsAlerts"> = {}
+  request: (values: ChannelValues, alert: AlertEvent) => AlertRequest,
+  { keepsAlerts = true, nothingOpen }: AlertOptions = {}
 ): NotificationChannel {
   return {
     declaration,
@@ -151,49 +146,31 @@ export function alertSender(
         summary: text.subject,
         timestamp: notification.timestamp,
       };
-      await tell(values, alert, transport);
+      const post = async (event: AlertEvent) => {
+        const { body, headers, url } = request(values, event);
+        try {
+          await transport.post(url, {
+            body: JSON.stringify(body),
+            headers: { ...jsonHeaders, ...headers },
+          });
+        } catch (error) {
+          if (
+            event.action === "trigger" ||
+            !(error instanceof StatusError && error.status === nothingOpen)
+          ) {
+            throw error;
+          }
+        }
+      };
+      await post(alert);
       // The trigger goes first, so the page is never held behind the resolve; a failed resolve retries both, which the key makes harmless.
       if (keepsAlerts && notification.type === "monitor.down") {
-        await tell(
-          values,
-          {
-            ...alert,
-            action: "resolve",
-            key: `raaqeb:${notification.data.monitor.id}:degraded`,
-          },
-          transport
-        );
+        await post({
+          ...alert,
+          action: "resolve",
+          key: `raaqeb:${notification.data.monitor.id}:degraded`,
+        });
       }
     },
   };
-}
-
-/** An alert sender for a tool that takes an alert as one POST. */
-export function alertChannel(
-  declaration: ChannelDeclaration,
-  request: (values: ChannelValues, alert: AlertEvent) => AlertRequest,
-  options: AlertOptions = {}
-): NotificationChannel {
-  return alertSender(
-    declaration,
-    async (values, alert, transport) => {
-      const { body, headers, url } = request(values, alert);
-      try {
-        await transport.post(url, {
-          body: JSON.stringify(body),
-          headers: { ...jsonHeaders, ...headers },
-        });
-      } catch (error) {
-        if (
-          alert.action === "trigger" ||
-          !(
-            error instanceof StatusError && error.status === options.nothingOpen
-          )
-        ) {
-          throw error;
-        }
-      }
-    },
-    options
-  );
 }
