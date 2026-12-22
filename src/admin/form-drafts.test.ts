@@ -263,8 +263,8 @@ function monitorDrafts(): MonitorDraft[] {
     host: "example.test",
     name: "Checkout",
     port: "443",
+    send: "ping",
     type,
-    udpPayload: "ping",
     url: "https://example.test/health",
     wsUrl: "wss://example.test/socket",
   });

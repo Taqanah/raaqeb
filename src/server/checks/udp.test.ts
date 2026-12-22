@@ -54,8 +54,8 @@ async function check(fields: Record<string, unknown>, timeoutMs = 2000) {
 }
 
 describe("one UDP check against a real service", () => {
-  test("a text payload that gets any reply is up, with the reply's size", async () => {
-    expect(await check({ payload: "status" })).toEqual({
+  test("a datagram that gets any reply is up, with the reply's size", async () => {
+    expect(await check({ send: "status" })).toEqual({
       bytes: 14,
       params: undefined,
       reason: "ok",
@@ -64,10 +64,10 @@ describe("one UDP check against a real service", () => {
   });
 
   test("a reply that contains the expected text is up, and one that does not is down with both values", async () => {
-    expect((await check({ expected: "ready", payload: "status" })).result).toBe(
+    expect((await check({ expected: "ready", send: "status" })).result).toBe(
       "up"
     );
-    expect(await check({ expected: "draining", payload: "status" })).toEqual({
+    expect(await check({ expected: "draining", send: "status" })).toEqual({
       bytes: 14,
       params: {
         expected: "draining",
@@ -79,36 +79,39 @@ describe("one UDP check against a real service", () => {
     });
   });
 
-  test("a hex payload is sent as its bytes, spaces and case aside", async () => {
+  test("an escape is sent as the byte it names", async () => {
     received.length = 0;
-    const outcome = await check({ encoding: "hex", payload: "1B 00 ff\n00" });
+    const outcome = await check({ send: "\\x1b\\0é" });
     expect(outcome).toMatchObject({ bytes: 48, result: "up" });
-    expect(received).toEqual(["1b00ff00"]);
+    expect(received).toEqual(["1b00c3a9"]);
   });
 
-  test("an expected value in hex matches whole bytes of the reply only", async () => {
-    const hex = { encoding: "hex", payload: "c0 ff ee 0c" };
-    expect((await check({ ...hex, expected: "FF EE" })).result).toBe("up");
-    // `ffe` and `0f` are in the reply's digits, across two bytes.
-    expect(await check({ ...hex, expected: "0f fe" })).toMatchObject({
-      params: {
-        expected: "0f fe",
-        observed: "c0ffee0c",
-        reason: "assertion_failed",
-      },
-      result: "down",
-    });
+  test("a binary reply is matched by its bytes, and one without them is shown with the escapes that write it", async () => {
+    const send = String.raw`\xc0\xff\xee ok\n`;
+    expect((await check({ expected: String.raw`\xff\xee`, send })).result).toBe(
+      "up"
+    );
+    expect(await check({ expected: String.raw`\xee\xff`, send })).toMatchObject(
+      {
+        params: {
+          expected: String.raw`\xee\xff`,
+          observed: send,
+          reason: "assertion_failed",
+        },
+        result: "down",
+      }
+    );
   });
 
   test("a service that sends nothing back is a timeout", async () => {
-    expect(await check({ payload: "quiet" }, 1000)).toMatchObject({
+    expect(await check({ send: "quiet" }, 1000)).toMatchObject({
       params: { reason: "timeout", timeoutMs: 1000 },
       result: "down",
     });
   });
 
   test("a port nothing listens on is a refused connection naming the host and port", async () => {
-    expect(await check({ payload: "status", port: 9 })).toMatchObject({
+    expect(await check({ send: "status", port: 9 })).toMatchObject({
       params: { host: "127.0.0.1", port: 9, reason: "connection_refused" },
       result: "down",
     });
@@ -116,7 +119,7 @@ describe("one UDP check against a real service", () => {
 
   test("a host name that does not resolve is a failed lookup", async () => {
     expect(
-      await check({ host: "nothing.invalid", payload: "status" })
+      await check({ host: "nothing.invalid", send: "status" })
     ).toMatchObject({
       params: { host: "nothing.invalid", reason: "dns_failed" },
       result: "down",
@@ -136,7 +139,7 @@ describe("one UDP check against a real service", () => {
       const outcome = await check({
         expected: "hello",
         host: "::1",
-        payload: "hello",
+        send: "hello",
         port: six.port,
       });
       expect(outcome.result).toBe("up");
@@ -154,7 +157,7 @@ describe("the live UDP ask", () => {
     const reply = await askUdp(
       {
         host: "service.example.test",
-        payload: hello,
+        send: hello,
         port: service.port,
         timeoutMs: 2000,
       },
@@ -192,7 +195,7 @@ describe("the live UDP ask", () => {
         askUdp(
           {
             host: "service.example.test",
-            payload: hello,
+            send: hello,
             port: service.port,
             timeoutMs: 1000,
           },
@@ -226,7 +229,7 @@ describe("the live UDP ask", () => {
       askUdp(
         {
           host: "slow.example.test",
-          payload: hello,
+          send: hello,
           port: service.port,
           timeoutMs: 300,
         },
@@ -251,7 +254,7 @@ describe("the live UDP ask", () => {
       askUdp(
         {
           host: "empty.example.test",
-          payload: hello,
+          send: hello,
           port: 9,
           timeoutMs: 2000,
         },
@@ -269,7 +272,7 @@ describe("the live UDP ask", () => {
       askUdp(
         {
           host: "127.0.0.1",
-          payload: new Uint8Array(70_000),
+          send: new Uint8Array(70_000),
           port: service.port,
           timeoutMs: 2000,
         },
@@ -289,27 +292,11 @@ describe("the live UDP ask", () => {
   });
 });
 
-describe("a UDP monitor's config", () => {
-  const parses = (config: Record<string, unknown>) =>
-    monitorConfigSchema.safeParse({
-      host: "ntp.example.test",
-      port: 123,
-      type: "udp",
-      ...config,
-    }).success;
-
-  test("needs a payload, of at most 2048 characters", () => {
-    expect(parses({})).toBe(false);
-    expect(parses({ payload: "a".repeat(2048) })).toBe(true);
-    expect(parses({ payload: "a".repeat(2049) })).toBe(false);
+test("a UDP monitor needs something to send, since silence proves nothing", () => {
+  const { success } = monitorConfigSchema.safeParse({
+    host: "ntp.example.test",
+    port: 123,
+    type: "udp",
   });
-
-  test("written in hex, takes pairs of hex digits for the payload and the expected value, and nothing else", () => {
-    const hex = { encoding: "hex" };
-    expect(parses({ ...hex, expected: "24 01", payload: "1b00" })).toBe(true);
-    expect(parses({ ...hex, payload: "1b0" })).toBe(false);
-    expect(parses({ ...hex, payload: "status" })).toBe(false);
-    expect(parses({ ...hex, expected: "ready", payload: "1b" })).toBe(false);
-    expect(parses({ expected: "ready", payload: "status" })).toBe(true);
-  });
+  expect(success).toBe(false);
 });

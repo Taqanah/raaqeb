@@ -10,20 +10,26 @@
  */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { Monitor, WebSocketConfig } from "@/shared/schemas/monitor.ts";
-import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
 import { reasonForError, statusOf } from "./errors.ts";
+import { textOf, unexpectedReply } from "./exchange.ts";
 
 /** One connection as the adapter opens it; `awaitReply` says the check waits for the server's first message. */
 export interface WebSocketAsk {
   readonly awaitReply: boolean;
-  readonly message: string | undefined;
+  readonly send: string | undefined;
   readonly timeoutMs: number;
   readonly url: string;
 }
 
-/** Opens the connection, sends the message when there is one, and answers the first message the server sends as text, or nothing when the check waits for none; rejects with the runtime error, which carries the HTTP `status` of a handshake the server refused. */
-export type AskWebSocket = (ask: WebSocketAsk) => Promise<string | undefined>;
+/** Opens the connection, sends the message when there is one, and answers the first message the server sends as its frame came, or nothing when the check waits for none; rejects with the runtime error, which carries the HTTP `status` of a handshake the server refused. */
+export type AskWebSocket = (
+  ask: WebSocketAsk
+) => Promise<string | Uint8Array | undefined>;
+
+/** A message as it is shown: a text frame as it is, a binary one as TCP and UDP show a reply. */
+export const shownMessage = (reply: string | Uint8Array | undefined): string =>
+  typeof reply === "object" ? textOf(reply) : (reply ?? "");
 
 /** The I/O a WebSocket check borrows; tests hand in fakes. */
 export interface WebSocketIo extends AttemptIo {
@@ -49,27 +55,23 @@ async function attemptOnce(
   monitor: WebSocketMonitor,
   io: WebSocketIo
 ): Promise<Attempt> {
-  const { expected, message, url } = monitor.config;
+  const { expected, send, url } = monitor.config;
   const { timeoutMs } = monitor;
   const start = io.now();
   const elapsed = () => Math.min(io.now() - start, timeoutMs);
   try {
     const reply = await io.askWebSocket({
-      awaitReply: message !== undefined || expected !== undefined,
-      message,
+      awaitReply: send !== undefined || expected !== undefined,
+      send,
       timeoutMs,
       url,
     });
-    if (expected !== undefined && !reply?.includes(expected)) {
+    const text =
+      typeof reply === "string" ? reply : new TextDecoder().decode(reply);
+    if (expected !== undefined && !text.includes(expected)) {
       return {
-        params: {
-          expected,
-          observed: (reply ?? "").slice(0, observedMaxLength),
-          reason: "assertion_failed",
-        },
-        reason: "assertion_failed",
+        ...unexpectedReply(expected, shownMessage(reply)),
         responseMs: elapsed(),
-        succeeded: false,
       };
     }
     return {

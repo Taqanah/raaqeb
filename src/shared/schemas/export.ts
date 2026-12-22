@@ -14,6 +14,7 @@
 import { z } from "zod";
 import { roles } from "@/shared/domain/roles.ts";
 import { localeSchema } from "@/shared/i18n/locale.ts";
+import { issueSchema } from "./broken-rule.ts";
 import { channelTypeSchema } from "./channel.ts";
 import { checkResults } from "./check.ts";
 import { calendarSchema, clockSchema, timeZoneSchema } from "./clock.ts";
@@ -99,12 +100,9 @@ const bytesCodec = z.codec(z.base64(), z.instanceof(Uint8Array), {
 function jsonTextCodec(schema: z.ZodType) {
   return z.codec(z.json(), z.string(), {
     decode: (value, context) => {
-      if (!schema.safeParse(value).success) {
-        context.issues.push({
-          code: "custom",
-          input: value,
-          message: "the value does not fit its column",
-        });
+      const fit = schema.safeParse(value);
+      for (const issue of fit.error?.issues ?? []) {
+        context.issues.push({ ...issue, input: undefined });
       }
       return JSON.stringify(value);
     },
@@ -593,6 +591,8 @@ export const importAnswerSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(false),
     reason: z.enum(importRefusals),
+    /** The first part of the configuration that was refused, and the rule it broke. */
+    issue: issueSchema.optional(),
     line: z.number().int().min(1).optional(),
   }),
 ]);

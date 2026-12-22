@@ -11,7 +11,7 @@ import { inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { gapLimitMs } from "@/server/checks/heartbeat.ts";
 import { targetOf } from "@/shared/domain/monitors.ts";
-import { firstIssueOf } from "@/shared/schemas/broken-rule.ts";
+import { issueOf } from "@/shared/schemas/broken-rule.ts";
 import {
   checkTypeSchema,
   type GapLimit,
@@ -1022,7 +1022,7 @@ function toMonitor(
     ...rest,
     config: {
       checkType: checkTypeSchema.safeParse(row.check_type).data,
-      issue: firstIssueOf(stored.error, input),
+      issue: issueOf(stored.error.issues[0], input),
       type: "unreadable",
     },
   };

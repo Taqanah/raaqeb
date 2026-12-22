@@ -527,6 +527,26 @@ describe("the list", () => {
   });
 });
 
+describe("a stored config with a key its check type does not have", () => {
+  test("the monitor: unreadable, not read as if the key were not there", async () => {
+    const { location, monitors } = await repository();
+    await monitors.create(site);
+    await runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
+      '{"type":"tcp","host":"db.example.test","port":6379,"send":"PING","replyContains":"+PONG"}',
+      "id-001",
+    ]);
+    expect((await monitors.find("id-001"))?.config).toEqual({
+      checkType: "http",
+      issue: {
+        code: "unknown_key",
+        path: ["config"],
+        values: { keys: "replyContains" },
+      },
+      type: "unreadable",
+    });
+  });
+});
+
 describe("the command palette's choices", () => {
   test("are every monitor's id, name and target in creation order, a heartbeat monitor with no target", async () => {
     const { monitors } = await repository();

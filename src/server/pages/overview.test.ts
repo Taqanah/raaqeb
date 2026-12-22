@@ -6,6 +6,7 @@ import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { createSeries } from "@/server/maintenance/series.ts";
 import { createMonitor, pauseMonitors } from "@/server/monitors/monitors.ts";
 import { calendar, clock, timeZone } from "@/server/settings/clock.ts";
+import { runSql } from "@/server/storage/fixture.ts";
 import type { CheckResult } from "@/shared/schemas/check.ts";
 import type { RecurrenceDays } from "@/shared/schemas/maintenance.ts";
 import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
@@ -102,6 +103,33 @@ async function overview(s: PagesScratch, pageId: string, at = now) {
   return result.document;
 }
 
+/** A component whose monitor checked well or not, as `before` says, until the network went at `gone`, and has been down since; one not checked yet has no `before`. */
+async function cutOff(
+  s: PagesScratch,
+  gone: number,
+  before: CheckResult | undefined
+): Promise<string> {
+  const name = before ?? "new";
+  const made = await createMonitor(s.storage, await scratchInstallKey(), {
+    ...site,
+    name,
+  });
+  if (!made.ok) {
+    throw new Error("no monitor");
+  }
+  const { monitor } = made;
+  if (before) {
+    await checksEveryMinute(s.storage, monitor, gone - hour, gone, before);
+    await checksEveryMinute(s.storage, monitor, gone, now, "down");
+    await s.storage.outages.open(
+      monitor.id,
+      before === "down" ? gone - hour : gone,
+      reasons.timeout
+    );
+  }
+  return await component(s, name, { monitorIds: [monitor.id] });
+}
+
 describe("the overview document", () => {
   test("while the install has no network: the page is unconfirmed, since the network went", async () => {
     const s = await opened();
@@ -118,26 +146,8 @@ describe("the overview document", () => {
   test("while the install has no network: what stood when it went, and no outage opened since", async () => {
     const s = await opened();
     const gone = now - 30 * minute;
-    const monitored = async (before: CheckResult) => {
-      const made = await createMonitor(s.storage, await scratchInstallKey(), {
-        ...site,
-        name: before,
-      });
-      if (!made.ok) {
-        throw new Error("no monitor");
-      }
-      const { monitor } = made;
-      await checksEveryMinute(s.storage, monitor, gone - hour, gone, before);
-      await checksEveryMinute(s.storage, monitor, gone, now, "down");
-      await s.storage.outages.open(
-        monitor.id,
-        before === "down" ? gone - hour : gone,
-        reasons.timeout
-      );
-      return await component(s, before, { monitorIds: [monitor.id] });
-    };
-    const slow = await monitored("degraded");
-    const down = await monitored("down");
+    const slow = await cutOff(s, gone, "degraded");
+    const down = await cutOff(s, gone, "down");
     const pageId = await page(s, [
       { componentId: slow, kind: "component" },
       { componentId: down, kind: "component" },
@@ -158,6 +168,36 @@ describe("the overview document", () => {
     expect(
       first?.kind === "component" && first.component.days?.at(-1)?.downtimeMs
     ).toBe(0);
+  });
+
+  test("while the install has no network: a monitor that cannot be read since changes nothing the page says", async () => {
+    const s = await opened();
+    const gone = now - 30 * minute;
+    const down = await cutOff(s, gone, "down");
+    const components = [
+      await cutOff(s, gone, "up"),
+      await cutOff(s, gone, "degraded"),
+      down,
+      await cutOff(s, gone, undefined),
+    ];
+    const pageId = await page(
+      s,
+      components.map((componentId) => ({ componentId, kind: "component" }))
+    );
+    const readable = await readOverview(s.storage, pageId, now, gone);
+    await runSql(s.location, "UPDATE monitors SET config = '{}'");
+    const read = await readOverview(s.storage, pageId, now, gone);
+    expect(read).toEqual(readable);
+    expect(read.ok && read.document).toMatchObject({
+      detected: { components: [down] },
+      items: [
+        { component: { status: "operational" } },
+        { component: { status: "degraded_performance" } },
+        { component: { status: "major_outage" } },
+        { component: { status: "operational" } },
+      ],
+      unconfirmed: true,
+    });
   });
 
   test("names the page's level and its components in its order, each group with its aggregate status", async () => {

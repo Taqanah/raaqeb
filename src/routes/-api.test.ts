@@ -1662,10 +1662,6 @@ const breaches: Breaches = {
     },
     "expected"
   ),
-  hex_bytes: configWith(
-    { encoding: "hex", host: "a.test", payload: "xyz", port: 1, type: "udp" },
-    "payload"
-  ),
   grpc_service: configWith(
     { host: "a.test", port: 1, service: "a b", type: "grpc" },
     "service"
@@ -2145,6 +2141,26 @@ describe("each rule code", () => {
     }
   );
 });
+
+test.each([
+  ["replyContains", { host: "a.test", port: 1, send: "PING", type: "tcp" }],
+  ["message", { type: "websocket", url: "wss://a.test/" }],
+  ["payload", { host: "a.test", port: 1, send: "PING", type: "udp" }],
+])(
+  "a config with %s, which its check type does not have: refused, and nothing is saved",
+  async (key, config) => {
+    const { createMonitor, testMonitor } = managementOperations;
+    for (const operation of [createMonitor, testMonitor]) {
+      const body = { ...heartbeat, config: { ...config, [key]: "+PONG" } };
+      // biome-ignore lint/performance/noAwaitInLoops: each refusal is read alone
+      const response = await ask(operation, { body }, "owner");
+      expect(response.status).toBe(422);
+      expect((await refusal(operation, response)).issues).toEqual([
+        issueOf({ at: ["config"], code: "unknown_key" }),
+      ]);
+    }
+  }
+);
 
 test.each<[string, string, RuleCode]>([
   ["a long", "a".repeat(61), "too_long"],
@@ -3593,12 +3609,12 @@ const configs = (): Record<CheckType, object> => {
     redis: { type: "redis" },
     tcp: {
       ...host,
-      replyContains: "ready",
+      expected: "ready",
       send: "PING",
       type: "tcp",
     },
     tls: { ...host, type: "tls" },
-    udp: { ...host, payload: "ping", type: "udp" },
+    udp: { ...host, send: "ping", type: "udp" },
     webhook: webhook.config,
     websocket: { type: "websocket", url: "ws://127.0.0.1:1/" },
   };

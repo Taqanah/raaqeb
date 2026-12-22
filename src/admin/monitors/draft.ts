@@ -75,9 +75,7 @@ import {
   timeoutMaxMs,
   timeoutMinMs,
   tlsProxyMessage,
-  type UdpConfig,
   type WebhookConfig,
-  type WebSocketConfig,
 } from "@/shared/schemas/monitor.ts";
 
 export type HttpMethod = Extract<
@@ -292,8 +290,6 @@ function rulePatch(
 }
 
 export interface MonitorDraft {
-  /** The text a database monitor's first answered value must equal; empty accepts any answer. */
-  readonly answerExpected: string;
   readonly assertions: readonly AssertionDraft[];
   readonly auth: AuthKind;
   readonly body: string;
@@ -333,6 +329,7 @@ export interface MonitorDraft {
   /** A heartbeat monitor's "every N", as typed in `everyUnit`. */
   readonly every: string;
   readonly everyUnit: DurationUnit;
+  /** What a TCP, UDP or WebSocket reply must contain, and what a DNS or database answer must be; empty accepts any. */
   readonly expected: string;
   /** How many checks in a row must be down, as typed. */
   readonly failureThreshold: string;
@@ -343,8 +340,6 @@ export interface MonitorDraft {
   readonly group: string;
   /** The service a gRPC monitor asks about; empty asks about the server as a whole. */
   readonly grpcService: string;
-  /** Whether a gRPC monitor connects over TLS. */
-  readonly grpcTls: boolean;
   readonly headers: readonly HeaderDraft[];
   readonly host: string;
   readonly ignoreTlsErrors: boolean;
@@ -393,8 +388,6 @@ export interface MonitorDraft {
   readonly reminderMs: number;
   /** Whether saving gives the heartbeat or external alert monitor a new URL, retiring the old one. */
   readonly renewHeartbeatUrl: boolean;
-  /** The text a TCP monitor's reply must hold; empty wants an open connection alone. */
-  readonly replyContains: string;
   readonly resolver: string;
   /** The response code a DNS monitor expects: `NOERROR` wants a record, which the expected value may narrow. */
   readonly responseCode: "NOERROR" | DnsResponseCode;
@@ -402,7 +395,7 @@ export interface MonitorDraft {
   readonly retentionDays: string;
   readonly retries: string;
   readonly scheduleKind: ScheduleKind;
-  /** What a TCP monitor sends once connected, as typed; empty sends nothing. */
+  /** What a TCP, UDP or WebSocket monitor sends, as typed; empty sends nothing. */
   readonly send: string;
   /** Whether its credentials travel to its probes. */
   readonly shareCredentials: boolean;
@@ -425,7 +418,7 @@ export interface MonitorDraft {
   /** Tags as typed, separated by commas (Latin or Arabic). */
   readonly tags: string;
   readonly timeoutSeconds: string;
-  /** Whether a TCP monitor connects over TLS. */
+  /** Whether a TCP or a gRPC monitor connects over TLS. */
   readonly tls: boolean;
   readonly tlsExpiry: boolean;
   readonly tlsExpiryDays: string;
@@ -433,22 +426,12 @@ export interface MonitorDraft {
   /** Whether a TLS monitor accepts a certificate whatever authority signed it. */
   readonly trustAnyIssuer: boolean;
   readonly type: CheckType;
-  /** How a UDP monitor's payload and expected value are written. */
-  readonly udpEncoding: "text" | "hex";
-  /** The value a UDP reply must contain; empty accepts any reply. */
-  readonly udpExpected: string;
-  /** The datagram a UDP monitor sends, as text or as hex bytes. */
-  readonly udpPayload: string;
   /** An external alert monitor's values that say an alert is closed, separated by commas. */
   readonly upValues: string;
   readonly url: string;
   readonly user: string;
   /** The tool whose body the webhook fields were filled for; "other" shows them. */
   readonly webhookTool: WebhookTool;
-  /** The text the first message a WebSocket server sends must contain; empty accepts any. */
-  readonly wsExpected: string;
-  /** The message a WebSocket monitor sends once connected; empty sends none. */
-  readonly wsMessage: string;
   readonly wsUrl: string;
 }
 
@@ -496,18 +479,7 @@ export function draftOf(
   return {
     ...fieldsDraft(monitor),
     ...httpDraft(config?.type === "http" ? config : undefined),
-    ...websocketDraft(config?.type === "websocket" ? config : undefined),
-    ...tcpDraft(
-      config?.type === "tcp" ||
-        config?.type === "tls" ||
-        config?.type === "udp" ||
-        config?.type === "grpc"
-        ? config
-        : undefined
-    ),
-    grpcService: config?.type === "grpc" ? (config.service ?? "") : "",
-    grpcTls: config?.type === "grpc" && config.tls === true,
-    ...udpDraft(config?.type === "udp" ? config : undefined),
+    ...sharedDraft(config),
     ...tlsDraft(config?.type === "tls" ? config : undefined),
     ...dnsDraft(config?.type === "dns" ? config : undefined),
     ...databaseDraft(config, credentials),
@@ -520,16 +492,11 @@ export function draftOf(
         ? `${config.ipVersion}`
         : "auto",
     ...webhookDraft(config?.type === "webhook" ? config : undefined),
-    // Stored only when off (shared/schemas/monitor.ts), so a monitor saved before the option has it on.
-    domainExpiry: !(
-      config &&
-      "domainExpiry" in config &&
-      config.domainExpiry === false
-    ),
     channels:
       monitor?.channels ??
       channels.filter((each) => each.appliesToNew).map((each) => each.id),
     type: (monitor && checkTypeOf(monitor)) ?? "http",
+    wsUrl: config?.type === "websocket" ? config.url : "",
   };
 }
 
@@ -696,33 +663,25 @@ function httpDraft(config: HttpConfig | undefined) {
   };
 }
 
-function websocketDraft(config: WebSocketConfig | undefined) {
-  return {
-    wsExpected: config?.expected ?? "",
-    wsMessage: config?.message ?? "",
-    wsUrl: config?.url ?? "",
-  };
-}
-
-/** The host and port, which a TCP, a TLS, a UDP and a gRPC monitor share, and what a TCP monitor says and looks for. */
-function tcpDraft(
-  config: TcpConfig | TlsConfig | UdpConfig | GrpcConfig | undefined
+/** The fields check types share by name, whichever of them the config has. */
+function sharedDraft(
+  config:
+    | Partial<
+        Omit<TcpConfig, "type"> &
+          Omit<GrpcConfig, "type"> &
+          Pick<MonitorConfig, "type">
+      >
+    | undefined
 ) {
-  const tcp = config?.type === "tcp" ? config : undefined;
   return {
+    // Stored only when off (shared/schemas/monitor.ts), so a monitor saved before the option has it on.
+    domainExpiry: config?.domainExpiry !== false,
+    expected: config?.expected ?? "",
+    grpcService: config?.service ?? "",
     host: config?.host ?? "",
     port: text(config?.port),
-    replyContains: tcp?.replyContains ?? "",
-    send: tcp?.send ?? "",
-    tls: tcp?.tls ?? false,
-  };
-}
-
-function udpDraft(config: UdpConfig | undefined) {
-  return {
-    udpEncoding: config?.encoding ?? ("text" as const),
-    udpExpected: config?.expected ?? "",
-    udpPayload: config?.payload ?? "",
+    send: config?.send ?? "",
+    tls: config?.tls ?? false,
   };
 }
 
@@ -738,26 +697,23 @@ function tlsDraft(config: TlsConfig | undefined) {
 function dnsDraft(config: DnsConfig | undefined) {
   return {
     dnsName: config?.name ?? "",
-    expected: config?.expected ?? "",
     recordType: config?.recordType ?? "A",
     resolver: config?.resolver ?? "",
     responseCode: config?.responseCode ?? ("NOERROR" as const),
   };
 }
 
-/** A database monitor's query and expected value; the connection URL is never read back, only whether one is stored for the monitor's check type. */
+/** A database monitor's query; the connection URL is never read back, only whether one is stored for the monitor's check type. */
 function databaseDraft(
   config: MonitorConfig | undefined,
   credentials: CredentialsView
 ): {
-  readonly answerExpected: string;
   readonly connectionUrl: string;
   readonly query: string;
   readonly storedUrlType: DatabaseCheckType | undefined;
 } {
   const database = config && isDatabaseConfig(config) ? config : undefined;
   return {
-    answerExpected: database?.expected ?? "",
     connectionUrl: "",
     query: database?.query ?? "",
     storedUrlType: credentials.url ? database?.type : undefined,
@@ -1163,6 +1119,22 @@ function postedCredentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
   return { headers: [], url: refusals.required("credentials.url", url) };
 }
 
+/** The host and port of a check that opens a socket. */
+function socketOf(draft: MonitorDraft, refusals: Refusals) {
+  return {
+    host: refusals.required("config.host", draft.host),
+    port: refusals.number("config.port", draft.port, true),
+  };
+}
+
+/** What is sent and what is expected back. What is sent goes as typed: a space at its end is part of it. */
+function exchangeOf(draft: MonitorDraft) {
+  return {
+    expected: optionalText(draft.expected),
+    send: draft.send === "" ? undefined : draft.send,
+  };
+}
+
 function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
   switch (draft.type) {
     case "heartbeat":
@@ -1174,7 +1146,7 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
     case "redis":
     case "mongodb":
       return {
-        expected: optionalText(draft.answerExpected),
+        expected: optionalText(draft.expected),
         query: optionalText(draft.query),
         type: draft.type,
       };
@@ -1186,21 +1158,14 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
       };
     case "websocket":
       return {
-        expected: optionalText(draft.wsExpected),
-        // Sent as typed: a frame's spaces may matter to the server.
-        message: draft.wsMessage === "" ? undefined : draft.wsMessage,
+        ...exchangeOf(draft),
         type: "websocket",
         url: refusals.required("config.url", draft.wsUrl),
       };
     case "tcp":
       return {
-        host: refusals.required("config.host", draft.host),
-        port: refusals.number("config.port", draft.port, true),
-        // A space may be part of either, so neither is trimmed.
-        ...(draft.replyContains !== "" && {
-          replyContains: draft.replyContains,
-        }),
-        ...(draft.send !== "" && { send: draft.send }),
+        ...socketOf(draft, refusals),
+        ...exchangeOf(draft),
         ...(draft.tls && { tls: true }),
         type: "tcp",
         ...domainExpiryOf(draft),
@@ -1208,29 +1173,23 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
       };
     case "grpc":
       return {
-        host: refusals.required("config.host", draft.host),
-        port: refusals.number("config.port", draft.port, true),
+        ...socketOf(draft, refusals),
         service: optionalText(draft.grpcService),
-        ...(draft.grpcTls && { tls: true }),
+        ...(draft.tls && { tls: true }),
         type: "grpc",
       };
     case "udp":
+      if (draft.send === "") {
+        refusals.add("config.send", { id: "monitor_error_required" });
+      }
       return {
-        ...(draft.udpEncoding === "hex" && { encoding: "hex" }),
-        expected: optionalText(draft.udpExpected),
-        host: refusals.required("config.host", draft.host),
-        // Sent as typed: a text payload's spaces are bytes too.
-        payload:
-          draft.udpPayload === ""
-            ? refusals.required("config.payload", draft.udpPayload)
-            : draft.udpPayload,
-        port: refusals.number("config.port", draft.port, true),
+        ...exchangeOf(draft),
+        ...socketOf(draft, refusals),
         type: "udp",
       };
     case "tls":
       return {
-        host: refusals.required("config.host", draft.host),
-        port: refusals.number("config.port", draft.port, true),
+        ...socketOf(draft, refusals),
         ...(draft.startTls !== "none" && { startTls: draft.startTls }),
         tlsExpiryDays: refusals.number(
           "config.tlsExpiryDays",
@@ -1555,14 +1514,6 @@ function refusalOf(
   ) {
     return [path, { id: "monitor_error_command_mongodb" }];
   }
-  // A value written as hex that is not pairs of hex digits names the rule; a length is a length.
-  if (
-    type === "udp" &&
-    issue.code === "custom" &&
-    (path === "config.payload" || path === "config.expected")
-  ) {
-    return [path, { id: "monitor_error_hex" }];
-  }
   // One message for every refusal of the address: a scheme that is not ws or wss, a user name or a password, a fragment.
   if (path === "config.url" && type === "websocket") {
     return [path, { id: "monitor_error_websocket_url" }];
@@ -1674,7 +1625,6 @@ function wordingOf(issue: z.core.$ZodIssue, path: string): FieldError {
       messagePaths: "monitor_error_json_path",
       path: "monitor_error_json_path",
       pattern: "monitor_error_pattern",
-      replyContains: "monitor_error_required",
       statePath: "monitor_error_json_path",
       token: "monitor_error_token",
       upValues: "monitor_error_state_values",
@@ -1765,7 +1715,6 @@ export function assertionStates(
 
 /** The draft's fields a text input edits, by the input's name. */
 const textFields = [
-  "answerExpected",
   "body",
   "caCertificates",
   "clientCertificate",
@@ -1801,7 +1750,6 @@ const textFields = [
   "proxyPassword",
   "proxyUser",
   "query",
-  "replyContains",
   "resolver",
   "retentionDays",
   "retries",
@@ -1812,13 +1760,9 @@ const textFields = [
   "timeoutSeconds",
   "tlsExpiryDays",
   "token",
-  "udpExpected",
-  "udpPayload",
   "upValues",
   "url",
   "user",
-  "wsExpected",
-  "wsMessage",
   "wsUrl",
 ] as const;
 
@@ -1932,8 +1876,6 @@ function withChoice(
       return set("recordType", oneOf(dnsRecordTypes, value));
     case "responseCode":
       return set("responseCode", oneOf(responseCodeChoices, value));
-    case "udpEncoding":
-      return set("udpEncoding", oneOf(["text", "hex"], value));
     case "startTls":
       return set("startTls", oneOf(["none", ...startTlsProtocols], value));
     case "type":

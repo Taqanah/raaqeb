@@ -16,6 +16,7 @@ import {
 import { formatBytes, formatNumber } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
 import {
   exportFileName,
   exportModes,
@@ -344,6 +345,17 @@ export function ImportCard(): ReactNode {
                     {answer.line === undefined
                       ? null
                       : ` ${t("setting_import_line", { line: formatNumber(locale, answer.line) })}`}
+                    {answer.issue ? (
+                      <span className="block" data-slot="import-issue">
+                        <bdi className="break-all font-mono" dir="ltr">
+                          {answer.issue.path.join(".")}
+                        </bdi>{" "}
+                        {t(
+                          ruleMessages[answer.issue.code],
+                          answer.issue.values
+                        )}
+                      </span>
+                    ) : null}
                   </FieldError>
                 ) : null}
                 {state.kind === "failed" ? (

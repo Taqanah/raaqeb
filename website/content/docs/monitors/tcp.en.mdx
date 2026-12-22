@@ -3,7 +3,7 @@ title: TCP
 description: Watch that a host accepts connections on a port with a TCP monitor, and read the reasons a failed check reports.
 ---
 
-A TCP monitor opens a connection to a host and port and closes it again. On its own that proves that something accepts connections there, not that the service behind the port answers correctly: set **Reply contains** to check its greeting, or its answer to **Text to send**. Use it for mail servers, SSH, game servers and any port without HTTP. For a database, a [database monitor](/en/docs/monitors/database) signs in and runs a query, which tells you more.
+A TCP monitor opens a connection to a host and port and closes it again. On its own that proves that something accepts connections there, not that the service behind the port answers correctly: set **Expected value** to check its greeting, or its answer to **Text to send**. Use it for mail servers, SSH and any port without HTTP. For a database, a [database monitor](/en/docs/monitors/database) signs in and runs a query, which tells you more.
 
 ## Add a TCP monitor
 
@@ -15,38 +15,44 @@ Select **Add monitor** and choose **TCP** as the **Check type**. The fields ever
 | **Port** | The TCP port. | Required. 1 to 65535. |
 | **IP version** | Connects to an IPv4 or an IPv6 address of the host. Kept to one version, the monitor uses its first address only, where an HTTP monitor moves on from one it cannot reach. A name with none of that version fails as "DNS lookup failed". | **Automatic**, which takes whichever the system prefers. |
 | **Connect over TLS** | Completes a TLS handshake first, and refuses a certificate the system does not trust or one for another host. It judges what the service says over TLS; for a certificate's expiry, or STARTTLS, use a [TLS certificate monitor](/en/docs/monitors/tls). | Off. |
-| **Text to send** | What is sent once connected, with nothing added. `\r`, `\n`, `\t`, `\0` and `\\` stand for one byte each, and `\xHH` for the byte in hex. | Empty, which sends nothing. At most 1024 characters. Stored in clear, so no password. Needs **Reply contains**. |
-| **Reply contains** | A text the first KB of the reply must hold, case included. The escapes of **Text to send** work here too, so `250 ok\r\n` looks for a whole line. | Empty, which reads nothing. At most 1024 characters. |
+| **Text to send** | What is sent once connected, exactly as typed. `\r`, `\n`, `\t`, `\0` and `\\` stand for one byte each, and `\xHH` for the byte in hex. | Optional, up to 4096 characters. Stored in clear, so no password. |
+| **Expected value** | Text the first KB of the reply must contain. Case matters. The escapes of **Text to send** work here too, so `250 ok\r\n` looks for a whole line. | Optional, up to 200 characters. Spaces at either end are dropped: write one that matters as `\x20`. |
 | **Warn before the domain's registration expires** | Reads the domain's registration once a day and sends the domain expiring event. See [Domain registration](/en/docs/monitors/domains). | On. For a domain name only. |
+
+What a check waits for depends on the two optional fields:
+
+- With both empty, the check passes as soon as the connection opens.
+- With a text to send, the check sends it and waits for a reply. Any reply passes.
+- With an expected value, the check waits for a reply, sent on its own or in answer to yours, and passes when its first KB contains the value.
 
 **Test now** shows the address the connection reached.
 
 ## Up, degraded and down
 
-The response time is the time to an open connection, or to the text in the reply, capped by the timeout. The check reads until the text comes, the server closes, 1 KB is read or the timeout runs out.
+The response time is the time to an open connection, or to the reply when the check waits for one, capped by the timeout. The check reads until the expected value comes, the server closes, 1 KB is read or the timeout runs out.
 
-- **Up**: the connection opened, and the reply held the text if one is set, within the degraded threshold.
+- **Up**: the connection opened, and the reply came and contained the expected value where the check waits for one, within the degraded threshold.
 - **Degraded**: as up, slower than the degraded threshold.
-- **Down**: the connection did not open, or the reply did not hold the text, on the last attempt.
+- **Down**: the connection did not open, no reply came in time, or the reply did not contain the expected value, on the last attempt.
 
 The reasons a failed check reports:
 
 | Reason | What happened |
 |---|---|
 | Timed out | The connection did not open, or the server said nothing, within the timeout. |
-| An assertion failed | The server said something else. Shows the expected and observed text, up to 200 characters each. |
+| An assertion failed | The reply did not contain the expected value. Shows the expected value and the first 200 characters of the reply, a byte that is not text written as its escape. |
 | Certificate expired | The TLS certificate is past its end date. |
 | Certificate invalid | The TLS certificate is not trusted, or is for another host. The code is kept. |
 | DNS lookup failed | The host name did not resolve. |
 | Connection refused | Nothing listens at the host and port. Shows both. |
-| Connection failed | The connection was reset, closed before it opened, or the host or network is unreachable. The code is kept. |
+| Connection failed | The connection was reset, the server closed it before it answered, or the host or network is unreachable. The code is kept. |
 | Unknown error | Anything else. The raw error text is kept beside it. |
 
 ## Example
 
 To watch a mail server's submission port, set **Host** to `mail.example.com` and **Port** to `587`. When the server stops, the check reports "Connection refused" with `mail.example.com` and `587`. When a firewall drops the packets instead, it reports "Timed out" once every attempt has run out of time: with the defaults, after about 32 seconds.
 
-To check that the server also answers for itself, set **Reply contains** to `220 `. For Redis, send `PING\r\n` and look for `+PONG`.
+To check that the server also answers for itself, set **Expected value** to `220`. For Redis, set **Text to send** to `PING\r\n` and **Expected value** to `+PONG`.
 
 ## Related pages
 

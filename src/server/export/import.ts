@@ -13,6 +13,7 @@
  * configuration is written, before the scheduler can read it, and a failure
  * takes the hold out with the rest.
  */
+import type { z } from "zod";
 import { authEmailChannel } from "@/server/auth/mail.ts";
 import { encrypt, type InstallKey } from "@/server/boot/installkey.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
@@ -44,6 +45,7 @@ import type { Storage } from "@/server/storage/storage.ts";
 import type { Restored } from "@/server/storage/transfer.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import { dailyOfHours } from "@/shared/domain/rollup.ts";
+import { issueOf } from "@/shared/schemas/broken-rule.ts";
 import { channelDeclarations } from "@/shared/schemas/channel.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import {
@@ -59,6 +61,7 @@ import {
   type TravellingSetting,
   versionProbeSchema,
 } from "@/shared/schemas/export.ts";
+import type { Issue } from "@/shared/schemas/issue.ts";
 import { isReadable } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { pageImageMaxBytes } from "@/shared/schemas/page.ts";
@@ -103,10 +106,12 @@ export function importInstall(
 /** A refusal at a line of the file. */
 class InvalidLineError extends Error {
   readonly line: number;
-  constructor(line: number) {
+  readonly issue: Issue | undefined;
+  constructor(line: number, issue?: Issue) {
     super(`the file is not an export at line ${line}`);
     this.name = "InvalidLineError";
     this.line = line;
+    this.issue = issue;
   }
 }
 
@@ -116,6 +121,15 @@ function parseJson(text: string): unknown {
   } catch {
     // Not JSON: the caller refuses the line.
   }
+}
+
+/** The first part of the configuration its schema refused; a file of an earlier version has its version refused beside it. */
+function configurationIssue(
+  { issues }: z.ZodError,
+  file: unknown
+): Issue | undefined {
+  const issue = issues.find(({ path }) => path[0] === "configuration");
+  return issue && issueOf(issue, file);
 }
 
 /** Each setting that travels, by its key, with the schema the install reads it through. */
@@ -270,7 +284,7 @@ async function importOnce(
     }
     const header = headerSchema.safeParse(fromEarlierVersion(json));
     if (!header.success) {
-      throw new InvalidLineError(1);
+      throw new InvalidLineError(1, configurationIssue(header.error, json));
     }
     const { mode } = header.data;
     const pageImages = takenImages(header.data.configuration.pageImages);
@@ -358,10 +372,16 @@ async function refused(
   if (error instanceof LongLineError) {
     return { line: error.line, ok: false, reason: "line_too_large" };
   }
-  if (
-    error instanceof InvalidLineError ||
-    error instanceof UnreadableFileError
-  ) {
+  if (error instanceof InvalidLineError) {
+    const { issue } = error;
+    return {
+      line: error.line,
+      ok: false,
+      reason: "invalid",
+      ...(issue && { issue }),
+    };
+  }
+  if (error instanceof UnreadableFileError) {
     return { line: error.line, ok: false, reason: "invalid" };
   }
   // A write the database refused while it still answers is a file that does not hold together, such as a row pointing at none.

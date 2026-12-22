@@ -83,13 +83,20 @@ export function UnreadableNotice({
     <Alert data-slot="unreadable-notice" variant="destructive">
       <TriangleAlertIcon />
       <AlertDescription>
-        <p>{t("monitor_unreadable_notice")}</p>
+        <p data-slot={monitor.managed && "repaired-by-file"}>
+          {t(
+            monitor.managed
+              ? "monitor_unreadable_managed"
+              : "monitor_unreadable_notice"
+          )}
+        </p>
         <p>
           <Token className="break-all">{path.join(".")}</Token>{" "}
           {t(ruleMessages[code], values)}
         </p>
-        {/* An external alert monitor sends its headers nowhere, so it keeps them. */}
-        {(credentials?.auth || credentials?.headers.length) &&
+        {/* An external alert monitor sends its headers nowhere, so it keeps them; a file brings its own. */}
+        {!monitor.managed &&
+        (credentials?.auth || credentials?.headers.length) &&
         checkTypeOf(monitor) !== "webhook" ? (
           <p data-slot="secrets-not-kept">{t("monitor_unreadable_secrets")}</p>
         ) : null}

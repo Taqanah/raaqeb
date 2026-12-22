@@ -18,11 +18,12 @@ import {
   readClientCertificate,
 } from "@/server/checks/client-certificate.ts";
 import { answerText, secretsOf } from "@/server/checks/database.ts";
+import { cutReply, textOf } from "@/server/checks/exchange.ts";
 import { scheduleFires } from "@/server/checks/heartbeat.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
 import { compilePatterns } from "@/server/checks/pattern.ts";
 import { runCheck } from "@/server/checks/run.ts";
-import { replyText } from "@/server/checks/udp.ts";
+import { shownMessage } from "@/server/checks/websocket.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import type { LocationRequests } from "@/server/scheduler/scheduler.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
@@ -739,17 +740,12 @@ export async function testMonitor(
     ...io,
     askUdp: async (ask) => {
       const reply = await io.askUdp(ask);
-      if (input.config.type === "udp") {
-        seen.answer = replyText(input.config, reply).slice(
-          0,
-          observedMaxLength
-        );
-      }
+      seen.answer = cutReply(textOf(reply));
       return reply;
     },
     askWebSocket: async (ask) => {
       const reply = await io.askWebSocket(ask);
-      seen.answer = reply?.slice(0, observedMaxLength);
+      seen.answer = reply && cutReply(shownMessage(reply));
       return reply;
     },
     connect: async (target) => {

@@ -211,6 +211,23 @@ describe("a probe", () => {
     expect(last?.results[0]?.ageMs).toBeLessThan(20_000);
   });
 
+  test("a config with a part this build does not know, from a newer install: checked without it", async () => {
+    const w = world();
+    const [assigned] = w.assignments().monitors;
+    if (!assigned) {
+      throw new Error("no assignment");
+    }
+    const newer = { ...assigned.config, addedLater: true };
+    w.setAssignments(
+      { monitors: [{ ...assigned, config: newer }], protocol: 1 },
+      '"two"'
+    );
+    await step(w.probe);
+    w.advance(pushPeriodMs);
+    await step(w.probe);
+    expect(w.pushes()).toHaveLength(1);
+  });
+
   test("a result held for a monitor that changed since its check is dropped, not pushed", async () => {
     const w = world();
     w.setResultsStatus(503);

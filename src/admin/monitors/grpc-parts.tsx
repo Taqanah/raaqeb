@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { FlagField, type SectionProps, TextField } from "./form-parts.tsx";
+import { SocketFields } from "./socket-parts.tsx";
 
 export function GrpcTarget({
   draft,
@@ -13,32 +14,18 @@ export function GrpcTarget({
   onFlag,
 }: Pick<SectionProps, "draft" | "errors" | "onField" | "onFlag">): ReactNode {
   const { t } = useMessages();
-  const common = { errors, onField, variant: "token" } as const;
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-        <TextField
-          {...common}
-          label={t("monitor_field_host")}
-          name="host"
-          path="config.host"
-          placeholder="api.example.com"
-          value={draft.host}
-        />
-        <TextField
-          {...common}
-          inputMode="numeric"
-          label={t("monitor_field_port")}
-          name="port"
-          path="config.port"
-          value={draft.port}
-        />
-      </div>
+      <SocketFields
+        draft={draft}
+        errors={errors}
+        onField={onField}
+        placeholder="api.example.com"
+      />
       <FlagField
-        checked={draft.grpcTls}
-        hint={t("monitor_field_grpc_tls_hint")}
-        label={t("monitor_field_grpc_tls")}
-        name="grpcTls"
+        checked={draft.tls}
+        label={t("monitor_field_tls")}
+        name="tls"
         onFlag={onFlag}
       />
     </>

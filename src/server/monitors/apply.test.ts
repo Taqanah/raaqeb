@@ -186,7 +186,7 @@ describe("a file", () => {
         },
         { host: "a.test", port: 50_051, type: "grpc" },
         { host: "a.test", port: 443, type: "tls" },
-        { host: "a.test", payload: "x", port: 53, type: "udp" },
+        { host: "a.test", port: 53, send: "x", type: "udp" },
         { type: "websocket", url: "wss://a.test/" },
       ].map((config) => ({ ...shop, config, key: config.type })),
     ];

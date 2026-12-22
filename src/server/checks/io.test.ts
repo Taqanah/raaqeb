@@ -172,7 +172,7 @@ describe("opening a TCP connection", () => {
         {
           host: "mail.example.test",
           port: 465,
-          replyContains: new TextEncoder().encode("220"),
+          expected: new TextEncoder().encode("220"),
           timeoutMs: 1000,
           tls: true,
         },
@@ -265,7 +265,7 @@ describe("a TCP check that looks for a reply", () => {
       greeting?: (string | Uint8Array)[];
       answer?: (sent: string) => string;
     },
-    config: { replyContains: string; send?: string; tls?: boolean },
+    config: { expected?: string; send?: string; tls?: boolean },
     options: { ca?: string; timeoutMs?: number; closes?: boolean } = {}
   ) {
     const greet = async (socket: Bun.Socket<undefined>) => {
@@ -328,7 +328,7 @@ describe("a TCP check that looks for a reply", () => {
   test("a greeting that holds the text is up, in whatever packets it comes", async () => {
     const outcome = await check(
       { greeting: ["220 mail.exam", "ple.test ESMTP\r\n"] },
-      { replyContains: "example.test ESMTP" }
+      { expected: "example.test ESMTP" }
     );
     expect(outcome?.check).toMatchObject({ reason: reasons.ok, result: "up" });
   });
@@ -342,7 +342,7 @@ describe("a TCP check that looks for a reply", () => {
           return "+PONG\r\n";
         },
       },
-      { replyContains: "+PONG", send: "PING\\r\\n\\x00\\xffé\\\\n" }
+      { expected: "+PONG", send: "PING\\r\\n\\x00\\xffé\\\\n" }
     );
     expect(outcome?.check.result).toBe("up");
     expect(received).toBe("PING\r\n\u0000\u00ff\u00c3\u00a9\\n");
@@ -351,14 +351,14 @@ describe("a TCP check that looks for a reply", () => {
   test("the text looked for reads the same escapes as the bytes sent", async () => {
     const outcome = await check(
       { greeting: ["220 ready\r\n"] },
-      { replyContains: String.raw`ready\r\n` }
+      { expected: String.raw`ready\r\n` }
     );
     expect(outcome?.check.result).toBe("up");
   });
 
   test("bytes past 0x7f are looked for as the bytes they are, a character split across packets included", async () => {
-    const found = async (sent: Uint8Array[], replyContains: string) =>
-      (await check({ greeting: sent }, { replyContains }))?.check.result;
+    const found = async (sent: Uint8Array[], expected: string) =>
+      (await check({ greeting: sent }, { expected }))?.check.result;
     const ff = [Uint8Array.of(0xff)];
     expect(await found(ff, String.raw`\xff`)).toBe("up");
     expect(await found(ff, String.raw`\xfe`)).toBe("down");
@@ -375,7 +375,7 @@ describe("a TCP check that looks for a reply", () => {
       // biome-ignore lint/performance/noAwaitInLoops: each case has a server of its own
       const outcome = await check(
         { greeting: ["554 no service\r\n"] },
-        { replyContains: "220 " },
+        { expected: "220 " },
         { closes, timeoutMs: 100 }
       );
       expect(outcome?.check).toMatchObject({
@@ -384,18 +384,34 @@ describe("a TCP check that looks for a reply", () => {
       });
       expect(outcome?.detail?.params).toEqual({
         expected: "220 ",
-        observed: "554 no service\r\n",
+        observed: String.raw`554 no service\r\n`,
         reason: "assertion_failed",
       });
     }
   });
 
-  test("a server that says nothing times out", async () => {
+  test("bytes sent with no expected value are up on any reply and down when none comes", async () => {
+    const send = String.raw`PING\r\n`;
+    const replied = await check({ answer: () => "-ERR\r\n" }, { send });
+    expect(replied?.check.result).toBe("up");
+    const silent = await check({}, { send }, { timeoutMs: 50 });
+    expect(silent?.check.reason).toBe(reasons.timeout);
+  });
+
+  test("a server that closes without a word is a failed connection, not a wrong reply", async () => {
     const outcome = await check(
-      {},
-      { replyContains: "220" },
-      { timeoutMs: 50 }
+      { greeting: [] },
+      { expected: "220" },
+      { closes: true }
     );
+    expect(outcome?.detail?.params).toEqual({
+      code: "ConnectionClosed",
+      reason: "connection_failed",
+    });
+  });
+
+  test("a server that says nothing times out", async () => {
+    const outcome = await check({}, { expected: "220" }, { timeoutMs: 50 });
     expect(outcome?.check.reason).toBe(reasons.timeout);
   });
 
@@ -403,7 +419,9 @@ describe("a TCP check that looks for a reply", () => {
     const before = (length: number) =>
       check(
         { greeting: [`${"x".repeat(length)}ready`] },
-        { replyContains: "ready" }
+        { expected: "ready" },
+        // Longer than the test may run, so a check that waits on fails it.
+        { timeoutMs: 60_000 }
       );
     expect((await before(1019))?.check.result).toBe("up");
     const late = await before(1020);
@@ -417,13 +435,13 @@ describe("a TCP check that looks for a reply", () => {
     const ca = await Bun.file(`${fixtures}/tls-cert.pem`).text();
     const trusted = await check(
       { greeting: ["* OK IMAP4 ready\r\n"] },
-      { replyContains: "* OK", tls: true },
+      { expected: "* OK", tls: true },
       { ca }
     );
     expect(trusted?.check.result).toBe("up");
     const untrusted = await check(
       { greeting: ["* OK IMAP4 ready\r\n"] },
-      { replyContains: "* OK", tls: true }
+      { expected: "* OK", tls: true }
     );
     expect(untrusted?.check).toMatchObject({
       reason: reasons.certificate_invalid,

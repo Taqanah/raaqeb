@@ -157,6 +157,79 @@ describe("a monitor's input", () => {
   });
 });
 
+describe("a config's keys", () => {
+  const socket = { host: "db.example.test", port: 6379 };
+  test.each([
+    [
+      "an old name for what must come back",
+      { ...socket, replyContains: "+PONG", send: "PING", type: "tcp" },
+      { keys: ["replyContains"], path: [] },
+    ],
+    [
+      "an old name for what is sent",
+      { message: "ping", type: "websocket", url: "wss://live.example.test/" },
+      { keys: ["message"], path: [] },
+    ],
+    [
+      "a key inside an assertion",
+      {
+        ...http,
+        assertions: [{ code: "2xx", codes: ["2xx"], kind: "status" }],
+      },
+      { keys: ["code"], path: ["assertions", 0] },
+    ],
+  ])(
+    "%s: refused at its place, so no check is weaker than it reads",
+    (_, config, refused) => {
+      expect(monitorConfigSchema.safeParse(config).error?.issues).toEqual([
+        expect.objectContaining({ code: "unrecognized_keys", ...refused }),
+      ]);
+    }
+  );
+});
+
+describe("what a TCP or UDP monitor sends and expects", () => {
+  const written = (type: "tcp" | "udp", send: string, expected?: string) =>
+    monitorConfigSchema.parse({
+      expected,
+      host: "db.example.test",
+      port: 6379,
+      send,
+      type,
+    });
+
+  test.each(["tcp", "udp"] as const)(
+    "a real control character in a %s config: kept as its escape, which a form can show",
+    (type) => {
+      expect(written(type, "PING\r\n", "a\tb")).toMatchObject({
+        expected: "a\\tb",
+        send: "PING\\r\\n",
+      });
+      expect(written(type, "\u0085\0👨‍👩‍👧")).toMatchObject({
+        send: "\\xc2\\x85\\0👨‍👩‍👧",
+      });
+    }
+  );
+
+  test("a real line break in a WebSocket message: kept as it is, since the message reads no escapes", () => {
+    const config = {
+      send: "a\r\n",
+      type: "websocket",
+      url: "wss://live.example.test/",
+    };
+    expect(monitorConfigSchema.parse(config)).toEqual(
+      expect.objectContaining(config)
+    );
+  });
+
+  test("the length limit counts the escapes, so what is saved can be read again", () => {
+    const lines = "\n".repeat(2048);
+    const saved = written("udp", lines);
+    expect(monitorConfigSchema.parse(saved)).toEqual(saved);
+    expect(() => written("udp", `${lines}\n`)).toThrow();
+  });
+});
+
 describe("an HTTP monitor's check-type part", () => {
   test("defaults to GET, follow redirects, TLS errors respected, capture off and the 2xx assertion", () => {
     const parsed = monitorConfigSchema.parse(http);
@@ -545,6 +618,45 @@ describe("the other check types", () => {
       monitorConfigSchema.safeParse({ host: "example.test", type: "ping" })
         .success
     ).toBe(false);
+  });
+});
+
+describe("what a check sends and expects back", () => {
+  const socket = { host: "raaqeb.dev", port: 6379 };
+  const configs = [
+    { ...socket, send: "PING", type: "tcp" },
+    { ...socket, send: "PING", type: "udp" },
+    { send: "PING", type: "websocket", url: "wss://raaqeb.dev/live" },
+  ];
+  for (const config of configs) {
+    test(`a ${config.type} monitor: what it sends stays as written, the expected value is trimmed`, () => {
+      const exchange = { expected: " +PONG \r\n", send: " PING " };
+      const parsed = monitorConfigSchema.parse({ ...config, ...exchange });
+      expect(parsed).toMatchObject({
+        expected: "+PONG",
+        send: " PING ",
+      });
+    });
+
+    test(`a ${config.type} monitor: at most 4096 characters sent and 200 expected, neither empty`, () => {
+      const fits = (fields: Record<string, string>) =>
+        monitorConfigSchema.safeParse({ ...config, ...fields }).success;
+      expect(fits({ send: "a".repeat(4096) })).toBe(true);
+      expect(fits({ send: "a".repeat(4097) })).toBe(false);
+      expect(fits({ send: "" })).toBe(false);
+      expect(fits({ expected: "a".repeat(200) })).toBe(true);
+      expect(fits({ expected: "a".repeat(201) })).toBe(false);
+      expect(fits({ expected: " " })).toBe(false);
+    });
+  }
+
+  test("TLS is on, off or left out for every check type that has the choice", () => {
+    for (const type of ["tcp", "grpc"]) {
+      for (const tls of [{ tls: true }, { tls: false }, {}]) {
+        const config = { ...socket, ...tls, type };
+        expect(monitorConfigSchema.parse(config)).toMatchObject(config);
+      }
+    }
   });
 });
 

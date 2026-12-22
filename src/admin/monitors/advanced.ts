@@ -28,8 +28,10 @@ export const advancedGroups = [
 ] as const;
 export type AdvancedGroupName = (typeof advancedGroups)[number];
 
-/** The groups a field stands in, each with the check types that show it there. */
-type Places = Partial<Record<AdvancedGroupName, readonly CheckType[]>>;
+/** The groups a field stands in, and the first screen where only some do, each with the check types that show it there. */
+type Places = Partial<
+  Record<AdvancedGroupName | "first", readonly CheckType[]>
+>;
 
 const http = ["http"] as const;
 const polled = checkTypes.filter((type) => !isCalled(type));
@@ -42,7 +44,6 @@ export const places: Readonly<
     Places | "first" | "follows"
   >
 > = {
-  answerExpected: { check: ["postgres", "mysql", "redis", "mongodb"] },
   assertions: { successRules: http },
   auth: { request: http },
   body: "follows",
@@ -67,13 +68,23 @@ export const places: Readonly<
   failureThreshold: { notifications: polled },
   every: "first",
   everyUnit: "first",
-  expected: { check: ["dns"] },
+  expected: {
+    check: [
+      "dns",
+      "tcp",
+      "udp",
+      "websocket",
+      "postgres",
+      "mysql",
+      "redis",
+      "mongodb",
+    ],
+  },
   followRedirects: { request: http },
   grace: { check: ["heartbeat"] },
   graceUnit: "follows",
   group: { organization: checkTypes },
   grpcService: { check: ["grpc"] },
-  grpcTls: "first",
   headers: { check: ["webhook"], request: http },
   host: "first",
   ignoreTlsErrors: { request: http },
@@ -103,13 +114,12 @@ export const places: Readonly<
   reminder: { notifications: checkTypes },
   reminderMs: "follows",
   renewHeartbeatUrl: "follows",
-  replyContains: { check: ["tcp"] },
   resolver: { check: ["dns"] },
   responseCode: { check: ["dns"] },
   retentionDays: "follows",
   retries: { schedule: polled },
   scheduleKind: "first",
-  send: { check: ["tcp"] },
+  send: { check: ["tcp", "websocket"], first: ["udp"] },
   shareCredentials: "follows",
   startTls: { check: ["tls"] },
   statePath: "first",
@@ -121,21 +131,16 @@ export const places: Readonly<
   successThreshold: { notifications: polled },
   tags: { organization: checkTypes },
   timeoutSeconds: { schedule: polled },
-  tls: { check: ["tcp"] },
+  tls: { check: ["tcp"], first: ["grpc"] },
   tlsExpiry: { capture: http },
   tlsExpiryDays: { check: ["tls"] },
   token: "follows",
   trustAnyIssuer: { check: ["tls"] },
   type: "first",
-  udpEncoding: { check: ["udp"] },
-  udpExpected: { check: ["udp"] },
-  udpPayload: "first",
   upValues: "first",
   url: "first",
   user: "follows",
   webhookTool: "first",
-  wsExpected: { check: ["websocket"] },
-  wsMessage: { check: ["websocket"] },
   wsUrl: "first",
 };
 

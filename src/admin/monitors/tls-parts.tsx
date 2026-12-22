@@ -1,5 +1,5 @@
 /**
- * A TLS monitor's target in the form: the host and port, the protocol
+ * A TLS monitor's options in the form: the protocol
  * asked to upgrade a plain connection first, the days before expiry that
  * warn, and whether any issuer is trusted.
  */
@@ -12,41 +12,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
-import {
-  FlagField,
-  Problem,
-  type SectionProps,
-  TextField,
-} from "./form-parts.tsx";
-
-export function TlsTarget({
-  draft,
-  errors,
-  onField,
-}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
-  const { t } = useMessages();
-  const common = { errors, onField, variant: "token" } as const;
-  return (
-    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-      <TextField
-        {...common}
-        label={t("monitor_field_host")}
-        name="host"
-        path="config.host"
-        placeholder="mail.example.com"
-        value={draft.host}
-      />
-      <TextField
-        {...common}
-        inputMode="numeric"
-        label={t("monitor_field_port")}
-        name="port"
-        path="config.port"
-        value={draft.port}
-      />
-    </div>
-  );
-}
+import { FlagField, Problem, type SectionProps } from "./form-parts.tsx";
 
 export function TlsOptions({
   draft,

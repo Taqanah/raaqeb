@@ -12,13 +12,13 @@ Select **Add monitor** and choose **WebSocket** as the **Check type**. The field
 | Field | What it means | Default and limits |
 |---|---|---|
 | **URL** | The address to connect to. | Required. Starts with `ws://` or `wss://`, with no user name, password or `#` fragment. |
-| **Message to send** | A text message sent once the connection is open, as typed. | Optional, up to 4096 characters. |
-| **Expected value** | Text the first message the server sends must contain. | Optional, up to 200 characters. |
+| **Text to send** | A text message sent once the connection is open, exactly as typed: a `\n` inside JSON stays the two characters it is. | Optional, up to 4096 characters. |
+| **Expected value** | Text the first message the server sends must contain. | Optional, up to 200 characters. Spaces at either end are dropped. |
 
 What a check waits for depends on the two optional fields:
 
 - With both empty, the check passes as soon as the connection opens.
-- With a message, the check sends it and waits for the server's first message. Any message passes.
+- With a text to send, the check sends it and waits for the server's first message. Any message passes.
 - With an expected value, the check waits for the server's first message, sent on its own or in answer to yours, and passes when that message contains the value. Case matters. A binary message is read as UTF-8 text.
 
 Only the first message is judged. A server that greets before it answers is judged by its greeting.
@@ -27,7 +27,7 @@ Raaqeb reads the first 65,536 characters of that message, but the whole message 
 
 The message is stored with the monitor's other settings, not encrypted: do not put a secret in it. A `wss://` address must present a certificate a well-known authority signed. A probe can check a WebSocket monitor.
 
-**Test now** shows the first message the server sent, cut to 200 characters.
+**Test now** shows the first message the server sent, cut to 200 characters, with an escape for each byte of a binary message that is not text.
 
 ## Up, degraded and down
 
@@ -53,7 +53,7 @@ The reasons a failed check reports:
 
 ## Example
 
-To watch a GraphQL subscriptions endpoint, set **URL** to `wss://api.example.com/graphql`, **Message to send** to `{"type":"connection_init"}` and **Expected value** to `connection_ack`. The check is up while the server acknowledges the message. When the server accepts the connection and its handlers are stuck, it reports "Timed out"; when a deploy leaves the route behind a sign-in page, it reports "Unexpected status code" with the status.
+To watch a GraphQL subscriptions endpoint, set **URL** to `wss://api.example.com/graphql`, **Text to send** to `{"type":"connection_init"}` and **Expected value** to `connection_ack`. The check is up while the server acknowledges the message. When the server accepts the connection and its handlers are stuck, it reports "Timed out"; when a deploy leaves the route behind a sign-in page, it reports "Unexpected status code" with the status.
 
 ## Related pages
 

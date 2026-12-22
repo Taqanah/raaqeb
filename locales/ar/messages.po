@@ -1735,10 +1735,6 @@ msgid "monitor_error_host"
 msgstr "أدخل اسم مضيف أو عنوان IP."
 
 #. js-lingui-explicit-id
-msgid "monitor_error_hex"
-msgstr "أدخل أزواجًا من الأرقام الست عشرية، مثل ⁦1b 00⁩."
-
-#. js-lingui-explicit-id
 msgid "monitor_error_grpc_service"
 msgstr "أدخل اسم الخدمة كما يكتبه ملف proto، مثل ⁦shop.v1.Orders⁩."
 
@@ -2131,18 +2127,6 @@ msgid "monitor_field_ip_version_hint"
 msgstr "عند المرور بوكيل، يختار الوكيل العنوان."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_websocket_message"
-msgstr "الرسالة المرسلة"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_websocket_message_hint"
-msgstr "بعد إرسالها ينتظر الفحص أول رسالة من الخادم."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_websocket_expected_hint"
-msgstr "يجب أن تتضمن أول رسالة يرسلها الخادم هذا النص."
-
-#. js-lingui-explicit-id
 msgid "monitor_field_connection_url"
 msgstr "رابط الاتصال"
 
@@ -2231,8 +2215,8 @@ msgid "monitor_field_send_hint"
 msgstr "أنهِ السطر بـ⁦\\r\\n⁩، واكتب البايت بالنظام الست عشري هكذا: ⁦\\xHH⁩."
 
 #. js-lingui-explicit-id
-msgid "monitor_field_reply_contains"
-msgstr "الإجابة تتضمن"
+msgid "monitor_field_reply_expected_hint"
+msgstr "يجب أن تتضمنها الإجابة، واتركها فارغة لتُقبل أي إجابة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_starttls"
@@ -2252,35 +2236,7 @@ msgstr "ثِق بأي مُصدِر"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_trust_any_issuer_hint"
-msgstr "يتخطى فحص المُصدِر واسم المضيف، لسلطة شهادات خاصة. ويبقى انتهاء الصلاحية مفحوصًا."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_udp_encoding"
-msgstr "مكتوب بصيغة"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_udp_encoding_text"
-msgstr "نص"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_udp_encoding_hex"
-msgstr "بايتات ست عشرية"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_udp_payload"
-msgstr "المحتوى المرسل"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_udp_payload_hex_hint"
-msgstr "أزواج من الأرقام الست عشرية، بمسافات أو بدونها: ⁦1b 00 00⁩."
-
-#. js-lingui-explicit-id
-msgid "monitor_field_grpc_tls"
-msgstr "اتصل عبر TLS"
-
-#. js-lingui-explicit-id
-msgid "monitor_field_grpc_tls_hint"
-msgstr "يتحقق من شهادة الخادم. اتركه معطّلًا لـ HTTP/2 غير المشفّر."
+msgstr "يتخطى فحص المُصدِر واسم المضيف، لا تاريخ الانتهاء."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_grpc_service"
@@ -7825,6 +7781,10 @@ msgstr "تعذّرت قراءتها"
 #. js-lingui-explicit-id
 msgid "monitor_unreadable_notice"
 msgstr "هذه المراقبة لا تُفحص، إذ تعذّرت قراءة إعداد محفوظ فيها. عدّلها واحفظها لإصلاحها."
+
+#. js-lingui-explicit-id
+msgid "monitor_unreadable_managed"
+msgstr "هذه المراقبة لا تُفحص، إذ تعذّرت قراءة إعداد محفوظ فيها. طبّق ملفها لإصلاحها."
 
 #. js-lingui-explicit-id
 msgid "monitor_unreadable_secrets"

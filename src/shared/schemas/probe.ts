@@ -10,9 +10,9 @@ import { type CheckResult, checkResults, errorMaxLength } from "./check.ts";
 import { credentialsSchema } from "./credentials.ts";
 import {
   assertionSchema,
+  assignedConfigSchema,
   intervalMaxMs,
   intervalMinMs,
-  monitorConfigSchema,
   retriesMax,
   timeoutMaxMs,
   timeoutMinMs,
@@ -40,7 +40,7 @@ export const probeNameSchema = z.string().trim().min(1).max(probeNameMaxLength);
 
 /** One monitor as its probe gets it: what a check and the schedule need, and its credentials only when it shares them. */
 export const probeAssignmentSchema = z.object({
-  config: monitorConfigSchema.describe(
+  config: assignedConfigSchema.describe(
     "The monitor's check-type fields, as the install stores them, `type` first among them."
   ),
   credentials: credentialsSchema

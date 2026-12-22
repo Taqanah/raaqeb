@@ -10,11 +10,7 @@
 import { Resolver } from "node:dns/promises";
 // biome-ignore lint/style/noRestrictedImports: Bun.connect cannot end an attempt that has not opened
 import { connect as connectSocket } from "node:net";
-import {
-  type DnsRecordType,
-  type IpVersion,
-  tcpExchangeMaxBytes,
-} from "@/shared/schemas/monitor.ts";
+import type { DnsRecordType, IpVersion } from "@/shared/schemas/monitor.ts";
 import {
   isIpLiteral,
   type PeerCertificate,
@@ -82,9 +78,12 @@ function timeoutError(): DOMException {
 
 /** The error of a socket the peer closed before the outcome arrived; its code is one the HTTP map already knows. */
 function closedError(): Error {
-  return Object.assign(new Error("connection closed before the handshake"), {
-    code: "ConnectionClosed",
-  });
+  return Object.assign(
+    new Error("the server closed the connection before it answered"),
+    {
+      code: "ConnectionClosed",
+    }
+  );
 }
 
 /** The one thing the adapters need of a socket after the outcome: closing it. */
@@ -188,26 +187,23 @@ async function firstAddress(
   return address;
 }
 
-/** Connects, over TLS when asked, sends what the target names and answers the address reached. With a text to find, it waits for the reply's first KB to hold it; a reply without it is a `ReplyError`. */
+/** At most this much of a TCP reply is read. */
+const tcpReplyBytes = 1024;
+
+/** Connects, over TLS when asked, sends what the target names and answers the address reached. With an expected value, it waits for the reply's first KB to contain it; a reply without it is a `ReplyError`. */
 export function openConnection(
   target: ConnectTarget,
   connect: SocketOpener
 ): Promise<string> {
-  const { ipVersion, replyContains } = target;
+  const { expected, ipVersion } = target;
   const chunks: Uint8Array[] = [];
-  let connected = false;
   const heard = () =>
-    Buffer.from(Bun.concatArrayBuffers(chunks)).subarray(
-      0,
-      tcpExchangeMaxBytes
-    );
-  const reply = () => new TextDecoder().decode(heard());
+    Buffer.from(Bun.concatArrayBuffers(chunks)).subarray(0, tcpReplyBytes);
   return withinTimeout<string>(
     target.timeoutMs,
     ({ reject, resolve }) => {
       const begin = (opened: Bun.Socket<unknown>) => {
-        connected = true;
-        if (replyContains === undefined) {
+        if (expected === undefined) {
           if (resolve(opened.remoteAddress)) {
             opened.end();
           }
@@ -219,22 +215,22 @@ export function openConnection(
       };
       const socket: Handlers = {
         close: () => {
-          reject(connected ? new ReplyError(reply()) : closedError());
+          reject(chunks.length > 0 ? new ReplyError(heard()) : closedError());
         },
         connectError: (_socket, error) => {
           reject(error);
         },
         data: (opened, data) => {
-          if (replyContains === undefined) {
+          if (expected === undefined) {
             return;
           }
           chunks.push(new Uint8Array(data));
           const said = heard();
-          const full = said.byteLength >= tcpExchangeMaxBytes;
+          const full = said.byteLength >= tcpReplyBytes;
           if (
-            said.includes(replyContains)
+            said.includes(expected)
               ? resolve(opened.remoteAddress)
-              : full && reject(new ReplyError(reply()))
+              : full && reject(new ReplyError(said))
           ) {
             opened.end();
           }
@@ -272,7 +268,7 @@ export function openConnection(
             connect({ ...options, hostname })
           );
     },
-    () => (chunks.length > 0 ? new ReplyError(reply()) : timeoutError())
+    () => (chunks.length > 0 ? new ReplyError(heard()) : timeoutError())
   );
 }
 
@@ -370,26 +366,22 @@ export async function readPeerCertificate(
 /** How Bun 1.5 words a handshake the server answered with HTTP and no upgrade; the status is nowhere else on the error. */
 const refusedHandshake = /Expected 101 status code: (\d{3})$/;
 
-/** At most this much of a message is read as text: enough for any expected value, whatever the server sends. */
+/** At most this much of a message is read: enough for any expected value, whatever the server sends. */
 const messageReadLength = 65_536;
 
-/** A message as text: a text frame as it is, a binary one as UTF-8. */
-function textOfMessage(data: unknown): string {
-  const text =
-    data instanceof ArrayBuffer
-      ? new TextDecoder().decode(
-          new Uint8Array(data, 0, Math.min(data.byteLength, messageReadLength))
-        )
-      : String(data);
-  return text.slice(0, messageReadLength);
+/** A message as its frame came: text, or bytes. */
+function messageRead(data: unknown): string | Uint8Array {
+  return data instanceof ArrayBuffer
+    ? new Uint8Array(data, 0, Math.min(data.byteLength, messageReadLength))
+    : String(data).slice(0, messageReadLength);
 }
 
 /** Opens a WebSocket, sends the message when there is one and answers the first message the server sends, or nothing once open when the check waits for none; rejects on a connection error, a refused handshake (with its `status`), a close before the answer, or the timeout. */
 export function askWebSocket(
   ask: WebSocketAsk,
   Socket: typeof WebSocket = WebSocket
-): Promise<string | undefined> {
-  return withinTimeout<string | undefined>(
+): ReturnType<AskWebSocket> {
+  return withinTimeout<string | Uint8Array | undefined>(
     ask.timeoutMs,
     ({ reject, resolve }) => {
       const socket = new Socket(ask.url);
@@ -400,15 +392,15 @@ export function askWebSocket(
         }
       };
       socket.addEventListener("open", () => {
-        if (ask.message !== undefined) {
-          socket.send(ask.message);
+        if (ask.send !== undefined) {
+          socket.send(ask.send);
         }
         if (!ask.awaitReply) {
           closing(resolve(undefined));
         }
       });
       socket.addEventListener("message", (event) => {
-        closing(resolve(textOfMessage(event.data)));
+        closing(resolve(messageRead(event.data)));
       });
       socket.addEventListener("error", (event) => {
         const error: unknown =
@@ -571,7 +563,7 @@ export function askUdp(
     });
     socket = opened;
     try {
-      opened.send(ask.payload);
+      opened.send(ask.send);
     } catch (error) {
       // A send the system refuses (a datagram too large, a local firewall) throws, and nothing else would close the socket.
       opened.close();

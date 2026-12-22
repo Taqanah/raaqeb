@@ -172,7 +172,7 @@ const moreMonitors: readonly {
   {
     config: {
       expected: "pong",
-      message: "ping",
+      send: "ping",
       type: "websocket",
       url: "wss://live.example.test/socket",
     },
@@ -195,11 +195,10 @@ const moreMonitors: readonly {
   },
   {
     config: {
-      encoding: "hex",
-      expected: "24",
+      expected: "\\x24",
       host: "time.example.test",
-      payload: `1b${"00".repeat(47)}`,
       port: 123,
+      send: `\\x1b${"\\0".repeat(47)}`,
       type: "udp",
     },
     name: "Time server",

@@ -9,7 +9,11 @@ import {
   type CredentialsView,
   noCredentials,
 } from "@/shared/schemas/credentials.ts";
-import type { CheckType, StoredMonitor } from "@/shared/schemas/monitor.ts";
+import type {
+  CheckType,
+  ManagedBy,
+  StoredMonitor,
+} from "@/shared/schemas/monitor.ts";
 import { messages as ar } from "../../../locales/ar/messages.ts";
 import { messages as en } from "../../../locales/en/messages.ts";
 import {
@@ -396,7 +400,11 @@ describe("a capture's body in the view", () => {
 
 describe("the notice of a monitor that cannot be read, in its form", () => {
   const again = 'data-slot="secrets-not-kept"';
-  const notice = (checkType: CheckType, credentials?: CredentialsView) => {
+  const notice = (
+    checkType: CheckType,
+    credentials?: CredentialsView,
+    managed?: ManagedBy
+  ) => {
     const monitor: StoredMonitor = {
       channels: [],
       config: {
@@ -408,6 +416,7 @@ describe("the notice of a monitor that cannot be read, in its form", () => {
       events: [],
       id: "m1",
       intervalMs: 60_000,
+      managed,
       name: "Site",
       paused: false,
       retries: 0,
@@ -433,5 +442,13 @@ describe("the notice of a monitor that cannot be read, in its form", () => {
     expect(notice("http")).not.toContain(again);
     expect(notice("http", noCredentials)).not.toContain(again);
     expect(notice("webhook", headers)).not.toContain(again);
+  });
+
+  test("a monitor a file manages, whose form is locked: it says to apply the file, and to type nothing", () => {
+    const byFile = 'data-slot="repaired-by-file"';
+    const managed = { key: "shop", source: "checkout" };
+    expect(notice("http", headers, managed)).toContain(byFile);
+    expect(notice("http", headers, managed)).not.toContain(again);
+    expect(notice("http", headers)).not.toContain(byFile);
   });
 });

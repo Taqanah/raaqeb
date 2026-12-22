@@ -49,7 +49,6 @@ export const ruleMessages = {
   dns_name: "monitor_error_dns_name",
   resolver_address: "monitor_error_resolver",
   expected_with_response_code: "rule_expected_with_response_code",
-  hex_bytes: "monitor_error_hex",
   grpc_service: "monitor_error_grpc_service",
   docker_endpoint: "monitor_error_docker_endpoint",
   container_name: "monitor_error_container",
@@ -243,16 +242,18 @@ export const issueSchema = z.object({
   values: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
 });
 
-/** What a schema refused first, as an answer carries it. */
-export function firstIssueOf(
-  error: z.ZodError,
+/** What a schema refused, as an answer carries it. */
+export function issueOf(
+  issue: z.core.$ZodIssue | undefined,
   input: unknown
 ): z.infer<typeof issueSchema> {
-  const [issue = { message: "", path: [] }] = error.issues;
-  const { code, values } = brokenRule(issue, input);
+  const { code, values } = brokenRule(
+    issue ?? { message: "", path: [] },
+    input
+  );
   return {
     code,
-    path: issue.path.map((key) =>
+    path: (issue?.path ?? []).map((key) =>
       typeof key === "number" ? key : String(key)
     ),
     ...(values && { values }),

@@ -5,12 +5,14 @@ import { liveIo } from "./io.ts";
 import { runCheck } from "./run.ts";
 import { runWebSocketCheck } from "./websocket.ts";
 
-/** A real WebSocket server on a free loopback port: `/echo` answers each message, `/hello` greets on open, `/quiet` never sends, `/bye` closes on open, `/binary` greets in bytes, and any other path refuses the handshake with 401. */
+/** A real WebSocket server on a free loopback port: `/echo` answers each message, `/hello` greets on open, `/quiet` never sends, `/bye` closes on open, `/binary` greets in bytes, `/bytes` in bytes that are no text, and any other path refuses the handshake with 401. */
 const server = Bun.serve({
   fetch(request, self) {
     const { pathname } = new URL(request.url);
     if (
-      ["/echo", "/hello", "/quiet", "/bye", "/binary"].includes(pathname) &&
+      ["/echo", "/hello", "/quiet", "/bye", "/binary", "/bytes"].includes(
+        pathname
+      ) &&
       self.upgrade(request, { data: pathname })
     ) {
       return;
@@ -31,6 +33,8 @@ const server = Bun.serve({
         socket.send('{"status":"ready"}');
       } else if (socket.data === "/binary") {
         socket.send(new TextEncoder().encode("ready in bytes"));
+      } else if (socket.data === "/bytes") {
+        socket.send(Uint8Array.of(0x24, 0x01, 0xff));
       } else if (socket.data === "/bye") {
         socket.close(4001, "going away");
       }
@@ -42,7 +46,7 @@ afterAll(() => server.stop(true));
 /** One check of a WebSocket monitor at the server's `path`, with no retry. */
 async function check(
   path: string,
-  fields: { expected?: string; message?: string } = {},
+  fields: { expected?: string; send?: string } = {},
   timeoutMs = 2000
 ) {
   const config = monitorConfigSchema.parse({
@@ -78,14 +82,32 @@ describe("one WebSocket check against a real server", () => {
   test("the message is sent and a reply that contains the expected value is up", async () => {
     const outcome = await check("/echo", {
       expected: "echo:are you there",
-      message: "are you there",
+      send: "are you there",
     });
     expect(outcome.result).toBe("up");
   });
 
+  test("a backslash in the message: sent as typed, since a message reads no escapes", async () => {
+    const send = String.raw`{"line":"a\n\x41"}`;
+    expect(await check("/echo", { expected: send, send })).toMatchObject({
+      result: "up",
+    });
+    expect(await check("/echo", { expected: "none", send })).toMatchObject({
+      params: { observed: `echo:${send}` },
+    });
+  });
+
+  test("a message in bytes that are no text: shown with escapes, as TCP and UDP show a reply", async () => {
+    expect(await check("/bytes", { expected: "ready" })).toMatchObject({
+      params: { observed: String.raw`$\x01\xff`, reason: "assertion_failed" },
+      result: "down",
+    });
+    expect((await check("/bytes", { expected: "$" })).result).toBe("up");
+  });
+
   test("a message with no expected value is up on any reply and down when none comes", async () => {
-    expect((await check("/echo", { message: "ping" })).result).toBe("up");
-    expect(await check("/quiet", { message: "ping" }, 1000)).toMatchObject({
+    expect((await check("/echo", { send: "ping" })).result).toBe("up");
+    expect(await check("/quiet", { send: "ping" }, 1000)).toMatchObject({
       params: { reason: "timeout", timeoutMs: 1000 },
       result: "down",
     });
@@ -195,11 +217,5 @@ describe("a WebSocket monitor's config", () => {
     expect(parses({ url: "wss://example.test/socket?room=%23live" })).toBe(
       true
     );
-  });
-
-  test("caps the message at 4096 characters", () => {
-    const url = "wss://example.test/";
-    expect(parses({ message: "a".repeat(4096), url })).toBe(true);
-    expect(parses({ message: "a".repeat(4097), url })).toBe(false);
   });
 });

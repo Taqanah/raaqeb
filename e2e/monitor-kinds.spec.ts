@@ -77,8 +77,6 @@ async function createTcpMonitor(
 interface Kind {
   /** Each input the form shows for the type, and what is typed in it. */
   readonly fields: Readonly<Record<string, string>>;
-  /** A choice other than the check type's, and the option picked in it. */
-  readonly radio?: readonly [string, string];
   /** A select and the option picked in it. */
   readonly select?: readonly [string, string];
   /** What the edit form holds after the save, where it differs from what was typed. */
@@ -91,15 +89,20 @@ interface Kind {
 const kinds: readonly Kind[] = [
   {
     fields: {
-      wsExpected: "pong",
-      wsMessage: "ping",
+      expected: "pong",
+      send: "ping",
       wsUrl: "ws://127.0.0.1:1/socket",
     },
     target: "ws://127.0.0.1:1/socket",
     type: "websocket",
   },
   {
-    fields: { host: "127.0.0.1", port: "9" },
+    fields: {
+      expected: "220",
+      host: "127.0.0.1",
+      port: "9",
+      send: "EHLO raaqeb\\r\\n",
+    },
     target: "127.0.0.1:9",
     type: "tcp",
   },
@@ -112,10 +115,9 @@ const kinds: readonly Kind[] = [
     fields: {
       host: "127.0.0.1",
       port: "7",
-      udpExpected: "24",
-      udpPayload: "1b 00",
+      expected: "\\x24",
+      send: "\\x1b\\0",
     },
-    radio: ["udpEncoding", "hex"],
     target: "127.0.0.1:7",
     type: "udp",
   },
@@ -137,7 +139,7 @@ const kinds: readonly Kind[] = [
   },
   {
     fields: {
-      answerExpected: "1",
+      expected: "1",
       connectionUrl: "postgres://watch:pg-secret-pass@127.0.0.1:1/app",
       query: "SELECT 1",
     },
@@ -147,7 +149,7 @@ const kinds: readonly Kind[] = [
   },
   {
     fields: {
-      answerExpected: "1",
+      expected: "1",
       connectionUrl: "mysql://watch:my-secret-pass@127.0.0.1:2/app",
       query: "SELECT 1",
     },
@@ -157,7 +159,7 @@ const kinds: readonly Kind[] = [
   },
   {
     fields: {
-      answerExpected: "PONG",
+      expected: "PONG",
       connectionUrl: "redis://:rd-secret-pass@127.0.0.1:3/0",
       query: "PING",
     },
@@ -167,7 +169,7 @@ const kinds: readonly Kind[] = [
   },
   {
     fields: {
-      answerExpected: "1",
+      expected: "1",
       connectionUrl:
         "mongodb://watch:mg-secret-pass@127.0.0.1:4,127.0.0.1:5/admin?replicaSet=rs0",
       query: '{"ping": 1}',
@@ -197,12 +199,6 @@ for (const kind of kinds) {
     await chooseCheckType(page, kind.type);
     await openAdvanced(page);
     const form = page.locator("[data-slot=monitor-form]");
-    const radio =
-      kind.radio &&
-      form.locator(
-        `[data-name=${kind.radio[0]}] [role=radio][data-value=${kind.radio[1]}]`
-      );
-    await radio?.click();
     // Filled one after another; the form redraws its fields on each input.
     await Object.entries(kind.fields).reduce(async (before, [field, value]) => {
       await before;
@@ -235,9 +231,6 @@ for (const kind of kinds) {
       await expect(form.locator(`select[name=${kind.select[0]}]`)).toHaveValue(
         kind.select[1]
       );
-    }
-    if (radio) {
-      await expect(radio).toHaveAttribute("aria-checked", "true");
     }
     await expect(page.locator("input[name=group]")).toHaveValue(name);
     if (kind.stored) {

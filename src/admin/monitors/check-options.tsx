@@ -24,9 +24,9 @@ import {
 import { GrpcOptions } from "./grpc-parts.tsx";
 import { HeartbeatLimits } from "./heartbeat-parts.tsx";
 import type { RowActions } from "./http-sections.tsx";
+import { ExchangeFields, ReplyField } from "./socket-parts.tsx";
 import { DomainExpiryField, IpVersionField } from "./target-options.tsx";
 import { TlsOptions } from "./tls-parts.tsx";
-import { UdpOptions } from "./udp-parts.tsx";
 import { RequiredHeaders } from "./webhook-parts.tsx";
 
 /** The type's own group; none for HTTP, whose options fill groups of their own. */
@@ -44,6 +44,7 @@ export function CheckOptions(props: SectionProps & RowActions): ReactNode {
 }
 
 function OptionsOf(props: SectionProps & RowActions): ReactNode {
+  const { t } = useMessages();
   const { draft, onFlag } = props;
   switch (draft.type) {
     case "docker":
@@ -53,9 +54,9 @@ function OptionsOf(props: SectionProps & RowActions): ReactNode {
     case "webhook":
       return <RequiredHeaders {...props} />;
     case "udp":
-      return <UdpOptions {...props} />;
+      return <ReplyField {...props} />;
     case "websocket":
-      return <WebSocketOptions {...props} />;
+      return <ExchangeFields {...props} />;
     case "grpc":
       return <GrpcOptions {...props} />;
     case "tls":
@@ -70,7 +71,13 @@ function OptionsOf(props: SectionProps & RowActions): ReactNode {
     case "tcp":
       return (
         <>
-          <TcpExchange {...props} />
+          <FlagField
+            checked={draft.tls}
+            label={t("monitor_field_tls")}
+            name="tls"
+            onFlag={onFlag}
+          />
+          <ExchangeFields {...props} />
           <IpVersionField {...props} />
           <DomainExpiryField draft={draft} onFlag={onFlag} />
         </>
@@ -78,73 +85,6 @@ function OptionsOf(props: SectionProps & RowActions): ReactNode {
     default:
       return <DatabaseOptions {...props} />;
   }
-}
-
-/** What a TCP monitor says over its connection and looks for in the reply. */
-function TcpExchange({
-  draft,
-  errors,
-  onField,
-  onFlag,
-}: Pick<SectionProps, "draft" | "errors" | "onField" | "onFlag">): ReactNode {
-  const { t } = useMessages();
-  const common = { errors, onField, variant: "token" } as const;
-  return (
-    <>
-      <FlagField
-        checked={draft.tls}
-        label={t("monitor_field_tls")}
-        name="tls"
-        onFlag={onFlag}
-      />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          {...common}
-          hint={t("monitor_field_send_hint")}
-          label={t("monitor_field_send")}
-          name="send"
-          path="config.send"
-          value={draft.send}
-        />
-        <TextField
-          {...common}
-          label={t("monitor_field_reply_contains")}
-          name="replyContains"
-          path="config.replyContains"
-          value={draft.replyContains}
-        />
-      </div>
-    </>
-  );
-}
-
-function WebSocketOptions({
-  draft,
-  errors,
-  onField,
-}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
-  const { t } = useMessages();
-  const common = { errors, onField, variant: "token" } as const;
-  return (
-    <>
-      <TextField
-        {...common}
-        hint={t("monitor_field_websocket_message_hint")}
-        label={t("monitor_field_websocket_message")}
-        name="wsMessage"
-        path="config.message"
-        value={draft.wsMessage}
-      />
-      <TextField
-        {...common}
-        hint={t("monitor_field_websocket_expected_hint")}
-        label={t("monitor_field_expected")}
-        name="wsExpected"
-        path="config.expected"
-        value={draft.wsExpected}
-      />
-    </>
-  );
 }
 
 function DnsOptions({
@@ -244,10 +184,10 @@ export function DatabaseOptions({
         errors={errors}
         hint={t("monitor_field_answer_expected_hint")}
         label={t("monitor_field_expected")}
-        name="answerExpected"
+        name="expected"
         onField={onField}
         path="config.expected"
-        value={draft.answerExpected}
+        value={draft.expected}
         variant="token"
       />
     </>

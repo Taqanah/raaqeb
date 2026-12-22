@@ -23,8 +23,8 @@ function strictPart(part: unknown): unknown {
 }
 
 /**
- * For what a caller sends. A stored row keeps the loose schema, since another version may have
- * written a key this one does not know.
+ * For what a caller sends, and for a monitor's stored config, which would check less with a part
+ * dropped. Any other stored row keeps the loose schema: another version may have written the key.
  */
 // @__NO_SIDE_EFFECTS__
 export function strict<Schema extends z.core.$ZodType>(schema: Schema): Schema {

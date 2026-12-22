@@ -31,7 +31,6 @@ export type FlagChange = (
   name:
     | "domainExpiry"
     | "followRedirects"
-    | "grpcTls"
     | "ignoreTlsErrors"
     | "ownRetention"
     | "reminder"

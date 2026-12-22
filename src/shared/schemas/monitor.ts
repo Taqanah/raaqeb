@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import { cronVerdict } from "@/shared/domain/cron.ts";
+import { withEscapes } from "@/shared/domain/escapes.ts";
 import { parseJsonPath } from "@/shared/domain/jsonpath.ts";
 import {
   defaultMongoCommand,
@@ -315,14 +316,50 @@ export const httpConfigSchema = z.object({
 });
 export type HttpConfig = z.infer<typeof httpConfigSchema>;
 
+/** Room for a subscribe or a sign-in message, or a binary request of 1 KB written in hex. */
+export const sendMaxLength = 4096;
+
+/** What a check sends, exactly as written: a space or a line break at its end is part of it. Stored in clear. */
+const sendText = z.string().min(1).max(sendMaxLength);
+
+/** What the reply must contain; absent accepts any reply. */
+const expectedText = z.string().trim().min(1).max(observedMaxLength);
+
+const byteEscapes =
+  "Written as text, where `\\r`, `\\n`, `\\t`, `\\0`, `\\\\` and `\\xHH` stand for one byte each.";
+const sendBytes = z
+  .string()
+  .min(1)
+  .overwrite(withEscapes)
+  .max(sendMaxLength)
+  .describe(byteEscapes);
+const expectedBytes = z
+  .string()
+  .trim()
+  .min(1)
+  .overwrite(withEscapes)
+  .max(observedMaxLength)
+  .describe(byteEscapes);
+
+const ipv4 = z.ipv4();
+const ipv6 = z.ipv6();
+
+/** Where a check opens its socket, which every type over a host and a port shares. */
+const socketShape = {
+  /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
+  host: z.union([z.hostname(), ipv6], rule("host")),
+  port: z.int().min(1).max(65_535),
+};
+
+/** Whether the connection is TLS, its certificate verified against the well-known CAs; absent is a plain one. */
+const overTls = z.boolean().optional();
+
 const websocketProtocol = /^wss?$/;
-/** Room for a subscribe or a sign-in frame. */
-export const websocketMessageMaxLength = 4096;
 
 /** A WebSocket monitor's config: the address, the text message the check sends once the connection is open, and the text the first message the server sends must contain. With neither, an open connection is up. */
 export const websocketConfigSchema = z.object({
-  expected: z.string().trim().min(1).max(observedMaxLength).optional(),
-  message: z.string().min(1).max(websocketMessageMaxLength).optional(),
+  expected: expectedText.optional(),
+  send: sendText.optional(),
   type: z.literal("websocket"),
   // A user name or a password in the address would be a credential stored in clear.
   url: z
@@ -336,32 +373,17 @@ export const websocketConfigSchema = z.object({
 });
 export type WebSocketConfig = z.infer<typeof websocketConfigSchema>;
 
-const ipv4 = z.ipv4();
-const ipv6 = z.ipv6();
-
-/** The first bytes of a TCP reply a check reads, and the most it may send or look for. */
-export const tcpExchangeMaxBytes = 1024;
-
-export const tcpConfigSchema = z
-  .object({
-    /** The domain expiry option: absent means on, the default; `false` switches it off. */
-    domainExpiry: domainExpirySchema,
-    /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-    host: z.union([z.hostname(), ipv6], rule("host")),
-    ipVersion: ipVersionSchema,
-    port: z.int().min(1).max(65_535),
-    /** A text the first KB of the reply must hold, read with the escapes of `send`; absent, an open connection is enough. */
-    replyContains: z.string().min(1).max(tcpExchangeMaxBytes).optional(),
-    /** What is sent once connected, `\r`, `\n`, `\t`, `\0`, `\\` and `\x00` standing for their bytes; stored in clear. */
-    send: z.string().min(1).max(tcpExchangeMaxBytes).optional(),
-    /** Whether the connection is TLS, its certificate verified; absent is plain TCP. */
-    tls: z.boolean().optional(),
-    type: z.literal("tcp"),
-  })
-  .refine((config) => !config.send || config.replyContains, {
-    message: rule("required"),
-    path: ["replyContains"],
-  });
+/** A TCP monitor's config: the host and port, what the check sends once connected, and what the first KB of the reply must contain. With neither, an open connection is up. */
+export const tcpConfigSchema = z.object({
+  ...socketShape,
+  /** The domain expiry option: absent means on, the default; `false` switches it off. */
+  domainExpiry: domainExpirySchema,
+  expected: expectedBytes.optional(),
+  ipVersion: ipVersionSchema,
+  send: sendBytes.optional(),
+  tls: overTls,
+  type: z.literal("tcp"),
+});
 export type TcpConfig = z.infer<typeof tcpConfigSchema>;
 
 /** The protocols whose plain connection a TLS monitor asks to upgrade (STARTTLS) before the handshake. */
@@ -375,9 +397,7 @@ export type StartTlsProtocol = (typeof startTlsProtocols)[number];
  * warns before it expires as an HTTPS monitor's does.
  */
 export const tlsConfigSchema = z.object({
-  /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-  host: z.union([z.hostname(), ipv6], rule("host")),
-  port: z.int().min(1).max(65_535),
+  ...socketShape,
   /** The protocol asked to upgrade a plain connection; absent is TLS from the first byte. */
   startTls: z.enum(startTlsProtocols).optional(),
   /** Days before expiry that warn. */
@@ -388,41 +408,13 @@ export const tlsConfigSchema = z.object({
 });
 export type TlsConfig = z.infer<typeof tlsConfigSchema>;
 
-/** Room for any datagram a service answers a probe of: an NTP request is 48 bytes, a DNS query under 512. */
-export const udpPayloadMaxLength = 2048;
-
-/** Pairs of hex digits, with space between them or none: `1b 00` or `1b00`. */
-const hexBytes = /^(?:\s*[0-9a-fA-F]{2})+\s*$/;
-
-/**
- * A UDP monitor's config: the datagram the check sends to the host and
- * port, and the value the first datagram that comes back must contain. The
- * payload and the expected value are text, or bytes written in hex when the
- * protocol is binary.
- */
-export const udpConfigSchema = z
-  .object({
-    /** Stored only for bytes written in hex; absent means text, sent as UTF-8. */
-    encoding: z.literal("hex").optional(),
-    /** The reply must contain this, written as the payload is; absent accepts any reply. */
-    expected: z.string().trim().min(1).max(observedMaxLength).optional(),
-    /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-    host: z.union([z.hostname(), ipv6], rule("host")),
-    payload: z.string().min(1).max(udpPayloadMaxLength),
-    port: z.int().min(1).max(65_535),
-    type: z.literal("udp"),
-  })
-  .superRefine((config, context) => {
-    if (config.encoding !== "hex") {
-      return;
-    }
-    for (const field of ["payload", "expected"] as const) {
-      const written = config[field];
-      if (written !== undefined && !hexBytes.test(written)) {
-        refuse(context, "hex_bytes", [field]);
-      }
-    }
-  });
+/** A UDP monitor's config: the datagram the check sends to the host and port, and what the first datagram that comes back must contain. */
+export const udpConfigSchema = z.object({
+  ...socketShape,
+  expected: expectedBytes.optional(),
+  send: sendBytes,
+  type: z.literal("udp"),
+});
 export type UdpConfig = z.infer<typeof udpConfigSchema>;
 
 /** A gRPC service name as a `.proto` file writes it, `package.Service`. */
@@ -436,9 +428,7 @@ export const grpcServiceMaxLength = 120;
  * service whose health is asked for.
  */
 export const grpcConfigSchema = z.object({
-  /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
-  host: z.union([z.hostname(), ipv6], rule("host")),
-  port: z.int().min(1).max(65_535),
+  ...socketShape,
   /** The service the server is asked about; absent asks about the server as a whole. */
   service: z
     .string()
@@ -446,8 +436,7 @@ export const grpcConfigSchema = z.object({
     .regex(grpcServiceName, rule("grpc_service"))
     .max(grpcServiceMaxLength)
     .optional(),
-  /** Stored only when on: the connection is TLS, verified against the well-known CAs; absent is plain HTTP/2. */
-  tls: z.literal(true).optional(),
+  tls: overTls,
   type: z.literal("grpc"),
 });
 export type GrpcConfig = z.infer<typeof grpcConfigSchema>;
@@ -689,7 +678,7 @@ const databaseConfigShape = {
   /** `host:port` of the connection URL, written by the server, never posted by the form. */
   address: z.string().min(1).max(connectionUrlMaxLength).optional(),
   /** The first value the query answers must equal this text; absent accepts any answer. */
-  expected: z.string().trim().min(1).max(observedMaxLength).optional(),
+  expected: expectedText.optional(),
   /** SQL, a Redis command and its arguments, or a MongoDB command as JSON; absent runs `SELECT 1`, `PING` or `{"ping": 1}`. */
   query: z.string().trim().min(1).max(queryMaxLength).optional(),
 };
@@ -774,7 +763,8 @@ export const dockerConfigSchema = z.object({
 });
 export type DockerConfig = z.infer<typeof dockerConfigSchema>;
 
-export const monitorConfigSchema = z.discriminatedUnion("type", [
+/** As a probe reads it: an install newer than the probe may name a part this build does not know. */
+export const assignedConfigSchema = z.discriminatedUnion("type", [
   httpConfigSchema,
   websocketConfigSchema,
   tcpConfigSchema,
@@ -790,6 +780,8 @@ export const monitorConfigSchema = z.discriminatedUnion("type", [
   heartbeatConfigSchema,
   webhookConfigSchema,
 ]);
+/** Strict for a stored row and an import too: with a part dropped, a check would be weaker than the one saved. */
+export const monitorConfigSchema = strict(assignedConfigSchema);
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
 /** Stands in for the config of a monitor whose stored settings this version cannot read: it is not checked, and every other monitor is. */

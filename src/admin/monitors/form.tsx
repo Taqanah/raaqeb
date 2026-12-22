@@ -122,9 +122,8 @@ import {
   ChannelChoices,
   NotificationsSection,
 } from "./notification-section.tsx";
+import { SendField, SocketFields } from "./socket-parts.tsx";
 import { TestPanel, type TestState } from "./test-panel.tsx";
-import { TlsTarget } from "./tls-parts.tsx";
-import { UdpTarget } from "./udp-parts.tsx";
 import { WebhookTarget } from "./webhook-parts.tsx";
 
 /** What a save carries beside the input. */
@@ -761,9 +760,26 @@ function Target({
         />
       );
     case "udp":
-      return <UdpTarget draft={draft} errors={errors} onField={onField} />;
+      return (
+        <>
+          <SocketFields
+            draft={draft}
+            errors={errors}
+            onField={onField}
+            placeholder="sip.example.com"
+          />
+          <SendField draft={draft} errors={errors} onField={onField} />
+        </>
+      );
     case "tls":
-      return <TlsTarget draft={draft} errors={errors} onField={onField} />;
+      return (
+        <SocketFields
+          draft={draft}
+          errors={errors}
+          onField={onField}
+          placeholder="mail.example.com"
+        />
+      );
     case "websocket":
       return (
         <TextField
@@ -777,24 +793,12 @@ function Target({
       );
     case "tcp":
       return (
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-          <TextField
-            {...common}
-            label={t("monitor_field_host")}
-            name="host"
-            path="config.host"
-            placeholder="db.example.com"
-            value={draft.host}
-          />
-          <TextField
-            {...common}
-            inputMode="numeric"
-            label={t("monitor_field_port")}
-            name="port"
-            path="config.port"
-            value={draft.port}
-          />
-        </div>
+        <SocketFields
+          draft={draft}
+          errors={errors}
+          onField={onField}
+          placeholder="db.example.com"
+        />
       );
     case "dns":
       return (

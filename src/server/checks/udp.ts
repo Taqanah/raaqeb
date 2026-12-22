@@ -10,19 +10,19 @@
  */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { Monitor, UdpConfig } from "@/shared/schemas/monitor.ts";
-import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
 import { reasonForError } from "./errors.ts";
+import { bytesOf, textOf, unexpectedReply } from "./exchange.ts";
 
 /** One datagram to send, and how long to wait for one back. */
 export interface UdpAsk {
   readonly host: string;
-  readonly payload: Uint8Array;
   readonly port: number;
+  readonly send: Uint8Array;
   readonly timeoutMs: number;
 }
 
-/** Sends the payload and answers the first datagram the host and port send back; rejects with the runtime error, a port that answers "unreachable" among them, or a `TimeoutError` when nothing comes back. */
+/** Sends the datagram and answers the first datagram the host and port send back; rejects with the runtime error, a port that answers "unreachable" among them, or a `TimeoutError` when nothing comes back. */
 export type AskUdp = (ask: UdpAsk) => Promise<Uint8Array>;
 
 /** The I/O a UDP check borrows; tests hand in fakes. */
@@ -44,70 +44,24 @@ export function runUdpCheck(
   return runAttempts(monitor, io, () => attemptOnce(monitor, io));
 }
 
-const whitespace = /\s+/g;
-
-/** Hex as written, `1b 00` or `1B00`, as one lower-case run of digit pairs. */
-function hexOf(written: string): string {
-  return written.replace(whitespace, "").toLowerCase();
-}
-
-/** The bytes a payload stands for: the hex pairs, or the text as UTF-8. */
-function bytesOf(config: UdpConfig): Uint8Array {
-  return config.encoding === "hex"
-    ? Uint8Array.fromHex(hexOf(config.payload))
-    : new TextEncoder().encode(config.payload);
-}
-
-/** A reply as the monitor's values are written: lower-case hex, or UTF-8 text. */
-export function replyText(config: UdpConfig, reply: Uint8Array): string {
-  return config.encoding === "hex"
-    ? reply.toHex()
-    : new TextDecoder().decode(reply);
-}
-
-/** Whether the reply contains the expected value: text anywhere, hex only where a byte starts. */
-function contains(config: UdpConfig, reply: string, expected: string): boolean {
-  if (config.encoding !== "hex") {
-    return reply.includes(expected);
-  }
-  const bytes = hexOf(expected);
-  for (
-    let at = reply.indexOf(bytes);
-    at !== -1;
-    at = reply.indexOf(bytes, at + 1)
-  ) {
-    if (at % 2 === 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /** One datagram sent and its reply judged, or the error it met. */
 async function attemptOnce(monitor: UdpMonitor, io: UdpIo): Promise<Attempt> {
-  const { config, timeoutMs } = monitor;
-  const { expected, host, port } = config;
+  const { timeoutMs } = monitor;
+  const { expected = "", host, port, send } = monitor.config;
   const start = io.now();
   const elapsed = () => Math.min(io.now() - start, timeoutMs);
   try {
     const reply = await io.askUdp({
       host,
-      payload: bytesOf(config),
       port,
+      send: bytesOf(send),
       timeoutMs,
     });
-    const observed = replyText(config, reply);
-    if (expected !== undefined && !contains(config, observed, expected)) {
+    if (!Buffer.from(reply).includes(bytesOf(expected))) {
       return {
+        ...unexpectedReply(expected, textOf(reply)),
         bytes: reply.byteLength,
-        params: {
-          expected,
-          observed: observed.slice(0, observedMaxLength),
-          reason: "assertion_failed",
-        },
-        reason: "assertion_failed",
         responseMs: elapsed(),
-        succeeded: false,
       };
     }
     return {

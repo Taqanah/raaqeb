@@ -90,7 +90,7 @@ const tcpFields: MonitorFields = {
   config: {
     host: "mail.example.test",
     port: 465,
-    replyContains: "220 ",
+    expected: "220",
     send: "EHLO raaqeb\\r\\n",
     tls: true,
     type: "tcp",
@@ -224,7 +224,7 @@ describe("a database monitor's fields", () => {
 
   test("the query and the expected value are posted trimmed, and left out when empty", () => {
     const parsed = inputOf(
-      database({ answerExpected: " 1 ", query: "  SELECT 1  " })
+      database({ expected: " 1 ", query: "  SELECT 1  " })
     );
     expect(parsed.ok && parsed.input.config).toEqual({
       expected: "1",
@@ -309,7 +309,7 @@ describe("a database monitor's fields", () => {
       url: true,
     });
     expect(draft).toMatchObject({
-      answerExpected: "ok",
+      expected: "ok",
       connectionUrl: "",
       query: "SELECT status FROM health",
       storedUrlType: "postgres",
@@ -396,14 +396,14 @@ describe("a Docker monitor's fields", () => {
     const full = inputOf(
       typed({
         type: "websocket",
-        wsExpected: " pong ",
-        wsMessage: ' {"op":"ping"} ',
+        expected: " pong ",
+        send: ' {"op":"ping"} ',
         wsUrl: "wss://live.example.test/socket",
       })
     );
     expect(postedOf(full).config).toEqual({
       expected: "pong",
-      message: ' {"op":"ping"} ',
+      send: ' {"op":"ping"} ',
       type: "websocket",
       url: "wss://live.example.test/socket",
     });
@@ -504,90 +504,54 @@ describe("a Docker monitor's fields", () => {
     expect(withField(draft, "startTls", "pop3").startTls).toBe("imap");
   });
 
-  test("a UDP monitor posts its payload as typed, hex only when chosen, and the expected value when there is one", () => {
-    const text = inputOf(
-      typed({
-        host: "status.example.test",
-        port: "9000",
-        type: "udp",
-        udpPayload: " status ",
-      })
-    );
-    expect(postedOf(text).config).toEqual({
-      host: "status.example.test",
-      payload: " status ",
-      port: 9000,
-      type: "udp",
-    });
-    const hex = inputOf(
-      typed({
-        host: "ntp.example.test",
-        port: "123",
-        type: "udp",
-        udpEncoding: "hex",
-        udpExpected: " 24 ",
-        udpPayload: "1b 00",
-      })
-    );
-    expect(postedOf(hex).config).toEqual({
-      encoding: "hex",
-      expected: "24",
-      host: "ntp.example.test",
-      payload: "1b 00",
-      port: 123,
-      type: "udp",
-    });
-  });
-
-  test("a UDP payload is required, and a value chosen as hex that is not hex names the rule", () => {
-    const udp = { host: "ntp.example.test", port: "123", type: "udp" } as const;
-    expect(errorsOf(typed(udp))["config.payload"]?.id).toBe(
-      "monitor_error_required"
-    );
-    const errors = errorsOf(
-      typed({
-        ...udp,
-        udpEncoding: "hex",
-        udpExpected: "ready",
-        udpPayload: "1b0",
-      })
-    );
-    expect(errors["config.payload"]?.id).toBe("monitor_error_hex");
-    expect(errors["config.expected"]?.id).toBe("monitor_error_hex");
-    const long = errorsOf(typed({ ...udp, udpPayload: "a".repeat(2049) }));
-    expect(long["config.payload"]).toEqual({
-      id: "monitor_error_too_long",
-      values: { max: 2048 },
-    });
-    expect(
-      errorsOf(typed({ ...udp, port: "", udpPayload: "a" }))["config.port"]?.id
-    ).toBe("monitor_error_required");
-  });
-
-  test("a stored UDP monitor's draft holds how its payload is written, and a choice the form does not have changes nothing", () => {
-    const draft = draftOf(
-      monitorOf({
-        ...tcpFields,
-        config: {
-          encoding: "hex",
-          expected: "24",
-          host: "ntp.example.test",
-          payload: "1b00",
-          port: 123,
-          type: "udp",
-        },
-      }),
-      noCredentials
-    );
-    expect(draft).toMatchObject({
+  test("a UDP monitor posts what it sends as typed, and the expected value when there is one", () => {
+    const socket = {
       host: "ntp.example.test",
       port: "123",
-      udpEncoding: "hex",
-      udpExpected: "24",
-      udpPayload: "1b00",
+      type: "udp",
+    } as const;
+    expect(
+      postedOf(inputOf(typed({ ...socket, send: " status " }))).config
+    ).toEqual({
+      host: "ntp.example.test",
+      port: 123,
+      send: " status ",
+      type: "udp",
     });
-    expect(withField(draft, "udpEncoding", "text").udpEncoding).toBe("text");
-    expect(withField(draft, "udpEncoding", "base64").udpEncoding).toBe("hex");
+    const full = typed({ ...socket, expected: " ready ", send: "status" });
+    expect(postedOf(inputOf(full)).config).toEqual({
+      expected: "ready",
+      host: "ntp.example.test",
+      port: 123,
+      send: "status",
+      type: "udp",
+    });
+  });
+
+  test("a UDP monitor with nothing to send is refused on that field, and one too long names the limit", () => {
+    const udp = { host: "ntp.example.test", port: "123", type: "udp" } as const;
+    expect(errorsOf(typed(udp))).toEqual({
+      "config.send": { id: "monitor_error_required" },
+    });
+    const long = errorsOf(typed({ ...udp, send: "a".repeat(4097) }));
+    expect(long["config.send"]).toEqual({
+      id: "monitor_error_too_long",
+      values: { max: 4096 },
+    });
+  });
+
+  test("a stored monitor's draft holds what it sends and expects, whatever its check type", () => {
+    const socket = { host: "ntp.example.test", port: 123 };
+    const exchange = { expected: "24", send: " status " };
+    const configs = [
+      { ...exchange, ...socket, type: "tcp" },
+      { ...exchange, ...socket, type: "udp" },
+      { ...exchange, type: "websocket", url: "wss://live.example.test/" },
+    ] as const;
+    for (const config of configs) {
+      const draft = draftOf(monitorOf({ ...tcpFields, config }), noCredentials);
+      expect(draft).toMatchObject(exchange);
+    }
   });
 
   test("a gRPC monitor posts its host and port, TLS only when on, and the service when there is one", () => {
@@ -602,7 +566,7 @@ describe("a Docker monitor's fields", () => {
     const secure = inputOf(
       typed({
         grpcService: " shop.v1.Orders ",
-        grpcTls: true,
+        tls: true,
         host: "api.example.test",
         port: "443",
         type: "grpc",
@@ -648,13 +612,13 @@ describe("a Docker monitor's fields", () => {
     );
     expect(draft).toMatchObject({
       grpcService: "shop.v1.Orders",
-      grpcTls: true,
+      tls: true,
       host: "api.example.test",
       port: "443",
     });
-    expect(draftOf(monitorOf(tcpFields), noCredentials)).toMatchObject({
+    expect(draftOf(undefined, noCredentials)).toMatchObject({
       grpcService: "",
-      grpcTls: false,
+      tls: false,
     });
   });
 
@@ -970,20 +934,6 @@ describe("a refused field is named with its catalog message", () => {
       recordType: "A",
       responseCode: "NXDOMAIN",
       type: "dns",
-    });
-  });
-
-  test("a text to send without a reply to look for is refused on the reply, since nothing would judge it", () => {
-    const errors = errorsOf(
-      typed({
-        host: "redis.example.test",
-        port: "6379",
-        send: "PING",
-        type: "tcp",
-      })
-    );
-    expect(errors["config.replyContains"]).toEqual({
-      id: "monitor_error_required",
     });
   });
 

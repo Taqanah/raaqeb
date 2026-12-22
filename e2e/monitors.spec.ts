@@ -1000,13 +1000,13 @@ test("an option with a working default: it waits under Advanced, whose closed li
     "Docker endpoint: /tmp/raaqeb-e2e-no-daemon.sock"
   );
 
-  const hex = page.locator("[data-name=udpEncoding] [data-value=hex]");
+  const expected = page.locator("input[name=expected]");
   await chooseCheckType(page, "udp");
   await expect(changed).toHaveCount(0);
-  await expect(page.locator("input[name=udpPayload]")).toBeVisible();
-  await expect(hex).toBeHidden();
+  await expect(page.locator("input[name=send]")).toBeVisible();
+  await expect(expected).toBeHidden();
   await summary.click();
-  await hex.click();
+  await expected.fill("pong");
   await summary.click();
   await expect(changed).toHaveText("Changed: UDP");
 });

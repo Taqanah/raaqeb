@@ -1021,7 +1021,21 @@ describe("an import", () => {
     const into = await target();
     expect(
       await importInstall(into.storage, into.key, withLimits(101), now)
-    ).toEqual({ line: 1, ok: false, reason: "invalid" });
+    ).toEqual({
+      issue: {
+        code: "too_many",
+        path: [
+          "configuration",
+          "monitors",
+          expect.any(Number),
+          "pastGapLimits",
+        ],
+        values: { max: 100 },
+      },
+      line: 1,
+      ok: false,
+      reason: "invalid",
+    });
     expect(
       await importInstall(into.storage, into.key, withLimits(100), now)
     ).toMatchObject({ ok: true });
@@ -1083,6 +1097,36 @@ describe("an import", () => {
     expect(
       await importInstall(into.storage, into.key, fileOf([]), now)
     ).toEqual({ line: 1, ok: false, reason: "invalid" });
+  });
+
+  test("with a monitor's key its check type does not have: refused with the rule and its place", async () => {
+    const from = await source();
+    const into = await target();
+    const header = JSON.parse(
+      (await exportLines(from, "configuration"))[0] ?? "{}"
+    );
+    const at = header.configuration.monitors.findIndex(
+      (row: { checkType: string }) => row.checkType === "http"
+    );
+    header.configuration.monitors[at].config.asertions = [];
+    expect(
+      await importInstall(
+        into.storage,
+        into.key,
+        fileOf([JSON.stringify(header)]),
+        now
+      )
+    ).toEqual({
+      issue: {
+        code: "unknown_key",
+        path: ["configuration", "monitors", at, "config"],
+        values: { keys: "asertions" },
+      },
+      line: 1,
+      ok: false,
+      reason: "invalid",
+    });
+    expect(await empty(into)).toBe(true);
   });
 
   test("that fails at a line takes out everything it wrote, leaves the install's settings and counter as they were, and names the line", async () => {
@@ -1438,7 +1482,11 @@ describe("an import", () => {
           row[field] = value;
         }
       );
-      expect(answer).toEqual(refusedAtHeader);
+      expect(answer).toMatchObject({
+        ...refusedAtHeader,
+        answer: { issue: { path: ["configuration", "monitors", 0, field] } },
+      });
+      expect(answer.answer).toMatchObject(refusedAtHeader.answer);
     }
   );
 

@@ -69,6 +69,14 @@ function fieldsIn(html: string): Set<keyof MonitorDraft> {
   ]);
 }
 
+/** Whether the record puts the field on the first screen for the type. */
+const isFirst = (field: keyof MonitorDraft, type: CheckType): boolean => {
+  const place = places[field];
+  return typeof place === "object"
+    ? place.first?.includes(type) === true
+    : place === "first";
+};
+
 /** Each always beside the length it counts, which the closed section names. */
 const units = ["graceUnit", "maxRunUnit"];
 
@@ -98,7 +106,7 @@ describe("the record of where each field of the monitor form stands", () => {
     test(`a new ${type} monitor: the first screen holds only the fields the record puts there`, () => {
       const shown = [...firstScreen(type)];
       expect(shown).toContain("name");
-      expect(shown.filter((field) => places[field] !== "first")).toEqual([]);
+      expect(shown.filter((field) => !isFirst(field, type))).toEqual([]);
     });
 
     test(`a new ${type} monitor: each group under Advanced holds the fields the record puts there`, () => {
