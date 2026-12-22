@@ -71,6 +71,9 @@ function NewWindowPage() {
     },
     [router, t, toast]
   );
+  const reread = useCallback(() => {
+    router.invalidate().catch(() => undefined);
+  }, [router]);
   if (!result.ok) {
     return (
       <Page
@@ -102,6 +105,7 @@ function NewWindowPage() {
       form={result.form}
       onCreated={created}
       onSeriesCreated={seriesCreated}
+      onStale={reread}
     />
   );
 }

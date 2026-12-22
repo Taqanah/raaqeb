@@ -73,6 +73,7 @@ function ComponentPage() {
       key={form.form.component?.id}
       onRemoved={removed}
       onSaved={reread}
+      onStale={reread}
       remove={remove}
       save={save}
     />

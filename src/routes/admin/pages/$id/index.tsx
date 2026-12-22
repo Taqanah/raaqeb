@@ -91,9 +91,9 @@ function PageEditorPage() {
       editor={editor.editor}
       images={images}
       key={editor.editor.page.id}
-      onImagesChanged={reread}
       onRemoved={removed}
       onSaved={reread}
+      onStale={reread}
       remove={remove}
       save={save}
     />

@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { MonitorLinks } from "@/admin/pages/component-form.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
@@ -78,6 +79,7 @@ import {
   withEvent,
   withField,
   withLocation,
+  withoutChoice,
 } from "./draft.ts";
 import {
   ChoiceField,
@@ -125,6 +127,8 @@ export interface MonitorFormProps {
   readonly monitor: Monitor | undefined;
   /** Called with the saved monitor; a new heartbeat monitor's page shows its URL next. */
   readonly onSaved: (monitor: Monitor) => void;
+  /** Called when a chosen channel, location or monitor was deleted, so the page reads them again. */
+  readonly onStale: () => void;
   readonly options: MonitorFormOptions;
   /** The monitor a new one duplicates, whose fields the draft starts from. */
   readonly original: MonitorOriginal | undefined;
@@ -157,6 +161,7 @@ export function MonitorForm({
   listContainers,
   monitor,
   onSaved,
+  onStale,
   options,
   original,
   save,
@@ -177,6 +182,18 @@ export function MonitorForm({
   );
   const saving = useSaveFlow<MonitorDraft, MonitorSaveRefusal>(draft, start);
   const { report } = saving;
+  const choices = useMemo(
+    () => [...options.channels, ...options.probes, ...options.monitors],
+    [options]
+  );
+  const tookOut = useDeletedChoice({
+    choices,
+    draft,
+    onStale,
+    remove: withoutChoice,
+    report,
+    setDraft,
+  });
   // Refusals show once the operator has tried to save or test, then follow every keystroke.
   const [marked, setMarked] = useState(false);
   const [testing, setTesting] = useState<TestState>({ kind: "idle" });
@@ -235,6 +252,9 @@ export function MonitorForm({
       }
       save(parsed.input, { renewHeartbeatUrl: draft.renewHeartbeatUrl }).then(
         (result) => {
+          if (tookOut(result, parsed.input)) {
+            return;
+          }
           if (result?.ok) {
             report({ draft, kind: "saved" });
             onSaved(result.monitor);
@@ -250,7 +270,7 @@ export function MonitorForm({
         () => report({ draft, kind: "failed", reason: "unavailable" })
       );
     },
-    [draft, onSaved, parsed, report, save]
+    [draft, onSaved, parsed, report, save, tookOut]
   );
 
   const onTest = useCallback(() => {
@@ -265,6 +285,8 @@ export function MonitorForm({
       (result) => {
         if (!result) {
           setTesting({ kind: "refused", reason: "unavailable" });
+        } else if (tookOut(result, input)) {
+          setTesting({ kind: "idle" });
         } else if (result.ok) {
           const assertions =
             input.config.type === "http" ? input.config.assertions : [];
@@ -281,7 +303,7 @@ export function MonitorForm({
       },
       () => setTesting({ kind: "refused", reason: "unavailable" })
     );
-  }, [parsed, test]);
+  }, [parsed, test, tookOut]);
 
   const sections: SectionProps = { draft, errors, onChoice, onField, onFlag };
   const footer = (

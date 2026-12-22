@@ -20,6 +20,7 @@ import {
   useContentIn,
   useInstallLanguage,
 } from "@/admin/shell/content.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useCan } from "@/admin/shell/role.tsx";
@@ -36,7 +37,6 @@ import {
 } from "@/shared/domain/incidents.ts";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import { broken } from "@/shared/schemas/broken-rule.ts";
 import {
   type Content,
   type ContentDraft,
@@ -84,7 +84,6 @@ import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
 import {
-  amongComponents,
   type FieldsDraft,
   fieldsDraftOf,
   fieldsInputOf,
@@ -93,6 +92,7 @@ import {
   type UpdateDraft,
   updateDraftOf,
   updateInputOf,
+  withoutStatus,
 } from "./incident-draft.ts";
 import {
   ImpactBadge,
@@ -281,17 +281,22 @@ function UpdateEditor({
   const formRef = useRef<HTMLFormElement>(null);
   const judge = useCallback(
     (current: UpdateDraft): IncidentFieldErrors => {
-      const parsed = updateInputOf(
-        amongComponents(current, page.components),
-        language
-      );
+      const parsed = updateInputOf(current, language);
       return parsed.ok ? {} : parsed.errors;
     },
-    [language, page.components]
+    [language]
   );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<UpdateDraft, IncidentRefusal>(draft);
   const { report } = saving;
+  const tookOut = useDeletedChoice({
+    choices: page.components,
+    draft,
+    onStale: onChanged,
+    remove: withoutStatus,
+    report,
+    setDraft,
+  });
   const locked = affectedComponents(page.incident);
   const resolving = draft.stage === "resolved";
   // Keep reaches only a component set by hand; with none affected there is nothing to keep.
@@ -333,10 +338,7 @@ function UpdateEditor({
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = updateInputOf(
-        amongComponents(draft, page.components),
-        language
-      );
+      const parsed = updateInputOf(draft, language);
       if (!parsed.ok) {
         refuse(parsed.errors);
         report({ draft, kind: "failed", reason: "invalid" });
@@ -347,15 +349,7 @@ function UpdateEditor({
         return;
       }
       const result = await post(parsed.input).catch(() => undefined);
-      if (
-        result?.ok === false &&
-        result.reason === "invalid" &&
-        result.issues.some((issue) => issue.code === "no_component")
-      ) {
-        // A chosen component was deleted since the page read the list: read it again and say so.
-        refuse({ components: broken("no_component") });
-        report({ draft, kind: "failed", reason: "invalid" });
-        onChanged();
+      if (tookOut(result, parsed.input)) {
         return;
       }
       const outcome = outcomeOf(result);
@@ -383,7 +377,7 @@ function UpdateEditor({
       report({ draft: next, kind: "saved" });
       onChanged();
     },
-    [draft, language, onChanged, page.components, post, report, refuse, clear]
+    [draft, language, onChanged, post, report, refuse, clear, tookOut]
   );
 
   return (

@@ -8,18 +8,25 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 
+interface Failed<Refusal extends string> {
+  /** The names of the chosen records the save found deleted (deleted-choice.ts). */
+  readonly deleted?: readonly string[];
+  readonly kind: "failed";
+  readonly reason: Refusal;
+}
+
 export type SaveState<Refusal extends string> =
   | { readonly kind: "idle" }
   | { readonly kind: "pending" }
   | { readonly kind: "saved" }
-  | { readonly kind: "failed"; readonly reason: Refusal };
+  | Failed<Refusal>;
 
 /** What the footer's line says. */
 export type SaveLine<Refusal extends string> =
   | { readonly kind: "none" }
   | { readonly kind: "unsaved" }
   | { readonly kind: "saved" }
-  | { readonly kind: "failed"; readonly reason: Refusal };
+  | Failed<Refusal>;
 
 /** A form's save as it stands: its baseline, the last outcome, and the draft that outcome was about. */
 export interface SaveFlow<Draft, Refusal extends string> {
@@ -34,7 +41,7 @@ export type SaveEvent<Draft, Refusal extends string> =
   | { readonly kind: "pending"; readonly draft: Draft }
   /** The server stored it; the form holds this draft now, which may differ from the one sent (a secret field emptied, a posted text cleared). */
   | { readonly kind: "saved"; readonly draft: Draft }
-  | { readonly kind: "failed"; readonly draft: Draft; readonly reason: Refusal }
+  | (Failed<Refusal> & { readonly draft: Draft })
   /** The stored record moved under the form (the scheduler, a newer update): `baseline` is what it holds now, `draft` what the form holds after taking it in. */
   | {
       readonly kind: "rebased";
@@ -101,7 +108,11 @@ export function nextFlow<Draft, Refusal extends string>(
       return {
         ...flow,
         about: event.draft,
-        outcome: { kind: "failed", reason: event.reason },
+        outcome: {
+          deleted: event.deleted,
+          kind: "failed",
+          reason: event.reason,
+        },
       };
     default:
       // The outcome follows the form to the values it took in, so a refusal saying the record moved stays readable.

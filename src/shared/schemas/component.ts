@@ -7,6 +7,7 @@
  * The component list and form's views and results are here too, so the
  * admin never imports the server.
  */
+
 import { z } from "zod";
 import type { DisplayedUptime } from "@/shared/domain/uptime.ts";
 import type { CheckResult } from "./check.ts";
@@ -15,6 +16,7 @@ import {
   contentSchema,
   optionalContentSchema,
 } from "./content.ts";
+import type { Invalid } from "./issue.ts";
 import type { OverviewDay } from "./overview.ts";
 import {
   type HandSetLevel,
@@ -146,6 +148,7 @@ export type ComponentFormResult =
 
 export type ComponentSaveResult =
   | { readonly ok: true; readonly component: Component }
+  | Invalid
   | { readonly ok: false; readonly reason: ComponentRefusal };
 
 export type ComponentDeleteResult =

@@ -20,6 +20,7 @@ import {
   useContentIn,
   useInstallLanguage,
 } from "@/admin/shell/content.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
@@ -94,6 +95,17 @@ import { refusalWords, StageBadge } from "./window-words.tsx";
 
 const listPath = "/admin/maintenance";
 
+/** The draft of a window or a series without one component. */
+export function withoutComponent<
+  Draft extends { readonly componentIds: readonly string[] },
+>(draft: Draft, id: string): Draft {
+  return { ...draft, componentIds: chosenOf(draft.componentIds, id, false) };
+}
+const withoutNewComponent = (draft: NewDraft, id: string): NewDraft => ({
+  ...draft,
+  window: withoutComponent(draft.window, id),
+});
+
 /** A save's outcome from its answer: nothing when the session check redirected and the page is leaving. */
 export function outcomeOf(
   result:
@@ -125,6 +137,8 @@ export interface NewWindowFormProps {
   readonly onCreated: (window: MaintenanceWindow) => void;
   /** Called with the series created. */
   readonly onSeriesCreated: (series: MaintenanceSeries) => void;
+  /** Called when a chosen component was deleted, so the page reads them again. */
+  readonly onStale: () => void;
 }
 
 /** The new form's draft: the window's fields and, unless it is once, how it repeats. */
@@ -140,6 +154,7 @@ export function NewWindowForm({
   form,
   onCreated,
   onSeriesCreated,
+  onStale,
 }: NewWindowFormProps): ReactNode {
   const { t } = useMessages();
   const language = useInstallLanguage();
@@ -187,6 +202,14 @@ export function NewWindowForm({
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<NewDraft, MaintenanceRefusal>(draft);
   const { report } = saving;
+  const tookOut = useDeletedChoice({
+    choices: form.components,
+    draft,
+    onStale,
+    remove: withoutNewComponent,
+    report,
+    setDraft,
+  });
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -205,6 +228,9 @@ export function NewWindowForm({
       }
       if ("recurrence" in parsed.input) {
         const result = await createSeries(parsed.input).catch(() => undefined);
+        if (tookOut(result, parsed.input)) {
+          return;
+        }
         report({ draft, ...outcomeOf(result) });
         if (result?.ok) {
           onSeriesCreated(result.series);
@@ -212,6 +238,9 @@ export function NewWindowForm({
         return;
       }
       const result = await create(parsed.input).catch(() => undefined);
+      if (tookOut(result, parsed.input)) {
+        return;
+      }
       report({ draft, ...outcomeOf(result) });
       if (result?.ok) {
         onCreated(result.window);
@@ -228,6 +257,7 @@ export function NewWindowForm({
       onSeriesCreated,
       refuse,
       report,
+      tookOut,
     ]
   );
   return (
@@ -520,6 +550,14 @@ function EditForm({
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<WindowDraft, MaintenanceRefusal>(draft);
   const { report } = saving;
+  const tookOut = useDeletedChoice({
+    choices: page.components,
+    draft,
+    onStale: onChanged,
+    remove: withoutComponent,
+    report,
+    setDraft,
+  });
   const basis = `${window.stage}:${window.updatedAt}`;
   const [seen, setSeen] = useState(basis);
   if (seen !== basis) {
@@ -548,9 +586,11 @@ function EditForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const outcome = outcomeOf(
-        await edit(parsed.input).catch(() => undefined)
-      );
+      const result = await edit(parsed.input).catch(() => undefined);
+      if (tookOut(result, parsed.input)) {
+        return;
+      }
+      const outcome = outcomeOf(result);
       report({ draft, ...outcome });
       if (
         outcome.kind === "saved" ||
@@ -568,6 +608,7 @@ function EditForm({
       onChanged,
       refuse,
       report,
+      tookOut,
       window.stage,
     ]
   );

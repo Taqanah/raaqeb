@@ -42,6 +42,9 @@ function NewComponentPage() {
     },
     [router, t, toast]
   );
+  const reread = useCallback(() => {
+    router.invalidate().catch(() => undefined);
+  }, [router]);
   if (!form.ok) {
     return (
       <Page
@@ -62,5 +65,12 @@ function NewComponentPage() {
       </Page>
     );
   }
-  return <ComponentForm form={form.form} onSaved={saved} save={save} />;
+  return (
+    <ComponentForm
+      form={form.form}
+      onSaved={saved}
+      onStale={reread}
+      save={save}
+    />
+  );
 }

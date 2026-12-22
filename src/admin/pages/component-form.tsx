@@ -20,6 +20,7 @@ import {
   useContentIn,
   useInstallLanguage,
 } from "@/admin/shell/content.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
@@ -69,6 +70,7 @@ import { LevelChoice } from "@/shared/ui/level-choice.tsx";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import {
+  type ComponentDraft,
   type ComponentFieldErrors,
   componentDraftOf,
   componentInputOf,
@@ -90,6 +92,8 @@ const stateWords: Readonly<Record<CheckResult, MessageId>> = {
 };
 
 const formId = "component-form";
+const withoutMonitor = (draft: ComponentDraft, id: string) =>
+  withMonitor(draft, id, false);
 const listPath = "/admin/components";
 
 export interface ComponentFormProps {
@@ -98,6 +102,8 @@ export interface ComponentFormProps {
   readonly onRemoved?: () => void;
   /** Called with the saved component. */
   readonly onSaved: (component: Component) => void;
+  /** Called when a chosen monitor was deleted, so the page reads them again. */
+  readonly onStale: () => void;
   /** Answers nothing when the session check redirected and the page is leaving. */
   readonly remove?: () => Promise<ComponentDeleteResult | undefined>;
   readonly save: (
@@ -109,6 +115,7 @@ export function ComponentForm({
   form,
   onRemoved,
   onSaved,
+  onStale,
   remove,
   save,
 }: ComponentFormProps): ReactNode {
@@ -127,6 +134,14 @@ export function ComponentForm({
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<typeof draft, ComponentRefusal>(draft);
   const { report } = saving;
+  const tookOut = useDeletedChoice({
+    choices: form.monitors,
+    draft,
+    onStale,
+    remove: withoutMonitor,
+    report,
+    setDraft,
+  });
 
   const onName = useCallback((name: ContentDraft) => {
     setDraft((current) => ({ ...current, name }));
@@ -158,6 +173,9 @@ export function ComponentForm({
         return;
       }
       const result = await save(parsed.input).catch(() => undefined);
+      if (tookOut(result, parsed.input)) {
+        return;
+      }
       if (!result?.ok) {
         report({
           draft,
@@ -169,7 +187,7 @@ export function ComponentForm({
       report({ draft, kind: "saved" });
       onSaved(result.component);
     },
-    [clear, draft, language, onSaved, refuse, report, save]
+    [clear, draft, language, onSaved, refuse, report, save, tookOut]
   );
 
   const title = form.component

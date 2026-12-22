@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Button } from "@/shared/ui/button.tsx";
@@ -58,7 +59,7 @@ export function SaveLine<Refusal extends string>({
   refusals,
   saved = "app_saved",
 }: SaveLineProps<Refusal>): ReactNode {
-  const { t } = useMessages();
+  const { locale, t } = useMessages();
   return (
     <output
       aria-live="polite"
@@ -84,7 +85,13 @@ export function SaveLine<Refusal extends string>({
       ) : null}
       {line.kind === "failed" ? (
         <span className="text-destructive-text">
-          <RefusalWords id={refusals[line.reason]} />
+          {line.deleted ? (
+            t("app_choice_deleted", {
+              names: joinNames(locale, line.deleted),
+            })
+          ) : (
+            <RefusalWords id={refusals[line.reason]} />
+          )}
         </span>
       ) : null}
     </output>

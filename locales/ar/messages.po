@@ -63,6 +63,10 @@ msgid "app_delete"
 msgstr "حذف"
 
 #. js-lingui-explicit-id
+msgid "app_choice_deleted"
+msgstr "عناصر حُذفت منذ فتحت الصفحة ولم تعد مختارة: {names}."
+
+#. js-lingui-explicit-id
 msgid "app_form_invalid"
 msgstr "صحّح الحقول المعلّمة."
 

@@ -18,6 +18,7 @@ import { When } from "@/admin/incidents/incident-words.tsx";
 import { zoneOption } from "@/admin/settings/zones.ts";
 import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { useContentIn, useInstallLanguage } from "@/admin/shell/content.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
@@ -50,6 +51,7 @@ import {
   MessageField,
   outcomeOf,
   TitleCard,
+  withoutComponent,
 } from "./window-form.tsx";
 import { recurrenceWords, refusalWords, StageBadge } from "./window-words.tsx";
 
@@ -223,6 +225,11 @@ interface SeriesDraft {
   readonly text: SeriesTextDraft;
 }
 
+const withoutSeriesComponent = (draft: SeriesDraft, id: string) => ({
+  ...draft,
+  text: withoutComponent(draft.text, id),
+});
+
 /** The series' own form, which starts over from the series whenever a save moved it. */
 function SeriesForm({
   clock,
@@ -273,6 +280,14 @@ function SeriesForm({
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<SeriesDraft, MaintenanceRefusal>(draft);
   const { report } = saving;
+  const tookOut = useDeletedChoice({
+    choices: page.components,
+    draft,
+    onStale: onChanged,
+    remove: withoutSeriesComponent,
+    report,
+    setDraft,
+  });
   const [seen, setSeen] = useState(series.updatedAt);
   if (seen !== series.updatedAt) {
     const stored = seriesDraftOf(series);
@@ -293,15 +308,17 @@ function SeriesForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const outcome = outcomeOf(
-        await edit(parsed.input).catch(() => undefined)
-      );
+      const result = await edit(parsed.input).catch(() => undefined);
+      if (tookOut(result, parsed.input)) {
+        return;
+      }
+      const outcome = outcomeOf(result);
       report({ draft, ...outcome });
       if (outcome.kind === "saved") {
         onChanged();
       }
     },
-    [clear, draft, edit, language, onChanged, refuse, report]
+    [clear, draft, edit, language, onChanged, refuse, report, tookOut]
   );
   return (
     <form

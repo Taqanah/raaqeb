@@ -8,6 +8,7 @@
  * column beside this one (credentials.ts), posted with the form and never
  * read back into a `Monitor`.
  */
+
 import { z } from "zod";
 import { cronVerdict } from "@/shared/domain/cron.ts";
 import { parseJsonPath } from "@/shared/domain/jsonpath.ts";

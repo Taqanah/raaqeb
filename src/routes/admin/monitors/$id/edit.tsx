@@ -64,6 +64,9 @@ function EditMonitorPage() {
       .navigate({ params: { id }, to: "/admin/monitors/$id" })
       .catch(() => undefined);
   }, [id, router, t, toast]);
+  const reread = useCallback(() => {
+    router.invalidate().catch(() => undefined);
+  }, [router]);
   if (!form.ok) {
     return <FormRefused refusal={form} />;
   }
@@ -75,6 +78,7 @@ function EditMonitorPage() {
       listContainers={list}
       monitor={form.monitor}
       onSaved={saved}
+      onStale={reread}
       options={form.options}
       original={undefined}
       save={save}

@@ -10,9 +10,11 @@
  * message once completed. The admin's reads, inputs and results are here
  * too, so the admin never imports the server.
  */
+
 import { z } from "zod";
 import { timeZoneSchema } from "./clock.ts";
 import { type Content, contentOrNoneSchema, contentSchema } from "./content.ts";
+import type { Invalid } from "./issue.ts";
 import { rule } from "./rule.ts";
 import type { StatusLevel } from "./status.ts";
 import { strict } from "./strict.ts";
@@ -308,6 +310,7 @@ export type MaintenanceSeriesPageResult =
 
 export type MaintenanceSeriesSaveResult =
   | { readonly ok: true; readonly series: MaintenanceSeries }
+  | Invalid
   | {
       readonly ok: false;
       readonly reason: "invalid" | "not_found" | "unavailable";
@@ -315,6 +318,7 @@ export type MaintenanceSeriesSaveResult =
 
 export type MaintenanceSaveResult =
   | { readonly ok: true; readonly window: MaintenanceWindow }
+  | Invalid
   | { readonly ok: false; readonly reason: MaintenanceRefusal };
 
 export type MaintenanceDeleteResult =

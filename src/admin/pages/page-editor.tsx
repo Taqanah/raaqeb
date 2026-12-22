@@ -19,6 +19,7 @@ import {
   ContentInputs,
   useContentIn,
 } from "@/admin/shell/content.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
@@ -101,6 +102,7 @@ import {
   type PageFieldErrors,
   pageDraftOf,
   pageInputOf,
+  removeComponent,
 } from "./page-draft.ts";
 import { pageRefusalWords } from "./page-words.ts";
 
@@ -172,6 +174,10 @@ const subscriptionWords: Readonly<Record<SubscriptionChannel, MessageId>> = {
 };
 
 const formId = "page-editor";
+const withoutComponent = (draft: PageDraft, id: string): PageDraft => ({
+  ...draft,
+  layout: removeComponent(draft.layout, id),
+});
 
 /** The field a refusal of the save names, by the path it posts to. */
 const refusedFields: Readonly<Partial<Record<PageRefusal, string>>> = {
@@ -191,10 +197,10 @@ function judge(draft: PageDraft): PageFieldErrors {
 export interface PageEditorProps {
   readonly editor: PageEditorRead;
   readonly images: ImageActions;
-  /** Reads the page again, after an image changed. */
-  readonly onImagesChanged: () => void;
   readonly onRemoved: () => void;
   readonly onSaved: (page: PageRecord) => void;
+  /** Reads the page again, after an image changed or a component it shows was deleted. */
+  readonly onStale: () => void;
   /** Each answers nothing when the session check redirected and the page is leaving. */
   readonly remove: () => Promise<PageDeleteResult | undefined>;
   readonly save: (input: PageInput) => Promise<PageSaveResult | undefined>;
@@ -203,7 +209,7 @@ export interface PageEditorProps {
 export function PageEditor({
   editor,
   images,
-  onImagesChanged,
+  onStale,
   onRemoved,
   onSaved,
   remove,
@@ -216,6 +222,14 @@ export function PageEditor({
   const { clear, errors, refuse } = useRefusedFields(form, draft, judge);
   const saving = useSaveFlow<PageDraft, PageRefusal>(draft);
   const { report } = saving;
+  const tookOut = useDeletedChoice({
+    choices: editor.components,
+    draft,
+    onStale,
+    remove: withoutComponent,
+    report,
+    setDraft,
+  });
 
   const onText = useCallback(
     (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -280,6 +294,9 @@ export function PageEditor({
         return;
       }
       const result = await save(parsed.input).catch(() => undefined);
+      if (tookOut(result, parsed.input)) {
+        return;
+      }
       if (!result?.ok) {
         const reason = result?.ok === false ? result.reason : "unavailable";
         const field = refusedFields[reason];
@@ -292,7 +309,7 @@ export function PageEditor({
       report({ draft, kind: "saved" });
       onSaved(result.page);
     },
-    [clear, draft, onSaved, refuse, report, save]
+    [clear, draft, onSaved, refuse, report, save, tookOut]
   );
 
   const { page } = editor;
@@ -301,7 +318,7 @@ export function PageEditor({
       actions={images}
       image={editor.images.find((each) => each.kind === kind)}
       kind={kind}
-      onChanged={onImagesChanged}
+      onChanged={onStale}
       pageId={page.id}
     />
   );

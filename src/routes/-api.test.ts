@@ -1132,8 +1132,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
           const { statuses = [] } = read?.updates[0] ?? {};
           const lost = { componentId: "gone", status: "major_outage" };
           const body = {
-            message: resolving.message,
-            stage: "monitoring",
+            ...watching,
             statuses: [...statuses, ...statuses, lost],
           };
           return { body, params: { incidentId } };

@@ -904,6 +904,16 @@ export function withLocation(
   return { ...draft, locations: on ? [...rest, id] : rest };
 }
 
+/** The draft without a channel, a location or a monitor deleted since it was chosen; one left with no location is checked from the main one, as a stored monitor is. */
+export function withoutChoice(draft: MonitorDraft, id: string): MonitorDraft {
+  const rest = withLocation(withDependency(draft, id, false), id, false);
+  return {
+    ...rest,
+    channels: draft.channels.filter((each) => each !== id),
+    locations: rest.locations.length > 0 ? rest.locations : [mainLocation],
+  };
+}
+
 /** The check schedule; a heartbeat or webhook monitor has none, so it posts the defaults and no threshold, whatever the hidden fields hold. */
 function scheduleOf(draft: MonitorDraft, refusals: Refusals) {
   if (isCalled(draft.type)) {

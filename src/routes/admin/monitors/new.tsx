@@ -72,6 +72,9 @@ function NewMonitorPage() {
     },
     [router, t, toast]
   );
+  const reread = useCallback(() => {
+    router.invalidate().catch(() => undefined);
+  }, [router]);
   if (!form.ok) {
     return <FormRefused refusal={form} />;
   }
@@ -85,6 +88,7 @@ function NewMonitorPage() {
       listContainers={list}
       monitor={undefined}
       onSaved={saved}
+      onStale={reread}
       options={form.options}
       original={form.original}
       save={save}

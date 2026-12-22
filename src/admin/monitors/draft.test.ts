@@ -30,6 +30,7 @@ import {
   withEvent,
   withField,
   withLocation,
+  withoutChoice,
 } from "./draft.ts";
 
 const stored = {
@@ -2327,6 +2328,11 @@ describe("a monitor's locations in the form", () => {
       probe,
     ]);
     expect(withLocation(ticked, "main", false).locations).toEqual([probe]);
+    // A deleted probe leaves the other locations as they are, or the main one in its place.
+    expect(withoutChoice(ticked, probe).locations).toEqual(["main"]);
+    const alone = withLocation(ticked, "main", false);
+    expect(withoutChoice(alone, probe).locations).toEqual(["main"]);
+    expect(withoutChoice(alone, "a channel").locations).toEqual([probe]);
     expect(withField(ticked, "confirmations", "2").confirmations).toBe(2);
     expect(withField(ticked, "confirmations", "x").confirmations).toBe(1);
   });

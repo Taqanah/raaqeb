@@ -1,15 +1,10 @@
-/** The refusal of a management API call whose lists name records that do not exist. */
+/** The refusal of a save whose lists name records that do not exist, for the admin forms and the management API alike. */
 import type { Storage } from "@/server/storage/storage.ts";
 import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import { mainLocation } from "@/shared/schemas/monitor.ts";
 
 type Records = Pick<Storage, "channels" | "components" | "monitors" | "probes">;
-/** What a server function knows of who called it. */
-interface Caller {
-  readonly operator: { readonly apiKey?: unknown };
-  readonly storage: Records;
-}
 type Listed = Extract<
   RuleCode,
   "no_channel" | "no_component" | "no_location" | "no_monitor"
@@ -77,14 +72,10 @@ function namedAt(
 
 /** The refusal naming each record that does not exist at the first place the input names it; nothing when all exist, or when the database does not answer, which the save then says. */
 export async function missingFrom(
-  { operator, storage }: Caller,
+  { storage }: { readonly storage: Records },
   places: readonly Place[],
   input: unknown
 ): Promise<Invalid | undefined> {
-  // A form leaves out a record deleted since it opened: it has no way yet to say so.
-  if (!operator.apiKey) {
-    return;
-  }
   try {
     const found = await Promise.all(
       places.map(async ([code, ...place]): Promise<Issue[]> => {

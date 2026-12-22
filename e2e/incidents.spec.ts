@@ -278,7 +278,9 @@ test("an update names a component deleted since it was chosen, and the next pres
   await expect(
     form.locator("[data-slot=save-outcome][data-reason=invalid]")
   ).toBeVisible();
-  await expect(form.getByText(english("rule_no_component"))).toBeVisible();
+  await expect(form.locator("[data-slot=save-outcome]")).toContainText(
+    `Leaves ${run}`
+  );
   await expect(form.locator(`[data-component="${leaves}"]`)).toHaveCount(0);
   const updates = page.locator("[data-slot=incident-timeline] > li");
   await expect(updates).toHaveCount(1);

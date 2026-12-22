@@ -14,12 +14,12 @@ import {
   useState,
 } from "react";
 import { ContentField, useInstallLanguage } from "@/admin/shell/content.tsx";
+import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import { broken } from "@/shared/schemas/broken-rule.ts";
 import type { ContentDraft } from "@/shared/schemas/content.ts";
 import {
   type ImpactLevel,
@@ -55,7 +55,6 @@ import {
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
 import {
-  amongComponents,
   type IncidentFieldErrors,
   type NewIncidentDraft,
   newIncidentDraftOf,
@@ -96,17 +95,32 @@ export function NewIncidentForm({
   const formRef = useRef<HTMLFormElement>(null);
   const judge = useCallback(
     (current: NewIncidentDraft): IncidentFieldErrors => {
-      const parsed = newIncidentInputOf(
-        amongComponents(current, form.components),
-        language
-      );
+      const parsed = newIncidentInputOf(current, language);
       return parsed.ok ? {} : parsed.errors;
     },
-    [form.components, language]
+    [language]
   );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<NewIncidentDraft, IncidentRefusal>(draft);
   const { report } = saving;
+  // The impact follows what is left, as it does when a component is unticked.
+  const withoutChosen = useCallback(
+    (current: NewIncidentDraft, id: string) =>
+      withStatuses(
+        current,
+        current.statuses.filter((each) => each.componentId !== id),
+        impactChosen
+      ),
+    [impactChosen]
+  );
+  const tookOut = useDeletedChoice({
+    choices: form.components,
+    draft,
+    onStale,
+    remove: withoutChosen,
+    report,
+    setDraft,
+  });
 
   const onTitle = useCallback((title: ContentDraft) => {
     setDraft((current) => ({ ...current, title }));
@@ -140,10 +154,7 @@ export function NewIncidentForm({
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = newIncidentInputOf(
-        amongComponents(draft, form.components),
-        language
-      );
+      const parsed = newIncidentInputOf(draft, language);
       if (!parsed.ok) {
         refuse(parsed.errors);
         report({ draft, kind: "failed", reason: "invalid" });
@@ -158,12 +169,10 @@ export function NewIncidentForm({
         report({ draft, kind: "failed", reason: "unavailable" });
         return;
       }
+      if (tookOut(result, parsed.input)) {
+        return;
+      }
       if (!result.ok) {
-        if (result.reason === "invalid") {
-          // None of the chosen components exists any more: read the list again.
-          refuse({ components: broken("no_component") });
-          onStale();
-        }
         report({ draft, kind: "failed", reason: result.reason });
         return;
       }
@@ -174,12 +183,13 @@ export function NewIncidentForm({
       clear,
       create,
       draft,
-      form.components,
+
       language,
       onCreated,
-      onStale,
+
       refuse,
       report,
+      tookOut,
     ]
   );
 

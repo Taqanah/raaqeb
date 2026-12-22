@@ -63,6 +63,10 @@ msgid "app_delete"
 msgstr "Delete"
 
 #. js-lingui-explicit-id
+msgid "app_choice_deleted"
+msgstr "Deleted since you opened the page, and no longer chosen: {names}."
+
+#. js-lingui-explicit-id
 msgid "app_form_invalid"
 msgstr "Correct the marked fields."
 

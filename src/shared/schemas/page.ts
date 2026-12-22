@@ -8,6 +8,7 @@
  *. The page list and editor's views and results are
  * here too, so the admin never imports the server.
  */
+
 import { z } from "zod";
 import { type Locale, localeSchema } from "@/shared/i18n/locale.ts";
 import { themeSchema } from "./appearance.ts";
@@ -17,6 +18,7 @@ import {
   optionalContentSchema,
   writtenIn,
 } from "./content.ts";
+import type { Invalid } from "./issue.ts";
 import { refuse, refuseSize, rule } from "./rule.ts";
 import { type StatusLevel, statusLevelSchema } from "./status.ts";
 import { strict } from "./strict.ts";
@@ -470,6 +472,7 @@ export type PageEditorResult =
 
 export type PageSaveResult =
   | { readonly ok: true; readonly page: PageRecord }
+  | Invalid
   | { readonly ok: false; readonly reason: PageRefusal };
 
 export type PageDeleteResult =
