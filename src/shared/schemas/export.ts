@@ -43,7 +43,7 @@ import { subscriptionStatusSchema } from "./subscription.ts";
 /** The file's name, which the download carries. */
 export const exportFileName = "raaqeb-export.jsonl.zst";
 
-/** The format this version writes; an importer reads it and the versions before it (`readableExportVersions`) and refuses any other. Raise it with any change to the file's shape (ADR-0011). */
+/** Raise it once, when the file's shape first differs from the last release's; until the next release, change this version in place (ADR-0011). */
 export const exportVersion = 3;
 
 /** The full mode carries the history after the header; the configuration mode is the header alone. */
