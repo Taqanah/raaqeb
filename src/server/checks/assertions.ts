@@ -5,7 +5,7 @@
  * failing response-time assertion is "slow", every other kind is
  * "assertion failed" with what it expected and saw.
  */
-import type { Assertion } from "@/shared/schemas/monitor.ts";
+import type { Assertion, Comparison } from "@/shared/schemas/monitor.ts";
 import {
   observedMaxLength,
   type ReasonName,
@@ -78,6 +78,15 @@ function evaluate(
   body: LazyBody,
   credentials: CredentialPatterns
 ): AssertionVerdict | undefined {
+  if ("path" in assertion) {
+    const { expected, observed, passes } = judgeJson(
+      assertion,
+      body.at(assertion.path)
+    );
+    return passes
+      ? undefined
+      : failed(assertion, expected, observed, credentials);
+  }
   switch (assertion.kind) {
     case "status":
       return statusInSet(assertion.codes, response.statusCode)
@@ -100,18 +109,6 @@ function evaluate(
       return body.text.includes(assertion.text)
         ? failed(assertion, assertion.text, body.text, credentials)
         : undefined;
-    case "json_equals": {
-      const read = body.at(assertion.path);
-      return read.found && read.text === assertion.value
-        ? undefined
-        : failed(assertion, assertion.value, read.text, credentials);
-    }
-    case "json_matches": {
-      const read = body.at(assertion.path);
-      return read.found && matches(assertion.pattern, read.text)
-        ? undefined
-        : failed(assertion, assertion.pattern, read.text, credentials);
-    }
     case "header_equals": {
       // An absent header equals nothing, not even an empty expected value.
       const observed = response.headers.get(assertion.name);
@@ -134,6 +131,56 @@ function evaluate(
           };
     default:
       return assertion satisfies never;
+  }
+}
+
+type JsonAssertion = Extract<Assertion, { readonly path: string }>;
+
+/** What the path read, against a JSON assertion: whether it passes, and what it expected and saw as text. */
+function judgeJson(
+  assertion: JsonAssertion,
+  { found, text, value }: ReturnType<LazyBody["at"]>
+): {
+  readonly expected: string;
+  readonly observed: string;
+  readonly passes: boolean;
+} {
+  switch (assertion.kind) {
+    case "json_equals":
+      return {
+        expected: assertion.value,
+        observed: text,
+        passes: found && text === assertion.value,
+      };
+    case "json_matches":
+      return {
+        expected: assertion.pattern,
+        observed: text,
+        passes: found && matches(assertion.pattern, text),
+      };
+    case "json_exists":
+      return { expected: assertion.path, observed: text, passes: found };
+    case "json_one_of":
+      return {
+        expected: assertion.values.join(", "),
+        observed: text,
+        passes: found && assertion.values.includes(text),
+      };
+    default: {
+      const observed =
+        assertion.kind === "json_length" && Array.isArray(value)
+          ? String(value.length)
+          : text;
+      return {
+        expected: `${assertion.comparison} ${assertion.value}`,
+        observed,
+        passes:
+          (assertion.kind === "json_number" || Array.isArray(value)) &&
+          // `Number("")` is 0, and an empty text is no number.
+          observed.trim() !== "" &&
+          compares(Number(observed), assertion.comparison, assertion.value),
+      };
+    }
   }
 }
 
@@ -169,6 +216,26 @@ function matches(pattern: string, text: string): boolean {
   }
 }
 
+/** Whether the comparison holds; it never does for a text that is no number, which reads as NaN. */
+function compares(
+  observed: number,
+  comparison: Comparison,
+  expected: number
+): boolean {
+  switch (comparison) {
+    case "=":
+      return observed === expected;
+    case "<":
+      return observed < expected;
+    case "<=":
+      return observed <= expected;
+    case ">":
+      return observed > expected;
+    default:
+      return observed >= expected;
+  }
+}
+
 /** The body decoded once, and parsed as JSON once, only when an assertion asks. */
 class LazyBody {
   readonly #bytes: Uint8Array;
@@ -186,11 +253,15 @@ class LazyBody {
   }
 
   /**
-   * The text at a JSON path. Not found, with the body itself as the text
+   * The value at a JSON path, and its text. Not found, with the body itself as the text
    * when the body is not JSON and an empty text when the path is missing,
    * so an assertion never passes on what it could not read.
    */
-  at(path: string): { readonly found: boolean; readonly text: string } {
+  at(path: string): {
+    readonly found: boolean;
+    readonly text: string;
+    readonly value?: unknown;
+  } {
     if (!this.#json) {
       try {
         this.#json = { document: JSON.parse(this.text) };
@@ -200,7 +271,7 @@ class LazyBody {
     }
     const read = readJsonPath(this.#json.document, path);
     return read.found
-      ? { found: true, text: jsonText(read.value) }
+      ? { found: true, text: jsonText(read.value), value: read.value }
       : { found: false, text: "" };
   }
 }

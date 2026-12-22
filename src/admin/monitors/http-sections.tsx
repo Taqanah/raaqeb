@@ -10,7 +10,7 @@ import { formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { oauthMethods } from "@/shared/schemas/credentials.ts";
-import { captureModes } from "@/shared/schemas/monitor.ts";
+import { captureModes, comparisons } from "@/shared/schemas/monitor.ts";
 import { Button } from "@/shared/ui/button.tsx";
 import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
 import { PlusIcon, XIcon } from "@/shared/ui/icons.tsx";
@@ -93,7 +93,11 @@ const kindLabels: Readonly<Record<AssertionDraft["kind"], MessageId>> = {
   body_not_contains: "monitor_assertion_body_not_contains",
   header_equals: "monitor_assertion_header_equals",
   json_equals: "monitor_assertion_json_equals",
+  json_exists: "monitor_assertion_json_exists",
+  json_length: "monitor_assertion_json_length",
   json_matches: "monitor_assertion_json_matches",
+  json_number: "monitor_assertion_json_number",
+  json_one_of: "monitor_assertion_json_one_of",
   response_time_under: "monitor_assertion_response_time_under",
   status: "monitor_assertion_status",
 };
@@ -195,6 +199,27 @@ function AssertionInput({
   );
 }
 
+/** How a JSON length or number is compared, in the operators' own signs. */
+function ComparisonSelect({ index, onField, row }: RowProps): ReactNode {
+  const { t } = useMessages();
+  return (
+    <NativeSelect
+      aria-label={t("monitor_assertion_comparison")}
+      className="w-20"
+      dir="ltr"
+      name={`assertions.${index}.comparison`}
+      onChange={onField}
+      value={row.comparison}
+    >
+      {comparisons.map((comparison) => (
+        <NativeSelectOption key={comparison} value={comparison}>
+          {comparison}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
 /** The inputs of one assertion row, by its kind. */
 function AssertionInputs(props: RowProps): ReactNode {
   switch (props.row.kind) {
@@ -244,6 +269,47 @@ function AssertionInputs(props: RowProps): ReactNode {
             {...props}
             field="pattern"
             label="monitor_assertion_pattern"
+          />
+        </>
+      );
+    case "json_exists":
+      return (
+        <AssertionInput
+          {...props}
+          field="path"
+          label="monitor_assertion_path"
+        />
+      );
+    case "json_length":
+    case "json_number":
+      return (
+        <>
+          <AssertionInput
+            {...props}
+            field="path"
+            label="monitor_assertion_path"
+          />
+          <ComparisonSelect {...props} />
+          <AssertionInput
+            {...props}
+            field="value"
+            label="monitor_assertion_value"
+          />
+        </>
+      );
+    case "json_one_of":
+      return (
+        <>
+          <AssertionInput
+            {...props}
+            field="path"
+            label="monitor_assertion_path"
+          />
+          <AssertionInput
+            {...props}
+            dir="auto"
+            field="value"
+            label="monitor_assertion_values"
           />
         </>
       );

@@ -218,6 +218,115 @@ describe("the success rules", () => {
     });
   });
 
+  test("a path exists when the document has it, a null included, and not when a step is missing", () => {
+    const verdict = (path: string, text = '{"data":{"id":7,"next":null}}') =>
+      evaluateAssertions([{ kind: "json_exists", path }], response({ text }));
+    expect(verdict("data.id")).toEqual({ ok: true });
+    expect(verdict("data.next")).toEqual({ ok: true });
+    expect(verdict("data.token")).toMatchObject({
+      ok: false,
+      params: {
+        expected: "data.token",
+        observed: "",
+        reason: "assertion_failed",
+      },
+    });
+    expect(verdict("data.id", "<html>")).toMatchObject({
+      ok: false,
+      params: { observed: "<html>" },
+    });
+  });
+
+  test.each([
+    ["=", 2, 3],
+    ["<", 3, 2],
+    ["<=", 2, 1],
+    [">", 1, 2],
+    [">=", 2, 3],
+  ] as const)(
+    "an array's length %s a number holds at %d and not at %d for two items",
+    (comparison, holds, fails) => {
+      const verdict = (value: number) =>
+        evaluateAssertions(
+          [{ comparison, kind: "json_length", path: "items", value }],
+          response({ text: '{"items":["a","b"]}' })
+        );
+      expect(verdict(holds)).toEqual({ ok: true });
+      expect(verdict(fails)).toMatchObject({
+        ok: false,
+        params: {
+          expected: `${comparison} ${fails}`,
+          observed: "2",
+          reason: "assertion_failed",
+        },
+      });
+    }
+  );
+
+  test("a body that is itself an array has its length at $", () => {
+    expect(
+      evaluateAssertions(
+        [{ comparison: "=", kind: "json_length", path: "$", value: 2 }],
+        response({ text: "[1,2]" })
+      )
+    ).toEqual({ ok: true });
+  });
+
+  test("only an array has a length: a string and a missing path fail whatever the number", () => {
+    const verdict = (path: string) =>
+      evaluateAssertions(
+        [{ comparison: ">=", kind: "json_length", path, value: 0 }],
+        response({ text: '{"items":[],"name":"ab"}' })
+      );
+    expect(verdict("items")).toEqual({ ok: true });
+    expect(verdict("name")).toMatchObject({
+      ok: false,
+      params: { expected: ">= 0", observed: "ab" },
+    });
+    expect(verdict("missing")).toMatchObject({ ok: false });
+  });
+
+  test("a number is compared by value, sent as a JSON number or as text", () => {
+    const verdict = (text: string, value: number) =>
+      evaluateAssertions(
+        [{ comparison: "<", kind: "json_number", path: "lag", value }],
+        response({ text })
+      );
+    expect(verdict('{"lag":9}', 10)).toEqual({ ok: true });
+    expect(verdict('{"lag":"9.5"}', 10)).toEqual({ ok: true });
+    expect(verdict('{"lag":-1}', 0)).toEqual({ ok: true });
+    expect(verdict('{"lag":10}', 9.5)).toMatchObject({
+      ok: false,
+      params: { expected: "< 9.5", observed: "10" },
+    });
+  });
+
+  test("a value that is no number never satisfies a comparison", () => {
+    for (const lag of ['""', "null", "true", '"high"', "[]"]) {
+      expect(
+        evaluateAssertions(
+          [{ comparison: "<", kind: "json_number", path: "lag", value: 5 }],
+          response({ text: `{"lag":${lag}}` })
+        )
+      ).toMatchObject({ ok: false, reason: "assertion_failed" });
+    }
+  });
+
+  test("a value is one of several when its text equals one of them whole", () => {
+    const verdict = (text: string) =>
+      evaluateAssertions(
+        [{ kind: "json_one_of", path: "status", values: ["ok", "1"] }],
+        response({ text })
+      );
+    expect(verdict('{"status":"ok"}')).toEqual({ ok: true });
+    expect(verdict('{"status":1}')).toEqual({ ok: true });
+    expect(verdict('{"status":"okay"}')).toMatchObject({
+      ok: false,
+      params: { expected: "ok, 1", observed: "okay" },
+    });
+    expect(verdict("{}")).toMatchObject({ ok: false });
+  });
+
   test("an invalid pattern fails the assertion rather than the process", () => {
     expect(
       evaluateAssertions(

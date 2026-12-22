@@ -142,6 +142,10 @@ function compiles(pattern: string): boolean {
   }
 }
 
+/** How a JSON assertion compares a number or an array's length, as an operator writes it. */
+export const comparisons = ["=", "<", "<=", ">", ">="] as const;
+export type Comparison = (typeof comparisons)[number];
+
 export const assertionSchema = z.discriminatedUnion("kind", [
   z.object({
     codes: z.array(z.string().regex(statusSetEntry)).min(1),
@@ -160,6 +164,24 @@ export const assertionSchema = z.discriminatedUnion("kind", [
     // A pattern that does not compile would fail every check.
     pattern: z.string().min(1).refine(compiles),
   }),
+  z.object({ kind: z.literal("json_exists"), path: z.string().min(1) }),
+  z.object({
+    comparison: z.enum(comparisons),
+    kind: z.literal("json_length"),
+    path: z.string().min(1),
+    value: z.int().nonnegative(),
+  }),
+  z.object({
+    comparison: z.enum(comparisons),
+    kind: z.literal("json_number"),
+    path: z.string().min(1),
+    value: z.number(),
+  }),
+  z.object({
+    kind: z.literal("json_one_of"),
+    path: z.string().min(1),
+    values: z.array(z.string().min(1)).min(1),
+  }),
   z.object({
     kind: z.literal("header_equals"),
     name: z.string().min(1),
@@ -171,6 +193,11 @@ export const assertionSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type Assertion = z.infer<typeof assertionSchema>;
+
+/** The kinds that read a JSON path. */
+const jsonKinds: readonly string[] = assertionSchema.options
+  .filter((option) => "path" in option.shape)
+  .map((option) => option.shape.kind.value);
 
 /** The default success rules: status code in 2xx. */
 export const defaultAssertions: readonly Assertion[] = [
@@ -896,8 +923,8 @@ export const monitorInputSchema = monitorFieldsSchema
       if (
         typeof assertion === "object" &&
         assertion !== null &&
-        (assertion.kind === "json_equals" ||
-          assertion.kind === "json_matches") &&
+        jsonKinds.includes(assertion.kind) &&
+        "path" in assertion &&
         typeof assertion.path === "string" &&
         parseJsonPath(assertion.path) === undefined
       ) {

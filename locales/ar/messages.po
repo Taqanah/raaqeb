@@ -1955,6 +1955,22 @@ msgid "monitor_assertion_json_matches"
 msgstr "قيمة JSON تطابق النمط"
 
 #. js-lingui-explicit-id
+msgid "monitor_assertion_json_exists"
+msgstr "مسار JSON موجود"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json_length"
+msgstr "طول صفيفة JSON"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json_number"
+msgstr "عدد JSON"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json_one_of"
+msgstr "قيمة JSON ضمن"
+
+#. js-lingui-explicit-id
 msgid "monitor_assertion_header_equals"
 msgstr "الترويسة تساوي"
 
@@ -1977,6 +1993,14 @@ msgstr "المسار، مثل ⁦data.status⁩"
 #. js-lingui-explicit-id
 msgid "monitor_assertion_value"
 msgstr "القيمة"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_values"
+msgstr "القيم، تفصل بينها فواصل"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_comparison"
+msgstr "المقارنة"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_pattern"

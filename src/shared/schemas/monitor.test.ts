@@ -571,6 +571,7 @@ describe("the fields the monitor form adds", () => {
             assertions: [
               { kind: "json_equals", path, value: "ok" },
               { kind: "json_matches", path, pattern: "^ok$" },
+              { kind: "json_exists", path },
             ],
           },
         })
@@ -579,6 +580,7 @@ describe("the fields the monitor form adds", () => {
     expect(issues("data..items")).toEqual([
       "config.assertions.0.path",
       "config.assertions.1.path",
+      "config.assertions.2.path",
     ]);
   });
 

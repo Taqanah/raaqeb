@@ -28,10 +28,14 @@ A check is up when every assertion passes, in order. The first one that fails en
 | **Body does not contain** | **Text** | The body does not contain the text. |
 | **JSON value equals** | **Path, such as data.status**, **Value** | The body is JSON, the path exists, and its value as text equals **Value**. |
 | **JSON value matches** | **Path, such as data.status**, **Pattern** | The body is JSON, the path exists, and its value as text matches the regular expression. |
+| **JSON path exists** | **Path, such as data.status** | The body is JSON and the path exists, even when its value is `null`. |
+| **JSON array length** | **Path, such as data.status**, **Comparison**, **Value** | The value at the path is an array, and its number of items is `=`, `<`, `<=`, `>` or `>=` to **Value**. |
+| **JSON number** | **Path, such as data.status**, **Comparison**, **Value** | The value at the path is a number, or text that is one, and it is `=`, `<`, `<=`, `>` or `>=` to **Value**. |
+| **JSON value in** | **Path, such as data.status**, **Values, separated by commas** | The body is JSON, the path exists, and its value as text equals one of the values. |
 | **Header equals** | **Header name**, **Value** | The response has the header and its value equals **Value** exactly. A missing header fails, even against an empty value. |
 | **Response time under** | **Time** (ms) | The response time is below this many milliseconds, 1 to 60000. |
 
-A JSON path is keys separated by dots, with indexes in square brackets: `status`, `data.items[0].status`. Wildcards, filters and slices are not supported. A string value is compared as it is; any other value is compared as JSON text, so a number reads `12`, a boolean `true` and an object `{"a":1}`. A pattern is a JavaScript regular expression with no flags, so add `^` and `$` to match the whole value.
+A JSON path is keys separated by dots, with indexes in square brackets: `status`, `data.items[0].status`. A leading `$` is the body itself, so `$` is a body that is an array and `$[0].id` its first item's. Wildcards, filters and slices are not supported. A string value is compared as it is; any other value is compared as JSON text, so a number reads `12`, a boolean `true` and an object `{"a":1}`. A pattern is a JavaScript regular expression with no flags, so add `^` and `$` to match the whole value.
 
 Raaqeb reads at most 1 MB of the body and cancels the rest; the assertions run on what was read, decoded as UTF-8.
 

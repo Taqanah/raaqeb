@@ -1955,6 +1955,22 @@ msgid "monitor_assertion_json_matches"
 msgstr "JSON value matches"
 
 #. js-lingui-explicit-id
+msgid "monitor_assertion_json_exists"
+msgstr "JSON path exists"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json_length"
+msgstr "JSON array length"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json_number"
+msgstr "JSON number"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_json_one_of"
+msgstr "JSON value in"
+
+#. js-lingui-explicit-id
 msgid "monitor_assertion_header_equals"
 msgstr "Header equals"
 
@@ -1977,6 +1993,14 @@ msgstr "Path, such as data.status"
 #. js-lingui-explicit-id
 msgid "monitor_assertion_value"
 msgstr "Value"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_values"
+msgstr "Values, separated by commas"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_comparison"
+msgstr "Comparison"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_pattern"

@@ -46,6 +46,10 @@ const httpFields: MonitorFields = {
       { kind: "body_not_contains", text: "error" },
       { kind: "json_equals", path: "data.status", value: "up" },
       { kind: "json_matches", path: "version", pattern: "^2\\." },
+      { kind: "json_exists", path: "data.id" },
+      { comparison: ">=", kind: "json_length", path: "items", value: 1 },
+      { comparison: "<", kind: "json_number", path: "data.lag", value: 0.5 },
+      { kind: "json_one_of", path: "data.mode", values: ["primary", "1"] },
       { kind: "header_equals", name: "content-type", value: "text/html" },
       { kind: "response_time_under", ms: 800 },
     ],
@@ -931,6 +935,48 @@ describe("a refused field is named with its catalog message", () => {
     });
   });
 
+  test("a JSON number too small for plain digits, as the form writes it back, saves again", () => {
+    expect(
+      postedOf(
+        inputOf(
+          typed({
+            assertions: [
+              {
+                ...newAssertion("json_number", "a"),
+                path: "a",
+                // What an edit of a stored 0.0000001 opens with.
+                value: String(0.000_000_1),
+              },
+            ],
+          })
+        )
+      ).config
+    ).toMatchObject({ assertions: [{ value: 1e-7 }] });
+  });
+
+  test("a JSON length, number and list are refused on the value the row types them in", () => {
+    const errors = errorsOf(
+      typed({
+        assertions: [
+          { ...newAssertion("json_length", "a"), path: "a", value: "1.5" },
+          { ...newAssertion("json_number", "b"), path: "a", value: "high" },
+          { ...newAssertion("json_number", "c"), path: "a", value: "" },
+          { ...newAssertion("json_one_of", "d"), path: "a", value: " , " },
+          { ...newAssertion("json_length", "e"), path: "a", value: "" },
+        ],
+      })
+    );
+    expect(
+      [0, 1, 2, 3, 4].map((row) => errors[`config.assertions.${row}.value`]?.id)
+    ).toEqual([
+      "monitor_error_whole_number",
+      "monitor_error_number",
+      "monitor_error_required",
+      "monitor_error_required",
+      "monitor_error_required",
+    ]);
+  });
+
   test("a JSON path the check cannot read is refused beside an empty field elsewhere, not after it is filled", () => {
     const errors = errorsOf(
       typed({
@@ -1167,6 +1213,10 @@ describe("an input changes the draft field it names", () => {
     expect(
       withField(changed, "assertions.1.kind", "json_equals").assertions[1]?.kind
     ).toBe("json_equals");
+    expect(
+      withField(changed, "assertions.1.comparison", "<").assertions[1]
+        ?.comparison
+    ).toBe("<");
     const header = withField(
       {
         ...draft,

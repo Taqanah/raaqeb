@@ -97,6 +97,8 @@ export type HttpMethod = Extract<
 export interface AssertionDraft {
   /** The status set as typed: `2xx, 301`. */
   readonly codes: string;
+  /** How a JSON length or number is compared. */
+  readonly comparison: string;
   /** A stable React key for the row. */
   readonly key: string;
   readonly kind: Assertion["kind"];
@@ -107,6 +109,7 @@ export interface AssertionDraft {
   readonly path: string;
   readonly pattern: string;
   readonly text: string;
+  /** What is compared, as typed: a text, a number, or several values separated by commas. */
   readonly value: string;
 }
 
@@ -328,6 +331,7 @@ export const intervalChoicesMs: readonly number[] = [
 
 const blankAssertion = {
   codes: "2xx",
+  comparison: ">=",
   ms: "",
   name: "",
   path: "",
@@ -656,6 +660,22 @@ function assertionDraft(assertion: Assertion, key: string): AssertionDraft {
       return { ...row, path: assertion.path, value: assertion.value };
     case "json_matches":
       return { ...row, path: assertion.path, pattern: assertion.pattern };
+    case "json_exists":
+      return { ...row, path: assertion.path };
+    case "json_length":
+    case "json_number":
+      return {
+        ...row,
+        comparison: assertion.comparison,
+        path: assertion.path,
+        value: String(assertion.value),
+      };
+    case "json_one_of":
+      return {
+        ...row,
+        path: assertion.path,
+        value: assertion.values.join(", "),
+      };
     case "header_equals":
       return { ...row, name: assertion.name, value: assertion.value };
     default:
@@ -673,6 +693,8 @@ export function newAssertion(
 
 // A minus sign is part of a number, so a negative one is refused by the range it breaks.
 const wholeDigits = /^-?\d+$/;
+// A number the form wrote back itself, such as 1e-7, reads too.
+const decimal = /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i;
 const decimalSeconds = /^-?\d+(\.\d{1,3})?$/;
 
 /** A typed number: nothing when empty, a whole number, or false when it is not one. Arabic-Indic digits count. */
@@ -734,18 +756,24 @@ class Refusals {
     return amount === undefined ? undefined : amount * unitMs[unit];
   }
 
-  /** Seconds typed with up to three decimals (a stored 2500 ms reads as 2.5), as whole milliseconds; required. */
-  seconds(path: string, typed: string): number | undefined {
+  /** A number with or without decimals, in the shape asked for; required. */
+  decimal(path: string, typed: string, shape = decimal): number | undefined {
     const written = normalizeDigits(typed).replace("٫", ".").trim();
     if (written === "") {
       this.add(path, { id: "monitor_error_required" });
       return;
     }
-    if (!decimalSeconds.test(written)) {
+    if (!shape.test(written)) {
       this.add(path, { id: "monitor_error_number" });
       return;
     }
-    return Math.round(Number(written) * 1000);
+    return Number(written);
+  }
+
+  /** Seconds typed with up to three decimals (a stored 2500 ms reads as 2.5), as whole milliseconds; required. */
+  seconds(path: string, typed: string): number | undefined {
+    const seconds = this.decimal(path, typed, decimalSeconds);
+    return seconds === undefined ? undefined : Math.round(seconds * 1000);
   }
 }
 
@@ -1044,13 +1072,7 @@ function assertionOf(
   const { kind } = row;
   switch (kind) {
     case "status":
-      return {
-        codes: row.codes
-          .split(listSeparator)
-          .map((code) => code.trim())
-          .filter((code) => code !== ""),
-        kind,
-      };
+      return { codes: listOf(row.codes), kind };
     case "body_contains":
     case "body_not_contains":
       return { kind, text: row.text };
@@ -1058,6 +1080,21 @@ function assertionOf(
       return { kind, path: row.path.trim(), value: row.value };
     case "json_matches":
       return { kind, path: row.path.trim(), pattern: row.pattern };
+    case "json_exists":
+      return { kind, path: row.path.trim() };
+    case "json_length":
+    case "json_number":
+      return {
+        comparison: row.comparison,
+        kind,
+        path: row.path.trim(),
+        value:
+          kind === "json_length"
+            ? refusals.number(`${path}.value`, row.value, true)
+            : refusals.decimal(`${path}.value`, row.value),
+      };
+    case "json_one_of":
+      return { kind, path: row.path.trim(), values: listOf(row.value) };
     case "header_equals":
       return { kind, name: row.name.trim(), value: row.value };
     default:
@@ -1193,6 +1230,13 @@ function refusalOf(
     return [
       segments.slice(0, codes + 1).join("."),
       { id: "monitor_error_status_codes" },
+    ];
+  }
+  // The values of a list are typed in the row's one value field, and only an empty list is refused.
+  if (segments[0] === "config" && segments.at(-1) === "values") {
+    return [
+      [...segments.slice(0, -1), "value"].join("."),
+      { id: "monitor_error_required" },
     ];
   }
   if (segments[0] === "tags" && segments.length > 1) {
@@ -1374,13 +1418,17 @@ function sizeOf(
   return { id: "monitor_error_invalid" };
 }
 
-/** The tag names in text typed with Latin or Arabic commas: trimmed, empty ones dropped, each once. */
-export function tagsOf(typed: string): string[] {
-  const names = typed
+/** The items of text typed with Latin or Arabic commas: trimmed, empty ones dropped. */
+function listOf(typed: string): string[] {
+  return typed
     .split(listSeparator)
-    .map((name) => name.trim())
-    .filter((name) => name !== "");
-  return [...new Set(names)];
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+}
+
+/** The tag names typed, each once. */
+export function tagsOf(typed: string): string[] {
+  return [...new Set(listOf(typed))];
 }
 
 /** The figure for "always" at 60 s. */
@@ -1478,9 +1526,10 @@ const textFields = [
   "wsUrl",
 ] as const;
 
-/** The text fields an assertion row has, across its kinds. */
+/** The fields an assertion row has beside its kind, across the kinds. */
 export const assertionFields = [
   "codes",
+  "comparison",
   "ms",
   "name",
   "path",

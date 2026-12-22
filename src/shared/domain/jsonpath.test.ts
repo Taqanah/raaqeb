@@ -13,6 +13,16 @@ describe("the JSON path grammar of a JSON assertion", () => {
     expect(parseJsonPath("items[10][2]")).toEqual(["items", 10, 2]);
   });
 
+  test("a leading $ is the document itself, so a body that is an array has a path", () => {
+    expect(parseJsonPath("$")).toEqual([]);
+    expect(parseJsonPath("$[0]")).toEqual([0]);
+    expect(parseJsonPath("$.data[1].id")).toEqual(["data", 1, "id"]);
+    expect(parseJsonPath("$[2].id")).toEqual([2, "id"]);
+    for (const path of ["$.", "$..a", "$a.b[x]"]) {
+      expect(parseJsonPath(path)).toBeUndefined();
+    }
+  });
+
   test("a wildcard, a filter, an empty step or a leading dot is malformed", () => {
     for (const path of [
       "data.*",

@@ -269,6 +269,13 @@ function assertionText(
       return `${assertion.path} = ${assertion.value}`;
     case "json_matches":
       return `${assertion.path} ~ ${assertion.pattern}`;
+    case "json_exists":
+      return assertion.path;
+    case "json_length":
+    case "json_number":
+      return `${assertion.path} ${assertion.comparison} ${assertion.value}`;
+    case "json_one_of":
+      return `${assertion.path} = ${assertion.values.join(", ")}`;
     default:
       return `${assertion.name}: ${assertion.value}`;
   }
