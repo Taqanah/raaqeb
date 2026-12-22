@@ -5,6 +5,8 @@
  * or reads the server's standard error. Not product code.
  */
 import { authFor, operatorName } from "@/server/auth/auth.ts";
+import { appCode } from "@/server/auth/fixture.ts";
+import { confirmApp, setUpApp } from "@/server/auth/second-step.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { publicAddress } from "@/server/settings/address.ts";
 import { installLanguage } from "@/server/settings/language.ts";
@@ -37,6 +39,35 @@ export async function seedAccount(
   });
   const made = await storage.operatorAccounts.findByEmail(account.email);
   await storage.operatorAccounts.setRole(made?.id ?? "", account.role);
+}
+
+/** An account as `seedAccount` makes it, with an authenticator app in force; answers the app's URI, for its codes. */
+export async function seedAccountWithApp(
+  storage: Storage,
+  account: Parameters<typeof seedAccount>[1]
+): Promise<string> {
+  await seedAccount(storage, account);
+  const auth = await authFor(storage, {
+    betterAuthSecrets: undefined,
+    installKey: await scratchInstallKey(),
+  });
+  const { email, password } = account;
+  const signedIn = await auth.api.signInEmail({
+    body: { email, password },
+    returnHeaders: true,
+  });
+  const headers = new Headers({
+    cookie: signedIn.headers
+      .getSetCookie()
+      .map((set) => set.split(";")[0])
+      .join("; "),
+  });
+  const setUp = await setUpApp(auth, headers, { password });
+  if (!setUp.ok) {
+    throw new Error(setUp.reason);
+  }
+  await confirmApp(auth, headers, { code: appCode(setUp.uri) });
+  return setUp.uri;
 }
 
 /** What the install starts with; nothing seeded leaves it in onboarding. */

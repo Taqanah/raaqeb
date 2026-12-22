@@ -5,10 +5,16 @@
 // second step, which leaves an operator without one their own account alone.
 
 import type { Page } from "@playwright/test";
+import { appCode } from "@/server/auth/fixture.ts";
 import { secondStepRequired } from "@/server/auth/second-step.ts";
-import { expect, expectPath, test } from "./support/fixtures.ts";
+import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
-import { type Install, seedAccount, spawnInstall } from "./support/spawn.ts";
+import {
+  type Install,
+  seedAccount,
+  seedAccountWithApp,
+  spawnInstall,
+} from "./support/spawn.ts";
 
 const reader = {
   email: "reader@example.com",
@@ -173,5 +179,55 @@ test.describe("a second step every operator must have", () => {
     await expectPath(page, "/admin/settings/sign-in");
     await page.goto(`${origin}/admin/settings/account`);
     await expectPath(page, "/admin/settings/account");
+  });
+});
+
+test.describe("an account deactivated while its sign-in waits for the second step", () => {
+  let app = "";
+  let install: Install | undefined;
+  test.beforeAll(async () => {
+    install = await spawnInstall({
+      account: true,
+      language: "en",
+      records: async (storage) => {
+        app = await seedAccountWithApp(storage, reader);
+      },
+    });
+  });
+  test.afterAll(async () => {
+    await install?.stop();
+  });
+
+  test("the right code is refused by name, with no other code to try", async ({
+    context,
+    page,
+  }) => {
+    const origin = install?.origin ?? "";
+    await signIn(page, origin, reader.email, reader.password);
+    await expect(page.locator("[data-slot=code-form]")).toBeVisible();
+    const owner = await context.newPage();
+    await owner.goto(`${origin}/sign-in`);
+    await hydrated(owner);
+    await owner.fill("input[name=email]", operatorEmail);
+    await owner.fill("input[name=password]", operatorPassword);
+    await owner.click("form button[type=submit]");
+    await expectPath(owner, "/admin/monitors");
+    await owner.goto(`${origin}/admin/team`);
+    await hydrated(owner);
+    const row = owner.locator(
+      `[data-slot=team-member]:has-text("${reader.email}")`
+    );
+    await row.locator("[data-slot=team-actions]").click();
+    await owner.click("[data-action=deactivate]");
+    await owner.click("[data-slot=team-deactivate] [data-slot=team-confirm]");
+    await expect(row).toHaveAttribute("data-state", "deactivated");
+    // The two share a browser here; the code is entered by one who is not signed in.
+    await context.clearCookies({ name: "raaqeb.session_token" });
+    await page.fill("input[name=code]", appCode(app));
+    await page.click("[data-slot=code-form] button[type=submit]");
+    await expect(page.locator("[data-failure=deactivated]")).toBeVisible();
+    await expect(page.locator("[data-slot=use-backup]")).toHaveCount(0);
+    await page.click("[data-slot=sign-in-again]");
+    await expect(page.locator("input[name=password]")).toBeVisible();
   });
 });

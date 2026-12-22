@@ -300,6 +300,15 @@ describe("the second step from the browser", () => {
     }
   });
 
+  test("a code refused to an account deactivated meanwhile is worded as such", async () => {
+    answer = () =>
+      Promise.resolve(json(403, { code: "ACCOUNT_DEACTIVATED", message: "" }));
+    expect(await verifyCode({ code: "000000", trust: false }, "app")).toEqual({
+      failure: "deactivated",
+      ok: false,
+    });
+  });
+
   test("with the app or a backup code, a spent or expired sign-in starts over from the password: no new code can save it", async () => {
     for (const method of ["app", "backup"] as const) {
       const code = method === "app" ? "000000" : "abcde-12345";

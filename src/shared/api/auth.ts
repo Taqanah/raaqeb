@@ -198,6 +198,7 @@ async function bodyOf(response: Response): Promise<Record<string, unknown>> {
 
 /** Better Auth's error codes for a code, as the page words them. */
 const codeFailures: Readonly<Record<string, CodeFailure>> = {
+  ACCOUNT_DEACTIVATED: "deactivated",
   INVALID_BACKUP_CODE: "wrong_code",
   INVALID_CODE: "wrong_code",
   INVALID_TWO_FACTOR_COOKIE: "expired",

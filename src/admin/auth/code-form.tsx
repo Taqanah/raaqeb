@@ -31,6 +31,7 @@ export interface CodeFormProps {
 }
 
 const failureMessage = {
+  deactivated: "auth_deactivated",
   expired: "auth_code_expired",
   locked: "auth_code_locked",
   no_attempts_left: "auth_code_no_attempts",
@@ -118,6 +119,9 @@ export function CodeForm({
     setNotice(undefined);
     setMethod(next);
   }, []);
+  // The account may not sign in this way any more, so no other code is offered.
+  const refusedAccount =
+    failure === "sso_required" || failure === "deactivated";
   const failureText =
     failure === "wrong_code" && method === "backup"
       ? t("auth_code_backup_wrong")
@@ -189,7 +193,7 @@ export function CodeForm({
           {notice === "not_sent" ? (
             <FieldError>{t("auth_code_not_sent")}</FieldError>
           ) : null}
-          {failure === "start_over" || failure === "sso_required" ? (
+          {failure === "start_over" || refusedAccount ? (
             <Button data-slot="sign-in-again" onClick={onRestart} type="button">
               {t("auth_code_sign_in_again")}
             </Button>
@@ -198,8 +202,7 @@ export function CodeForm({
               {pending ? t("auth_signing_in") : t("auth_code_submit")}
             </Button>
           )}
-          {/* No code signs the account in once it is the provider's to sign in. */}
-          {failure === "sso_required" ? null : (
+          {refusedAccount ? null : (
             <OtherWays
               app={app}
               email={email}

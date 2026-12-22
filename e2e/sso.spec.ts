@@ -4,7 +4,6 @@
 // no invitation comes back to the sign-in page told why.
 
 import type { Page } from "@playwright/test";
-import { authFor } from "@/server/auth/auth.ts";
 import { appCode } from "@/server/auth/fixture.ts";
 import {
   invitationTokenHash,
@@ -14,11 +13,14 @@ import {
   type OidcProviderFixture,
   startOidcProvider,
 } from "@/server/auth/oidc-fixture.ts";
-import { confirmApp, setUpApp } from "@/server/auth/second-step.ts";
-import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
-import { type Install, seedAccount, spawnInstall } from "./support/spawn.ts";
+import {
+  type Install,
+  seedAccount,
+  seedAccountWithApp,
+  spawnInstall,
+} from "./support/spawn.ts";
 import { openAdvanced } from "./support/status-page.ts";
 
 test.describe("single sign-on", () => {
@@ -222,28 +224,7 @@ test.describe("single sign-on required while a sign-in waits for its second step
       account: true,
       language: "en",
       records: async (storage) => {
-        await seedAccount(storage, editor);
-        const auth = await authFor(storage, {
-          betterAuthSecrets: undefined,
-          installKey: await scratchInstallKey(),
-        });
-        const { email, password } = editor;
-        const signedIn = await auth.api.signInEmail({
-          body: { email, password },
-          returnHeaders: true,
-        });
-        const headers = new Headers({
-          cookie: signedIn.headers
-            .getSetCookie()
-            .map((set) => set.split(";")[0])
-            .join("; "),
-        });
-        const setUp = await setUpApp(auth, headers, { password });
-        if (!setUp.ok) {
-          throw new Error(setUp.reason);
-        }
-        app = setUp.uri;
-        await confirmApp(auth, headers, { code: appCode(app) });
+        app = await seedAccountWithApp(storage, editor);
       },
     });
   });

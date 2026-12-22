@@ -74,6 +74,8 @@ function normalizeBackupCode(typed: string): string {
 
 export type CodeFailure =
   | "wrong_code"
+  /** The account was deactivated after its password was typed. */
+  | "deactivated"
   /** Wants a new emailed code, as `expired` does. */
   | "no_attempts_left"
   | "expired"
