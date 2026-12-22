@@ -19,7 +19,7 @@ import {
 } from "@/shared/schemas/credentials.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 
-/** Every secret kept: what a webhook monitor asks its callers for is sent nowhere. */
+/** Every secret kept: what an external alert monitor asks its callers for is sent nowhere. */
 export const allKept: KeptSecrets = {
   clientSecret: true,
   proxy: true,

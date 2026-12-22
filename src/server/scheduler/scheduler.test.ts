@@ -558,7 +558,7 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.count(id)).toBe(1);
   });
 
-  test("no check follows the one in flight that check now met: only a webhook monitor's call asks for one", async () => {
+  test("check now that meets a check in flight asks for no other: only an external alert monitor's call does", async () => {
     const h = await harness();
     const { id } = await h.storage.monitors.create(input("Site", http(h.port)));
     const s = scheduler(h);
@@ -2727,7 +2727,7 @@ describe("heartbeat monitors", () => {
   });
 });
 
-describe("webhook monitors", () => {
+describe("external alert monitors", () => {
   /** Axiom's custom webhook notifier, as its default body says it. */
   const axiom: MonitorInput["config"] = {
     downValues: ["Open"],
@@ -2738,11 +2738,15 @@ describe("webhook monitors", () => {
     upValues: ["Closed"],
   };
 
-  /** A webhook monitor and its tool: each call goes through the ingest, with this scheduler asked for the check. */
+  /** An external alert monitor and its tool: each call goes through the ingest, with this scheduler asked for the check. */
   async function tool(h: Harness, s: ReturnType<typeof scheduler>) {
     const monitor = await h.storage.monitors.create(input("Mail", axiom));
     const token = await h.storage.monitors.heartbeatTokenOf(monitor.id);
-    const says = async (action: string, monitorID = "CabI3w142069etTgd0") => {
+    const says = async (
+      action: string,
+      monitorID = "CabI3w142069etTgd0",
+      answered = 200
+    ) => {
       const response = await receiveAlertCall(
         {
           boot: { installKey: key },
@@ -2759,7 +2763,7 @@ describe("webhook monitors", () => {
         }),
         undefined
       );
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(answered);
     };
     return { id: monitor.id, says };
   }
@@ -2822,10 +2826,30 @@ describe("webhook monitors", () => {
     );
   });
 
-  test("silence is never late: with no call the monitor is checked up, interval after interval", async () => {
+  test("an external alert monitor has no check, so is not up, until its tool's first good call", async () => {
     const h = await harness();
     const s = scheduler(h);
     const mail = await tool(h, s);
+    for (let run = 0; run < 3; run += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each tick follows the one before
+      await s.tick();
+      await s.idle();
+      h.advance(spreadWindowMs);
+    }
+    expect(await h.count(mail.id)).toBe(0);
+    // A call it refuses is no first call.
+    await mail.says("Triggered", "CabI3w142069etTgd0", 422);
+    h.advance(spreadWindowMs);
+    await s.tick();
+    await s.idle();
+    expect(await h.count(mail.id)).toBe(0);
+  });
+
+  test("silence is never late: after a good call the monitor is checked up, interval after interval", async () => {
+    const h = await harness();
+    const s = scheduler(h);
+    const mail = await tool(h, s);
+    await mail.says("Closed");
     for (let run = 0; run < 3; run += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: each tick follows the one before
       await s.tick();

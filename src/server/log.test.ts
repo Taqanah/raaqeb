@@ -77,7 +77,7 @@ describe("a request's path in a line", () => {
     ).toBe("/api/heartbeat/<token>");
   });
 
-  test("a webhook monitor's token is masked as a heartbeat's is", () => {
+  test("an external alert monitor's token is masked as a heartbeat's is", () => {
     expect(loggedPath("http://127.0.0.1:3000/api/webhook/wh_live_secret")).toBe(
       "/api/webhook/<token>"
     );

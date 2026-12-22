@@ -185,7 +185,7 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
     observedMs: z.int().min(0).optional(),
     reason: z.literal("heartbeat_overran"),
   }),
-  /** An outside alerting tool told a webhook monitor that an alert opened and has not closed it. The tool's own words are the failure detail's error. */
+  /** An outside alerting tool told an external alert monitor that an alert opened and has not closed it. The tool's own words are the failure detail's error. */
   z.object({ reason: z.literal("alert_open") }),
   /** The value a pattern was to match is longer than one is matched against; both in characters. The value itself is in no part of it. */
   z.object({

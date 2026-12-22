@@ -434,7 +434,7 @@ async function write(
           {
             ...each,
             seenAt: now.updatedAt,
-            stale: isReadable(now) ? staleAfter(now, each.fields) : [],
+            stale: staleAfter(now, each.fields),
           },
         ]
       : []

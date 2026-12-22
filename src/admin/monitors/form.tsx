@@ -704,7 +704,7 @@ export function FirstScreen({
   );
 }
 
-/** What says when the monitor is checked: a heartbeat's schedule, a webhook's alerting tool, or an interval. */
+/** What says when the monitor is checked: a heartbeat's schedule, an external alert's alerting tool, or an interval. */
 function When(props: SectionProps): ReactNode {
   if (props.draft.type === "heartbeat") {
     return <HeartbeatSchedule {...props} />;
@@ -733,7 +733,7 @@ function Target({
   switch (draft.type) {
     case "heartbeat":
     case "webhook":
-      // A heartbeat or webhook monitor reaches nothing: it is called.
+      // A heartbeat or external alert monitor reaches nothing: it is called.
       return null;
     case "postgres":
     case "mysql":

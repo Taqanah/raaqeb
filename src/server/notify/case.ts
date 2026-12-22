@@ -1,13 +1,7 @@
 /**
- * The alert a notification is about, for the on-call and monitoring tools: a
- * trigger opens it, a resolve closes it, and its key is the monitor and the
- * kind of problem. So a reminder joins the open alert, the next outage opens a
- * new one once this one is resolved, and a certificate or domain warning stays
- * open until someone resolves it, since no notification says the certificate
- * or the domain was renewed. A monitor that goes from degraded to down sends
- * no degraded-ended notification, so its down notification also resolves the
- * degraded alert; resolving a closed alert does nothing. Each tool adds only
- * its address, its headers and its body.
+ * The case a notification is about (CONTEXT.md "Case"): a trigger opens it, a resolve closes it, and
+ * its key is the monitor and the kind of problem. A warning's case stays open until someone resolves
+ * it; a down notification also resolves the degraded case, since none says the degraded state ended.
  */
 import type {
   ChannelDeclaration,
@@ -22,24 +16,24 @@ import {
 } from "./channel.ts";
 import { notificationText, plainText } from "./text.ts";
 
-export type AlertSeverity = "critical" | "info" | "warning";
+export type CaseSeverity = "critical" | "info" | "warning";
 
-/** What happens to an alert, and what it says in the channel language. */
-export interface AlertEvent {
+/** What happens to a case, and what it says in the channel language. */
+export interface CaseUpdate {
   readonly action: "resolve" | "trigger";
   /** The sentence and the lines, without the links. */
   readonly details: string;
   readonly key: string;
   readonly links: readonly NotificationLink[];
-  readonly severity: AlertSeverity;
+  readonly severity: CaseSeverity;
   /** The system it is about: the monitor's target, or its name. */
   readonly source: string;
   readonly summary: string;
   readonly timestamp: string;
 }
 
-/** What an event does to which alert: trigger or resolve the monitor's alert of one kind, at this severity. */
-const alerts: Readonly<
+/** What an event does to which case: trigger or resolve the monitor's case of one kind, at this severity. */
+const updates: Readonly<
   Record<
     Exclude<
       NotificationPayload["type"],
@@ -51,14 +45,14 @@ const alerts: Readonly<
       | "probe.silent"
     >,
     {
-      readonly action: AlertEvent["action"];
+      readonly action: CaseUpdate["action"];
       readonly kind:
         | "certificate"
         | "degraded"
         | "domain"
         | "down"
         | "unreadable";
-      readonly severity: AlertSeverity;
+      readonly severity: CaseSeverity;
     }
   >
 > = {
@@ -97,10 +91,10 @@ const alerts: Readonly<
   },
 };
 
-/** The alert a notification is about: what to do to it, its key, its severity and the system it names. A test opens an info alert of its own, which the next test joins. */
-function alertOf(
+/** The case a notification is about: what to do to it, its key, its severity and the system it names. A test opens an info case of its own, which the next test joins. */
+function updateOf(
   notification: NotificationPayload
-): Pick<AlertEvent, "action" | "key" | "severity" | "source"> {
+): Pick<CaseUpdate, "action" | "key" | "severity" | "source"> {
   if (notification.type === "channel.test") {
     return {
       action: "trigger",
@@ -143,7 +137,7 @@ function alertOf(
     };
   }
   const { monitor } = notification.data;
-  const { action, kind, severity } = alerts[notification.type];
+  const { action, kind, severity } = updates[notification.type];
   return {
     action,
     key: `raaqeb:${monitor.id}:${kind}`,
@@ -152,27 +146,27 @@ function alertOf(
   };
 }
 
-/** What one tool is sent for an alert. */
-export interface AlertRequest {
+/** What one tool is sent for a case. */
+export interface CaseRequest {
   readonly body: unknown;
   /** Beside the JSON headers: the tool's key. */
   readonly headers?: Readonly<Record<string, string>>;
   readonly url: string;
 }
 
-/** How a tool differs from one that keeps alerts and accepts a resolve of any. */
-export interface AlertOptions {
+/** How a tool differs from one that keeps cases and accepts a resolve of any. */
+export interface CaseOptions {
   /** False for a tool that only records events, which gets one per notification. */
-  readonly keepsAlerts?: boolean;
-  /** The status a tool refuses a resolve with when it holds no such alert open: nothing is left to do, so the send went. */
+  readonly keepsCases?: boolean;
+  /** The status a tool refuses a resolve with when it holds no such case open: nothing is left to do, so the send went. */
   readonly nothingOpen?: number;
 }
 
-/** A channel type that posts each notification as an alert. */
-export function alertChannel(
+/** A channel type that posts each notification as a case. */
+export function caseChannel(
   declaration: ChannelDeclaration,
-  request: (values: ChannelValues, alert: AlertEvent) => AlertRequest,
-  { keepsAlerts = true, nothingOpen }: AlertOptions = {}
+  request: (values: ChannelValues, update: CaseUpdate) => CaseRequest,
+  { keepsCases = true, nothingOpen }: CaseOptions = {}
 ): NotificationChannel {
   return {
     declaration,
@@ -180,14 +174,14 @@ export function alertChannel(
     send: async (values, payload, transport) => {
       const { notification } = payload;
       const text = await notificationText(payload);
-      const alert: AlertEvent = {
-        ...alertOf(notification),
+      const update: CaseUpdate = {
+        ...updateOf(notification),
         details: plainText({ ...text, links: [] }).trimEnd(),
         links: text.links.map(({ url, words }) => ({ url, words })),
         summary: text.subject,
         timestamp: notification.timestamp,
       };
-      const post = async (event: AlertEvent) => {
+      const post = async (event: CaseUpdate) => {
         const { body, headers, url } = request(values, event);
         try {
           await transport.post(url, {
@@ -203,11 +197,11 @@ export function alertChannel(
           }
         }
       };
-      await post(alert);
+      await post(update);
       // The trigger goes first, so the page is never held behind the resolve; a failed resolve retries both, which the key makes harmless.
-      if (keepsAlerts && notification.type === "monitor.down") {
+      if (keepsCases && notification.type === "monitor.down") {
         await post({
-          ...alert,
+          ...update,
           action: "resolve",
           key: `raaqeb:${notification.data.monitor.id}:degraded`,
         });

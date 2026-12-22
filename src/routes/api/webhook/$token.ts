@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
 import { receiveAlertCall } from "@/server/monitors/webhook.ts";
 
-// A webhook monitor's ingest: public, the token is the key, with the headers the monitor asks for.
+// An external alert monitor's ingest: public, the token is the key, with the headers the monitor asks for.
 export const Route = createFileRoute("/api/webhook/$token")({
   server: {
     handlers: {

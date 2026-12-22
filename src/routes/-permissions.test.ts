@@ -88,6 +88,7 @@ const expected: Readonly<Record<string, string>> = {
   "-monitors.ts releaseMonitorFn": "OAE..",
   "-monitors.ts createMonitorFn": "OAE..",
   "-monitors.ts editMonitorFn": "OAE..",
+  "-monitors.ts closeAlertsFn": "OAE..",
   "-monitors.ts pauseMonitorsFn": "OAE..",
   "-monitors.ts resumeMonitorsFn": "OAE..",
   "-monitors.ts changeMonitorsFn": "OAE..",

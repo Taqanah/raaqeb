@@ -139,6 +139,8 @@ export interface MonitorDetail {
   readonly monitor: StoredMonitor;
   /** The time the read was made; the page's relative times count from it. */
   readonly now: number;
+  /** How many alerts an external alert monitor holds open, which keep it down; none for any other monitor. */
+  readonly openAlerts: number;
   /** The outages inside the longest uptime window, newest first, at most `outagesShown`. */
   readonly outages: readonly Outage[];
   /** How many outages the longest uptime window holds. */

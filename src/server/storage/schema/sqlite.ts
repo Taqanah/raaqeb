@@ -408,7 +408,7 @@ export const heartbeats = sqliteTable(
   (table) => [primaryKey({ columns: [table.monitorId, table.arrivedAt] })]
 );
 
-/** One open alert of a webhook monitor (CONTEXT.md "Alert"): the key that tells it from the monitor's other alerts, empty when the monitor reads none, when the call that opened it arrived and the tool's own words. The call that closes it deletes the row, so a monitor with a row is down. */
+/** One open alert of an external alert monitor (CONTEXT.md "Alert"): the key that tells it from the monitor's other alerts, empty when the monitor reads none, when the call that opened it arrived and the tool's own words. The call that closes it deletes the row, so a monitor with a row is down. */
 export const alerts = sqliteTable(
   "alerts",
   {

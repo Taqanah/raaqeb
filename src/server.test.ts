@@ -613,7 +613,7 @@ describe("the raaqeb command", () => {
           })) ?? {};
         const token = id && (await storage?.monitors.heartbeatTokenOf(id));
         if (!token) {
-          throw new Error("expected a webhook monitor");
+          throw new Error("expected an external alert monitor");
         }
         const post = (path: string, body: BodyInit) =>
           fetch(`http://127.0.0.1:${server.port}${path}`, {

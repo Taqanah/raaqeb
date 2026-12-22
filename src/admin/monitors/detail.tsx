@@ -141,9 +141,13 @@ function HistoryRefused({
 
 export interface MonitorDetailViewProps {
   readonly clock: TimeOptions;
+  /** "Close open alerts" was pressed and its check is not in yet. */
+  readonly closing?: boolean;
   readonly detail: MonitorDetail;
   /** Acknowledges the open outage the page shows. */
   readonly onAcknowledge: () => Promise<void>;
+  /** Closes an external alert monitor's open alerts; absent for a role that does not edit monitors. */
+  readonly onCloseAlerts?: () => void;
   readonly onRange: (range: ChartRange) => void;
   /** Zooms the chart into a selected span; without it the chart selects nothing. */
   readonly onZoom?: (span: ChartSpan) => void;
@@ -164,8 +168,10 @@ function timeLabel(type: CheckType | undefined): MessageId {
 
 export function MonitorDetailView({
   clock,
+  closing = false,
   detail,
   onAcknowledge,
+  onCloseAlerts,
   onRange,
   onZoom,
   onZoomOut,
@@ -188,13 +194,21 @@ export function MonitorDetailView({
   return (
     <div className="flex flex-col gap-6" data-monitor={monitor.id}>
       <Summary clock={clock} detail={detail} />
-      {/* One that cannot be read is not checked, so nothing says what is wrong with its target. */}
+      {/* One that cannot be read is not checked, so nothing says what is wrong with its target, and nothing of it is closed until it is repaired. */}
       {isReadable(monitor) ? (
-        <ProblemCard
-          clock={clock}
-          detail={detail}
-          onAcknowledge={onAcknowledge}
-        />
+        <>
+          <ProblemCard
+            clock={clock}
+            detail={detail}
+            onAcknowledge={onAcknowledge}
+          />
+          <OpenAlerts
+            closing={closing}
+            count={detail.openAlerts}
+            onClose={onCloseAlerts}
+            paused={monitor.paused}
+          />
+        </>
       ) : (
         <UnreadableNotice monitor={monitor} />
       )}
@@ -428,6 +442,49 @@ function DayFooter({
   );
 }
 
+/** An external alert monitor's open alerts, with the way out for the ones whose closing call will never come. It stays through the close, until the asked check is in. */
+function OpenAlerts({
+  closing,
+  count,
+  onClose,
+  paused,
+}: {
+  readonly closing: boolean;
+  readonly count: number;
+  /** Absent for a role that does not edit monitors. */
+  readonly onClose: (() => void) | undefined;
+  readonly paused: boolean;
+}): ReactNode {
+  const { t } = useMessages();
+  if (count === 0 && !closing) {
+    return null;
+  }
+  const open = paused ? "monitor_open_alerts_paused" : "monitor_open_alerts";
+  return (
+    <Alert data-slot="open-alerts">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+        <span>
+          {count === 0 ? t("monitor_alerts_closed") : t(open, { count })}
+          {onClose && count > 0
+            ? ` ${t("monitor_open_alerts_close", { count })}`
+            : null}
+        </span>
+        {onClose ? (
+          <Button
+            data-slot="close-alerts"
+            disabled={closing}
+            onClick={onClose}
+            size="sm"
+            variant="outline"
+          >
+            {closing ? t("monitor_checking") : t("monitor_close_alerts")}
+          </Button>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 /** The state, the target, the check type, the schedule, the organization and the last check, in one row. */
 function Summary({
   clock,
@@ -475,7 +532,7 @@ function Summary({
         </Token>
       ) : null}
       <CheckTypeBadge monitor={monitor} />
-      {/* A webhook monitor has no schedule: its tool calls when an alert changes. */}
+      {/* An external alert monitor has no schedule: its tool calls when an alert changes. */}
       {monitor.config.type === "webhook" ? null : (
         <span className="text-muted-foreground">
           <Schedule locale={locale} monitor={monitor} />
@@ -784,10 +841,15 @@ function RecentChecks({
                 <TableHead>{t("monitor_check_time")}</TableHead>
                 <TableHead>{t("monitor_check_result")}</TableHead>
                 <TableHead>{t("monitor_check_reason")}</TableHead>
-                <TableHead>
-                  {t(timeLabel(checkTypeOf(detail.monitor)))}
-                </TableHead>
-                <TableHead>{t("monitor_check_attempts")}</TableHead>
+                {/* An external alert monitor's check reaches nothing: no response time, and never a second attempt. */}
+                {checkTypeOf(detail.monitor) === "webhook" ? null : (
+                  <>
+                    <TableHead>
+                      {t(timeLabel(checkTypeOf(detail.monitor)))}
+                    </TableHead>
+                    <TableHead>{t("monitor_check_attempts")}</TableHead>
+                  </>
+                )}
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -961,24 +1023,28 @@ function CheckRow({
             <Token className="ms-2">{String(check.statusCode)}</Token>
           )}
         </TableCell>
-        <TableCell className="whitespace-nowrap tabular-nums">
-          {check.responseMs === undefined
-            ? null
-            : (checkType === "heartbeat" ? formatRunTime : formatResponseTime)(
-                locale,
-                check.responseMs
-              )}
-        </TableCell>
-        {/* A stacked row has no header, so a phone names the count. */}
-        <TableCell className="tabular-nums">
-          <span className="max-sm:hidden">
-            {formatNumber(locale, check.attempts)}
-          </span>
-          <span className="sm:hidden">
-            {t("monitor_check_attempts_count", { count: check.attempts })}
-          </span>
-        </TableCell>
-        <TableCell className="w-0">
+        {checkType === "webhook" ? null : (
+          <>
+            <TableCell className="whitespace-nowrap tabular-nums">
+              {check.responseMs === undefined
+                ? null
+                : (checkType === "heartbeat"
+                    ? formatRunTime
+                    : formatResponseTime)(locale, check.responseMs)}
+            </TableCell>
+            {/* A stacked row has no header, so a phone names the count. */}
+            <TableCell className="tabular-nums">
+              <span className="max-sm:hidden">
+                {formatNumber(locale, check.attempts)}
+              </span>
+              <span className="sm:hidden">
+                {t("monitor_check_attempts_count", { count: check.attempts })}
+              </span>
+            </TableCell>
+          </>
+        )}
+        {/* On a phone the stacked row wraps: at no width the button would hang past a long reason. */}
+        <TableCell className="w-0 max-sm:w-auto">
           {opens ? (
             <Button
               aria-expanded={record.kind === "open"}

@@ -66,6 +66,7 @@ export interface AuditPageProps {
 
 const targetWords: Readonly<Record<AuditTarget, MessageId>> = {
   account: "audit_target_account",
+  alert: "audit_target_alert",
   api_key: "audit_target_api_key",
   appearance: "audit_target_appearance",
   auth_mail: "audit_target_auth_mail",
@@ -99,6 +100,7 @@ const verbWords: Readonly<Record<AuditVerb, MessageId>> = {
   acknowledge: "audit_verb_acknowledge",
   change: "audit_verb_change",
   check: "audit_verb_check",
+  close: "audit_verb_close",
   create: "audit_verb_create",
   deactivate: "audit_verb_deactivate",
   delete: "audit_verb_delete",

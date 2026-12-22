@@ -1,0 +1,24 @@
+---
+title: External alerts
+description: The address an outside alerting tool posts to when one of its alerts opens or closes.
+---
+
+import { ApiOperation } from "../../../docs/api/view.tsx";
+
+An [external alert monitor](/en/docs/monitors/external-alert) has its own URL with a token, on the install's public address, and reads the tool's JSON body by the paths and values it was saved with. A call that opens an alert, as Axiom's default body says it:
+
+```sh
+curl -fsS -H 'content-type: application/json' \
+  -d '{"action":"Open","event":{"monitorID":"CabI3w142069etTgd0","title":"Sign-in mail is failing"}}' \
+  https://status.example.com/api/webhook/<token>
+```
+
+The token is the credential, with every header the monitor asks for when it asks for any. Anyone who has them can open and close the monitor's alerts.
+
+Before the monitor reads a call, the install's own rules answer it: `413` for a body over 64 KB or sent without its length, `408` for one that has not arrived whole within 2 seconds, and `429` with `Retry-After` past the [rate rule](/en/docs/operate/reverse-proxy#rate-rules) of 30 at once, then one every 2 seconds, counted by the token.
+
+A call the monitor refuses after accepting its headers (`400`, `409`, `422`) is kept among its latest 100 calls with the status and the sentence it was answered, never its body. A call with a wrong token (`404`) or without a required header (`401`) keeps nothing: it counts toward the rate rule and no more.
+
+## Open or close an alert
+
+<ApiOperation path="/api/webhook/{token}" />

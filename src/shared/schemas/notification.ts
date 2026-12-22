@@ -194,12 +194,12 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
           .max(256)
           .optional()
           .describe(
-            "The short message the job sent, or the words of the alert an alerting tool opened on a webhook monitor, on one line and cut to 256 characters, when there are any."
+            "The short message the job sent, or the words of the alert an alerting tool opened on an external alert monitor, on one line and cut to 256 characters, when there are any."
           ),
       })
       .optional()
       .describe(
-        "What a job that reported its own failure carried, or the alert that took a webhook monitor down; absent for any other reason."
+        "What a job that reported its own failure carried, or the alert that took an external alert monitor down; absent for any other reason."
       ),
   }),
   event("monitor.recovered", {

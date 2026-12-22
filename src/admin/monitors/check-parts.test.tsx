@@ -429,7 +429,7 @@ describe("the notice of a monitor that cannot be read, in its form", () => {
     expect(notice("http", headers)).toContain(again);
   });
 
-  test("with none stored, or on a webhook monitor, which keeps its headers: it says nothing of them", () => {
+  test("with none stored, or on an external alert monitor, which keeps its headers: it says nothing of them", () => {
     expect(notice("http")).not.toContain(again);
     expect(notice("http", noCredentials)).not.toContain(again);
     expect(notice("webhook", headers)).not.toContain(again);

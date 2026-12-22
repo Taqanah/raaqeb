@@ -582,7 +582,7 @@ const stateValues = z
   .max(stateValuesMax);
 
 /**
- * A webhook monitor's config (CONTEXT.md "Webhook monitor"): the path of the alert's state in a
+ * An external alert monitor's config (CONTEXT.md "External alert monitor"): the path of the alert's state in a
  * call's body, the values that mean open and closed, the paths of the outage's message, and the
  * path of the key that tells alerts apart. The headers a call must carry are credentials.
  */
@@ -864,7 +864,7 @@ export const monitorFieldsSchema = z.object({
     .max(thresholdMax)
     .optional()
     .describe(
-      "How many checks in a row must be down before the down notification goes; absent is one. The state, outages and uptime follow every check. Refused for a heartbeat or webhook monitor."
+      "How many checks in a row must be down before the down notification goes; absent is one. The state, outages and uptime follow every check. Refused for a heartbeat or external alert monitor."
     ),
   group: label(groupNameMaxLength).optional(),
   intervalMs: z
@@ -872,7 +872,7 @@ export const monitorFieldsSchema = z.object({
     .min(intervalMinMs)
     .max(intervalMaxMs)
     .describe(
-      "How often the check runs, in milliseconds. A heartbeat monitor is judged by its schedule's windows instead: send the default, 60000. A webhook monitor records its state this often."
+      "How often the check runs, in milliseconds. A heartbeat monitor is judged by its schedule's windows instead: send the default, 60000. An external alert monitor records its state this often."
     ),
   name: label(nameMaxLength),
   /** Absent follows the install default. */
@@ -891,7 +891,7 @@ export const monitorFieldsSchema = z.object({
     .min(0)
     .max(retriesMax)
     .describe(
-      "How many times one check tries again before it is down. A heartbeat or webhook monitor has no check to repeat: send the default, 2."
+      "How many times one check tries again before it is down. A heartbeat or external alert monitor has no check to repeat: send the default, 2."
     ),
   /** Whether its sealed credentials travel to its probes; absent never. */
   shareCredentials: z.boolean().optional(),
@@ -901,7 +901,7 @@ export const monitorFieldsSchema = z.object({
     .max(thresholdMax)
     .optional()
     .describe(
-      "How many checks in a row must succeed before the recovered notification goes, once a down one went; absent is one. Refused for a heartbeat or webhook monitor."
+      "How many checks in a row must succeed before the recovered notification goes, once a down one went; absent is one. Refused for a heartbeat or external alert monitor."
     ),
   tags: z.array(label(tagMaxLength)).max(tagsMax).default([]),
   timeoutMs: z
@@ -909,7 +909,7 @@ export const monitorFieldsSchema = z.object({
     .min(timeoutMinMs)
     .max(timeoutMaxMs)
     .describe(
-      "How long one attempt may take, in milliseconds. A heartbeat or webhook monitor has no check to time out: send the default, 10000."
+      "How long one attempt may take, in milliseconds. A heartbeat or external alert monitor has no check to time out: send the default, 10000."
     ),
 });
 export type MonitorFields = z.infer<typeof monitorFieldsSchema>;
@@ -973,7 +973,7 @@ function refineTls(
   }
 }
 
-/** The rules of a webhook monitor's credentials, whose only secret is the headers a call must carry: an auth saved and never asked for would read as a secret the caller needs, and a header with no value would ask for nothing. */
+/** The rules of an external alert monitor's credentials, whose only secret is the headers a call must carry: an auth saved and never asked for would read as a secret the caller needs, and a header with no value would ask for nothing. */
 function refineWebhook(
   credentials: z.infer<typeof credentialsInputSchema> | undefined,
   context: z.RefinementCtx,
@@ -1242,7 +1242,7 @@ export type MonitorChangeInput = z.infer<typeof monitorChangeInputSchema>;
 export const monitorEditSchema = z.object({
   id: z.string().min(1),
   input: monitorInputSchema,
-  /** A heartbeat or webhook monitor gets a new token on this save; the old URL stops working. */
+  /** A heartbeat or external alert monitor gets a new token on this save; the old URL stops working. */
   renewHeartbeatUrl: z.boolean().optional(),
 });
 export type MonitorEditInput = z.infer<typeof monitorEditSchema>;
@@ -1293,7 +1293,7 @@ export type MonitorFormResult =
       readonly credentials: CredentialsView;
       /** Whether the install key cannot open the stored credentials, which then read as none. */
       readonly credentialsUnreadable: boolean;
-      /** A stored heartbeat or webhook monitor's URL and latest calls; none for a new monitor or another check type. */
+      /** A stored heartbeat or external alert monitor's URL and latest calls; none for a new monitor or another check type. */
       readonly heartbeat: HeartbeatView | undefined;
       readonly monitor: StoredMonitor | undefined;
       readonly options: MonitorFormOptions;

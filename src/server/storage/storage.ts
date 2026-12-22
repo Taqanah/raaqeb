@@ -104,7 +104,7 @@ export function defaultDatabaseLocation(
 }
 
 export interface Storage {
-  /** The open alerts of the webhook monitors (CONTEXT.md "Alert"). */
+  /** The open alerts of the external alert monitors (CONTEXT.md "Alert"). */
   readonly alerts: AlertsRepository;
   readonly apiKeys: ApiKeysRepository;
   /** The audit log (CONTEXT.md "Audit entry"). */

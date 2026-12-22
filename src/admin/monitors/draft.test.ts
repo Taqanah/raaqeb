@@ -1793,7 +1793,7 @@ describe("the monitors a monitor depends on", () => {
   });
 });
 
-describe("a webhook monitor's fields", () => {
+describe("an external alert monitor's fields", () => {
   test("a new one posts Axiom's paths and values, the default schedule and no credentials", () => {
     const posted = postedOf(inputOf(typed({ type: "webhook" })));
     expect(posted.config).toEqual({

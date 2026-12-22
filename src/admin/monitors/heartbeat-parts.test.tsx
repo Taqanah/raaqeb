@@ -83,3 +83,43 @@ describe("the heartbeat panel", () => {
     expect(html).not.toContain("Exit code");
   });
 });
+
+describe("an external alert monitor's latest calls", () => {
+  const calls = (recent: readonly Heartbeat[]) =>
+    renderToString(
+      <MessagesProvider i18n={createMessages("en", en)}>
+        <HeartbeatPanel
+          clock={clock}
+          heartbeat={{ last: recent[0], recent, url }}
+          kind="webhook"
+        />
+      </MessagesProvider>
+    );
+
+  test("a refused call shows as refused, with the status and the sentence the tool was answered", () => {
+    const html = calls([
+      {
+        arrivedAt: Date.UTC(2026, 9, 19, 2, 40),
+        failure: undefined,
+        refused: { message: 'no text at "action"', status: 422 },
+        sourceIp: "203.0.113.7",
+      },
+    ]);
+    expect(html).toContain('data-slot="call-refused"');
+    expect(html).toContain("Refused");
+    expect(html).toContain("422");
+    expect(html).toContain("no text at &quot;action&quot;");
+    expect(html).not.toContain("Exit code");
+    expect(html).not.toContain("No call has arrived yet.");
+  });
+
+  test("an open and a closed call keep their own words", () => {
+    const html = calls([
+      { ...failed, failure: { exitCode: undefined, message: "disk full" } },
+      ran,
+    ]);
+    expect(html).toContain("Open");
+    expect(html).toContain("Closed");
+    expect(html).not.toContain("call-refused");
+  });
+});

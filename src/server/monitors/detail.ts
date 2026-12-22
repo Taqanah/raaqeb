@@ -61,6 +61,7 @@ import { readTelling } from "./telling.ts";
 
 export type DetailStorage = Pick<
   Storage,
+  | "alerts"
   | "certificates"
   | "channels"
   | "checks"
@@ -209,6 +210,8 @@ export async function readMonitorDetail(
     // A check before the raw window waits only for the nightly purge; the list never shows it.
     const kept = newest.filter((each) => each.startedAt >= rawStartsAt);
     const { components, windows } = reach;
+    const openAlerts =
+      monitor.config.type === "webhook" ? await storage.alerts.count(id) : 0;
     return {
       detail: {
         certificate,
@@ -231,6 +234,7 @@ export async function readMonitorDetail(
         locations: locations?.(id),
         monitor,
         now,
+        openAlerts,
         outages: outages.slice(0, outagesShown),
         outagesTotal: outages.length,
         recent,

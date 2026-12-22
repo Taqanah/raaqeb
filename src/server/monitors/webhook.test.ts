@@ -9,8 +9,8 @@ import {
   type WebhookConfig,
 } from "@/shared/schemas/monitor.ts";
 import { alertsMax } from "@/shared/schemas/webhook.ts";
-import { createMonitor, editMonitor } from "./monitors.ts";
-import { receiveAlertCall } from "./webhook.ts";
+import { createMonitor, editMonitor, pauseMonitors } from "./monitors.ts";
+import { closeAlerts, receiveAlertCall } from "./webhook.ts";
 
 const key = await scratchInstallKey();
 
@@ -45,7 +45,15 @@ const axiom: MonitorInput = {
   timeoutMs: 10_000,
 };
 
-/** A saved webhook monitor, the checks asked of the scheduler, and a caller of its URL. */
+/** A scheduler's "check now" that notes which monitor was asked for. */
+const checkOf =
+  (asked: string[]): CheckRequests["checkNow"] =>
+  (monitorId) => {
+    asked.push(monitorId);
+    return { answer: "queued", from: 0 };
+  };
+
+/** A saved external alert monitor, the checks asked of the scheduler, and a caller of its URL. */
 async function setup(input: MonitorInput = axiom) {
   const scratch = await scratchDatabase();
   const opened = await openStorage(scratch.location);
@@ -61,12 +69,7 @@ async function setup(input: MonitorInput = axiom) {
   const { id } = saved.monitor;
   const token = (await storage.monitors.heartbeatTokenOf(id)) ?? "";
   const asked: string[] = [];
-  const scheduler: CheckRequests = {
-    checkNow: (monitorId) => {
-      asked.push(monitorId);
-      return { answer: "queued", from: 0 };
-    },
-  };
+  const scheduler: CheckRequests = { checkNow: checkOf(asked) };
   const call = (
     body: unknown,
     headers: Record<string, string> = {},
@@ -95,7 +98,7 @@ const closes = (monitorID: string) => ({
   event: { monitorID },
 });
 
-describe("a call to a webhook monitor's URL", () => {
+describe("a call to an external alert monitor's URL", () => {
   test.each(["a\0b", "a\ud800b"])(
     "an alert whose key no database stores as it is (%j) opens, stays apart from another, and closes",
     async (tool) => {
@@ -205,23 +208,48 @@ describe("a call to a webhook monitor's URL", () => {
   });
 
   test.each([
-    ["a body that is not JSON", "action=Open", 400],
-    ["a state in neither list", { action: "Firing" }, 422],
-    ["no key where the monitor reads one", { action: "Open" }, 422],
+    ["a body that is not JSON", "action=Open", 400, ""],
+    ["a state in neither list", { action: "Firing" }, 422, ': "Firing"'],
+    ["no key where the monitor reads one", { action: "Open" }, 422, ""],
   ])(
-    "%s answers 4xx with the reason and changes nothing",
-    async (_, body, status) => {
+    "%s answers 4xx, opens nothing, and is kept by its answer without the body",
+    async (_, body, status, said) => {
       const { asked, call, id, storage } = await setup();
       const response = await call(body);
       expect(response.status).toBe(status);
-      expect((await response.text()).length).toBeGreaterThan(0);
       expect(await storage.alerts.first(id)).toBeUndefined();
-      expect(await storage.heartbeats.recent(id, 10)).toEqual([]);
       expect(asked).toEqual([]);
+      const [kept] = await storage.heartbeats.recent(id, 10);
+      expect(kept?.refused?.status).toBe(status);
+      expect(kept?.failure).toBeUndefined();
+      // The tool is told the value it sent; the list keeps nothing of the body.
+      expect(await response.text()).toBe(`${kept?.refused?.message}${said}`);
+      expect(kept?.refused?.message).not.toContain("Firing");
+      expect(await storage.heartbeats.accepted(id)).toBe(false);
     }
   );
 
-  test("a token no webhook monitor has answers 404", async () => {
+  test("a call refused for its headers or its token is not kept: a stranger fills no list", async () => {
+    const { call, id, storage, token } = await setup({
+      ...axiom,
+      credentials: {
+        headers: [{ name: "X-Raaqeb-Secret", value: "s3cret-value" }],
+      },
+    });
+    expect((await call({ action: "Firing" })).status).toBe(401);
+    const other = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
+    expect((await call({ action: "Firing" }, {}, other)).status).toBe(404);
+    expect(await storage.heartbeats.recent(id, 10)).toEqual([]);
+  });
+
+  test("a good call is kept as accepted, open or closed", async () => {
+    const { call, id, storage } = await setup();
+    expect(await storage.heartbeats.accepted(id)).toBe(false);
+    await call(closes("a"));
+    expect(await storage.heartbeats.accepted(id)).toBe(true);
+  });
+
+  test("a token no external alert monitor has answers 404", async () => {
     const { call, token } = await setup();
     const other = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
     expect((await call(opens("a"), {}, other)).status).toBe(404);
@@ -248,65 +276,24 @@ describe("a call to a webhook monitor's URL", () => {
     expect(asked).toEqual([]);
   });
 
-  test("a save that leaves every open alert closable keeps them all", async () => {
-    const { call, id, storage } = await setup();
-    await call(opens("a"));
-    await editMonitor(storage, key, id, {
-      ...axiom,
-      config: {
-        ...config,
-        downValues: ["Open", "Firing"],
-        messagePaths: ["event.description"],
-        upValues: ["closed", "Resolved"],
-      },
-      name: "Renamed",
-    });
-    expect(await storage.alerts.first(id)).toBeDefined();
-    await call(closes("a"));
-    expect(await storage.alerts.first(id)).toBeUndefined();
-  });
-
   test.each([
+    ["new message paths and values", { messagePaths: ["event.description"] }],
     ["another key path", { keyPath: "event.title" }],
     ["another state path", { statePath: "state" }],
     ["its closed value taken away", { upValues: ["Resolved"] }],
-  ])(
-    "a save with %s closes the open alerts, which no call could close any more",
-    async (_, change) => {
-      const { call, id, storage } = await setup();
-      await call(opens("a"));
-      await editMonitor(storage, key, id, {
-        ...axiom,
-        config: { ...config, ...change },
-      });
-      expect(await storage.alerts.first(id)).toBeUndefined();
-    }
-  );
-
-  test("a save that clears the key path keeps the open alerts, and any closed call then ends them all", async () => {
+    ["no key path", { keyPath: undefined }],
+  ])("a save with %s keeps the open alerts", async (_, change) => {
     const { call, id, storage } = await setup();
     await call(opens("a"));
-    await call(opens("b"));
     await editMonitor(storage, key, id, {
       ...axiom,
-      config: { ...config, keyPath: undefined },
+      config: { ...config, ...change },
+      name: "Renamed",
     });
-    expect(await storage.alerts.first(id)).toBeDefined();
-    await call(closes("c"));
-    expect(await storage.alerts.first(id)).toBeUndefined();
+    expect(await storage.alerts.count(id)).toBe(1);
   });
 
-  test("a save that starts reading a key closes the one alert the monitor held without one", async () => {
-    const { call, id, storage } = await setup({
-      ...axiom,
-      config: { ...config, keyPath: undefined },
-    });
-    await call(opens("a"));
-    await editMonitor(storage, key, id, axiom);
-    expect(await storage.alerts.first(id)).toBeUndefined();
-  });
-
-  test("a save as another check type closes them too", async () => {
+  test("a save as another check type closes the open alerts", async () => {
     const { call, id, storage } = await setup();
     await call(opens("a"));
     await editMonitor(storage, key, id, {
@@ -316,7 +303,134 @@ describe("a call to a webhook monitor's URL", () => {
     expect(await storage.alerts.first(id)).toBeUndefined();
   });
 
-  test("a heartbeat monitor's token is no webhook monitor's: the call answers 404 and stores nothing", async () => {
+  /** An external alert monitor with one open alert whose stored settings no longer read; its check type is still stored. */
+  async function damaged() {
+    const at = await setup();
+    await at.call(opens("a"));
+    await runSql(at.location, "UPDATE monitors SET config = ? WHERE id = ?", [
+      '{"type":"ping"}',
+      at.id,
+    ]);
+    return at;
+  }
+
+  test("a monitor that cannot be read: the damage closes no alert, and none is closed by hand", async () => {
+    const { asked, id, storage } = await damaged();
+    asked.length = 0;
+    expect(
+      await closeAlerts(storage, { checkNow: checkOf(asked) }, id)
+    ).toEqual({ ok: false, reason: "unreadable" });
+    expect(await storage.alerts.count(id)).toBe(1);
+    expect(asked).toEqual([]);
+  });
+
+  test("a repair that keeps the check type keeps the open alerts", async () => {
+    const { id, storage } = await damaged();
+    expect((await editMonitor(storage, key, id, axiom)).ok).toBe(true);
+    expect(await storage.alerts.count(id)).toBe(1);
+  });
+
+  test("a repair as another check type closes the open alerts", async () => {
+    const { id, storage } = await damaged();
+    const repaired = await editMonitor(storage, key, id, {
+      ...axiom,
+      config: { host: "db.example.test", port: 5432, type: "tcp" },
+    });
+    expect(repaired.ok).toBe(true);
+    expect(await storage.alerts.count(id)).toBe(0);
+  });
+
+  test("a call for a monitor that cannot be read: refused before its secret is read", async () => {
+    const { id, location, storage, token } = await setup({
+      ...axiom,
+      credentials: {
+        headers: [{ name: "X-Raaqeb-Secret", value: "s3cret-value" }],
+      },
+    });
+    await runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
+      '{"type":"ping"}',
+      id,
+    ]);
+    let read = 0;
+    const watched = {
+      ...storage,
+      monitors: {
+        ...storage.monitors,
+        credentialsOf: (monitorId: string) => {
+          read += 1;
+          return storage.monitors.credentialsOf(monitorId);
+        },
+      },
+    };
+    const response = await receiveAlertCall(
+      { boot: { installKey: key }, scheduler: undefined, storage: watched },
+      token,
+      new Request(`http://raaqeb.test/api/webhook/${token}`, {
+        body: JSON.stringify(opens("a")),
+        method: "POST",
+      }),
+      "203.0.113.7"
+    );
+    expect(response.status).toBe(503);
+    expect(read).toBe(0);
+    expect(await storage.heartbeats.recent(id, 10)).toEqual([]);
+  });
+
+  test("closing a monitor's open alerts closes every one and asks for its check", async () => {
+    const { asked, call, id, storage } = await setup();
+    await call(opens("a"));
+    await call(opens("b"));
+    asked.length = 0;
+    const scheduler = { checkNow: checkOf(asked) };
+    const before = Date.now();
+    const closed = await closeAlerts(storage, scheduler, id);
+    // The page waits for a check that starts from the close on, never one that read the alerts before it.
+    expect(closed.ok && closed.from).toBeGreaterThanOrEqual(before);
+    expect(await storage.alerts.count(id)).toBe(0);
+    expect(asked).toEqual([id]);
+  });
+
+  test("closing when no alert is open is refused, and asks for no check", async () => {
+    const { asked, id, storage } = await setup();
+    const scheduler = { checkNow: checkOf(asked) };
+    expect(await closeAlerts(storage, scheduler, id)).toEqual({
+      ok: false,
+      reason: "no_alert",
+    });
+    expect(asked).toEqual([]);
+  });
+
+  test("closing a paused monitor's open alerts asks for no check", async () => {
+    const { asked, call, id, storage } = await setup();
+    await call(opens("a"));
+    await pauseMonitors(storage, [id]);
+    asked.length = 0;
+    expect(
+      await closeAlerts(storage, { checkNow: checkOf(asked) }, id)
+    ).toEqual({ from: undefined, ok: true });
+    expect(await storage.alerts.count(id)).toBe(0);
+    expect(asked).toEqual([]);
+  });
+
+  test("closing the open alerts of a monitor that is gone answers not found", async () => {
+    const { storage } = await setup();
+    expect(await closeAlerts(storage, undefined, "no-such-monitor")).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  test("a database that cannot close the alerts answers unavailable", async () => {
+    const { id, storage } = await setup();
+    const close = () => Promise.reject(new Error("database gone"));
+    const broken = { ...storage, alerts: { ...storage.alerts, close } };
+    expect(await closeAlerts(broken, undefined, id)).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
+  test("a heartbeat monitor's token is no external alert monitor's: the call answers 404 and stores nothing", async () => {
     const { call, storage } = await setup();
     const beat = await storage.monitors.create({
       ...axiom,

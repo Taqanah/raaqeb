@@ -211,7 +211,7 @@ An answer names the first 100 parts at most. When it leaves some out, `issuesOmi
 | `header_reserved` | Raaqeb sets this header itself. |
 | `user_name_colon` | A user name cannot contain a colon (:). |
 | `bearer_token` | A token is one line of Latin characters. |
-| `headers_in_place_of_auth` | A webhook monitor knows its caller by the required headers: leave the authentication out. |
+| `headers_in_place_of_auth` | An external alert monitor knows its caller by the required headers: leave the authentication out. |
 | `state_in_both_lists` | A value cannot mean both open and closed. |
 | `pem_certificate` | Not a PEM certificate; the text must start with -----BEGIN CERTIFICATE-----. |
 | `pem_key` | Not a PEM private key; the text must start with -----BEGIN PRIVATE KEY----- or the like. |
@@ -254,6 +254,7 @@ The page's Markdown copy lists the calls in a line each. Every install serves th
 <ApiOperation path="/api/v1/monitors/{monitorId}/pause" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/resume" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/check" />
+<ApiOperation path="/api/v1/monitors/{monitorId}/close-alerts" />
 
 ### Outages and uptime
 

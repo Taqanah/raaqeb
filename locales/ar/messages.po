@@ -155,6 +155,10 @@ msgid "monitor_waiting_first_heartbeat"
 msgstr "بانتظار أول نبضة"
 
 #. js-lingui-explicit-id
+msgid "monitor_waiting_first_call"
+msgstr "بانتظار أول استدعاء"
+
+#. js-lingui-explicit-id
 msgid "monitor_outage"
 msgstr "انقطاع"
 
@@ -1940,7 +1944,7 @@ msgstr "أرسل ما ينقص من بيانات المصادقة، فلا قي�
 
 #. js-lingui-explicit-id
 msgid "rule_headers_in_place_of_auth"
-msgstr "تتعرّف مراقبة Webhook على من يستدعيها بالترويسات المطلوبة: احذف بيانات المصادقة."
+msgstr "تتعرّف مراقبة التنبيه الخارجي على من يستدعيها بالترويسات المطلوبة: احذف بيانات المصادقة."
 
 #. js-lingui-explicit-id
 msgid "rule_check_type_on_probe"
@@ -7351,6 +7355,10 @@ msgid "audit_target_account"
 msgstr "الحساب"
 
 #. js-lingui-explicit-id
+msgid "audit_target_alert"
+msgstr "تنبيه"
+
+#. js-lingui-explicit-id
 msgid "audit_target_api_key"
 msgstr "مفتاح الواجهة البرمجية"
 
@@ -7469,6 +7477,10 @@ msgstr "تغيير"
 #. js-lingui-explicit-id
 msgid "audit_verb_check"
 msgstr "فحص الآن"
+
+#. js-lingui-explicit-id
+msgid "audit_verb_close"
+msgstr "إغلاق"
 
 #. js-lingui-explicit-id
 msgid "audit_verb_create"
@@ -8289,7 +8301,7 @@ msgstr "ما دامت إحداها متعطّلة، لا تُرسل هذه ال�
 
 #. js-lingui-explicit-id
 msgid "monitor_type_webhook"
-msgstr "Webhook"
+msgstr "تنبيه خارجي"
 
 #. js-lingui-explicit-id
 msgid "reason_alert_open"
@@ -8384,8 +8396,32 @@ msgid "monitor_webhook_status_closed"
 msgstr "مغلق"
 
 #. js-lingui-explicit-id
+msgid "monitor_webhook_status_refused"
+msgstr "مرفوض"
+
+#. js-lingui-explicit-id
 msgid "monitor_webhook_withheld"
 msgstr "لا يرى الرابط إلا من يعدّل المراقبات، لأن من يملكه يفتح التنبيهات ويغلقها."
+
+#. js-lingui-explicit-id
+msgid "monitor_open_alerts"
+msgstr "{count, plural, zero {لا تنبيه مفتوحًا يُبقي} one {تنبيه مفتوح واحد يُبقي} two {تنبيهان مفتوحان يُبقيان} few {# تنبيهات مفتوحة تُبقي} many {# تنبيهًا مفتوحًا تُبقي} other {# تنبيه مفتوح تُبقي}} هذه المراقبة متعطّلة."
+
+#. js-lingui-explicit-id
+msgid "monitor_close_alerts"
+msgstr "أغلق التنبيهات المفتوحة"
+
+#. js-lingui-explicit-id
+msgid "monitor_open_alerts_close"
+msgstr "{count, plural, zero {أغلقها من هنا إن كان استدعاء إغلاقها لن يصل أبدًا.} one {أغلقه من هنا إن كان استدعاء إغلاقه لن يصل أبدًا.} two {أغلقهما من هنا إن كان استدعاء إغلاقهما لن يصل أبدًا.} few {أغلقها من هنا إن كان استدعاء إغلاقها لن يصل أبدًا.} many {أغلقها من هنا إن كان استدعاء إغلاقها لن يصل أبدًا.} other {أغلقها من هنا إن كان استدعاء إغلاقها لن يصل أبدًا.}}"
+
+#. js-lingui-explicit-id
+msgid "monitor_open_alerts_paused"
+msgstr "{count, plural, zero {لا تنبيه مفتوحًا سيعطّل} one {تنبيه مفتوح واحد سيعطّل} two {تنبيهان مفتوحان سيعطّلان} few {# تنبيهات مفتوحة ستعطّل} many {# تنبيهًا مفتوحًا ستعطّل} other {# تنبيه مفتوح ستعطّل}} هذه المراقبة عند استئنافها."
+
+#. js-lingui-explicit-id
+msgid "monitor_alerts_closed"
+msgstr "أُغلقت التنبيهات. بانتظار فحص المراقبة."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_state_values"

@@ -178,6 +178,33 @@ describe("the monitor detail's read", () => {
     ).toEqual({ ok: false, reason: "unavailable" });
   });
 
+  test("an external alert monitor's open alerts are counted, and no other monitor's are read", async () => {
+    const store = await storage();
+    const called = await store.monitors.create({
+      ...site,
+      config: {
+        downValues: ["Open"],
+        messagePaths: [],
+        statePath: "action",
+        type: "webhook",
+        upValues: ["Closed"],
+      },
+    });
+    const other = await store.monitors.create(site);
+    for (const id of [called.id, other.id]) {
+      // biome-ignore lint/performance/noAwaitInLoops: four rows of a test
+      await store.alerts.open(id, "a", 1, undefined, 100);
+      await store.alerts.open(id, "b", 2, undefined, 100);
+    }
+    const counts: number[] = [];
+    for (const id of [called.id, other.id]) {
+      // biome-ignore lint/performance/noAwaitInLoops: two reads of a test
+      const result = await readMonitorDetail(store, id, options(Date.now()));
+      counts.push(result.ok ? result.detail.openAlerts : -1);
+    }
+    expect(counts).toEqual([2, 0]);
+  });
+
   test("each location's state comes from the scheduler, asked for this monitor", async () => {
     const store = await storage();
     const monitor = await store.monitors.create(site);

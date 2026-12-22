@@ -12,6 +12,7 @@ import type { AuditDetail } from "@/shared/schemas/audit.ts";
 /** What an entry was done to. */
 export const auditTargets = [
   "account",
+  "alert",
   "api_key",
   "appearance",
   "auth_mail",
@@ -47,6 +48,7 @@ export const auditVerbs = [
   "acknowledge",
   "change",
   "check",
+  "close",
   "create",
   "deactivate",
   "delete",
@@ -109,6 +111,7 @@ export const auditedFunctions: Readonly<Record<string, AuditAction>> = {
   "-monitors.ts applyMonitorsFn": "monitor.change",
   "-monitors.ts changeMonitorsFn": "monitor.change",
   "-monitors.ts checkNowFn": "monitor.check",
+  "-monitors.ts closeAlertsFn": "alert.close",
   "-monitors.ts createMonitorFn": "monitor.create",
   "-monitors.ts deleteMonitorsFn": "monitor.delete",
   "-monitors.ts editMonitorFn": "monitor.change",

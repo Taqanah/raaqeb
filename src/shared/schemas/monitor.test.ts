@@ -71,7 +71,7 @@ describe("a monitor's input", () => {
     ["none", ["credentials", "headers"]],
     [[null], ["credentials", "headers", 0]],
   ])(
-    "a webhook monitor's headers sent as %p are refused in place, and the rules that read them do not run",
+    "an external alert monitor's headers sent as %p: refused in place, and no rule that reads them runs",
     (headers, at) => {
       const parsed = monitorInputSchema.safeParse({
         ...base,
@@ -448,7 +448,7 @@ describe("the other check types", () => {
     ).toBe(false);
   });
 
-  test("a webhook monitor names its state path, with open and closed values that never overlap", () => {
+  test("an external alert monitor names its state path, with open and closed values that never overlap", () => {
     const webhook = (fields: Record<string, unknown>) =>
       monitorConfigSchema.safeParse({
         downValues: ["firing"],
@@ -471,7 +471,7 @@ describe("the other check types", () => {
     expect(webhook({ upValues: ["Firing"] }).success).toBe(false);
   });
 
-  test("a webhook monitor's only secret is its required headers: an auth is refused on its field", () => {
+  test("an external alert monitor's only secret is its required headers: an auth is refused on its field", () => {
     const posted = (credentials: unknown) =>
       monitorInputSchema.safeParse({
         channels: [],
@@ -609,7 +609,7 @@ describe("the fields the monitor form adds", () => {
     expect("credentials" in monitorFieldsSchema.parse(parsed)).toBe(false);
   });
 
-  test("a heartbeat or webhook monitor refuses a threshold, on the field named", () => {
+  test("a heartbeat or external alert monitor refuses a threshold, on the field named", () => {
     const refused = (config: object, fields: object) =>
       monitorInputSchema
         .safeParse({ ...base, config, ...fields })

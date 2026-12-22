@@ -88,7 +88,7 @@ export function UnreadableNotice({
           <Token className="break-all">{path.join(".")}</Token>{" "}
           {t(ruleMessages[code], values)}
         </p>
-        {/* A webhook monitor sends its headers nowhere, so it keeps them. */}
+        {/* An external alert monitor sends its headers nowhere, so it keeps them. */}
         {(credentials?.auth || credentials?.headers.length) &&
         checkTypeOf(monitor) !== "webhook" ? (
           <p data-slot="secrets-not-kept">{t("monitor_unreadable_secrets")}</p>

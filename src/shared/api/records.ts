@@ -149,7 +149,7 @@ export const credentialsViewSchema = z
     "The names of the stored credentials, never their values. A save that leaves a credential out keeps the stored one."
   );
 
-/** One call to a heartbeat or webhook monitor. */
+/** One call to a heartbeat or external alert monitor. */
 const monitorCallSchema = z.object({
   arrivedAt: time("When it arrived"),
   durationMs: z
@@ -158,12 +158,27 @@ const monitorCallSchema = z.object({
     .describe("How long the job ran, when it is known."),
   failure: z
     .object({
-      exitCode: z.int().optional().describe("The job's exit code."),
-      message: z.string().optional(),
+      exitCode: z
+        .int()
+        .optional()
+        .describe("The job's exit code, when the call gave one."),
+      message: z
+        .string()
+        .optional()
+        .describe("The job's message, or the message of the alert."),
     })
     .optional()
     .describe(
-      "Set when the call said that the job failed or opened an alert: what it carried."
+      "Set when the call said that the job failed, or opened an alert: what it carried."
+    ),
+  refused: z
+    .object({
+      message: z.string().describe("The sentence the tool was answered."),
+      status: z.int().describe("The HTTP status the call was answered."),
+    })
+    .optional()
+    .describe(
+      "Set when an external alert monitor refused the call after accepting its token and headers. Such a call has no `failure`, and its body is not kept."
     ),
   sourceIp: z.string().optional(),
 });
@@ -190,7 +205,7 @@ export const monitorDetailSchema = monitorItemSchema.extend({
     })
     .optional()
     .describe(
-      "A heartbeat or webhook monitor's address and its latest calls; none for another check type."
+      "A heartbeat or external alert monitor's address and its latest calls; none for another check type."
     ),
 });
 

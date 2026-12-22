@@ -29,7 +29,7 @@ const triggered = {
   },
 };
 
-describe("what a call to a webhook monitor says", () => {
+describe("what a call to an external alert monitor says", () => {
   test("Axiom's open body opens the alert of its monitor ID, with the title and description as the message", () => {
     expect(readAlertCall(axiom, triggered)).toEqual({
       key: "CabI3w142069etTgd0",

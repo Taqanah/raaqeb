@@ -803,7 +803,7 @@ export function TlsSection({
   );
 }
 
-/** The header rows, each a name and a value never shown again: an HTTP monitor's request headers, or under another `label` and `hint` the headers a webhook monitor's call must carry. */
+/** The header rows, each a name and a value never shown again: an HTTP monitor's request headers, or under another `label` and `hint` the headers an external alert monitor's call must carry. */
 export function Headers({
   draft,
   errors,

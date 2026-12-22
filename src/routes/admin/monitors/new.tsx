@@ -55,7 +55,7 @@ function NewMonitorPage() {
     (input: MonitorInput) => testFn({ data: { input } }),
     [testFn]
   );
-  // A new heartbeat or webhook monitor lands on its edit page, where its URL shows; any other on its detail page.
+  // A new heartbeat or external alert monitor lands on its edit page, where its URL shows; any other on its detail page.
   const saved = useCallback(
     (monitor: Monitor) => {
       toast(t("monitor_created"));

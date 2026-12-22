@@ -6,7 +6,7 @@
 // loopback port nothing listens on, and each monitor is saved with no
 // channel ticked, so its down events notify nobody.
 
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import type { CheckType } from "@/shared/schemas/monitor.ts";
 import { chooseChannelType } from "./support/channel-type.ts";
 import { declineOffer, expect, expectPath, test } from "./support/fixtures.ts";
@@ -348,10 +348,8 @@ test("a monitor ticks the monitor it depends on, and its edit form shows it tick
   await expect(tick).toHaveAttribute("aria-checked", "true");
 });
 
-test("a webhook monitor goes down on the tool's open call and recovers on its closed call", async ({
-  page,
-  request,
-}) => {
+/** Saves an external alert monitor with Axiom's paths; answers a caller of its URL as Axiom, and the state its page shows once read again. */
+async function webhookMonitor(page: Page, request: APIRequestContext) {
   const name = unique("hook");
   await signIn(page);
   await page.goto(`${englishOrigin}/admin/monitors/new`);
@@ -389,6 +387,14 @@ test("a webhook monitor goes down on the tool's open call and recovers on its cl
   expect((await says("Open")).status()).toBe(200);
   await page.goto(page.url().replace("/edit", ""));
   await expect.poll(stateAfterReload).toBe("down");
+  return { name, says, stateAfterReload };
+}
+
+test("an external alert monitor goes down on the tool's open call and recovers on its closed call", async ({
+  page,
+  request,
+}) => {
+  const { name, says, stateAfterReload } = await webhookMonitor(page, request);
   await expect(page.locator("[data-slot=last-heartbeat]")).toContainText(
     `${name} is failing`
   );
@@ -397,6 +403,62 @@ test("a webhook monitor goes down on the tool's open call and recovers on its cl
   await expect(
     page.locator("[data-slot=last-heartbeat][data-failed]")
   ).toHaveCount(0);
+});
+
+test("an external alert monitor's open alerts are closed from its page, and it recovers", async ({
+  page,
+  request,
+}) => {
+  await webhookMonitor(page, request);
+  // The tool never sends the closing call: its rule was deleted.
+  await expect(page.locator("[data-slot=open-alerts]")).toContainText(
+    "1 open alert keeps this monitor down. Close it here"
+  );
+  await page.click("[data-slot=close-alerts]");
+  // No reload: the page waits for the asked check itself, long before its half-minute refresh.
+  await expect(
+    page.locator("[data-slot=monitor-summary] [data-slot=monitor-state]")
+  ).toHaveAttribute("data-state", "up", { timeout: 10_000 });
+  await expect(page.locator("[data-slot=open-alerts]")).toHaveCount(0);
+  await expect(page.locator("[data-slot=page-parent]")).toBeFocused();
+});
+
+test("a close whose request never arrives: the failure shows, and the button comes back", async ({
+  page,
+  request,
+}) => {
+  await webhookMonitor(page, request);
+  await page.route("**/_serverFn/**", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue()
+  );
+  const button = page.locator("[data-slot=close-alerts]");
+  await button.click();
+  await expect(page.locator("[data-slot=detail-refused]")).toBeVisible();
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText("Close open alerts");
+  await expect(button).toBeFocused();
+});
+
+test("check now on an ordinary monitor: no close box shows, and the focus is not moved", async ({
+  page,
+}) => {
+  const group = unique("plain");
+  await signIn(page);
+  await createTcpMonitor(page, { group, name: `${group}-p` });
+  // The box would show only while the check is awaited, so the page is watched through the wait.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector("[data-slot=open-alerts]")) {
+        document.body.dataset.sawBox = "";
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const checkNow = page.locator("[data-slot=check-now]");
+  await checkNow.click();
+  await expect(checkNow).toBeDisabled();
+  await expect(checkNow).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator("body")).not.toHaveAttribute("data-saw-box");
+  await expect(page.locator("[data-slot=page-parent]")).not.toBeFocused();
 });
 
 test("the form refuses a bad field of each check type beside the field, focuses the first, and saves nothing", async ({

@@ -1,6 +1,6 @@
 /**
  * The on-call and incident tools and the monitoring tools beside PagerDuty:
- * each is its address, its key and its body for one alert (alert.ts), as its
+ * each is its address, its key and its body for one case (case.ts), as its
  * own API page gives them.
  */
 import {
@@ -15,7 +15,7 @@ import {
   splunkDeclaration,
   squadcastDeclaration,
 } from "@/shared/schemas/channel.ts";
-import { type AlertEvent, alertChannel } from "./alert.ts";
+import { type CaseUpdate, caseChannel } from "./case.ts";
 import { clip } from "./text.ts";
 
 const bearer = (token: string | undefined) => ({
@@ -25,69 +25,69 @@ const bearer = (token: string | undefined) => ({
 const priorities = { critical: "P1", info: "P5", warning: "P3" } as const;
 
 /** Each link's address under the words that open it, for a tool that shows a table of extra values. */
-const linksByWords = (alert: AlertEvent) =>
-  Object.fromEntries(alert.links.map(({ url, words }) => [words, url]));
+const linksByWords = (update: CaseUpdate) =>
+  Object.fromEntries(update.links.map(({ url, words }) => [words, url]));
 
 /** The details with each link on a line after them, for a tool with no place of its own for a link. */
-const detailsWithLinks = (alert: AlertEvent) =>
+const detailsWithLinks = (update: CaseUpdate) =>
   [
-    alert.details,
-    ...alert.links.map(({ url, words }) => `${words}: ${url}`),
+    update.details,
+    ...update.links.map(({ url, words }) => `${words}: ${url}`),
   ].join("\n");
 
-export const incidentioChannel = alertChannel(
+export const incidentioChannel = caseChannel(
   incidentioDeclaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: {
-      deduplication_key: alert.key,
+      deduplication_key: update.key,
       // incident.io reads markdown, where two spaces before a line's end keep the break.
-      description: detailsWithLinks(alert).replaceAll("\n", "  \n"),
-      metadata: { severity: alert.severity, source: alert.source },
-      source_url: alert.links[0]?.url,
-      status: alert.action === "resolve" ? "resolved" : "firing",
-      title: alert.summary,
+      description: detailsWithLinks(update).replaceAll("\n", "  \n"),
+      metadata: { severity: update.severity, source: update.source },
+      source_url: update.links[0]?.url,
+      status: update.action === "resolve" ? "resolved" : "firing",
+      title: update.summary,
     },
     headers: bearer(values.token),
     url: values.url ?? "",
   })
 );
 
-export const ilertChannel = alertChannel(ilertDeclaration, (values, alert) => ({
+export const ilertChannel = caseChannel(ilertDeclaration, (values, update) => ({
   body: {
-    alertKey: alert.key,
-    details: alert.details,
-    eventType: alert.action === "resolve" ? "RESOLVE" : "ALERT",
+    alertKey: update.key,
+    details: update.details,
+    eventType: update.action === "resolve" ? "RESOLVE" : "ALERT",
     integrationKey: values.integrationKey,
-    links: alert.links.map(({ url, words }) => ({ href: url, text: words })),
-    priority: alert.severity === "critical" ? "HIGH" : "LOW",
-    summary: alert.summary,
+    links: update.links.map(({ url, words }) => ({ href: url, text: words })),
+    priority: update.severity === "critical" ? "HIGH" : "LOW",
+    summary: update.summary,
   },
   url: "https://api.ilert.com/api/events",
 }));
 
-export const signl4Channel = alertChannel(
+export const signl4Channel = caseChannel(
   signl4Declaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: {
-      ...linksByWords(alert),
-      message: alert.details,
-      title: alert.summary,
-      "X-S4-ExternalID": alert.key,
-      "X-S4-Status": alert.action === "resolve" ? "resolved" : "new",
+      ...linksByWords(update),
+      message: update.details,
+      title: update.summary,
+      "X-S4-ExternalID": update.key,
+      "X-S4-Status": update.action === "resolve" ? "resolved" : "new",
     },
     url: values.url ?? "",
   })
 );
 
-export const squadcastChannel = alertChannel(
+export const squadcastChannel = caseChannel(
   squadcastDeclaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: {
-      description: detailsWithLinks(alert),
-      event_id: alert.key,
-      message: alert.summary,
-      priority: priorities[alert.severity],
-      status: alert.action,
+      description: detailsWithLinks(update),
+      event_id: update.key,
+      message: update.summary,
+      priority: priorities[update.severity],
+      status: update.action,
     },
     url: values.url ?? "",
   })
@@ -97,25 +97,25 @@ const jsmAlerts = "https://api.atlassian.com/jsm/ops/integration/v2/alerts";
 /** The longest message an alert takes. */
 const jsmMessageMax = 130;
 
-export const jsmChannel = alertChannel(jsmDeclaration, (values, alert) => {
+export const jsmChannel = caseChannel(jsmDeclaration, (values, update) => {
   const headers = { authorization: `GenieKey ${values.apiKey}` };
-  if (alert.action === "resolve") {
+  if (update.action === "resolve") {
     return {
       body: {
-        note: `${alert.summary}\n\n${detailsWithLinks(alert)}`,
+        note: `${update.summary}\n\n${detailsWithLinks(update)}`,
         source: "Raaqeb",
       },
       headers,
-      url: `${jsmAlerts}/${encodeURIComponent(alert.key)}/close?identifierType=alias`,
+      url: `${jsmAlerts}/${encodeURIComponent(update.key)}/close?identifierType=alias`,
     };
   }
   return {
     body: {
-      alias: alert.key,
-      description: alert.details,
-      details: linksByWords(alert),
-      message: clip(alert.summary, jsmMessageMax),
-      priority: priorities[alert.severity],
+      alias: update.key,
+      description: update.details,
+      details: linksByWords(update),
+      message: clip(update.summary, jsmMessageMax),
+      priority: priorities[update.severity],
       source: "Raaqeb",
     },
     headers,
@@ -129,19 +129,20 @@ const gitlabSeverities = {
   warning: "medium",
 } as const;
 
-export const gitlabChannel = alertChannel(
+export const gitlabChannel = caseChannel(
   gitlabDeclaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: {
-      ...linksByWords(alert),
-      description: alert.details,
+      ...linksByWords(update),
+      description: update.details,
       // An end time is what resolves the alert.
-      [alert.action === "resolve" ? "end_time" : "start_time"]: alert.timestamp,
-      fingerprint: alert.key,
-      hosts: alert.source,
+      [update.action === "resolve" ? "end_time" : "start_time"]:
+        update.timestamp,
+      fingerprint: update.key,
+      hosts: update.source,
       monitoring_tool: "Raaqeb",
-      severity: gitlabSeverities[alert.severity],
-      title: alert.summary,
+      severity: gitlabSeverities[update.severity],
+      title: update.summary,
     },
     headers: bearer(values.authorizationKey),
     url: values.url ?? "",
@@ -150,29 +151,29 @@ export const gitlabChannel = alertChannel(
   { nothingOpen: 400 }
 );
 
-/** An alert as one flat record, for the tools that store events. */
-const recordOf = (alert: AlertEvent) => ({
-  key: alert.key,
-  message: detailsWithLinks(alert),
-  severity: alert.severity,
-  source: alert.source,
-  status: alert.action === "resolve" ? "resolved" : "open",
-  title: alert.summary,
+/** A case as one flat record, for the tools that store events. */
+const recordOf = (update: CaseUpdate) => ({
+  key: update.key,
+  message: detailsWithLinks(update),
+  severity: update.severity,
+  source: update.source,
+  status: update.action === "resolve" ? "resolved" : "open",
+  title: update.summary,
 });
 
-export const splunkChannel = alertChannel(
+export const splunkChannel = caseChannel(
   splunkDeclaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: {
-      event: recordOf(alert),
+      event: recordOf(update),
       source: "raaqeb",
       sourcetype: "_json",
-      time: Date.parse(alert.timestamp) / 1000,
+      time: Date.parse(update.timestamp) / 1000,
     },
     headers: { authorization: `Splunk ${values.token}` },
     url: values.url ?? "",
   }),
-  { keepsAlerts: false }
+  { keepsCases: false }
 );
 
 const datadogStatuses = {
@@ -184,30 +185,30 @@ const datadogStatuses = {
 const datadogMessageMax = 4000;
 const datadogTitleMax = 500;
 
-export const datadogChannel = alertChannel(
+export const datadogChannel = caseChannel(
   datadogDeclaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: {
       data: {
         attributes: {
-          aggregation_key: alert.key,
+          aggregation_key: update.key,
           attributes: {
-            custom: { source: alert.source },
-            links: alert.links.map(({ url, words }) => ({
+            custom: { source: update.source },
+            links: update.links.map(({ url, words }) => ({
               category: "resource",
               title: words,
               url,
             })),
             // Datadog takes 1 to 5, and reads an alert with none as 5, the lowest.
-            priority: priorities[alert.severity].slice(1),
-            status: datadogStatuses[alert.severity],
+            priority: priorities[update.severity].slice(1),
+            status: datadogStatuses[update.severity],
           },
           category: "alert",
           integration_id: "custom-events",
-          message: clip(alert.details, datadogMessageMax),
+          message: clip(update.details, datadogMessageMax),
           tags: ["source:raaqeb"],
-          timestamp: alert.timestamp,
-          title: clip(alert.summary, datadogTitleMax),
+          timestamp: update.timestamp,
+          title: clip(update.summary, datadogTitleMax),
         },
         type: "event",
       },
@@ -215,7 +216,7 @@ export const datadogChannel = alertChannel(
     headers: { "dd-api-key": values.apiKey ?? "" },
     url: `https://event-management-intake.${values.site}/api/v2/events`,
   }),
-  { keepsAlerts: false }
+  { keepsCases: false }
 );
 
 /** The Event API's host in each region New Relic keeps an account's data in. */
@@ -227,19 +228,19 @@ const newrelicHosts: ChannelValues = {
 /** The longest attribute an event takes. */
 const newrelicValueMax = 4096;
 
-export const newrelicChannel = alertChannel(
+export const newrelicChannel = caseChannel(
   newrelicDeclaration,
-  (values, alert) => ({
+  (values, update) => ({
     body: [
       {
-        ...recordOf(alert),
+        ...recordOf(update),
         eventType: "RaaqebNotification",
-        message: clip(detailsWithLinks(alert), newrelicValueMax),
-        timestamp: Date.parse(alert.timestamp),
+        message: clip(detailsWithLinks(update), newrelicValueMax),
+        timestamp: Date.parse(update.timestamp),
       },
     ],
     headers: { "api-key": values.licenseKey ?? "" },
     url: `https://${newrelicHosts[values.region ?? "us"]}/v1/accounts/events`,
   }),
-  { keepsAlerts: false }
+  { keepsCases: false }
 );

@@ -67,6 +67,21 @@ describe("a monitor's state badge", () => {
     expect(html).toContain("Waiting for first heartbeat");
   });
 
+  test("an external alert monitor with no check yet waits for its tool's first call", () => {
+    const hook: Monitor = {
+      ...heartbeat,
+      config: {
+        downValues: ["open"],
+        messagePaths: [],
+        statePath: "state",
+        type: "webhook",
+        upValues: ["closed"],
+      },
+    };
+    expect(badge(hook, undefined)).toContain("Waiting for first call");
+    expect(badge(hook, "up")).not.toContain("monitor-waiting");
+  });
+
   test("a heartbeat monitor that heard a heartbeat before its first check waits for its first check, never claiming no heartbeat came", () => {
     const html = badge(heartbeat, undefined, true);
     expect(html).toContain('data-slot="monitor-waiting"');

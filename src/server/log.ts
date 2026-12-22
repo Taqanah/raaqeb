@@ -20,7 +20,7 @@ export function plain(line: string): string {
     .replaceAll(control, "");
 }
 
-// The paths whose next segment is a secret: a heartbeat or webhook monitor's token, a subscription's token, a password reset token.
+// The paths whose next segment is a secret: a heartbeat or external alert monitor's token, a subscription's token, a password reset token.
 const tokenSegment =
   /^(\/+api\/+heartbeat|\/+api\/+webhook|\/+subscriptions|\/+api\/+auth\/+reset-password)\/+[^/]+/i;
 

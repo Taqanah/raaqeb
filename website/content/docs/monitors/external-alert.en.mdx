@@ -1,0 +1,56 @@
+---
+title: External alert
+description: Let an alert in Axiom, Alertmanager or Grafana open and close a monitor's outage.
+---
+
+An external alert monitor is set by an outside alerting tool. The tool posts to the monitor's URL when one of its alerts opens, and again when it closes: the monitor is down while any alert is open, and up once the last one closes. Use it for a problem only your logs or metrics show, so that its outage, reminders, notification channels and status page are Raaqeb's. It is in the releases after 0.3.
+
+It expects no call on a schedule, so silence is never late. To learn that the tool itself stopped, give the tool a [heartbeat monitor](/en/docs/monitors/heartbeat).
+
+## Add one
+
+Select **Add monitor** and choose **External alert** as the **Check type**. Choose the **Alerting tool**: Axiom, Alertmanager or Grafana fills in how that tool's default body says an alert opened or closed. **Other** shows those fields, for any tool that posts JSON:
+
+| Field | What it means | Axiom | Alertmanager | Grafana |
+|---|---|---|---|---|
+| **State path** | The JSON path of the alert's state. Required, up to 200 characters. | `action` | `status` | `status` |
+| **Values that mean open** | 1 to 10 values, separated by commas. Letter case is ignored. | `Open` | `firing` | `firing` |
+| **Values that mean closed** | The same. A value cannot be in both lists. | `Closed` | `resolved` | `resolved` |
+| **Message paths** | Up to 3 paths whose text becomes the outage's message, cut to 256 characters. | `event.title`, `event.description` | `commonLabels.alertname`, `commonAnnotations.summary` | `title` |
+| **Alert key path** | The value that tells one alert from another, up to 512 characters. Empty reads every call as one alert. | `event.monitorID` | `groupKey` | `groupKey` |
+
+**Required headers**, under **Advanced**, are headers every call must carry, each with its value: up to 20, stored encrypted and never shown after saving. The monitor has no interval, timeout, retries or degraded threshold; the [management API](/en/docs/api/management) still requires and answers them. The other fields are on [Monitors](/en/docs/monitors).
+
+Select **Save** and copy the URL from the **Webhook URL** panel. Anyone who has it, with the required headers when the monitor asks for them, can open and close its alerts, so treat it as a secret. To retire a URL that leaked, switch on **A new URL on save**.
+
+## Connect the tool
+
+- **Axiom:** add a notifier of the kind **Custom webhook**, paste the URL into **Webhook URL**, and leave **Webhook body** as Axiom's default. A required header goes under **Webhook secret headers**. Axiom takes only `https://` URLs. It sends `Closed` for threshold and anomaly monitors only, so drive this monitor from one of those. With **Notify by group** on, every group carries the same `event.monitorID`: leave it off, or choose **Other** and set **Alert key path** to `event.groupValues[0]`.
+- **Alertmanager:** add a receiver with `webhook_configs` and the URL, and keep `send_resolved` on. With `http_config.authorization.credentials: <secret>`, give the monitor a required header named `Authorization` with the value `Bearer <secret>`. Set `max_alerts` if a group's body could pass 64 KB.
+- **Grafana:** add a contact point of the **Webhook** integration with the URL, and leave **Disable resolved message** off. A secret goes in its **Authorization Header**, with the same header on the monitor.
+
+To try it without waiting for an alert, post an opening body yourself, then the closing one:
+
+```sh
+curl -fsS -H 'content-type: application/json' \
+  -d '{"action":"Open","event":{"monitorID":"test","title":"Trying it"}}' \
+  https://status.example.com/api/webhook/<token>
+```
+
+## What its page shows
+
+- **Waiting for first call** until the tool's first good call arrives. The monitor has no check before that, so it never reads as up while nothing is connected.
+- **Latest calls:** the last 100, each with when it arrived, its source address, and whether it said **Open**, with the alert's message, or **Closed**. A call Raaqeb **Refused** is listed with the status and the sentence the tool was answered, in English as it was sent, so a wrong path or value shows here as well as in the tool's delivery log. Raaqeb never keeps a call's body, and keeps nothing of a call that lacks a required header.
+- **Open alerts:** how many are open, with **Close open alerts** beside the count for a role that edits monitors. A paused monitor's open alerts take it down when it resumes.
+
+After a good call the monitor is checked about a second later, and then once a minute: down with the reason "The alerting tool reported an open alert" while one is open. The outage's message is that of the alert that opened first. A paused monitor still takes calls.
+
+## Close open alerts [#close-by-hand]
+
+An alert whose closing call never comes keeps the monitor down: its rule was deleted in the tool, the tool's test button sent only an opening call, or the monitor's paths or values were changed while it was open. **Close open alerts** closes them all, as if the tool had sent each closing call, and the monitor recovers at its next check. The [management API](/en/docs/api/management) has the same operation. Saving a monitor never closes its alerts, unless the save changes its check type.
+
+## Related pages
+
+- [The call's reference](/en/docs/api/external-alerts): every answer the address gives.
+- [Heartbeat](/en/docs/monitors/heartbeat): to notice an alerting tool that stopped.
+- [Public address](/en/docs/get-started#onboarding): the address the URL is built on.

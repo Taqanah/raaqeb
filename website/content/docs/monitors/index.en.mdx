@@ -19,11 +19,11 @@ Raaqeb has fourteen check types, grouped in the form as eleven choices:
 | Database: Postgres, MySQL, Redis, MongoDB | Signs in with a connection URL and runs a query or a command. | [Database](/en/docs/monitors/database) |
 | Docker | Asks the Docker Engine API about one container by name. | [Docker](/en/docs/monitors/docker) |
 | Heartbeat | Expects your job to call a URL on a schedule. | [Heartbeat](/en/docs/monitors/heartbeat) |
-| Webhook | Is down while an alert of an outside alerting tool is open. | [Webhook](/en/docs/monitors/webhook) |
+| External alert | Is down while an alert of an outside alerting tool is open. | [External alert](/en/docs/monitors/external-alert) |
 
 ## Add a monitor
 
-Open **Monitors** and select **Add monitor**. Choose a **Check type**, by its name or by a word for what you watch, such as `website`, `ssl` or `cron`; fill in what it checks, how often and the channels to notify, and select **Save**. The rest has a working default and waits under **Advanced**; while it is closed, its line names the groups you changed. Every check type except heartbeat and webhook has a **Test now** panel beside the form: it runs one check of the form as it stands, without retries, and saves and records nothing.
+Open **Monitors** and select **Add monitor**. Choose a **Check type**, by its name or by a word for what you watch, such as `website`, `ssl` or `cron`; fill in what it checks, how often and the channels to notify, and select **Save**. The rest has a working default and waits under **Advanced**; while it is closed, its line names the groups you changed. Every check type except heartbeat and external alert has a **Test now** panel beside the form: it runs one check of the form as it stands, without retries, and saves and records nothing.
 
 These fields are common to every check type:
 
@@ -37,10 +37,10 @@ These fields are common to every check type:
 | **Notification channels** | The channels this monitor's notifications go to. | A new monitor starts with the channels set to **Apply to new monitors by default**. |
 | **Events that notify** | The monitor events that send a notification. A channel can [take fewer](/en/docs/notifications#events-a-channel-takes). | All five on. |
 | **Remind while down** | Repeats the down notification while the monitor stays down. | Off. **Repeat every** 5 minutes to 24 hours, 1 hour when switched on. Needs the down event on. |
-| **Failing checks before the down notice** | How many checks in a row must be down before the down notification goes. The state, the outage and uptime still follow every check. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
-| **Good checks before the recovered notice** | How many checks in a row must succeed before the recovered notification goes, once a down one went. | 1. From 1 to 10. Not for a heartbeat or webhook monitor. |
+| **Failing checks before the down notice** | How many checks in a row must be down before the down notification goes. The state, the outage and uptime still follow every check. | 1. From 1 to 10. Not for a heartbeat or external alert monitor. |
+| **Good checks before the recovered notice** | How many checks in a row must succeed before the recovered notification goes, once a down one went. | 1. From 1 to 10. Not for a heartbeat or external alert monitor. |
 
-The interval, and the timeout and retries under **Advanced**, apply to every check type except heartbeat, which has its own schedule, and webhook, which has none:
+The interval, and the timeout and retries under **Advanced**, apply to every check type except heartbeat, which has its own schedule, and external alert, which has none:
 
 | Field | What it means | Default and limits |
 |---|---|---|
@@ -160,7 +160,7 @@ Open a monitor from the list to see:
 - While it is down or degraded, what is wrong comes first: the reason with the value the check saw, since when, what the latest check says if that changed, how the outage's notification went on each channel or what holds it, the monitor's description with its web addresses as links, and the buttons **Acknowledge** and **Open an incident**.
 - **Uptime, last 24 hours**, and the same over 90 days, with a link to its [uptime report](/en/docs/monitors/reports) for any other range. Hover a figure for its downtime and observed time.
 - **Daily uptime**, one cell per UTC day for the last 90 days.
-- **Response time**, a chart over 24 hours, 7, 30 or 90 days, with **Download the history** for the range shown; four such downloads run at once. A heartbeat or webhook monitor shows its URL instead.
+- **Response time**, a chart over 24 hours, 7, 30 or 90 days, with **Download the history** for the range shown; four such downloads run at once. A heartbeat or external alert monitor shows its URL instead.
 - **Recent checks**: the newest 20, each with its time, result, reason, response time and attempts. **Details** opens what was kept with it: the failure detail of a down check (the failed assertion, the expected and observed values, the error text) and the capture, if the capture mode kept one.
 - **Outages**: the newest 20 of the last 90 days, with how many there were in those 90 days.
 - **Certificate record**, for an HTTPS monitor with the certificate warning on and for a TLS certificate monitor.

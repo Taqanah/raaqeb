@@ -45,6 +45,7 @@ function detail(captureMode: CaptureMode): MonitorDetail {
     days: [],
     failure: undefined,
     heartbeat: undefined,
+    openAlerts: 0,
     monitor: {
       config: {
         assertions: [{ codes: ["2xx"], kind: "status" }],
@@ -243,6 +244,35 @@ describe("the detail's state", () => {
     expect(html).not.toContain('data-slot="problem"');
   });
 
+  test("an external alert monitor that cannot be read, its alerts open: its notice, and no way to close them", () => {
+    const read = detail("off");
+    const html = render(
+      "en",
+      <MonitorDetailView
+        clock={clock}
+        detail={{
+          ...read,
+          monitor: {
+            ...read.monitor,
+            config: {
+              checkType: "webhook",
+              issue: { code: "wrong_type", path: ["config", "statePath"] },
+              type: "unreadable",
+            },
+          },
+          openAlerts: 2,
+        }}
+        onAcknowledge={nothing}
+        onCloseAlerts={noRange}
+        onRange={noRange}
+        openRecord={noRecord}
+      />
+    );
+    expect(html).toContain('data-slot="unreadable-notice"');
+    expect(html).not.toContain('data-slot="open-alerts"');
+    expect(html).not.toContain('data-slot="close-alerts"');
+  });
+
   test("a monitor with no check yet waits for its first check in the header too", () => {
     const html = render(
       "en",
@@ -303,7 +333,7 @@ describe("the detail's state", () => {
   });
 });
 
-describe("a webhook monitor's page", () => {
+describe("an external alert monitor's page", () => {
   test("shows its URL and its latest call in place of the chart, with no job's command lines", () => {
     const base = detail("off");
     const call = {
@@ -343,6 +373,9 @@ describe("a webhook monitor's page", () => {
     expect(html).toContain('data-slot="heartbeat-url"');
     expect(html).toContain("Sign-in mail is failing");
     expect(html).not.toContain('data-copy="heartbeat-command"');
+    // Its check reaches nothing: no attempts to count, where any other monitor's checks have them.
+    expect(html).not.toContain("Attempts");
+    expect(page("en", "off")).toContain("Attempts");
   });
 });
 
@@ -1002,5 +1035,78 @@ describe("the domain registration card", () => {
 
   test("a monitor with no registration shows no card", () => {
     expect(card(undefined)).not.toContain('data-slot="registration"');
+  });
+});
+
+const heldButton = /<button[^>]* disabled=""[^>]*data-slot="close-alerts"/;
+
+describe("an external alert monitor's open alerts on its page", () => {
+  const withAlerts = (
+    openAlerts: number,
+    onCloseAlerts?: () => void,
+    { closing = false, locale = "en" as Locale, paused = false } = {}
+  ) =>
+    render(
+      locale,
+      <MonitorDetailView
+        clock={clock}
+        closing={closing}
+        detail={{
+          ...detail("off"),
+          monitor: { ...detail("off").monitor, paused },
+          openAlerts,
+        }}
+        onAcknowledge={nothing}
+        onCloseAlerts={onCloseAlerts}
+        onRange={noRange}
+        openRecord={noRecord}
+      />
+    );
+
+  test("open alerts are counted beside the button that closes them", () => {
+    const html = withAlerts(3, noRange);
+    expect(html).toContain("3 open alerts keep this monitor down.");
+    expect(html).toContain('data-slot="close-alerts"');
+  });
+
+  test("a role that does not edit monitors sees the count and no button", () => {
+    const html = withAlerts(1);
+    expect(html).toContain("1 open alert keeps this monitor down.");
+    expect(html).not.toContain('data-slot="close-alerts"');
+    expect(html).not.toContain("Close it here");
+  });
+
+  test("a monitor with no open alert shows nothing of them", () => {
+    expect(withAlerts(0, noRange)).not.toContain('data-slot="open-alerts"');
+    expect(page("en", "off")).not.toContain('data-slot="open-alerts"');
+  });
+
+  test("one open alert is told to close in the singular, in both languages", () => {
+    expect(withAlerts(1, noRange)).toContain(
+      "Close it here if its closing call will never come."
+    );
+    expect(withAlerts(2, noRange)).toContain("Close them here");
+    expect(withAlerts(1, noRange, { locale: "ar" })).toContain("أغلقه من هنا");
+    expect(withAlerts(2, noRange, { locale: "ar" })).toContain(
+      "أغلقهما من هنا"
+    );
+    expect(withAlerts(3, noRange, { locale: "ar" })).toContain("أغلقها من هنا");
+  });
+
+  test("a paused monitor's open alerts take it down when it resumes, not now", () => {
+    const html = withAlerts(2, noRange, { paused: true });
+    expect(html).toContain(
+      "2 open alerts take this monitor down when it resumes."
+    );
+    expect(html).not.toContain("keep this monitor down");
+  });
+
+  test("the close stays on the page until its check is in: closed, checking, the button held", () => {
+    const html = withAlerts(0, noRange, { closing: true });
+    expect(html).toContain("Alerts closed. Waiting for the monitor");
+    expect(html).not.toContain("Close them here");
+    expect(html).toContain("Checking…");
+    expect(html).toMatch(heldButton);
+    expect(withAlerts(2, noRange)).not.toMatch(heldButton);
   });
 });

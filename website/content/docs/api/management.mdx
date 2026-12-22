@@ -211,7 +211,7 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 | `header_reserved` | يضبط راقب هذه الترويسة بنفسه. |
 | `user_name_colon` | لا يمكن أن يحتوي اسم المستخدم على نقطتين (:). |
 | `bearer_token` | الرمز سطر واحد من الأحرف اللاتينية. |
-| `headers_in_place_of_auth` | تتعرّف مراقبة Webhook على من يستدعيها بالترويسات المطلوبة: احذف بيانات المصادقة. |
+| `headers_in_place_of_auth` | تتعرّف مراقبة التنبيه الخارجي على من يستدعيها بالترويسات المطلوبة: احذف بيانات المصادقة. |
 | `state_in_both_lists` | لا تعني القيمة نفسها فتح التنبيه وإغلاقه معًا. |
 | `pem_certificate` | ليس شهادة PEM؛ يجب أن يبدأ النص بـ-----BEGIN CERTIFICATE-----. |
 | `pem_key` | ليس مفتاحًا خاصًا بصيغة PEM؛ يجب أن يبدأ النص بـ-----BEGIN PRIVATE KEY----- أو ما يشبهه. |
@@ -254,6 +254,7 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 <ApiOperation path="/api/v1/monitors/{monitorId}/pause" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/resume" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/check" />
+<ApiOperation path="/api/v1/monitors/{monitorId}/close-alerts" />
 
 ### الانقطاعات ونسبة التوفّر
 

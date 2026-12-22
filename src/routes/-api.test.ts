@@ -633,14 +633,12 @@ async function called(
 ): Promise<Call> {
   const monitorId = await made("createMonitor", body);
   const token = await storage.monitors.heartbeatTokenOf(monitorId);
-  await storage.heartbeats.record(
-    token ?? "",
-    Date.now(),
-    "192.0.2.1",
-    failure,
-    undefined,
-    type
-  );
+  const call = [Date.now(), "192.0.2.1"] as const;
+  await (type === "webhook"
+    ? storage.heartbeats.recordCall(monitorId, ...call, {
+        opened: failure.message,
+      })
+    : storage.heartbeats.record(token ?? "", ...call, failure));
   return { params: { monitorId } };
 }
 const noParams = () => Promise.resolve({});
@@ -756,7 +754,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
         call: () =>
           called(heartbeat, "heartbeat", { exitCode: 2, message: "disk full" }),
       },
-      "a webhook monitor": {
+      "an external alert monitor": {
         call: () =>
           called(webhook, "webhook", { exitCode: undefined, message: "slow" }),
       },
@@ -904,6 +902,22 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
         },
         reason: "paused",
       },
+      {
+        call: async () => ({ params: { monitorId: await makeUnreadable() } }),
+        reason: "unreadable",
+      },
+    ],
+  },
+  closeAlerts: {
+    accepted: async () => {
+      const monitorId = await made("createMonitor", webhook);
+      await storage.alerts.open(monitorId, "disk", Date.now(), "slow", 100);
+      return {
+        done: async () => (await storage.alerts.count(monitorId)) === 0,
+        params: { monitorId },
+      };
+    },
+    refused: [
       {
         call: async () => ({ params: { monitorId: await makeUnreadable() } }),
         reason: "unreadable",
@@ -4195,7 +4209,7 @@ describe("a stored secret stays with the address it was typed for", () => {
     ]);
   });
 
-  test("a header that a webhook monitor asked for is not sent by the HTTP monitor it becomes", async () => {
+  test("a header that an external alert monitor asked for is not sent by the HTTP monitor it becomes", async () => {
     const monitorId = await made("createMonitor", {
       ...webhook,
       credentials: { headers: keyHeaders },

@@ -192,7 +192,7 @@ export function HeartbeatLimits({
   );
 }
 
-/** The panel's words by the monitor's check type: a heartbeat's job, or a webhook monitor's alerting tool. */
+/** The panel's words by the monitor's check type: a heartbeat's job, or an external alert monitor's alerting tool. */
 const panelWords = {
   heartbeat: {
     failed: "monitor_heartbeat_status_failed",
@@ -228,7 +228,7 @@ function HeartbeatRow({
   readonly slot?: string;
 }): ReactNode {
   const { locale, t } = useMessages();
-  const { failure } = heartbeat;
+  const { failure, refused } = heartbeat;
   return (
     <li
       className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0"
@@ -239,9 +239,16 @@ function HeartbeatRow({
         <span>
           {formatDateTimeWithZone(locale, heartbeat.arrivedAt, clock)}
         </span>
-        <Badge variant={failure ? "down" : "up"}>
-          {t(panelWords[kind][failure ? "failed" : "ok"])}
-        </Badge>
+        {refused ? (
+          <Badge data-slot="call-refused" variant="secondary">
+            {t("monitor_webhook_status_refused")}
+          </Badge>
+        ) : (
+          <Badge variant={failure ? "down" : "up"}>
+            {t(panelWords[kind][failure ? "failed" : "ok"])}
+          </Badge>
+        )}
+        {refused ? <Token>{String(refused.status)}</Token> : null}
         {heartbeat.durationMs === undefined ? null : (
           <span
             className="text-muted-foreground"
@@ -262,6 +269,12 @@ function HeartbeatRow({
           <Token className="text-muted-foreground">{heartbeat.sourceIp}</Token>
         ) : null}
       </div>
+      {refused ? (
+        // The sentence the tool was answered, as it was sent: machine text, so a token in both languages.
+        <p>
+          <Token className="wrap-anywhere">{refused.message}</Token>
+        </p>
+      ) : null}
       {failure?.message ? (
         // The job's own words, in whichever language it wrote them: the direction follows the text, not the page.
         <p className="wrap-anywhere" dir="auto">
@@ -272,7 +285,7 @@ function HeartbeatRow({
   );
 }
 
-/** The panel beside a heartbeat or webhook monitor's form and on its detail page: its URL once saved, the lines a heartbeat's job runs, the latest calls, and on the form the switch for a new URL. */
+/** The panel beside a heartbeat or external alert monitor's form and on its detail page: its URL once saved, the lines a heartbeat's job runs, the latest calls, and on the form the switch for a new URL. */
 export function HeartbeatPanel({
   clock,
   heartbeat,

@@ -21,6 +21,12 @@ describe("the check types the form offers", () => {
     expect(found("grafana")).toEqual(["webhook"]);
   });
 
+  test("the external alert type under the name the form shows: the word webhook still finds it", () => {
+    expect(matchesCheckType("webhook", ["External alert"], "webhook")).toBe(
+      true
+    );
+  });
+
   test("a search in Arabic: it finds the type however the alef or the taa is written", () => {
     expect(found("شهاده")).toEqual(["tls"]);
     expect(found("مهمة")).toEqual(["heartbeat"]);

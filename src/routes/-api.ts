@@ -73,6 +73,7 @@ import {
   applyMonitorsFn,
   changeMonitorsFn,
   checkNowFn,
+  closeAlertsFn,
   createMonitorFn,
   deleteMonitorsFn,
   editMonitorFn,
@@ -340,6 +341,15 @@ const calls: {
       await checkNowFn({ data: { id: param(input, "monitorId") } }),
       ({ answer, from }) => ({ answer, from })
     ),
+  closeAlerts: async (input) => {
+    const result = await closeAlertsFn({
+      data: { id: param(input, "monitorId") },
+    });
+    // None open is done all the same to the caller; only a close that closed one is an audit entry.
+    return !result.ok && result.reason === "no_alert"
+      ? { ok: true }
+      : answered(result, () => undefined);
+  },
   listOutages: async (input) =>
     answered(
       await readOutagesFn({ data: unparsed(queryOf(input)) }),

@@ -1,5 +1,5 @@
 /**
- * A webhook monitor's part of the form: the alerting tool, whose choice fills the paths and values
+ * An external alert monitor's part of the form: the alerting tool, whose choice fills the paths and values
  * an alert's state is read with, those fields under "other", and the headers a call must carry.
  */
 import type { ReactNode } from "react";

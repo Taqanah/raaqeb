@@ -1,5 +1,5 @@
 /**
- * A webhook monitor's reading of one call and its check (CONTEXT.md "Webhook monitor", "Alert"):
+ * An external alert monitor's reading of one call and its check (CONTEXT.md "External alert monitor", "Alert"):
  * the body says at the state path whether an alert opened or closed, and a check is down while
  * one is open. Pure.
  */
@@ -22,7 +22,13 @@ export type AlertCall =
       readonly ok: true;
       readonly state: "closed" | "open";
     }
-  | { readonly ok: false; readonly refusal: string };
+  | {
+      readonly ok: false;
+      /** Why, with nothing of the body in it, so it may be kept. */
+      readonly refusal: string;
+      /** The body's value the refusal is about, for the answer to the tool alone. */
+      readonly said?: string;
+    };
 
 /** The text or number the path names in the body, as text; nothing for a missing step, an object, a list, a boolean or null. */
 function textAt(body: unknown, path: string): string | undefined {
@@ -52,7 +58,8 @@ export function readAlertCall(config: WebhookConfig, body: unknown): AlertCall {
   if (!(open || means(config.upValues))) {
     return {
       ok: false,
-      refusal: `"${config.statePath}" is "${said.slice(0, stateValueMaxLength)}", which is neither an open nor a closed value`,
+      refusal: `"${config.statePath}" is neither an open nor a closed value`,
+      said: said.slice(0, stateValueMaxLength),
     };
   }
   let key = "";
@@ -78,23 +85,7 @@ export function readAlertCall(config: WebhookConfig, body: unknown): AlertCall {
   };
 }
 
-/** Whether a save leaves open alerts no call could close: another check type, state path or key path to read, or a closed value taken away. A cleared key path strands nothing, since any closed call then ends every alert. */
-export function strandsAlerts(
-  before: WebhookConfig,
-  after: { readonly type: string } | WebhookConfig
-): boolean {
-  if (!("statePath" in after)) {
-    return true;
-  }
-  const kept = new Set(after.upValues.map((value) => value.toLowerCase()));
-  return (
-    before.statePath !== after.statePath ||
-    (after.keyPath !== undefined && before.keyPath !== after.keyPath) ||
-    before.upValues.some((value) => !kept.has(value.toLowerCase()))
-  );
-}
-
-/** A webhook monitor's check: down with "alert open" and the alert's message as the failure detail's error while one is open, otherwise up. No response time: nothing was reached. */
+/** An external alert monitor's check: down with "alert open" and the alert's message as the failure detail's error while one is open, otherwise up. No response time: nothing was reached. */
 export function evaluateAlerts(
   monitorId: string,
   open: { readonly message: string | undefined } | undefined,

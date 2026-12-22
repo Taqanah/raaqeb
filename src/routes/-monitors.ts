@@ -49,6 +49,10 @@ import {
   type OutageReadResult,
   readOutage,
 } from "@/server/monitors/outages.ts";
+import {
+  type CloseAlertsResult,
+  closeAlerts,
+} from "@/server/monitors/webhook.ts";
 import { dismissGettingStarted } from "@/server/settings/getting-started.ts";
 import { readOperatorClock } from "@/server/settings/operator.ts";
 import {
@@ -330,6 +334,15 @@ export const checkNowFn = createServerFn({ method: "POST" })
   .handler(
     ({ context, data }): Promise<CheckNowResult> =>
       checkNow(context.storage, context.scheduler, data.id)
+  );
+
+/** "Close open alerts": an external alert monitor's alerts whose closing call will never come; whoever edits monitors could close them by a call. */
+export const closeAlertsFn = createServerFn({ method: "POST" })
+  .middleware([permitted("monitors")])
+  .validator(checkNowSchema)
+  .handler(
+    ({ context, data }): Promise<CloseAlertsResult> =>
+      closeAlerts(context.storage, context.scheduler, data.id)
   );
 
 /** Acknowledges the monitor's open outage, which stops its reminders. */

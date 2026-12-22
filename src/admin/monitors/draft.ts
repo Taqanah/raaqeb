@@ -326,7 +326,7 @@ export interface MonitorDraft {
   readonly dockerEndpoint: string;
   /** The domain expiry option of an HTTP, TCP or DNS monitor; on by default. */
   readonly domainExpiry: boolean;
-  /** A webhook monitor's values that say an alert is open, separated by commas. */
+  /** An external alert monitor's values that say an alert is open, separated by commas. */
   readonly downValues: string;
   /** The monitor events switched on, in the canonical order. */
   readonly events: readonly MonitorEventKind[];
@@ -351,14 +351,14 @@ export interface MonitorDraft {
   readonly intervalMs: number;
   /** The IP version an HTTP or TCP monitor keeps to; `auto` takes whichever the system prefers. */
   readonly ipVersion: "auto" | `${IpVersion}`;
-  /** A webhook monitor's path of the key that tells alerts apart; empty reads every call as one alert. */
+  /** An external alert monitor's path of the key that tells alerts apart; empty reads every call as one alert. */
   readonly keyPath: string;
   /** Where it is checked from, `main` and probe ids; kept while a check type no probe runs is chosen. */
   readonly locations: readonly string[];
   /** The longest a heartbeat monitor's job may run, as typed in `maxRunUnit`; empty sets no limit. */
   readonly maxRun: string;
   readonly maxRunUnit: DurationUnit;
-  /** A webhook monitor's paths of the outage's message, separated by commas. */
+  /** An external alert monitor's paths of the outage's message, separated by commas. */
   readonly messagePaths: string;
   readonly method: HttpMethod;
   readonly name: string;
@@ -391,7 +391,7 @@ export interface MonitorDraft {
   readonly reminder: boolean;
   /** The reminder's interval, kept while the reminder is off. */
   readonly reminderMs: number;
-  /** Whether saving gives the heartbeat or webhook monitor a new URL, retiring the old one. */
+  /** Whether saving gives the heartbeat or external alert monitor a new URL, retiring the old one. */
   readonly renewHeartbeatUrl: boolean;
   /** The text a TCP monitor's reply must hold; empty wants an open connection alone. */
   readonly replyContains: string;
@@ -408,7 +408,7 @@ export interface MonitorDraft {
   readonly shareCredentials: boolean;
   /** The protocol a TLS monitor asks to upgrade first; `none` is TLS from the first byte. */
   readonly startTls: StartTlsProtocol | "none";
-  /** A webhook monitor's path of the state in a call's body. */
+  /** An external alert monitor's path of the state in a call's body. */
   readonly statePath: string;
   /** The addresses the stored secrets were typed for, which an empty field keeps while they stay. */
   readonly storedAddresses: Destinations;
@@ -439,7 +439,7 @@ export interface MonitorDraft {
   readonly udpExpected: string;
   /** The datagram a UDP monitor sends, as text or as hex bytes. */
   readonly udpPayload: string;
-  /** A webhook monitor's values that say an alert is closed, separated by commas. */
+  /** An external alert monitor's values that say an alert is closed, separated by commas. */
   readonly upValues: string;
   readonly url: string;
   readonly user: string;
@@ -569,7 +569,7 @@ function heartbeatDraft(config: HeartbeatConfig | undefined) {
   };
 }
 
-/** A webhook monitor's fields as text, under the tool whose preset they equal; a new one starts at Axiom's. */
+/** An external alert monitor's fields as text, under the tool whose preset they equal; a new one starts at Axiom's. */
 function webhookDraft(config: WebhookConfig | undefined) {
   if (!config) {
     return { ...webhookPresets.axiom, webhookTool: "axiom" as WebhookTool };
@@ -1038,7 +1038,7 @@ export function withoutChoice(draft: MonitorDraft, id: string): MonitorDraft {
   };
 }
 
-/** The check schedule; a heartbeat or webhook monitor has none, so it posts the defaults and no threshold, whatever the hidden fields hold. */
+/** The check schedule; a heartbeat or external alert monitor has none, so it posts the defaults and no threshold, whatever the hidden fields hold. */
 function scheduleOf(draft: MonitorDraft, refusals: Refusals) {
   if (isCalled(draft.type)) {
     return { ...monitorDefaults, degradedMs: undefined };
@@ -1088,7 +1088,7 @@ function heartbeatConfigOf(draft: MonitorDraft, refusals: Refusals): unknown {
   };
 }
 
-/** A webhook monitor's paths and values, each list split at its commas. */
+/** An external alert monitor's paths and values, each list split at its commas. */
 function webhookConfigOf(draft: MonitorDraft, refusals: Refusals): unknown {
   return {
     downValues: tagsOf(draft.downValues),
@@ -1326,7 +1326,7 @@ function assertionOf(
   }
 }
 
-/** Which stored secrets an empty field keeps at the addresses typed now. A webhook monitor sends its headers nowhere. */
+/** Which stored secrets an empty field keeps at the addresses typed now. An external alert monitor sends its headers nowhere. */
 export function keptIn(draft: MonitorDraft): {
   readonly auth: MonitorDraft["storedAuth"];
   readonly headers: boolean;
@@ -1533,7 +1533,7 @@ function refusalOf(
   if (segments[0] === "tags" && segments.length > 1) {
     return ["tags", wordingOf(issue, "tags")];
   }
-  // One entry of a webhook monitor's list is refused on the list's field.
+  // One entry of an external alert monitor's list is refused on the list's field.
   if (webhookLists.some((list) => list === segments[1])) {
     const list = segments.slice(0, 2).join(".");
     return [list, wordingOf(issue, list)];

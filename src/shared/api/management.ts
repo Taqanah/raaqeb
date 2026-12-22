@@ -231,7 +231,7 @@ export const managementOperations = {
     agent: "allowed",
     answer: monitorDetailSchema,
     description:
-      "One monitor, with its latest check's result and time, the names of its stored credentials and, for a heartbeat or webhook monitor, its address.",
+      "One monitor, with its latest check's result and time, the names of its stored credentials and, for a heartbeat or external alert monitor, its address.",
     method: "get",
     path: "/api/v1/monitors/{monitorId}",
     permission: "read",
@@ -315,6 +315,18 @@ export const managementOperations = {
     refusals: ["paused", "heartbeat", "unreadable", "probes_only"],
     status: 202,
     summary: "Check a monitor now",
+    tag: "Monitors",
+  },
+  closeAlerts: {
+    agent: "allowed",
+    description:
+      "Closes every alert an external alert monitor holds open, as if its tool had sent each closing call, and asks for the monitor's check. For an alert whose closing call will never come: its rule was deleted in the tool, or the monitor's paths were changed under it. A monitor with no open alert answers the same, and records no audit entry.",
+    method: "post",
+    path: "/api/v1/monitors/{monitorId}/close-alerts",
+    permission: "monitors",
+    refusals: ["unreadable"],
+    status: 204,
+    summary: "Close a monitor's open alerts",
     tag: "Monitors",
   },
   listOutages: {

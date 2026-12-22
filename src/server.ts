@@ -646,7 +646,7 @@ function ruleOf(request: Request, pathname: string): RateRule | undefined {
   ) {
     return;
   }
-  // A call to a webhook monitor is counted as a heartbeat's is, by its token.
+  // A call to an external alert monitor is counted as a heartbeat's is, by its token.
   if (
     lower.startsWith(heartbeatPathPrefix) ||
     lower.startsWith(webhookPathPrefix)
@@ -722,7 +722,7 @@ function takeRate(
   return admission.rates.take(rule, rate, network);
 }
 
-/** Whether the address is a webhook monitor's, in any letter case, as the router matches it. */
+/** Whether the address is an external alert monitor's, in any letter case, as the router matches it. */
 function isWebhookCall(pathname: string): boolean {
   return pathname.toLowerCase().startsWith(webhookPathPrefix);
 }

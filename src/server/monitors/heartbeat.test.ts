@@ -122,6 +122,8 @@ describe("a call to a heartbeat monitor's URL", () => {
         pullBack: () => Promise.resolve(),
         lastFailures: () => Promise.resolve(new Map()),
         recent: () => Promise.resolve([]),
+        accepted: () => Promise.resolve(false),
+        recordCall: () => Promise.resolve(),
         record: () => {
           asked = true;
           return Promise.resolve(undefined);

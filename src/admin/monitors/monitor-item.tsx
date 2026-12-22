@@ -11,9 +11,10 @@ import { type ReactNode, useCallback } from "react";
 import { useOperatorCalendar } from "@/admin/shell/calendar.tsx";
 import { ContentText } from "@/admin/shell/content.tsx";
 import { useAllows, useCan } from "@/admin/shell/role.tsx";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CheckResult } from "@/shared/schemas/check.ts";
-import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
+import type { CheckType, StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type { OverviewDay, OverviewNotice } from "@/shared/schemas/overview.ts";
 import { Badge } from "@/shared/ui/badge.tsx";
 import { Button } from "@/shared/ui/button.tsx";
@@ -369,11 +370,7 @@ export function StateBadge({
   // The quietest badge: the grey word alone, no mark, the colour of no data. Once a heartbeat is heard, the monitor waits for its window to close, which is its first check.
   return (
     <Badge data-slot="monitor-waiting" variant="secondary">
-      {t(
-        monitor.config.type === "heartbeat" && !heard
-          ? "monitor_waiting_first_heartbeat"
-          : "monitor_waiting_first_check"
-      )}
+      {t(waitingWords(monitor.config.type, heard))}
     </Badge>
   );
 }
@@ -398,6 +395,16 @@ export function SourceBadge({
       </span>
     </Badge>
   ) : null;
+}
+
+/** What a monitor with no check yet waits for: an external alert monitor for its tool's first good call, a heartbeat monitor for its first heartbeat and then its window's end. */
+function waitingWords(type: CheckType, heard: boolean | undefined): MessageId {
+  if (type === "webhook") {
+    return "monitor_waiting_first_call";
+  }
+  return type === "heartbeat" && !heard
+    ? "monitor_waiting_first_heartbeat"
+    : "monitor_waiting_first_check";
 }
 
 /** A maintenance window in progress covers the monitor: its checks run, it notifies nothing, and its time is not observed. */

@@ -50,7 +50,7 @@ Anyone viewing a status page without signing in.
 
 **Alert**:
 Arabic: تنبيه (تنبيه من أداة خارجية where the sentence could mean Raaqeb's own)
-What an outside alerting tool (Axiom, Alertmanager, Grafana) tells a webhook monitor of, open until the call that closes it. A message Raaqeb sends is an operator notification.
+What an outside alerting tool (Axiom, Alertmanager, Grafana) tells an external alert monitor of, open until the tool's call or an operator closes it. A message Raaqeb sends is an operator notification.
 
 **Capture**:
 Arabic: الاستجابة المحفوظة
@@ -79,6 +79,10 @@ One monitor naming another it stands behind, its parent, whose known outage hold
 **Downtime**:
 Arabic: زمن التعطّل
 The time a monitor spent in outages inside a window, read from outage records and never from check counts. A maintenance window is not downtime.
+
+**External alert monitor**:
+Arabic: مراقبة تنبيه خارجي
+A monitor whose state an outside alerting tool sets by calling its URL; the API's check type value for it is `webhook`. Silence is never late for it, as it is for a heartbeat monitor, and a webhook channel is the other direction.
 
 **Failure detail**:
 Arabic: تفاصيل الفشل
@@ -144,11 +148,11 @@ What one down notification and one recovered notification speak for: an announce
 Arabic: نسبة التوفّر
 One minus downtime over observed time, a percentage and never a length of time. A component's uptime also counts the time incidents held it down.
 
-**Webhook monitor**:
-Arabic: مراقبة Webhook
-A monitor whose state an outside alerting tool sets by calling its URL. It expects no call on a schedule, so silence is never late, as it is for a heartbeat monitor. A webhook channel is the other direction.
-
 ## Notifications
+
+**Case**:
+Arabic: بلاغ
+What Raaqeb opens in an on-call tool or an issue tracker for one monitor's problem, and closes when it ends. An alert is what an outside tool tells Raaqeb of; an incident is a status page's record.
 
 **Monitor event**:
 Arabic: حدث المراقبة

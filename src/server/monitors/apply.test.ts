@@ -522,35 +522,33 @@ describe("a file that cannot be read whole", () => {
   });
 });
 
+const alarm = {
+  ...shop,
+  config: {
+    downValues: ["firing"],
+    statePath: "status",
+    type: "webhook",
+    upValues: ["resolved"],
+  },
+  key: "alarm",
+  name: "Alarm",
+};
+// Another check type takes no calls, which is the one save that closes open alerts.
+const asHttp = { ...alarm, config: shop.config };
+
+async function alarmed() {
+  const at = await install();
+  await at.plan([alarm]);
+  const [monitor] = await at.storage.monitors.list();
+  const id = monitor?.id ?? "";
+  await at.storage.alerts.open(id, "db", 1000, "disk full", 10);
+  const alert = () => at.storage.alerts.first(id);
+  expect(await alert()).toEqual({ message: "disk full" });
+  return { ...at, alert, id };
+}
+
 describe("an apply the database refuses half way", () => {
-  const alarm = {
-    ...shop,
-    config: {
-      downValues: ["firing"],
-      statePath: "status",
-      type: "webhook",
-      upValues: ["resolved"],
-    },
-    key: "alarm",
-    name: "Alarm",
-  };
-  const moved = {
-    ...alarm,
-    config: { ...alarm.config, statePath: "state" },
-  };
-
-  async function alarmed() {
-    const at = await install();
-    await at.plan([alarm]);
-    const [monitor] = await at.storage.monitors.list();
-    const id = monitor?.id ?? "";
-    await at.storage.alerts.open(id, "db", 1000, "disk full", 10);
-    const alert = () => at.storage.alerts.first(id);
-    expect(await alert()).toEqual({ message: "disk full" });
-    return { ...at, alert, id };
-  }
-
-  test("a webhook monitor's open alert stays open, and its paths as they were", async () => {
+  test("an external alert monitor's open alert stays open, and its paths as they were", async () => {
     const { alert, id, send, storage } = await alarmed();
     const add = { ...api, name: "Refused" };
     const refusing = {
@@ -565,7 +563,7 @@ describe("an apply the database refuses half way", () => {
           }),
       },
     };
-    expect(await send([moved, add], undefined, undefined, refusing)).toEqual({
+    expect(await send([asHttp, add], undefined, undefined, refusing)).toEqual({
       ok: false,
       reason: "unavailable",
     });
@@ -575,10 +573,48 @@ describe("an apply the database refuses half way", () => {
     });
   });
 
-  test("one written whole: an alert no call could close any more is closed", async () => {
+  test("one written whole: the alert of a monitor that takes no calls any more is closed", async () => {
     const { alert, plan } = await alarmed();
-    await plan([moved]);
+    await plan([asHttp]);
     expect(await alert()).toBeUndefined();
+  });
+});
+
+describe("a file and an external alert monitor's open alerts", () => {
+  const path = { ...alarm, config: { ...alarm.config, statePath: "state" } };
+  /** The monitor's stored settings no longer read; the check type it was saved with still does. */
+  const damage = ({ id, location }: Awaited<ReturnType<typeof alarmed>>) =>
+    runSql(location, "UPDATE monitors SET config = ? WHERE id = ?", [
+      '{"type":"ping"}',
+      id,
+    ]);
+
+  test("a file that changes only a path: the open alert is kept", async () => {
+    const { alert, id, plan, storage } = await alarmed();
+    await plan([path]);
+    expect((await storage.monitors.find(id))?.config).toMatchObject({
+      statePath: "state",
+    });
+    expect(await alert()).toEqual({ message: "disk full" });
+  });
+
+  test("a file that repairs one that cannot be read, as the same check type: the open alert is kept", async () => {
+    const at = await alarmed();
+    await damage(at);
+    expect((await at.plan([alarm])).changes).toMatchObject([
+      { action: "update", key: "alarm" },
+    ]);
+    const mended = await at.storage.monitors.find(at.id);
+    expect(mended && isReadable(mended)).toBe(true);
+    expect(await at.alert()).toEqual({ message: "disk full" });
+  });
+
+  test("a file that repairs one that cannot be read, as another check type: the open alert is closed", async () => {
+    const at = await alarmed();
+    await damage(at);
+    await at.plan([asHttp]);
+    expect((await at.storage.monitors.find(at.id))?.config.type).toBe("http");
+    expect(await at.alert()).toBeUndefined();
   });
 });
 

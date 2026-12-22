@@ -1,14 +1,16 @@
 /**
  * The alerts repository (CONTEXT.md "Alert"): one row per open alert of a
- * webhook monitor, by its key. The call that closes an alert deletes its
+ * external alert monitor, by its key. The call that closes an alert deletes its
  * row, so a monitor with a row is down. Rows never leave this file.
  */
 import { sql } from "drizzle-orm";
 import type { Executor } from "./connection.ts";
 
 export interface AlertsRepository {
-  /** Closes the monitor's alert with this key, or every alert of the monitor when no key is given. */
-  close: (monitorId: string, key?: string) => Promise<void>;
+  /** Closes the monitor's alert with this key, or every alert of the monitor when no key is given; answers how many it closed. */
+  close: (monitorId: string, key?: string) => Promise<number>;
+  /** How many alerts the monitor holds open. */
+  count: (monitorId: string) => Promise<number>;
   /** The message of the monitor's alert that opened first, in an object so an alert without one still reads as open; nothing when none is open. */
   first: (
     monitorId: string
@@ -31,9 +33,16 @@ export function alertsRepository(executor: Executor): AlertsRepository {
     close: async (monitorId, key) => {
       const one =
         key === undefined ? sql`` : sql` AND ${alerts.alertKey} = ${key}`;
-      await executor.run(
-        sql`DELETE FROM ${alerts} WHERE ${alerts.monitorId} = ${monitorId}${one}`
+      const closed = await executor.rows(
+        sql`DELETE FROM ${alerts} WHERE ${alerts.monitorId} = ${monitorId}${one} RETURNING 1 AS closed`
       );
+      return closed.length;
+    },
+    count: async (monitorId) => {
+      const [row] = await executor.rows<{ total: number }>(
+        sql`SELECT CAST(COUNT(*) AS INTEGER) AS total FROM ${alerts} WHERE ${alerts.monitorId} = ${monitorId}`
+      );
+      return Number(row?.total);
     },
     first: async (monitorId) => {
       const [row] = await executor.rows<{ message: string | null }>(

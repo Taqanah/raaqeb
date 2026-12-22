@@ -92,6 +92,41 @@ describe("the heartbeats repository", () => {
     );
   });
 
+  test("an external alert monitor's call is stored by its id, and its token stores no heartbeat", async () => {
+    const { heartbeats, location, monitors } = await repositories();
+    const { id } = await monitors.create({
+      ...beat,
+      config: {
+        downValues: ["open"],
+        messagePaths: [],
+        statePath: "state",
+        type: "webhook",
+        upValues: ["closed"],
+      },
+    });
+    expect(await heartbeats.record(tokenNumber(1), t0, undefined)).toBe(
+      undefined
+    );
+    await heartbeats.recordCall(id, t0, "203.0.113.7", { opened: "disk full" });
+    expect(await rowCount(location)).toBe(1);
+    expect((await heartbeats.recent(id, 5))[0]?.failure?.message).toBe(
+      "disk full"
+    );
+    // The largest exit code a job can give is still a job's failure, not a refused call.
+    await heartbeats.recordCall(id, t0 - 1, undefined, {
+      refused: { message: "exit", status: 255 },
+    });
+    expect((await heartbeats.recent(id, 5))[1]?.failure?.exitCode).toBe(255);
+    const refused = { message: 'no text at "state"', status: 422 };
+    await heartbeats.recordCall(id, t0 + 1, undefined, { refused });
+    expect((await heartbeats.recent(id, 5))[0]).toEqual({
+      arrivedAt: t0 + 1,
+      failure: undefined,
+      refused,
+      sourceIp: undefined,
+    });
+  });
+
   test("an unknown token stores nothing and answers nothing", async () => {
     const { heartbeats, location, monitors } = await repositories();
     await monitors.create(beat);
@@ -227,7 +262,7 @@ describe("how long a job ran", () => {
     expect((await heartbeats.started([id])).size).toBe(0);
   });
 
-  test("never starts on a webhook monitor's token", async () => {
+  test("never starts on an external alert monitor's token", async () => {
     const { heartbeats, monitors } = await repositories();
     const { id } = await monitors.create({
       ...beat,

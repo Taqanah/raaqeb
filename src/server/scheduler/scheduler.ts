@@ -1100,10 +1100,14 @@ export function createScheduler(
       );
     }
     if (monitor.config.type === "webhook") {
-      // A webhook monitor's check reads what the tool's calls left open.
-      return storage.alerts
-        .first(monitor.id)
-        .then((open) => ({ outcome: evaluateAlerts(monitor.id, open, now) }));
+      // An external alert monitor's check reads what the tool's calls left open; before its first good call it has nothing to say, so it is not up.
+      const { id } = monitor;
+      return Promise.all([
+        storage.alerts.first(id),
+        states.has(id) || storage.heartbeats.accepted(id),
+      ]).then(([open, called]) =>
+        open || called ? { outcome: evaluateAlerts(id, open, now) } : undefined
+      );
     }
     if (probesOnly(monitor)) {
       // Checked from probes alone: the run is their verdict as it stands.
@@ -1856,7 +1860,7 @@ export function createScheduler(
       const monitor = monitors.find((each) => each.id === monitorId);
       const startedAt = flightStarts.get(monitorId);
       if (startedAt !== undefined) {
-        // A webhook monitor's check in flight may have read its alerts before the call that asks: one more follows it.
+        // An external alert monitor's check in flight may have read its alerts before the call that asks: one more follows it.
         if (monitor?.config.type === "webhook") {
           requested.add(monitorId);
         }

@@ -83,7 +83,7 @@ const at = (token: string, query = "") =>
   `http://raaqeb.test/api/heartbeat/${token}${query}`;
 
 describe("a call to a heartbeat URL, whichever route takes it", () => {
-  test("a webhook monitor's token is no heartbeat's: the call answers 404 and stores nothing", async () => {
+  test("an external alert monitor's token is no heartbeat's: the call answers 404 and stores nothing", async () => {
     const { location, storage } = await setup();
     const { id } = await storage.monitors.create({
       ...beat,

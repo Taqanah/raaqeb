@@ -23,7 +23,6 @@ import type { LiveIo } from "@/server/checks/io.ts";
 import { compilePatterns } from "@/server/checks/pattern.ts";
 import { runCheck } from "@/server/checks/run.ts";
 import { replyText } from "@/server/checks/udp.ts";
-import { strandsAlerts } from "@/server/checks/webhook.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import type { LocationRequests } from "@/server/scheduler/scheduler.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
@@ -61,6 +60,7 @@ import {
 import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
 import {
+  checkTypeOf,
   connectionUrlFits,
   type GettingStarted,
   isCalled,
@@ -511,13 +511,15 @@ export async function editMonitor(
       ? sealedBefore
       : await sealCredentials(key, credentials);
     const { timeZone } = await readClock(storage);
+    // One that could not be read still says its check type, which is all the repair's rule for its open alerts asks.
+    const was = before ? { config: before } : await storage.monitors.find(id);
     const monitor = await storage.monitors.update(
       id,
       storedFields(input, credentials),
       sealed,
       {
         renewHeartbeatToken: options.renewHeartbeatUrl,
-        stale: before && staleAfter({ config: before }, input),
+        stale: was && staleAfter(was, input),
         timeZone,
       }
     );
@@ -539,20 +541,25 @@ const refusedSave = (error: unknown) =>
 
 /** What was read of a monitor as it was and says nothing of it as it will be. */
 export function staleAfter(
-  before: Pick<MonitorFields, "config">,
+  { config }: Pick<StoredMonitor, "config">,
   input: Pick<MonitorFields, "config">
 ): Stale[] {
+  // Another check type takes no calls, so its open alerts are closed. Any other save keeps them: "Close open alerts" is the way out.
+  const alerts =
+    checkTypeOf({ config }) === "webhook" && input.config.type !== "webhook"
+      ? ["alerts" as const]
+      : [];
+  // Nothing else was read of one that could not be read, so nothing else of it is stale.
+  if (config.type === "unreadable") {
+    return alerts;
+  }
   return [
     // A new host, port or scheme, or the expiry option switched off; without a record the reader is due at once.
-    ...(certificateHost(before) === certificateHost(input)
+    ...(certificateHost({ config }) === certificateHost(input)
       ? []
       : ["certificate" as const]),
-    // Open alerts were read by the paths and values it had: where no call could close them any more, the save does.
-    ...(before.config.type === "webhook" &&
-    strandsAlerts(before.config, input.config)
-      ? ["alerts" as const]
-      : []),
-    ...(registrationHost(before.config) === registrationHost(input.config)
+    ...alerts,
+    ...(registrationHost(config) === registrationHost(input.config)
       ? []
       : ["registration" as const]),
   ];
@@ -570,7 +577,7 @@ async function fires(
   return scheduleFires(input.config.schedule, Date.now(), timeZone);
 }
 
-/** A stored heartbeat or webhook monitor's URL, at the public address or else the request's origin, and its latest calls; nothing for another check type. */
+/** A stored heartbeat or external alert monitor's URL, at the public address or else the request's origin, and its latest calls; nothing for another check type. */
 export async function heartbeatView(
   storage: Pick<Storage, "heartbeats" | "monitors" | "settings">,
   monitor: StoredMonitor,

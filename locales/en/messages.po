@@ -155,6 +155,10 @@ msgid "monitor_waiting_first_heartbeat"
 msgstr "Waiting for first heartbeat"
 
 #. js-lingui-explicit-id
+msgid "monitor_waiting_first_call"
+msgstr "Waiting for first call"
+
+#. js-lingui-explicit-id
 msgid "monitor_outage"
 msgstr "Outage"
 
@@ -1940,7 +1944,7 @@ msgstr "Send the credential that was left out: no stored value can be kept here.
 
 #. js-lingui-explicit-id
 msgid "rule_headers_in_place_of_auth"
-msgstr "A webhook monitor knows its caller by the required headers: leave the authentication out."
+msgstr "An external alert monitor knows its caller by the required headers: leave the authentication out."
 
 #. js-lingui-explicit-id
 msgid "rule_check_type_on_probe"
@@ -7351,6 +7355,10 @@ msgid "audit_target_account"
 msgstr "Account"
 
 #. js-lingui-explicit-id
+msgid "audit_target_alert"
+msgstr "Alert"
+
+#. js-lingui-explicit-id
 msgid "audit_target_api_key"
 msgstr "API key"
 
@@ -7469,6 +7477,10 @@ msgstr "changed"
 #. js-lingui-explicit-id
 msgid "audit_verb_check"
 msgstr "checked now"
+
+#. js-lingui-explicit-id
+msgid "audit_verb_close"
+msgstr "closed"
 
 #. js-lingui-explicit-id
 msgid "audit_verb_create"
@@ -8289,7 +8301,7 @@ msgstr "While one of these is down, this monitor sends no notifications."
 
 #. js-lingui-explicit-id
 msgid "monitor_type_webhook"
-msgstr "Webhook"
+msgstr "External alert"
 
 #. js-lingui-explicit-id
 msgid "reason_alert_open"
@@ -8384,8 +8396,32 @@ msgid "monitor_webhook_status_closed"
 msgstr "Closed"
 
 #. js-lingui-explicit-id
+msgid "monitor_webhook_status_refused"
+msgstr "Refused"
+
+#. js-lingui-explicit-id
 msgid "monitor_webhook_withheld"
 msgstr "The URL is shown only to those who edit monitors: whoever holds it can open and close alerts."
+
+#. js-lingui-explicit-id
+msgid "monitor_open_alerts"
+msgstr "{count, plural, one {# open alert keeps} other {# open alerts keep}} this monitor down."
+
+#. js-lingui-explicit-id
+msgid "monitor_close_alerts"
+msgstr "Close open alerts"
+
+#. js-lingui-explicit-id
+msgid "monitor_open_alerts_close"
+msgstr "{count, plural, one {Close it here if its closing call will never come.} other {Close them here if their closing calls will never come.}}"
+
+#. js-lingui-explicit-id
+msgid "monitor_open_alerts_paused"
+msgstr "{count, plural, one {# open alert takes} other {# open alerts take}} this monitor down when it resumes."
+
+#. js-lingui-explicit-id
+msgid "monitor_alerts_closed"
+msgstr "Alerts closed. Waiting for the monitor's check."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_state_values"

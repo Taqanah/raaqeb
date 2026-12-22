@@ -223,7 +223,7 @@ describe("a broken rule", () => {
     expect(brokenRule(issue, "text").code).toBe("required");
   });
 
-  test("a header a webhook monitor asks for needs a value", () => {
+  test("a header an external alert monitor asks for needs a value", () => {
     const [issue] =
       monitorInputSchema.safeParse({
         config: {

@@ -46,7 +46,14 @@ const otherNames: Readonly<Record<CheckType, readonly string[]>> = {
   tcp: ["port", "host", "server", "ping", "smtp", "ssh", "منفذ", "خادم"],
   tls: ["ssl", "certificate", "expiry", "شهادة"],
   udp: ["port", "ntp", "syslog", "منفذ"],
-  webhook: ["alertmanager", "axiom", "grafana", "prometheus", "ويب هوك"],
+  webhook: [
+    "webhook",
+    "alertmanager",
+    "axiom",
+    "grafana",
+    "prometheus",
+    "ويب هوك",
+  ],
   websocket: ["ws", "wss", "socket"],
 };
 

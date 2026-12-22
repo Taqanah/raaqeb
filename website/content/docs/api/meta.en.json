@@ -5,7 +5,7 @@
     "agents",
     "monitors-file",
     "heartbeats",
-    "webhook-monitors",
+    "external-alerts",
     "status-pages",
     "subscriptions",
     "webhooks",

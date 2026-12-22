@@ -11,7 +11,7 @@
     "database",
     "docker",
     "heartbeat",
-    "webhook",
+    "external-alert",
     "certificates",
     "domains",
     "locations",

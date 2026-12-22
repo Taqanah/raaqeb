@@ -1,5 +1,5 @@
 /**
- * A webhook monitor's address (CONTEXT.md "Webhook monitor"): the URL an
+ * An external alert monitor's address (CONTEXT.md "External alert monitor"): the URL an
  * outside alerting tool posts each alert to. It carries the monitor's token,
  * the same kind a heartbeat monitor has.
  */
@@ -9,7 +9,7 @@ export const webhookPathPrefix = "/api/webhook/";
 
 const trailingSlash = /\/$/;
 
-/** The unique URL of a webhook monitor at this origin. */
+/** The unique URL of an external alert monitor at this origin. */
 export function webhookUrl(origin: string, token: string): string {
   return `${origin.replace(trailingSlash, "")}${webhookPathPrefix}${token}`;
 }

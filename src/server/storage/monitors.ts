@@ -93,7 +93,7 @@ export interface MonitorsRepository {
   applyManaged: (changes: ManagedChanges) => Promise<boolean>;
   /** Every monitor's id, name and target, in creation order: one query with no join, for the command palette. */
   choices: () => Promise<MonitorChoice[]>;
-  /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat or webhook monitor, a new token; answers it with its id. */
+  /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat or external alert monitor, a new token; answers it with its id. */
   create: (input: MonitorFields, credentials?: string) => Promise<Monitor>;
   /** The monitor's sealed credentials, or nothing when it has none or does not exist. */
   credentialsOf: (id: string) => Promise<string | undefined>;
@@ -107,7 +107,7 @@ export interface MonitorsRepository {
       }
     | undefined
   >;
-  /** A heartbeat or webhook monitor's token, or nothing for another check type or an unknown id. */
+  /** A heartbeat or external alert monitor's token, or nothing for another check type or an unknown id. */
   heartbeatTokenOf: (id: string) => Promise<string | undefined>;
   /** The id of the monitor whose unique URL carries this token, or nothing: one seek of its unique index. */
   idOfToken: (token: string) => Promise<string | undefined>;
@@ -502,7 +502,7 @@ export function monitorsRepository(
   };
 
   const drops: Readonly<
-    Record<Stale, (tx: Executor, id: string) => Promise<void>>
+    Record<Stale, (tx: Executor, id: string) => Promise<unknown>>
   > = {
     alerts: (tx, id) => alertsRepository(tx).close(id),
     certificate: (tx, id) => certificatesRepository(tx).remove(id),
@@ -549,7 +549,7 @@ export function monitorsRepository(
     if (!existing) {
       return;
     }
-    // A heartbeat or webhook monitor keeps its URL unless asked to renew it; any other check type has none.
+    // A heartbeat or external alert monitor keeps its URL unless asked to renew it; any other check type has none.
     let token: string | null = null;
     if (isCalled(input.config.type)) {
       token =

@@ -34,6 +34,17 @@ export interface HeartbeatFailure {
   readonly message: string | undefined;
 }
 
+/** A call an external alert monitor refused once its caller was known: the status and the sentence its tool was answered. */
+export interface RefusedCall {
+  readonly message: string;
+  readonly status: number;
+}
+
+/** What a kept call to an external alert monitor said: it opened an alert with this message, or it was refused. A call that closed one said neither. */
+export type CallKept =
+  | { readonly opened: string | undefined }
+  | { readonly refused: RefusedCall };
+
 /** A message is kept to this many characters, as a failure's raw error text is (ADR-0004). */
 export const heartbeatMessageMaxLength = 256;
 
@@ -64,6 +75,8 @@ export interface Heartbeat {
   readonly durationMs?: number | undefined;
   /** What the call reported when it said the job failed; nothing for a heartbeat that says it ran. */
   readonly failure: HeartbeatFailure | undefined;
+  /** Set for a call an external alert monitor refused; such a call has no failure. */
+  readonly refused?: RefusedCall;
   /** The caller's address behind the trusted proxies; none when the entry could not tell. */
   readonly sourceIp: string | undefined;
 }

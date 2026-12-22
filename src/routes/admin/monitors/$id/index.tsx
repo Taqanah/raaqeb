@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { DetailRefused, MonitorDetailView } from "@/admin/monitors/detail.tsx";
@@ -20,6 +21,7 @@ import { useAllows } from "@/admin/shell/role.tsx";
 import {
   acknowledgeOutageFn,
   checkNowFn,
+  closeAlertsFn,
   pauseMonitorsFn,
   readCheckRecordFn,
   readMonitorDetailFn,
@@ -34,7 +36,11 @@ import {
   type ChartSpan,
   monitorDetailSearchSchema,
 } from "@/shared/schemas/detail.ts";
-import { probesOnly, type StoredMonitor } from "@/shared/schemas/monitor.ts";
+import {
+  isCalled,
+  probesOnly,
+  type StoredMonitor,
+} from "@/shared/schemas/monitor.ts";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
 import {
   ChevronDownIcon,
@@ -119,11 +125,20 @@ function MonitorDetailPage(): ReactNode {
   const pause = useServerFn(pauseMonitorsFn);
   const resume = useServerFn(resumeMonitorsFn);
   const acknowledgeFn = useServerFn(acknowledgeOutageFn);
-  /** When the asked check starts, by the server's answer, and when the wait ends. */
+  const closeAlerts = useServerFn(closeAlertsFn);
+  const allowed = useAllows();
+  /** When the asked check starts, by the server's answer, and when the wait ends; `closes` when "Close open alerts" asked for it. */
   const [waiting, setWaiting] = useState<
-    { readonly from: number; readonly until: number } | undefined
+    | {
+        readonly closes?: true;
+        readonly from: number;
+        readonly until: number;
+      }
+    | undefined
   >();
   const [refused, setRefused] = useState(false);
+  /** "Close open alerts" is being answered; its asked check is then waited for as "check now" waits. */
+  const [closing, setClosing] = useState(false);
   const detail = result.ok ? result.detail : undefined;
   const latestAt = detail?.recent[0]?.startedAt;
 
@@ -161,6 +176,22 @@ function MonitorDetailPage(): ReactNode {
     );
     return () => clearTimeout(timer);
   }, [latestAt, waiting]);
+
+  // The held button dropped the focus: it returns to the button, or once the box has left to the page's parent link, as when a subscriber's row leaves.
+  const wasClosing = useRef<boolean>(false);
+  const closes = closing || waiting?.closes === true;
+  useEffect(() => {
+    if (
+      wasClosing.current &&
+      !closes &&
+      document.activeElement === document.body
+    ) {
+      const at = (slot: string) =>
+        document.querySelector<HTMLElement>(`[data-slot=${slot}]`);
+      (at("close-alerts") ?? at("page-parent"))?.focus();
+    }
+    wasClosing.current = closes;
+  }, [closes]);
 
   const onRange = useCallback(
     (range: ChartRange) => {
@@ -233,6 +264,25 @@ function MonitorDetailPage(): ReactNode {
     async () => settle(await answered(resume({ data: { ids: [id] } }))),
     [id, resume, settle]
   );
+  const onCloseAlerts = useCallback(async () => {
+    if (!detail) {
+      return;
+    }
+    setClosing(true);
+    // A request that never arrived is a refusal too: the button comes back with the error.
+    const answer = await closeAlerts({ data: { id } }).catch(() => undefined);
+    // None open means the page was stale, not that the close failed.
+    setRefused(!(answer?.ok || answer?.reason === "no_alert"));
+    if (answer?.ok && answer.from !== undefined) {
+      setWaiting({
+        closes: true,
+        from: answer.from,
+        until: Date.now() + longestCheckMs(detail.monitor) + waitMarginMs,
+      });
+    }
+    await router.invalidate().catch(() => undefined);
+    setClosing(false);
+  }, [closeAlerts, detail, id, router]);
 
   // The outages are newest first, so an open one leads.
   const latestOutage = detail?.outages[0];
@@ -284,8 +334,10 @@ function MonitorDetailPage(): ReactNode {
       {refused ? <DetailRefused refusal={{ reason: "action" }} /> : null}
       <MonitorDetailView
         clock={clock}
+        closing={closes}
         detail={detail}
         onAcknowledge={acknowledge}
+        onCloseAlerts={allowed("monitors") ? onCloseAlerts : undefined}
         onRange={onRange}
         onZoom={onZoom}
         onZoomOut={onZoomOut}
@@ -323,9 +375,9 @@ function DetailActions({
   const allowed = useAllows();
   return (
     <>
-      {/* A heartbeat monitor's checks come from its heartbeats, a paused monitor or one whose settings cannot be read runs none, and probes keep their own schedule: none offers check now. */}
-      {monitor.config.type === "heartbeat" ||
-      monitor.config.type === "unreadable" ||
+      {/* A heartbeat or external alert monitor's checks come from its calls, a paused monitor or one whose settings cannot be read runs none, and probes keep their own schedule: none offers check now. */}
+      {monitor.config.type === "unreadable" ||
+      isCalled(monitor.config.type) ||
       monitor.paused ||
       probesOnly(monitor) ||
       !allowed("check_now") ? null : (
