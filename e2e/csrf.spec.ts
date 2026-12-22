@@ -77,9 +77,8 @@ test("a server function call forged from another site is refused before the hand
   expect(malformed.status()).toBe(400);
 });
 
-// Bun.serve refuses a Response that is not its own and sends its empty
-// fallback instead, so a throw that escapes Start's handler must come back as
-// a real one. A same-origin call to a server function that does not exist is
+// Bun.serve sends its empty fallback for a Response that is not its own, so a throw that escapes
+// Start's handler must come back as a real one. A same-origin call to an unknown server function is
 // such a throw.
 test("an error that escapes Start's handler answers 500, not Bun's empty fallback", async ({
   request,

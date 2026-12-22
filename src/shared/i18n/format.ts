@@ -1,12 +1,7 @@
 /**
- * Formatting for every screen and message: Western digits in every
- * locale, dates with the short month name in the Gregorian or the Umm
- * al-Qura calendar, a 12- or 24-hour clock, relative time under a
- * day, units and ISO output for machine surfaces. Every form comes from the
- * runtime's Intl objects, never from hand-written text, save one spelling of
- * CLDR's corrected in relative time, the Arabic zone label and the brackets
- * that put a Gregorian date beside a Hijri one; the time zone, the clock, the calendar and `now`
- * are parameters, so nothing here reads a setting or the wall clock.
+ * Formatting for every screen and message, all of it from the runtime's Intl objects. Written by hand
+ * are only one correction to CLDR's relative time, the Arabic zone label and the brackets around a
+ * second calendar's date. Settings and `now` are parameters.
  */
 import type { Calendar, Clock } from "@/shared/schemas/clock.ts";
 import type { Locale } from "./locale.ts";

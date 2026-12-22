@@ -211,10 +211,9 @@ function tlsOf(options: MongoOptions): TlsChoice | undefined {
 }
 
 /**
- * Whether a TLS handshake's outcome is one the URL accepts. Without
- * rejectUnauthorized, Bun 1.5.0 reports success for a chain that does not
- * verify and fails only a name mismatch, so `success` alone decides only a
- * verified connection; allowing invalid host names reads the error itself.
+ * Whether the URL accepts a TLS handshake's outcome. Without rejectUnauthorized, Bun 1.5.0 reports
+ * success for a chain that does not verify and fails only a name mismatch, so `success` alone decides
+ * only a verified connection; allowing invalid host names reads the error itself.
  */
 function tlsAccepts(
   tls: TlsChoice | undefined,

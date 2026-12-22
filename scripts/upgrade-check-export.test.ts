@@ -723,7 +723,7 @@ describe("what an upgrade may change in the export", () => {
     ).toEqual([]);
   });
 
-  test("a series whose next occurrence came within a week may have it scheduled, exactly as its recurrence and its text say, and nothing else of it may differ", () => {
+  test("a series' next occurrence within a week: may be scheduled as its recurrence and text say, no more", () => {
     const day = 24 * hour;
     // Tuesday noon UTC: the coming Tuesday's occurrence, 03:00 in Riyadh, is less than a week away.
     const tuesday = Date.UTC(2026, 8, 29, 12);
@@ -878,7 +878,7 @@ describe("what an upgrade may change in the export", () => {
     ).not.toEqual([]);
   });
 
-  test("an operator's account may carry the time the check's own sign-in stamped after the old export, and nothing else of it may differ", () => {
+  test("an account stamped by the check's own sign-in after the old export: only that time may differ", () => {
     const account = { ...owner, updatedAt: exportedAt - hour };
     const foundFor = (is: Partial<typeof account>) =>
       upgradeDifferences(

@@ -1,14 +1,7 @@
 /**
- * The floor benchmark's entry: `bun run bench [flags]`. With no
- * flags it runs a release's profile on the shipped image of this checkout's
- * version: the SQLite accelerated day beside the fixed runs of SQLite,
- * Postgres and the musl binary, each install on an efficiency core of its
- * own, then SQLite's capacity sweep and throughput sweep alone. The harness
- * itself runs on the stand-ins' cores. Each run writes its results file under
- * `bench/floor/results/`; two or more runs also write their noise band
- * there, and to `bench/floor/band.json` when the band is full length and
- * clean. Linux with cgroup v2 and Docker only. Prints where the files are,
- * never a number: a human reads the results file.
+ * `bun run bench [flags]`: the floor benchmark, by default a release's profile on the shipped image.
+ * Results go to `bench/floor/results/`, the noise band of two or more runs beside them, and to
+ * `bench/floor/band.json` when it is full length and clean. Linux with cgroup v2 and Docker only.
  */
 
 import { buildTag } from "../../scripts/package.ts";

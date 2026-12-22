@@ -9,4 +9,4 @@ One PO file per locale, `ar` and `en`, both complete before merge (ADR-0003). Co
 
 To add a message: append its three lines (`#. js-lingui-explicit-id`, `msgid "<area>_<words>"`, `msgstr "<text>"`) and a blank line to both PO files, anywhere in each, then run `bun run catalog`. It refuses an id whose prefix is not an area and lists the areas.
 
-To translate: take the Arabic lines of `CONTEXT.md` as settled, choose any other word for the sense of the sentence (the one Microsoft, Apple and Mozilla share, else plain words), then open a pull request that edits the PO file. A translation platform arrives with the third language.
+To translate: write each sentence as its own language would say it, not word by word from the other. Keep the word these files already use for a sense, or the Arabic line `CONTEXT.md` gives; for a new one take the word Microsoft, Apple and Mozilla share, else plain words. Then open a pull request that edits the PO file. A translation platform arrives with the third language.

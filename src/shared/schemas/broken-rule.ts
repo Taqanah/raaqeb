@@ -1,9 +1,7 @@
 /**
- * The rules an input can break, each by its code: a name a script matches
- * on, which never changes once released. A schema names a rule's code where
- * it writes the rule, as Zod's message for it (rule.ts), and `brokenRule`
- * turns the issue Zod raises into the code and the catalog message that words
- * it, for the management API and the admin's forms alike.
+ * The rules an input can break, each by a code a script may match on. A schema names the code where it
+ * writes the rule, as Zod's message for it (rule.ts), and `brokenRule` turns Zod's issue into the code
+ * and the message that words it, for the management API and the admin's forms alike.
  */
 import type { MessageId } from "@/shared/i18n/messages.ts";
 

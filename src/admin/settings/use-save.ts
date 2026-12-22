@@ -1,12 +1,7 @@
 /**
- * A settings form's save: pending while the server function runs, then
- * saved or a refusal the form words through the catalog. A rejected call
- * reads as invalid when the server refused a value, as limited when the
- * entry refused it past a rate rule, else as unavailable (the server unreachable), so the form never throws into the
- * router. `useDraftSave` runs it through the shared flow, so
- * Save rests until the form's values differ from what it loaded or last
- * saved; `useSave` is for a command, which has no values to compare
- * (Appearance's click, the second step's switch).
+ * A settings form's save. A rejected call becomes a refusal the form words, so the form never throws
+ * into the router. `useDraftSave` lets Save rest until the values differ from what was last loaded or
+ * saved; `useSave` is for a command, which has no values to compare.
  */
 import { useCallback, useState } from "react";
 import {

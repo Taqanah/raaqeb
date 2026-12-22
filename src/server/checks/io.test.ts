@@ -692,7 +692,7 @@ describe("the live bundle", () => {
   });
 
   test(
-    "a DNS query waits its whole timeout for a resolver that never answers, past its first five-second try",
+    "a resolver that never answers: the DNS query waits its whole timeout, past the first 5-second try",
     async () => {
       const server = await Bun.udpSocket({
         hostname: "127.0.0.1",

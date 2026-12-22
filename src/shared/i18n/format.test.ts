@@ -630,7 +630,7 @@ describe("a time in a zone the runtime does not know, as an older browser with t
     timeZone: "America/Unheard",
   } as const;
 
-  test("is written in UTC and names it, once", () => {
+  test("an unknown zone: the time is written in UTC and names it, once", () => {
     expect(formatDateTime("en", instant, unheard)).toBe(
       "Sep 11, 2026, 06:49 UTC"
     );
@@ -676,7 +676,7 @@ describe("an Arabic zone label where the engine has its own name for the zone", 
     Reflect.set(Intl, "DateTimeFormat", DateTimeFormat);
   });
 
-  test("is the zone's offset, and UTC's is UTC", () => {
+  test("an Arabic label: the zone's offset, and UTC for UTC", () => {
     Reflect.set(Intl, "DateTimeFormat", OwnNames);
     expect(zoneLabel("en", instant, "Asia/Dubai")).toBe("GST");
     const label = (zone: string) => zoneLabel("ar", instant, zone);

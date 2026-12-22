@@ -1,9 +1,7 @@
 /**
- * The decoding of a compressed answer, done here rather than by fetch: since
- * Bun 1.5 fetch takes a body that ends early for a whole one, which would
- * read a site that serves half a page as up. Everything else is fetch's own
- * rule: the encodings it asks for, the header's identity and empty items, an
- * empty body, bytes after the end.
+ * Decodes a compressed answer here rather than in fetch: since Bun 1.5 fetch takes a body that ends
+ * early for a whole one, so a site that serves half a page would read as up. Everything else follows
+ * fetch's own rules.
  */
 
 // biome-ignore lint/style/noRestrictedImports: Bun's DecompressionStream refuses bytes after the end, which fetch and browsers ignore

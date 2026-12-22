@@ -24,7 +24,7 @@ describe("a time on a status page", () => {
     expect(html).toContain('dateTime="2026-09-11T06:49:00.000Z"');
   });
 
-  test("is written in UTC, and says so, where the browser does not know the install's zone", () => {
+  test("an install's zone the browser does not know: the time is written in UTC, and says so", () => {
     const html = render(
       "en",
       <When

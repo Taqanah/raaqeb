@@ -1,7 +1,6 @@
-// The states a visitor reads on a phone: the same five components in every
-// state, alone and in a group, in the default names and in a page's own long
-// ones, with uptime percentages and without. On an install of its own, so no
-// other spec reads its components.
+// The same five components in every state a visitor reads on a phone, alone and in a group, in the
+// default names and in long ones, with uptime and without. On an install of its own, so no other
+// spec reads its components.
 
 import type { Page } from "@playwright/test";
 import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";

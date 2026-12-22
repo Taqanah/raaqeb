@@ -124,7 +124,7 @@ describe("a search for a time zone", () => {
 describe("the zones the field lists", () => {
   const known = ["Asia/Riyadh", "Etc/GMT+3", "Etc/GMT-3"];
 
-  test("are the ones given, without the bare offsets", () => {
+  test("the zones given: listed without the bare offsets", () => {
     expect(listedZones(known, "Asia/Riyadh")).toEqual(["Asia/Riyadh"]);
     expect(listedZones(known, "")).toEqual(["Asia/Riyadh"]);
   });

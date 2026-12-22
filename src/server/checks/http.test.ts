@@ -921,7 +921,7 @@ describe("following redirects", () => {
     expect(seen[0]?.headers.get("user-agent")).toMatch(versioned);
   });
 
-  test("every hop asks for a compressed answer, and a header the operator set for it wins on the first origin", async () => {
+  test("every hop asks for a compressed answer, and the operator's own header wins on the first origin", async () => {
     const other = "https://other.example.test/next";
     const own = { headers: [{ name: "Accept-Encoding", value: "identity" }] };
     const asked = async (credentials: HttpMonitor["credentials"]) =>

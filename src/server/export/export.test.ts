@@ -756,7 +756,7 @@ describe("the size of each export", () => {
     { checks: 5000, limit: 2000, monitors: 1 },
     { checks: 1400, limit: 8000, monitors: 12 },
   ])(
-    "samples at most $limit checks of $monitors monitors with $checks each, and stays within a tenth of the file",
+    "samples at most $limit checks of $monitors monitors with $checks each, within a tenth of the file",
     async ({ checks, limit, monitors }) => {
       const install = await targetInstall();
       cleanups.push(install.cleanup);

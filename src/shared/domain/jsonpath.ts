@@ -1,10 +1,7 @@
 /**
- * The JSON path grammar of the JSON assertions: dotted keys with
- * bracket indexes, `data.items[0].status`, after an optional `$` for the
- * document itself, so `$` and `$[0]` read a body that is an array. No wildcards, filters or slices;
- * full JSONPath is on the deferred ledger. The check reads a document with
- * it (server/checks/jsonpath.ts) and the form refuses a path it does not
- * parse.
+ * The JSON path grammar of the JSON assertions: dotted keys with bracket indexes,
+ * `data.items[0].status`, after an optional `$` for the document itself. No wildcards, filters or
+ * slices.
  */
 
 /** One dotted segment: a key, then any number of `[n]` indexes. */

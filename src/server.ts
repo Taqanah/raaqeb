@@ -1514,10 +1514,8 @@ function logRequest(
 }
 
 /**
- * The signal Start sees for a request: it aborts when the client's does, with
- * a status of its own. Start ends an abandoned request by throwing the reason,
- * and prints as a stack any that names no HTTP error; a client that left reads
- * no answer, so nothing is logged.
+ * The signal Start sees for a request. Start prints as a stack any abort reason that names no HTTP
+ * error, so this one carries a status: a client that left reads no answer, and nothing is logged.
  */
 function quietSignal(signal: AbortSignal): AbortSignal {
   const controller = new AbortController();

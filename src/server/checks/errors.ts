@@ -1,12 +1,7 @@
 /**
- * Maps the runtime errors of Bun's `fetch` onto the reason dictionary
- * (ADR-0004): a timeout, a DNS failure, a refused or failed
- * connection (a TLS handshake that ended before any certificate among them),
- * an expired or invalid certificate, too many redirects (thrown by the HTTP
- * check's own redirect loop with Bun's code and text), a proxy that refused
- * the request or could not be reached. An unmapped error
- * becomes "unknown" with its raw text beside it. The codes were read from
- * Bun 1.5.0.
+ * Maps the runtime errors of Bun's `fetch` onto the reason dictionary (ADR-0004); an unmapped one
+ * becomes "unknown" with its raw text beside it. The codes were read from Bun 1.5.0, and too many
+ * redirects is thrown by the HTTP check's own loop with Bun's code and text.
  */
 import { errorMaxLength } from "@/shared/schemas/check.ts";
 import { isSocketPath } from "@/shared/schemas/monitor.ts";

@@ -207,18 +207,9 @@ export interface UpgradeDifferences {
 }
 
 /**
- * What differs between the old version's export and the new version's of the
- * same install, once the old one is read as the new version imports it. What
- * reading adds to the old file and the format's named rewrites are allowed,
- * and so are the rows of a table the old file does not carry, the audit
- * entries made after the old export and the time they stamp on their account
- * (the check's own sign-ins), and what the
- * clock did between the two exports (a window's start or end, a series'
- * occurrences scheduled a week ahead, a pending subscription's expired
- * link); each is named with its reason, as is the time
- * the new version recorded a row reading adds.
- * What reading loses of the old file, and anything else, is found. `read` is
- * the old file as the new version reads it, given only by a test.
+ * What differs between the old version's export, read as the new version imports it, and the new one's.
+ * A difference that reading, the check's own sign-ins or the clock explains is allowed and named with
+ * its reason; anything else is found. `read` is given only by a test.
  */
 export function upgradeDifferences(
   before: readonly ExportLine[],

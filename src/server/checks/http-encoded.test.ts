@@ -76,7 +76,7 @@ async function checkOf(
 }
 
 describe("a compressed answer", () => {
-  test("that is whole is read to its last word, in every encoding a check accepts", async () => {
+  test("a whole body: read to its last word, in every encoding a check accepts", async () => {
     for (const [encoding, body] of encodings) {
       // biome-ignore lint/performance/noAwaitInLoops: one server at a time
       const outcome = await checked(encoding, body, { text: "last-word" });
@@ -88,7 +88,7 @@ describe("a compressed answer", () => {
     }
   });
 
-  test("that is cut short is down, though its status and its length are right", async () => {
+  test("a body cut short: down, though its status and its length are right", async () => {
     for (const [encoding, body] of encodings) {
       // biome-ignore lint/performance/noAwaitInLoops: one server at a time
       const outcome = await checked(encoding, body.subarray(0, -2));
@@ -130,7 +130,7 @@ describe("a compressed answer", () => {
     expect(outcome.check).toMatchObject({ bytes: 12, result: "up" });
   });
 
-  test("that is no compressed body at all is down", async () => {
+  test("a body that is not compressed at all: down", async () => {
     const outcome = await checked("gzip", "a plain page");
     expect(outcome.check).toMatchObject({
       bytes: 0,
@@ -139,7 +139,7 @@ describe("a compressed answer", () => {
     });
   });
 
-  test("that stops coming, half of it or all of it sent, is a timeout", async () => {
+  test("a body that stops coming, half of it or all of it sent: a timeout", async () => {
     const [[, gzip]] = encodings;
     for (const sent of [gzip.subarray(0, 100_000), gzip]) {
       const stalling = new ReadableStream<Uint8Array>({
@@ -154,7 +154,7 @@ describe("a compressed answer", () => {
     }
   });
 
-  test("is decoded when its header names one encoding beside identity or empty items, on one line or two", async () => {
+  test("a header naming one encoding beside identity or empty items, on one line or two: decoded", async () => {
     const packedPage = Bun.gzipSync("a short page");
     for (const encoding of [
       "gzip, identity",
@@ -173,7 +173,7 @@ describe("a compressed answer", () => {
     }
   });
 
-  test("is read as it came when its header names a chain of encodings, or one no check asks for beside gzip", async () => {
+  test("a header naming a chain of encodings, or one no check asks for beside gzip: read as it came", async () => {
     const packedPage = Bun.gzipSync("a short page");
     for (const encoding of [
       "gzip, br",
@@ -193,7 +193,7 @@ describe("a compressed answer", () => {
     }
   });
 
-  test("that stalls once a check has read all it reads is closed at once, not at the timeout", async () => {
+  test("a body that stalls once a check has read all it reads: closed at once, not at the timeout", async () => {
     const large = Bun.gzipSync("a line of the page\n".repeat(200_000));
     const left = Promise.withResolvers<"closed">();
     const stalling = new ReadableStream<Uint8Array>({

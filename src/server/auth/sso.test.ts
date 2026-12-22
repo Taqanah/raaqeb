@@ -399,7 +399,7 @@ describe("signing in through the provider", () => {
     );
   });
 
-  test('reads a provider\'s verified claim sent as text: "false" neither links nor signs up, "true" does both', async () => {
+  test('a verified claim sent as text: "false" neither links nor signs up, "true" does both', async () => {
     const s = await scratch();
     const auth = await ssoAuth(
       s,

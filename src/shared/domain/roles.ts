@@ -1,8 +1,7 @@
 /**
- * Roles and what each lets an operator do (CONTEXT.md "Role"): one fixed
- * table, read by every server function's permission check and by the admin
- * UI, which hides or disables what the operator's role does not allow. No
- * I/O.
+ * What each role lets an operator do: one fixed table, read by every permission check and by the
+ * admin UI. Before you choose a permission: whatever can redirect sign-in mail, change the public
+ * address or open a reset link belongs to the owner alone, since it can take over any account.
  */
 
 /** The five roles, most powerful first. */

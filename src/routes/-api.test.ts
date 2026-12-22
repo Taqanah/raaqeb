@@ -1,8 +1,7 @@
 /**
- * The management API over a real database: every operation of its table
- * called on the built install, since the server functions behind it exist
- * only once Start compiles them, and every answer held to the OpenAPI
- * document. Needs `bun run build` first, as the gate runs it.
+ * The management API over a real database, every answer held to the OpenAPI document. It calls the
+ * built install, since the server functions exist only once Start compiles them: run
+ * `bun run build` first, as the gate does.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";

@@ -19,12 +19,9 @@ export interface Target {
 }
 
 /**
- * The four Linux targets, macOS on Apple Silicon only (Intel Macs are no
- * longer sold and no hardware tests them), and Windows on x64 and arm64. Bun
- * 1.5.0 has one x64 build, which picks its CPU paths at runtime (its
- * `-baseline` archives hold the same binary), so there is no baseline target.
- * Bun signs the macOS binary ad hoc as it compiles it, which Apple Silicon
- * needs.
+ * macOS is Apple Silicon only: Intel Macs are no longer sold and no hardware tests them. No target is
+ * a baseline one, since Bun 1.5.0's one x64 build picks its CPU paths at runtime. Bun signs the macOS
+ * binary ad hoc, which Apple Silicon needs.
  */
 export const targets: readonly Target[] = [
   { bun: "bun-linux-x64", file: "raaqeb-linux-x64", platform: "linux/amd64" },

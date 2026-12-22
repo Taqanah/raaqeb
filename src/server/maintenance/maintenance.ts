@@ -278,7 +278,11 @@ export async function createWindow(
   }
 }
 
-/** What an edit may write to a window at its stage: everything while scheduled, the text and the end while in progress, the text once completed. Nothing sent is dropped: a part the stage has locked is refused as changed, since the page read an earlier stage, and a scheduled window's components, start and end are sent together. */
+/**
+ * What an edit may write to a window at its stage. A part the stage has locked is refused as changed,
+ * never dropped, since the page read an earlier stage. A scheduled window's components, start and end
+ * are sent together.
+ */
 function editOf(
   window: MaintenanceWindow,
   input: MaintenanceEditInput,

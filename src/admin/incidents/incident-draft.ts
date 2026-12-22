@@ -1,13 +1,7 @@
 /**
- * The incident forms' drafts: the new incident's title, impact
- * level, stage, affected components and first message; an update's stage,
- * message and statuses, or the resolving update's keep choice; the title
- * and impact edit; the fix of an update's text. Each text is written in each
- * locale, the install language's required. Each turns into what its
- * server function posts through
- * the shared schema, with the rule each refused field broke. An update
- * names every component the incident affects and may add one; a component
- * added in the draft may be taken out again before posting. Pure: the forms hold one draft in state and call these.
+ * The incident forms' drafts, pure: each turns into what its server function posts through the shared
+ * schema, with the rule each refused field broke. An update names every component the incident affects
+ * and may add one, which can be taken out again before posting.
  */
 import type { z } from "zod";
 import { incidentStage, latestStatuses } from "@/shared/domain/incidents.ts";
