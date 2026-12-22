@@ -21,7 +21,12 @@ function arabic(): string {
   } as const;
   return renderToString(
     <MessagesProvider i18n={createMessages("ar", ar)}>
-      <DockerTarget {...props} listContainers={listNothing} onChoice={noop} />
+      <DockerTarget
+        {...props}
+        listContainers={listNothing}
+        onBadEndpoint={noop}
+        onChoice={noop}
+      />
       <DockerOptions {...props} />
     </MessagesProvider>
   );

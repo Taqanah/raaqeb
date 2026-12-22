@@ -198,6 +198,11 @@ const serverErrors: Partial<Record<MonitorSaveRefusal, FieldErrors>> = {
   },
 };
 
+/** The Docker endpoint the container list could not ask, marked as a refused save marks it. */
+const badEndpoint: FieldErrors = {
+  "config.endpoint": { id: "monitor_error_docker_endpoint" },
+};
+
 /** Every field a refused save or test marks, by the refusal's reason and by its issues. */
 const refusedIn = (
   answer: Extract<MonitorSaveResult, { ok: false }> | undefined
@@ -259,6 +264,10 @@ export function MonitorForm({
   const [refused, setRefused] = useState({ errors: noErrors, parsed });
   const served = refused.parsed === parsed ? refused.errors : noErrors;
   const errors = marked && !parsed.ok ? parsed.errors : served;
+  const onBadEndpoint = useCallback(
+    () => setRefused({ errors: badEndpoint, parsed }),
+    [parsed]
+  );
   const rows = useRef(0);
 
   const onField: FieldChange = useCallback((event) => {
@@ -432,6 +441,7 @@ export function MonitorForm({
           <FirstScreen
             {...sections}
             listContainers={listContainers}
+            onBadEndpoint={onBadEndpoint}
             onChannel={onChannel}
             options={options}
           />
@@ -644,11 +654,13 @@ function useRowActions(
 /** What a first monitor is wrong without: its name, what it checks and how often, and who is told. */
 export function FirstScreen({
   listContainers,
+  onBadEndpoint,
   onChannel,
   options,
   ...props
 }: SectionProps & {
   readonly listContainers: ListContainers;
+  readonly onBadEndpoint: () => void;
   readonly onChannel: (id: string, on: boolean) => void;
   readonly options: MonitorFormOptions;
 }): ReactNode {
@@ -671,7 +683,11 @@ export function FirstScreen({
           name={t(checkTypeLabels[draft.type])}
           page={checkTypeDocs[draft.type]}
         />
-        <Target {...props} listContainers={listContainers} />
+        <Target
+          {...props}
+          listContainers={listContainers}
+          onBadEndpoint={onBadEndpoint}
+        />
         <When {...props} />
         <ChannelChoices
           channels={options.channels}
@@ -699,11 +715,13 @@ function Target({
   draft,
   errors,
   listContainers,
+  onBadEndpoint,
   onChoice,
   onField,
   onFlag,
 }: SectionProps & {
   readonly listContainers: ListContainers;
+  readonly onBadEndpoint: () => void;
 }): ReactNode {
   const { t } = useMessages();
   const common = { errors, onField, variant: "token" } as const;
@@ -723,6 +741,7 @@ function Target({
           draft={draft}
           errors={errors}
           listContainers={listContainers}
+          onBadEndpoint={onBadEndpoint}
           onChoice={onChoice}
           onField={onField}
         />

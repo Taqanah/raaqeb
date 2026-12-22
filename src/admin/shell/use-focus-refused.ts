@@ -24,10 +24,7 @@ export function useFocusRefused(
       ) ?? []),
     ];
     for (const refused of [...marked, ...messages]) {
-      const section = refused.closest("details");
-      if (section) {
-        section.open = true;
-      }
+      openAround(refused);
     }
     const [first] = marked;
     (first ?? controlOf(messages[0]))?.focus();
@@ -37,6 +34,14 @@ export function useFocusRefused(
       messages[0]
     )?.scrollIntoView({ block: "nearest" });
   }, [form, refusal]);
+}
+
+/** Opens the closed section that holds the element, if any. */
+export function openAround(element: Element): void {
+  const section = element.closest("details");
+  if (section) {
+    section.open = true;
+  }
 }
 
 const controls =

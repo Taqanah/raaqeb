@@ -3,7 +3,15 @@
  * daemon's list, and under Advanced the daemon's endpoint. The list is read
  * on request; when it cannot be read, the reason says why.
  */
-import { type MouseEvent, type ReactNode, useCallback, useState } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { openAround } from "@/admin/shell/use-focus-refused.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type ContainerChoice,
@@ -17,6 +25,8 @@ import { Token } from "@/shared/ui/token.tsx";
 import { FailureDetail } from "./check-parts.tsx";
 import { type SectionProps, TextField } from "./form-parts.tsx";
 
+const endpointField = "dockerEndpoint";
+
 /** Lists the containers of the daemon at the endpoint; nothing when the session check redirected. */
 export type ListContainers = (
   endpoint: string
@@ -24,7 +34,7 @@ export type ListContainers = (
 
 type ListState =
   /** "unanswered": the server function itself failed, before any daemon was asked. */
-  | { readonly kind: "idle" | "running" | "invalid" | "unanswered" }
+  | { readonly kind: "idle" | "running" | "unanswered" }
   | {
       readonly kind: "done";
       /** The endpoint the list was read from; another one in the field hides it. */
@@ -36,18 +46,35 @@ export function DockerTarget({
   draft,
   errors,
   listContainers,
+  onBadEndpoint,
   onChoice,
   onField,
 }: Pick<SectionProps, "draft" | "errors" | "onChoice" | "onField"> & {
   readonly listContainers: ListContainers;
+  /** Marks the endpoint as no address, on its own field under Advanced. */
+  readonly onBadEndpoint: () => void;
 }): ReactNode {
   const { t } = useMessages();
+  const badEndpoint = errors["config.endpoint"];
   const [listing, setListing] = useState<ListState>({ kind: "idle" });
   const { dockerEndpoint } = draft;
+  const button = useRef<HTMLButtonElement>(null);
+  /** How many presses found an endpoint that is no address. */
+  const [refusals, setRefusals] = useState(0);
+  // After the messages are drawn, which would push the field out of view.
+  useEffect(() => {
+    const field = button.current?.form?.elements.namedItem(endpointField);
+    if (refusals > 0 && field instanceof HTMLElement) {
+      openAround(field);
+      field.focus();
+    }
+  }, [refusals]);
   const list = useCallback(() => {
     const parsed = containerListSchema.safeParse({ endpoint: dockerEndpoint });
     if (!parsed.success) {
-      setListing({ kind: "invalid" });
+      setListing({ kind: "idle" });
+      setRefusals((count) => count + 1);
+      onBadEndpoint();
       return;
     }
     setListing({ kind: "running" });
@@ -59,7 +86,7 @@ export function DockerTarget({
         ),
       () => setListing({ kind: "unanswered" })
     );
-  }, [dockerEndpoint, listContainers]);
+  }, [dockerEndpoint, listContainers, onBadEndpoint]);
   const choose = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       onChoice("container", event.currentTarget.dataset.container ?? "");
@@ -86,6 +113,7 @@ export function DockerTarget({
           data-slot="list-containers"
           disabled={listing.kind === "running"}
           onClick={list}
+          ref={button}
           type="button"
           variant="outline"
         >
@@ -93,6 +121,12 @@ export function DockerTarget({
             ? t("monitor_containers_listing")
             : t("monitor_containers_list")}
         </Button>
+        {badEndpoint ? (
+          <p className="text-destructive text-sm" role="alert">
+            {t("monitor_field_docker_endpoint")}:{" "}
+            {t(badEndpoint.id, badEndpoint.values)}
+          </p>
+        ) : null}
         <Listed
           chosen={draft.container}
           // A list read from another daemon would name a container this one may not have.
@@ -122,7 +156,7 @@ export function DockerOptions({
       errors={errors}
       hint={t("monitor_field_docker_endpoint_hint")}
       label={t("monitor_field_docker_endpoint")}
-      name="dockerEndpoint"
+      name={endpointField}
       onField={onField}
       path="config.endpoint"
       placeholder={dockerSocketPath}
@@ -142,13 +176,6 @@ function Listed({
   readonly onChoose: (event: MouseEvent<HTMLButtonElement>) => void;
 }): ReactNode {
   const { t } = useMessages();
-  if (listing.kind === "invalid") {
-    return (
-      <p className="text-destructive text-sm" role="alert">
-        {t("monitor_error_docker_endpoint")}
-      </p>
-    );
-  }
   if (listing.kind === "unanswered") {
     return (
       <p

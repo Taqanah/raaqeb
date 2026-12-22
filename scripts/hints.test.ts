@@ -27,7 +27,6 @@ const frozen: readonly string[] = [
   "monitor_field_client_key_hint",
   "monitor_field_command_mongodb_hint",
   "monitor_field_connection_url_mysql_hint",
-  "monitor_field_container_hint",
   "monitor_field_degraded_hint",
   "monitor_field_docker_endpoint_hint",
   "monitor_field_grpc_tls_hint",
@@ -93,7 +92,7 @@ const frozen: readonly string[] = [
 ];
 
 /** How many are left. It goes down with each hint rewritten, and never up. */
-const frozenCount = 84;
+const frozenCount = 83;
 
 const cap = 80;
 /** The endings the catalog gives a line that explains a field, a card or a choice. */

@@ -2188,7 +2188,7 @@ msgstr "اسم الحاوية"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_container_hint"
-msgstr "يتبع راقب الاسم، فيبقى الفحص حين تُنشأ الحاوية من جديد كما يفعل compose."
+msgstr "يتبع راقب الاسم، فيستمر الفحص إن أُنشئت الحاوية من جديد."
 
 #. js-lingui-explicit-id
 msgid "monitor_containers_list"

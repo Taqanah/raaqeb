@@ -2188,7 +2188,7 @@ msgstr "Container name"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_container_hint"
-msgstr "Raaqeb follows the name, so the check survives the container being recreated, as compose does."
+msgstr "Raaqeb follows the name, so a recreated container is still checked."
 
 #. js-lingui-explicit-id
 msgid "monitor_containers_list"

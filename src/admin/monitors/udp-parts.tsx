@@ -18,7 +18,7 @@ export function UdpTarget({
           label={t("monitor_field_host")}
           name="host"
           path="config.host"
-          placeholder="ntp.example.com"
+          placeholder="sip.example.com"
           value={draft.host}
         />
         <TextField

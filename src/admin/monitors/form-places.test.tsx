@@ -86,6 +86,7 @@ const firstScreen = (type: CheckType, patch: Partial<MonitorDraft> = {}) =>
       {...actions}
       draft={{ ...draft(type), ...patch }}
       listContainers={never}
+      onBadEndpoint={noop}
     />
   );
 const never = () => Promise.resolve(undefined);

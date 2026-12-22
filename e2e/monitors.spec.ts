@@ -1011,6 +1011,42 @@ test("an option with a working default: it waits under Advanced, whose closed li
   await expect(changed).toHaveText("Changed: UDP");
 });
 
+test("a Docker endpoint that is no address: the container list names it, and Advanced opens on it", async ({
+  page,
+}) => {
+  await signIn(page, "/admin/monitors/new");
+  await chooseCheckType(page, "docker");
+  await openAdvanced(page);
+  const advanced = page.locator("[data-slot=advanced]");
+  const endpoint = page.locator("input[name=dockerEndpoint]");
+  await endpoint.fill("docker.sock");
+  // The screen ends at the field, so the message above it pushes it out unless the focus follows.
+  await page.evaluate(() => scrollTo(0, 0));
+  const field = await endpoint.boundingBox();
+  await page.setViewportSize({
+    height: Math.ceil((field?.y ?? 0) + (field?.height ?? 0)) + 4,
+    width: 1280,
+  });
+  await advanced.locator("> summary").click();
+  await expect(advanced).not.toHaveAttribute("open");
+  await page.click("[data-slot=list-containers]");
+  await expect(
+    page.locator("[data-slot=container-list] [role=alert]")
+  ).toHaveText(`Docker endpoint: ${english("monitor_error_docker_endpoint")}`);
+  await expect(advanced).toHaveAttribute("open");
+  await expect(endpoint).toBeFocused();
+  await expect(endpoint).toBeInViewport({ ratio: 1 });
+  // Said beside the field too, where the operator now looks, until the endpoint changes.
+  const beside = page.locator("[data-error-for='config.endpoint']");
+  await expect(beside).toBeInViewport({ ratio: 1 });
+  await expect(endpoint).toHaveAttribute("aria-invalid", "true");
+  await endpoint.fill("/tmp/raaqeb-e2e-no-daemon.sock");
+  await expect(beside).toHaveCount(0);
+  await expect(
+    page.locator("[data-slot=container-list] [role=alert]")
+  ).toHaveCount(0);
+});
+
 test("a Docker monitor's form lists the daemon's containers until the endpoint changes, one click names the container and test now reaches it; with no session the list goes to sign-in", async ({
   context,
   page,
