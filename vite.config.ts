@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
-import { defaultServerConditions, defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import packageJson from "./package.json" with { type: "json" };
 import { serverFunctionIds } from "./scripts/server-function-id.ts";
 
@@ -135,8 +135,4 @@ export default defineConfig({
   ],
   resolve: { tsconfigPaths: true },
   server: { port: 3000, strictPort: true },
-  // Bun.serve runs the bundle: under Vite's Node-first conditions srvx inlines
-  // its Node Response shim, which Bun.serve refuses, and a throw escaping
-  // Start's handler reached the client as an empty 204.
-  ssr: { resolve: { conditions: [...defaultServerConditions, "bun"] } },
 });

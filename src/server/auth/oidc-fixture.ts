@@ -14,7 +14,8 @@ export interface OidcPerson {
   /** Any other claims, such as `groups`. */
   readonly claims?: Readonly<Record<string, unknown>>;
   readonly email: string;
-  readonly emailVerified: boolean;
+  /** Some providers (Amazon Cognito among them) send the claim as text. */
+  readonly emailVerified: boolean | "false" | "true";
   readonly name: string;
   readonly sub: string;
 }

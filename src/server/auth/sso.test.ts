@@ -399,6 +399,28 @@ describe("signing in through the provider", () => {
     );
   });
 
+  test('reads a provider\'s verified claim sent as text: "false" neither links nor signs up, "true" does both', async () => {
+    const s = await scratch();
+    const auth = await ssoAuth(
+      s,
+      ssoOf({ domains: ["example.com"], signUp: "domains" })
+    );
+    const arrives = async (
+      email: string,
+      emailVerified: "false" | "true",
+      sub: string
+    ) =>
+      (await ssoSignIn(auth, person({ email, emailVerified, sub }))).response;
+    expect(setsSession(await arrives(testEmail, "false", "a"))).toBe(false);
+    expect(setsSession(await arrives("new@example.com", "false", "b"))).toBe(
+      false
+    );
+    expect(setsSession(await arrives(testEmail, "true", "a"))).toBe(true);
+    expect(setsSession(await arrives("new@example.com", "true", "b"))).toBe(
+      true
+    );
+  });
+
   test("that lands in an account whose address nobody confirmed ends its password and its sessions, which whoever accepted the invitation may hold", async () => {
     const s = await scratch();
     const auth = await ssoAuth(s);

@@ -228,6 +228,13 @@ describe("an email over SMTP", () => {
     expect(error instanceof SmtpReplyError && error.code).toBe(550);
   });
 
+  test("a server name with an address nothing listens on is reached at its other one", async () => {
+    // localhost is ::1 and 127.0.0.1; the server listens on the second alone.
+    const server = serve();
+    await send({ ...plain(server.port), host: "localhost" }, message, 5000);
+    expect(server.messages.length).toBe(1);
+  });
+
   test("a server name that does not resolve rejects with ENOTFOUND", async () => {
     const error = await rejection(
       send({ ...plain(25), host: "nope.invalid" }, message, 5000)

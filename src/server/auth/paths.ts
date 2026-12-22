@@ -22,7 +22,7 @@ export const allowedPaths: readonly string[] = [
 ];
 
 /**
- * Every other endpoint Better Auth 1.7.6 mounts with the email-and-password
+ * Every other endpoint Better Auth 1.7.30 mounts with the email-and-password
  * authenticator and the two-factor plugin, answered 404 "Not Found". The
  * account and auth settings pages call some of these through `auth.api` on
  * the server, which this list does not gate (better-auth/dist/api/index.mjs,

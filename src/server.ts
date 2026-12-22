@@ -1515,13 +1515,18 @@ function logRequest(
 
 /**
  * The signal Start sees for a request: it aborts when the client's does, with
- * a plain string. Start ends an abandoned request by throwing the reason, and
- * h3 prints any Error it is handed as a stack; a
- * client that left reads no answer, so nothing is logged.
+ * a status of its own. Start ends an abandoned request by throwing the reason,
+ * and prints as a stack any that names no HTTP error; a client that left reads
+ * no answer, so nothing is logged.
  */
 function quietSignal(signal: AbortSignal): AbortSignal {
   const controller = new AbortController();
-  const abort = () => controller.abort("the client closed the connection");
+  const abort = () =>
+    controller.abort(
+      Object.assign(new Error("the client closed the connection"), {
+        status: 499,
+      })
+    );
   if (signal.aborted) {
     abort();
   } else {
@@ -1758,12 +1763,13 @@ export async function runCommand(
   return await main(args, env, dir);
 }
 
-/** Start writes a server function call that failed, a payload it could not read included, as `console.error("Server Fn Error!", error)`: a stack with the install's paths that any stranger can repeat. It becomes one line, as `escaped` in `src/start.ts` makes h3's. */
+/** Start writes a server function call that failed, a payload it could not read included, as `console.error(error)`: a stack with the install's paths that any stranger can repeat. It becomes one line, as `escaped` in `src/start.ts` makes any other. */
 function oneLineServerFnErrors(): void {
   const write = console.error;
   console.error = (...parts: unknown[]) => {
-    if (parts[0] === "Server Fn Error!") {
-      logError(`a server function failed: ${reasonOf(parts[1])}`);
+    const [thrown] = parts;
+    if (parts.length === 1 && thrown instanceof Error) {
+      logError(`a server function failed: ${reasonOf(thrown)}`);
       return;
     }
     write(...parts);

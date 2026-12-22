@@ -77,10 +77,9 @@ test("a server function call forged from another site is refused before the hand
   expect(malformed.status()).toBe(400);
 });
 
-// Vite resolves the server bundle under Node-first conditions unless told
-// otherwise, and srvx's Node Response shim is an object Bun.serve refuses,
-// so a throw that escapes Start's handler reached the client as Bun's empty
-// fallback. A same-origin call to a server function that does not exist is
+// Bun.serve refuses a Response that is not its own and sends its empty
+// fallback instead, so a throw that escapes Start's handler must come back as
+// a real one. A same-origin call to a server function that does not exist is
 // such a throw.
 test("an error that escapes Start's handler answers 500, not Bun's empty fallback", async ({
   request,

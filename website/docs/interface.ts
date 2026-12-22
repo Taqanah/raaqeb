@@ -13,7 +13,6 @@ export const translations = i18n
     ar: {
       "Back to Home(404 not found page)": "العودة إلى الرئيسية",
       "Choose a language(language switcher)": "اختر اللغة",
-      "Choose a language(language switcher)(aria-label)": "اختر اللغة",
       "Close Banner(banner)(aria-label)": "إغلاق اللافتة",
       "Close Search(search dialog)(aria-label)": "إغلاق البحث",
       "Close Sidebar(aria-label)": "إغلاق الشريط الجانبي",
@@ -46,7 +45,11 @@ export const translations = i18n
       "Previous Page(pagination)": "الصفحة السابقة",
       "Search(search dialog)": "بحث",
       "Search(search trigger)": "بحث",
+      "Search failed(search dialog)": "تعذّر البحث",
+      "Search failed, showing results for {query}(search dialog)":
+        "تعذّر البحث، وهذه نتائج {query}",
       "Show Sidebar(sidebar)": "إظهار الشريط الجانبي",
+      "Skip to Content(skip link)": "التخطي إلى المحتوى",
       "System(theme switcher)(aria-label)": "حسب النظام",
       "Table of Contents(inline table of contents)": "جدول المحتويات",
       "The page you are looking for might have been removed, had its name changed, or is temporarily unavailable.(404 not found page)":

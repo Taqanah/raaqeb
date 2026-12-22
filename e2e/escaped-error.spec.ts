@@ -1,5 +1,5 @@
 // An error that escapes Start's handler is one line through src/server/log.ts,
-// never h3's multi-line stack with the install's absolute paths. It shows on the built server only, so each test runs its own.
+// never Start's multi-line stack with the install's absolute paths. It shows on the built server only, so each test runs its own.
 
 import { expect, test } from "./support/fixtures.ts";
 import { spawnInstall } from "./support/spawn.ts";

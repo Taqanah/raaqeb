@@ -6,8 +6,6 @@
  * Its errors are turned into the ones the base maps onto the reason
  * dictionary: a reply code outside 2xx, a timeout, or the socket's own code.
  */
-// biome-ignore lint/style/noRestrictedImports: nodemailer drives a node:net socket, and Bun.connect gives none it can take
-import { Socket } from "node:net";
 import type { MailMessage, SmtpServer } from "./channel.ts";
 
 /** A reply code outside 2xx from the server, with the reply's text. */
@@ -38,6 +36,10 @@ function normalized(error: unknown): unknown {
   if (!(error instanceof Error) || error instanceof DOMException) {
     return error;
   }
+  // The deadline's own error is the cause of the one nodemailer ends the send with.
+  if (error.cause instanceof DOMException) {
+    return error.cause;
+  }
   if ("responseCode" in error && typeof error.responseCode === "number") {
     return new SmtpReplyError(error.responseCode, error.message);
   }
@@ -66,8 +68,6 @@ export async function sendSmtp(
   const { createTransport } = await import("nodemailer");
   const { address, name } = message.from;
   const domain = address.slice(address.lastIndexOf("@") + 1);
-  // The attempt owns the socket, so a failed one closes it even when nodemailer still waits on the server.
-  const socket = new Socket();
   const transport = createTransport({
     // AUTH never crosses a plain connection, whoever calls.
     auth:
@@ -85,32 +85,21 @@ export async function sendSmtp(
     port: server.port,
     requireTLS: server.security === "starttls",
     secure: server.security === "tls",
-    socket,
     socketTimeout: waitMs + raceMarginMs,
   });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // nodemailer has no overall timeout, only one per phase; the attempt has one, longer than each of nodemailer's waits (`waitMs`), so a wait nodemailer ends names itself and the deadline catches a server that trickles, goes quiet late or has a lookup that never ends.
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(new DOMException("the SMTP attempt timed out", "TimeoutError")),
-      timeoutMs
-    );
-  });
   try {
-    const info = await Promise.race([
-      transport.sendMail({
-        from: name === undefined ? address : { address, name },
-        headers: { ...message.headers },
-        html: message.html,
-        messageId: `<${message.id}@${domain}>`,
-        subject: message.subject,
-        text: message.text,
-        textEncoding: "base64",
-        to: [...message.to],
-      }),
-      deadline,
-    ]);
+    const info = await transport.sendMail({
+      from: name === undefined ? address : { address, name },
+      headers: { ...message.headers },
+      html: message.html,
+      messageId: `<${message.id}@${domain}>`,
+      // The attempt's one deadline, longer than each of nodemailer's own waits (`waitMs`), so a wait nodemailer ends names itself and the deadline catches a server that trickles, goes quiet late or has a lookup that never ends. It closes the connection.
+      signal: AbortSignal.timeout(timeoutMs),
+      subject: message.subject,
+      text: message.text,
+      textEncoding: "base64",
+      to: [...message.to],
+    });
     // Some recipients refused: the notification did not reach everyone, so it is a failed attempt.
     const [refused] = info.rejectedErrors ?? [];
     if (info.rejected.length > 0) {
@@ -118,8 +107,5 @@ export async function sendSmtp(
     }
   } catch (error) {
     throw normalized(error);
-  } finally {
-    clearTimeout(timer);
-    socket.destroy();
   }
 }

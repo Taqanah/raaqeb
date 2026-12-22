@@ -4,6 +4,7 @@
  * the landing page's two addresses. A language with no page yet has no docs.
  */
 import { defineI18n } from "fumadocs-core/i18n";
+// biome-ignore lint/suspicious/noDeprecatedImports: its replacement renders the page's own components as Markdown, which comes with Fumadocs 17
 import { renderPlaceholder } from "fumadocs-core/mdx-plugins/remark-llms.runtime";
 import { llms, loader } from "fumadocs-core/source";
 import { applyMdxPreset } from "fumadocs-mdx/config";

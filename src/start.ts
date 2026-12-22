@@ -12,9 +12,9 @@ const csrf = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
 });
 
-// h3 writes an error that escapes the handler as a multi-line stack with the
+// Start writes an error that escapes the handler as a multi-line stack with the
 // install's paths; caught here, it is one line and the same
-// 500 body h3 answers. First, so it covers the CSRF check too.
+// 500 body Start answers. First, so it covers the CSRF check too.
 const escaped = createMiddleware().server(async ({ next, request }) => {
   try {
     return await next();

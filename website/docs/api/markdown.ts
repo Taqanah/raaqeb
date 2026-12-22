@@ -3,6 +3,7 @@
  * and `<ApiWebhook>` tag, kept as a placeholder when the MDX compiles, is
  * written out from the OpenAPI document, as the page draws it.
  */
+// biome-ignore lint/suspicious/noDeprecatedImports: its replacement renders the page's own components as Markdown, which comes with Fumadocs 17
 import type { PlaceholderData } from "fumadocs-core/mdx-plugins/remark-llms.runtime";
 import { openApiDocument } from "@/shared/api/openapi.ts";
 import { labelsFor } from "./labels.ts";
