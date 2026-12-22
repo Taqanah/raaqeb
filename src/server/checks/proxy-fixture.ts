@@ -43,6 +43,11 @@ export function startProxy(
       data(socket, chunk) {
         const head = chunk.toString("latin1").split("\r\n\r\n")[0] ?? "";
         const [line = "", ...lines] = head.split("\r\n");
+        // A path alone is no request to a proxy: another script polls the port it found free before.
+        if (line.split(" ")[1]?.startsWith("/")) {
+          socket.end();
+          return;
+        }
         const headers: Record<string, string> = {};
         for (const header of lines) {
           const colon = header.indexOf(":");

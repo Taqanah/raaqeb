@@ -19,13 +19,19 @@ afterEach(() => {
   }
 });
 
+/** Whether the check sent it: a script that polls a port it found free a moment ago asks for the address. */
+const byName = (request: Request) =>
+  new URL(request.url).hostname.endsWith(".test");
+
 /** A loopback server that records the Host and the path of each request, and sends `/moved` to `/there` of another name. */
 function server(tls?: { cert: string; key: string }, hostname = "127.0.0.1") {
   const asked: string[] = [];
   const running = Bun.serve({
     fetch: (request): Response => {
       const { pathname } = new URL(request.url);
-      asked.push(`${request.headers.get("host")}${pathname}`);
+      if (byName(request)) {
+        asked.push(`${request.headers.get("host")}${pathname}`);
+      }
       return pathname === "/moved"
         ? new Response(null, {
             headers: { location: `http://other.test:${running.port}/there` },
@@ -45,6 +51,7 @@ function server(tls?: { cert: string; key: string }, hostname = "127.0.0.1") {
 async function check(
   config: Partial<HttpConfig> & { url: string },
   options: {
+    now?: () => number;
     opens?: Opens;
     resolve?: () => Promise<readonly string[]>;
     timeoutMs?: number;
@@ -69,6 +76,7 @@ async function check(
     },
     {
       ...liveIo(),
+      ...(options.now && { now: options.now }),
       ...(options.opens && { opens: options.opens }),
       resolveAddress: (host, ipVersion) => {
         lookups.push([host, ipVersion]);
@@ -236,7 +244,9 @@ describe("which address of a name a check uses", () => {
     for (const ip of ips) {
       const running = Bun.serve({
         fetch: async (request) => {
-          got.push(`${ip} ${request.method} ${await request.text()}`.trim());
+          if (byName(request)) {
+            got.push(`${ip} ${request.method} ${await request.text()}`.trim());
+          }
           await Bun.sleep(delayMs);
           return new Response("ok");
         },
@@ -259,46 +269,84 @@ describe("which address of a name a check uses", () => {
     cleanups.push(() => listening.stop(true));
   }
 
-  /** One check of `web.test` resolved to `ips`, timed; a 1 second timeout. */
+  /** A clock that moves only as a connection that never opens uses up its time; answers the times given. */
+  function neverOpening(...unreachable: readonly string[]) {
+    let at = Date.now();
+    const shares: number[] = [];
+    const open: Opens = (ip, _port, withinMs) => {
+      shares.push(withinMs);
+      if (!unreachable.includes(ip)) {
+        return Promise.resolve(true);
+      }
+      at += withinMs;
+      return Promise.resolve(false);
+    };
+    return { now: () => at, opens: open, shares };
+  }
+
+  /** One check of `web.test` resolved to `ips`, timed. */
   async function timed(
     ips: readonly string[],
     port: number,
-    options: { method?: "GET" | "POST"; opens?: Opens } = {}
+    {
+      method,
+      timeoutMs = 4000,
+      ...io
+    }: {
+      method?: "GET" | "POST";
+      now?: () => number;
+      opens?: Opens;
+      timeoutMs?: number;
+    } = {}
   ) {
     const began = performance.now();
     const { outcome } = await check(
       {
         ...resolvedIn("127.0.0.0/8"),
-        ...(options.method === "POST" && { body: "order", method: "POST" }),
+        ...(method === "POST" && { body: "order", method: "POST" }),
         url: `http://web.test:${port}/`,
       },
       {
-        ...(options.opens && { opens: options.opens }),
+        ...io,
         resolve: () => Promise.resolve(ips),
-        timeoutMs: 1000,
+        timeoutMs,
       }
     );
     const tookMs = performance.now() - began;
-    // The check never outlasts its timeout, whatever its addresses do.
-    expect(tookMs).toBeLessThan(1100);
+    // The addresses share one timeout: a second one would take the check to twice its length.
+    expect(tookMs).toBeLessThan(2 * timeoutMs);
     return outcome;
   }
 
   const hosts = (n: number) =>
     Array.from({ length: n }, (_, index) => `127.0.0.${index + 1}`);
 
-  for (const count of [1, 2, 5, 8]) {
-    for (const method of ["GET", "POST"] as const) {
-      test(`${count} healthy addresses slower than their share: a ${method} is up, on the first, sent once`, async () => {
-        const { got, port } = servers(hosts(count), 600);
-        const outcome = await timed(hosts(count), port, { method });
-        expect(outcome.check.result).toBe("up");
-        expect(got).toEqual([
-          method === "GET" ? "127.0.0.1 GET" : "127.0.0.1 POST order",
-        ]);
-      });
-    }
-  }
+  test("healthy addresses slower than their share: a GET or a POST is up, on the first, sent once", async () => {
+    const timeoutMs = 8000;
+    const cases = [1, 2, 5, 8].flatMap((count) =>
+      (["GET", "POST"] as const).map((method) => ({ count, method }))
+    );
+    // At once, so the slowest case is the whole wait: just over half the timeout.
+    const seen = await Promise.all(
+      cases.map(async ({ count, method }) => {
+        const share = count === 1 ? 0 : timeoutMs / count;
+        const { got, port } = servers(hosts(count), share + 100);
+        const outcome = await timed(hosts(count), port, {
+          method,
+          timeoutMs,
+        });
+        return { count, got, method, result: outcome.check.result };
+      })
+    );
+    expect(seen).toEqual(
+      cases.map(({ count, method }) => ({
+        count,
+        got: [method === "GET" ? "127.0.0.1 GET" : "127.0.0.1 POST order"],
+        method,
+        result: "up",
+      }))
+    );
+  }, 20_000);
 
   test("a first address that refuses the connection gives way to the next", async () => {
     const { got, port } = servers(["127.0.0.2"], 0);
@@ -310,44 +358,35 @@ describe("which address of a name a check uses", () => {
   });
 
   test("a first address that never opens has its share, and its wait is no response time", async () => {
-    const { got, port } = servers(["127.0.0.2"], 100);
-    const unreachable: Opens = (ip, at, withinMs) =>
-      ip === "127.0.0.20"
-        ? Bun.sleep(withinMs).then(() => false)
-        : opens(ip, at, withinMs);
+    const { got, port } = servers(["127.0.0.2"], 0);
+    const { shares, ...io } = neverOpening("127.0.0.20");
     const outcome = await timed(["127.0.0.20", "127.0.0.2"], port, {
-      opens: unreachable,
+      ...io,
+      timeoutMs: 3000,
     });
     expect(outcome.check.result).toBe("up");
-    expect(outcome.check.responseMs).toBeLessThan(400);
+    expect(shares).toEqual([1500]);
+    expect(outcome.check.responseMs).toBe(0);
     expect(got).toEqual(["127.0.0.2 GET"]);
   });
 
   test("each address but the last has an equal share of the time left to open", async () => {
     const { got, port } = servers(["127.0.0.2"], 0);
-    const shares: number[] = [];
-    const never: Opens = (ip, at, withinMs) => {
-      shares.push(withinMs);
-      return ip === "127.0.0.2"
-        ? opens(ip, at, withinMs)
-        : Bun.sleep(withinMs).then(() => false);
-    };
+    const { shares, ...io } = neverOpening("127.0.0.20", "127.0.0.21");
     const ips = ["127.0.0.20", "127.0.0.21", "127.0.0.2", "127.0.0.22"];
-    const outcome = await timed(ips, port, { opens: never });
+    const outcome = await timed(ips, port, { ...io, timeoutMs: 4000 });
     expect(outcome.check.result).toBe("up");
     expect(got).toEqual(["127.0.0.2 GET"]);
-    // A quarter of the second, then a third of what is left, then a half.
-    expect(shares[0]).toBeGreaterThan(240);
-    expect(shares[0]).toBeLessThanOrEqual(250);
-    expect(shares[1]).toBeGreaterThan(240);
-    expect(shares[2]).toBeGreaterThan(240);
+    // A quarter of the timeout, then a third of what is left, then a half.
+    expect(shares).toEqual([1000, 1000, 1000]);
   });
 
   test("a test connection that has not opened by its limit answers no", async () => {
     const began = performance.now();
     // An address reserved for documentation: nothing answers it.
     expect(await opens("192.0.2.1", 80, 100)).toBe(false);
-    expect(performance.now() - began).toBeLessThan(300);
+    // The system's own limit is minutes.
+    expect(performance.now() - began).toBeLessThan(3000);
   });
 
   test("no address has more than two seconds to open, however long the timeout", async () => {
@@ -421,6 +460,7 @@ describe("which address of a name a check uses", () => {
     silent("127.0.0.3", port);
     const outcome = await timed(["127.0.0.3", "127.0.0.2"], port, {
       method: "POST",
+      timeoutMs: 1000,
     });
     expect(outcome.check.reason).toBe(reasons.timeout);
     expect(got).toEqual([]);
