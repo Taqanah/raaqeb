@@ -5093,6 +5093,18 @@ msgid "maintenance_refused_time"
 msgstr "Enter a date and a time."
 
 #. js-lingui-explicit-id
+msgid "maintenance_field_passes"
+msgstr "This time comes twice, because the clocks go back."
+
+#. js-lingui-explicit-id
+msgid "maintenance_refused_repeated"
+msgstr "Choose which of the two you mean."
+
+#. js-lingui-explicit-id
+msgid "maintenance_refused_skipped"
+msgstr "The clocks jump over this time, so it does not come on this day. Choose another time."
+
+#. js-lingui-explicit-id
 msgid "maintenance_refused_start_past"
 msgstr "This start has passed. Choose now or a later time."
 

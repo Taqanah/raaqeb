@@ -16,9 +16,10 @@ import {
   type TimesRefusal,
   windowTimes,
 } from "@/shared/domain/maintenance.ts";
+import { fieldTime, readField } from "@/shared/i18n/field-time.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
-import { fromWallTime, wallTime } from "@/shared/i18n/timezone.ts";
+import { wallTime } from "@/shared/i18n/timezone.ts";
 import {
   type ContentDraft,
   contentDraftOf,
@@ -42,10 +43,10 @@ const dayMs = 86_400_000;
 export interface WindowDraft {
   /** The affected components, in the order they were chosen. */
   readonly componentIds: readonly string[];
-  /** `datetime-local` text in the operator's time zone. */
+  /** A time field's text in the operator's time zone (field-time.ts). */
   readonly ends: string;
   readonly message: ContentDraft;
-  /** `datetime-local` text in the operator's time zone. */
+  /** A time field's text in the operator's time zone. */
   readonly starts: string;
   readonly title: ContentDraft;
 }
@@ -78,18 +79,14 @@ const minuteMs = 60_000;
 
 /** A new window's draft: from the next whole hour after the server's read, for an hour, with no component chosen. */
 export function newWindowDraftOf(now: number, timeZone: string): WindowDraft {
-  // The hour the operator's clock shows now, read back by its minutes, so a repeated hour's second pass is not read as its first; the fields hold minutes, so its seconds never show.
+  // The hour the operator's clock shows now, read back by its minutes, which a zone may offset by less than an hour.
   const minutes = Number(wallTime(now, timeZone).slice(14, 16));
-  let start = now - minutes * minuteMs + hourMs;
-  // A field reads a repeated hour as its first pass; once that has passed, the next hour is the first it reads forward.
-  while ((fromWallTime(wallTime(start, timeZone), timeZone) ?? start) < now) {
-    start += hourMs;
-  }
+  const start = now - minutes * minuteMs + hourMs;
   return {
     componentIds: [],
-    ends: wallTime(start + hourMs, timeZone),
+    ends: fieldTime(start + hourMs, timeZone),
     message: emptyText,
-    starts: wallTime(start, timeZone),
+    starts: fieldTime(start, timeZone),
     title: emptyText,
   };
 }
@@ -101,9 +98,9 @@ export function windowDraftOf(
 ): WindowDraft {
   return {
     componentIds: [...window.componentIds],
-    ends: wallTime(window.endsAt, timeZone),
+    ends: fieldTime(window.endsAt, timeZone),
     message: contentDraftOf(window.message),
-    starts: wallTime(window.startsAt, timeZone),
+    starts: fieldTime(window.startsAt, timeZone),
     title: contentDraftOf(window.title),
   };
 }
@@ -165,14 +162,16 @@ export function newWindowInputOf(
   now: number,
   language: Locale
 ): DraftParse<MaintenanceInput> {
-  const startsAt = fromWallTime(draft.starts, timeZone);
-  const endsAt = fromWallTime(draft.ends, timeZone);
+  const starts = readField(draft.starts, timeZone);
+  const ends = readField(draft.ends, timeZone);
+  const { at: startsAt } = starts;
+  const { at: endsAt } = ends;
   const times: Partial<Record<"ends" | "starts", MessageId>> = {};
   if (startsAt === undefined) {
-    times.starts = "maintenance_refused_time";
+    times.starts = starts.refusal ?? "maintenance_refused_time";
   }
   if (endsAt === undefined) {
-    times.ends = "maintenance_refused_time";
+    times.ends = ends.refusal ?? "maintenance_refused_time";
   }
   if (startsAt !== undefined && endsAt !== undefined) {
     const judgement = windowTimes(startsAt, endsAt, now);
@@ -210,12 +209,11 @@ export function editInputOf(
   if (stage === "completed") {
     return judged(textEditSchema.safeParse(text), draft, language, {});
   }
-  const endsAt = fromWallTime(draft.ends, timeZone);
-  const end = endsAt === undefined ? undefined : runningEnd(endsAt, now);
+  const { at: endsAt, refusal } = readField(draft.ends, timeZone);
   let times: WindowFieldErrors = {};
-  if (end === undefined) {
-    times = { ends: "maintenance_refused_time" };
-  } else if (!end.ok) {
+  if (endsAt === undefined) {
+    times = { ends: refusal ?? "maintenance_refused_time" };
+  } else if (!runningEnd(endsAt, now).ok) {
     times = { ends: "maintenance_refused_end_past" };
   }
   return judged(

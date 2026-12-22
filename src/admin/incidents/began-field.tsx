@@ -1,8 +1,8 @@
 import { type ReactNode, useCallback } from "react";
 import { TimeField } from "@/admin/maintenance/time-field.tsx";
+import { fieldTime } from "@/shared/i18n/field-time.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import { wallTime } from "@/shared/i18n/timezone.ts";
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { Field, FieldError, FieldLabel } from "@/shared/ui/field.tsx";
 
@@ -21,13 +21,13 @@ export function BeganField({
   readonly onBegan: (began: string | undefined) => void;
   /** Whether the incident was published already resolved, so its start is never left out. */
   readonly over: boolean;
-  /** `datetime-local` text in the operator's zone; nothing while the checkbox is off. */
+  /** The field's text in the operator's zone (field-time.ts); nothing while the checkbox is off. */
   readonly value: string | undefined;
 }): ReactNode {
   const { t } = useMessages();
   const onEarlier = useCallback(
     (earlier: boolean) =>
-      onBegan(earlier ? wallTime(latest(), clock.timeZone) : undefined),
+      onBegan(earlier ? fieldTime(latest(), clock.timeZone) : undefined),
     [clock.timeZone, latest, onBegan]
   );
   const onTime = useCallback(

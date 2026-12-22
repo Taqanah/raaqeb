@@ -12,8 +12,13 @@ import {
 } from "@/shared/domain/incidents.ts";
 import { minuteMs } from "@/shared/domain/maintenance.ts";
 import { worstStatus } from "@/shared/domain/status.ts";
+import {
+  type FieldReading,
+  fieldTime,
+  readField,
+} from "@/shared/i18n/field-time.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
-import { fromWallTime, wallTime } from "@/shared/i18n/timezone.ts";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import {
   type BrokenRule,
   broken,
@@ -42,7 +47,7 @@ import {
 import type { StatusLevel } from "@/shared/schemas/status.ts";
 
 export interface NewIncidentDraft {
-  /** When the problem began, as `datetime-local` text in the operator's time zone; nothing when it began as the incident is published. */
+  /** When the problem began, as a time field's text in the operator's time zone (field-time.ts); nothing when it began as the incident is published. */
   readonly began: string | undefined;
   /** When a problem already over ended, written the same way; nothing at an open stage. */
   readonly ended: string | undefined;
@@ -190,18 +195,15 @@ export function atStage(
   return { ...draft, began, ended: undefined, stage };
 }
 
-function timeOf(
-  written: string | undefined,
-  timeZone: string
-): number | undefined {
-  return written === undefined ? undefined : fromWallTime(written, timeZone);
+function timeOf(written: string | undefined, timeZone: string): FieldReading {
+  return written === undefined ? {} : readField(written, timeZone);
 }
 
 function wallTimeOf(
   ms: number | undefined,
   timeZone: string
 ): string | undefined {
-  return ms === undefined ? undefined : wallTime(ms, timeZone);
+  return ms === undefined ? undefined : fieldTime(ms, timeZone);
 }
 
 /** The title and the text need the install language's; a problem already over may be published with no text. */
@@ -213,8 +215,10 @@ export function newIncidentInputOf(
 ): DraftParse<IncidentCreateInput> {
   const { began, ended, ...fields } = draft;
   const over = draft.stage === "resolved";
-  const beganAt = timeOf(began, timeZone);
-  const resolvedAt = over ? timeOf(ended, timeZone) : undefined;
+  const start = timeOf(began, timeZone);
+  const end = over ? timeOf(ended, timeZone) : {};
+  const { at: beganAt } = start;
+  const { at: resolvedAt } = end;
   return parsed(
     // The server refuses a key a stage does not have, even one with no value.
     incidentCreateSchema.safeParse({
@@ -225,28 +229,35 @@ export function newIncidentInputOf(
     draft,
     language,
     {
-      began: beganRefusal(began, beganAt, now, over),
+      began: beganRefusal(began, start, now, over),
       ended:
-        over && (resolvedAt === undefined || resolvedAt > now)
+        unread(end.refusal) ??
+        (over && (resolvedAt === undefined || resolvedAt > now)
           ? broken("end_future")
-          : undefined,
+          : undefined),
       optionalMessage: over,
     }
   );
 }
 
+/** A time a clock change repeats or skips, refused in its own words. */
+function unread(refusal: MessageId | undefined): BrokenRule | undefined {
+  return refusal && { ...broken("required"), id: refusal };
+}
+
 function beganRefusal(
   began: string | undefined,
-  beganAt: number | undefined,
+  { at, refusal }: FieldReading,
   firstUpdate: number,
   needed: boolean
 ): BrokenRule | undefined {
   if (began === undefined) {
     return needed ? broken("required") : undefined;
   }
-  return beganAt === undefined || beganAt > firstUpdate
-    ? broken("began_late")
-    : undefined;
+  return (
+    unread(refusal) ??
+    (at === undefined || at > firstUpdate ? broken("began_late") : undefined)
+  );
 }
 
 /** An update's draft: the incident's stage and its latest statuses, keeping nothing. */
@@ -312,7 +323,8 @@ export function fieldsInputOf(
   timeZone: string
 ): DraftParse<IncidentEdit> {
   const { began, ...fields } = draft;
-  const beganAt = timeOf(began, timeZone);
+  const start = timeOf(began, timeZone);
+  const { at: beganAt } = start;
   const over = publishedOver(stored);
   const changed = began !== wallTimeOf(stored.beganAt, timeZone);
   return parsed(
@@ -324,7 +336,7 @@ export function fieldsInputOf(
     language,
     {
       began: changed
-        ? (beganRefusal(began, beganAt, stored.createdAt, over) ??
+        ? (beganRefusal(began, start, stored.createdAt, over) ??
           (over && (stored.resolvedAt ?? 0) - (beganAt ?? 0) < minuteMs
             ? broken("end_order")
             : undefined))

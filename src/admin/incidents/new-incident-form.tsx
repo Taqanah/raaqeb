@@ -13,9 +13,9 @@ import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { fieldTime } from "@/shared/i18n/field-time.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import { wallTime } from "@/shared/i18n/timezone.ts";
 import type { ContentDraft } from "@/shared/schemas/content.ts";
 import {
   type ImpactLevel,
@@ -158,7 +158,7 @@ export function NewIncidentForm({
     (value: unknown) => {
       const chosen = incidentStages.find((stage) => stage === value);
       if (chosen) {
-        const now = wallTime(Date.now(), clock.timeZone);
+        const now = fieldTime(Date.now(), clock.timeZone);
         setDraft((current) => atStage(current, chosen, now));
       }
     },

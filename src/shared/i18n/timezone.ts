@@ -101,16 +101,13 @@ export function wallTime(ms: number, timeZone: string): string {
 /** A `datetime-local` minute: the date and the time, no seconds. */
 const wallMinute = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
-/**
- * The time a wall-clock minute in the zone names, from the text a
- * `datetime-local` field writes; nothing for text that is not one. A minute
- * a clock change skips reads at the offset before the change; a minute it
- * repeats reads as the earlier of the two.
- */
-export function fromWallTime(
+/** What a wall-clock minute names in the zone: its instants, soonest first (one, two where a clock change repeats it, none where one skips it), and the instant it reads as at the offset before a change. */
+export function readingsOf(
   text: string,
   timeZone: string
-): number | undefined {
+):
+  | { readonly atOffsetBefore: number; readonly instants: readonly number[] }
+  | undefined {
   const match = wallMinute.exec(text);
   if (!match) {
     return;
@@ -127,12 +124,24 @@ export function fromWallTime(
   const dayMs = 86_400_000;
   const before = clockAsUtc(wall - dayMs, timeZone) - (wall - dayMs);
   const after = clockAsUtc(wall + dayMs, timeZone) - (wall + dayMs);
-  const readings = [wall - before, wall - after].toSorted((a, b) => a - b);
-  // The earlier reading whose clock shows the minute; a skipped minute has none and reads at the offset before the change.
-  return (
-    readings.find((time) => clockAsUtc(time, timeZone) === wall) ??
-    wall - before
-  );
+  return {
+    atOffsetBefore: wall - before,
+    instants: [...new Set([wall - before, wall - after])]
+      .filter((time) => clockAsUtc(time, timeZone) === wall)
+      .toSorted((a, b) => a - b),
+  };
+}
+
+/**
+ * The one time a wall-clock minute stands for where nobody can be asked, as a series' start: a
+ * repeated minute reads as the earlier of the two, a skipped one at the offset before the change.
+ */
+export function fromWallTime(
+  text: string,
+  timeZone: string
+): number | undefined {
+  const readings = readingsOf(text, timeZone);
+  return readings && (readings.instants[0] ?? readings.atOffsetBefore);
 }
 
 /** How far the zone's clock is ahead of UTC at a time, in milliseconds. */

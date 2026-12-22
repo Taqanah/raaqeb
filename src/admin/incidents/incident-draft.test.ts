@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { Incident, NewIncident } from "@/shared/schemas/incident.ts";
+import type {
+  Incident,
+  IncidentCreateInput,
+  NewIncident,
+} from "@/shared/schemas/incident.ts";
 import {
   atStage,
   fieldsDraftOf,
@@ -473,6 +477,10 @@ describe("when the problem began, in the forms", () => {
       refused({ ended: order })
     );
     expect(post({ ended: "2023-11-15T00:34" }).ok).toBe(true);
+    // A date cleared in the field is no time, not a start left out.
+    expect(
+      post({ began: "T00:33", message: arabic("نحقق."), stage: "monitoring" })
+    ).toEqual(refused({ began: late }));
     // The very minute it is published in has come.
     expect(post({}, t0 - 20_000).ok).toBe(true);
     // A message written in the other locale alone is still refused.
@@ -637,4 +645,68 @@ test("a new incident's link that names a component twice: its first status is dr
   expect(statuses).toEqual([
     { componentId: "web", status: "degraded_performance" },
   ]);
+});
+
+describe("an incident in the hour a clock change repeats", () => {
+  const newYork = "America/New_York";
+  // 01:30 comes twice in New York on 1 November 2026: 05:30 UTC, then 06:30.
+  const [first, second] = [5, 6].map((hour) =>
+    Date.UTC(2026, 10, 1, hour, 30)
+  ) as [number, number];
+  const now = Date.UTC(2026, 10, 1, 12);
+  const link = {
+    beganAt: first,
+    impact: "major",
+    message: {},
+    resolvedAt: second,
+    stage: "resolved",
+    statuses: [{ componentId: "web", status: "major_outage" }],
+    title: { en: "Checkout failing" },
+  } satisfies IncidentCreateInput;
+  const post = (draft: NewIncidentDraft) =>
+    newIncidentInputOf(draft, "en", newYork, now);
+
+  test("a link across the change: both instants are kept, an hour apart", () => {
+    const draft = newIncidentDraftFrom(link, newYork);
+    expect(draft).toMatchObject({
+      began: "2026-11-01T01:30-04:00",
+      ended: "2026-11-01T01:30-05:00",
+    });
+    expect(post(draft)).toMatchObject({ input: link, ok: true });
+  });
+
+  test("a time typed there: refused until one of the two is chosen", () => {
+    const draft = newIncidentDraftFrom(link, newYork);
+    const typed = "2026-11-01T01:30";
+    const repeated = {
+      code: "required",
+      id: "maintenance_refused_repeated",
+    } as const;
+    expect(post({ ...draft, began: typed, ended: typed })).toEqual({
+      errors: { began: repeated, ended: repeated },
+      ok: false,
+    });
+    // The clocks go forward over 02:30 on 8 March 2026.
+    expect(post({ ...draft, began: "2026-03-08T02:30" })).toEqual({
+      errors: {
+        began: { code: "required", id: "maintenance_refused_skipped" },
+      },
+      ok: false,
+    });
+  });
+
+  test("a stored start in the second pass: the edit shows that pass and posts it only once changed", () => {
+    const kept = { ...stored, beganAt: second, createdAt: now };
+    const draft = fieldsDraftOf(kept, newYork);
+    expect(draft.began).toBe("2026-11-01T01:30-05:00");
+    const edit = (began: string | undefined) => {
+      const parsed = fieldsInputOf({ ...draft, began }, kept, "ar", newYork);
+      return parsed.ok ? parsed.input : parsed.errors;
+    };
+    expect(edit(draft.began)).not.toHaveProperty("beganAt");
+    expect(edit("2026-11-01T01:30-04:00")).toHaveProperty("beganAt", first);
+    expect(edit("2026-11-01T01:30")).toMatchObject({
+      began: { id: "maintenance_refused_repeated" },
+    });
+  });
 });

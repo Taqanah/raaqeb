@@ -304,11 +304,12 @@ function arabicZoneLabel(ms: number, timeZone: string): string {
   return `غرينتش${offset < 0 ? "-" : "+"}${hours}${minutes === 0 ? "" : `:${String(minutes).padStart(2, "0")}`}`;
 }
 
-/** The zone label of an instant in a zone: `غرينتش+3`, `GMT+3`. */
+/** The zone label of an instant in a zone: `غرينتش+3`, `GMT+3`. English names some zones (`EST`) unless the offset is asked for. */
 export function zoneLabel(
   locale: Locale,
   ms: number,
-  timeZone: string
+  timeZone: string,
+  timeZoneName: "short" | "shortOffset" = "short"
 ): string {
   if (locale === "ar") {
     return arabicZoneLabel(ms, timeZone);
@@ -316,7 +317,7 @@ export function zoneLabel(
   return (
     zonedFormat(intlLocale(locale), {
       timeZone,
-      timeZoneName: "short",
+      timeZoneName,
     })
       .formatToParts(ms)
       .find((part) => part.type === "timeZoneName")?.value ?? timeZone

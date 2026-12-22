@@ -9,9 +9,10 @@
  * Pure: the form holds the draft in state and calls these.
  */
 import { nextOccurrenceStart } from "@/shared/domain/series.ts";
+import { readField } from "@/shared/i18n/field-time.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
-import { fromWallTime, wallTime, zoneHere } from "@/shared/i18n/timezone.ts";
+import { wallTime, zoneHere } from "@/shared/i18n/timezone.ts";
 import { contentDraftOf } from "@/shared/schemas/content.ts";
 import {
   type MaintenanceSeries,
@@ -86,8 +87,8 @@ export function recurrenceDraftOf(
   window: WindowDraft,
   timeZone: string
 ): RecurrenceDraft {
-  const starts = fromWallTime(window.starts, timeZone);
-  const ends = fromWallTime(window.ends, timeZone);
+  const { at: starts } = readField(window.starts, timeZone);
+  const { at: ends } = readField(window.ends, timeZone);
   const length =
     starts !== undefined && ends !== undefined && ends > starts
       ? Math.round((ends - starts) / 60_000)

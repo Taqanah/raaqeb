@@ -263,47 +263,70 @@ describe("edges of the maintenance form's drafts", () => {
   });
 });
 
-describe("a new window's start in the second pass of a repeated hour", () => {
-  test("during the second pass of a repeated hour, a new window still starts at the next whole hour, which is not past", () => {
-    // 06:30 UTC on 1 November 2026 is 01:30 in New York, the second time that hour runs.
-    const repeated = Date.UTC(2026, 10, 1, 6, 30);
-    const fresh = newWindowDraftOf(repeated, "America/New_York");
-    expect(fresh.starts).toBe("2026-11-01T02:00");
-    expect(
-      newWindowInputOf(
-        {
-          ...fresh,
-          componentIds: ["web"],
-          message: { ar: "نص", en: "" },
-          title: { ar: "صيانة", en: "" },
-        },
-        "America/New_York",
-        repeated,
-        "ar"
-      ).ok
-    ).toBe(true);
-  });
-});
+describe("a window in the hour a clock change repeats", () => {
+  const newYork = "America/New_York";
+  // 01:00 to 02:00 comes twice in New York on 1 November 2026: from 05:00 UTC, then from 06:00.
+  const at = (hour: number, minutes = 0) =>
+    Date.UTC(2026, 10, 1, hour, minutes);
+  const filled = {
+    componentIds: ["web"],
+    message: { ar: "نص", en: "" },
+    title: { ar: "صيانة", en: "" },
+  };
 
-describe("a new window's start in the first pass of a repeated hour", () => {
-  test("during the first pass of a repeated hour, a new window starts at a time its field reads forward, which is not past", () => {
-    // 05:30 UTC on 1 November 2026 is 01:30 in New York, the first time that hour runs.
-    const first = Date.UTC(2026, 10, 1, 5, 30);
-    const fresh = newWindowDraftOf(first, "America/New_York");
-    expect(fresh.starts).toBe("2026-11-01T02:00");
+  test("a new window in either pass: it starts at the next whole hour, whichever pass that is", () => {
+    for (const [read, starts, startsAt] of [
+      [at(5, 30), "2026-11-01T01:00-05:00", at(6)],
+      [at(6, 30), "2026-11-01T02:00", at(7)],
+    ] as const) {
+      const fresh = newWindowDraftOf(read, newYork);
+      expect(fresh.starts).toBe(starts);
+      expect(
+        newWindowInputOf({ ...fresh, ...filled }, newYork, read, "ar")
+      ).toMatchObject({
+        input: { endsAt: startsAt + 3_600_000, startsAt },
+        ok: true,
+      });
+    }
+  });
+
+  test("a stored window across the change: opened and saved untouched, it keeps both its times", () => {
+    const window: MaintenanceWindow = {
+      ...filled,
+      createdAt: at(0),
+      endsAt: at(6, 30),
+      id: "w1",
+      stage: "scheduled",
+      startsAt: at(5, 30),
+      updatedAt: at(0),
+    };
+    const opened = windowDraftOf(window, newYork);
+    expect(newWindowInputOf(opened, newYork, at(4), "ar")).toMatchObject({
+      input: { endsAt: at(6, 30), startsAt: at(5, 30) },
+      ok: true,
+    });
     expect(
-      newWindowInputOf(
-        {
-          ...fresh,
-          componentIds: ["web"],
-          message: { ar: "نص", en: "" },
-          title: { ar: "صيانة", en: "" },
-        },
-        "America/New_York",
-        first,
-        "ar"
-      ).ok
-    ).toBe(true);
+      editInputOf(opened, "in_progress", newYork, at(5, 45), "ar")
+    ).toMatchObject({ input: { endsAt: at(6, 30) }, ok: true });
+  });
+
+  test("a time typed there, or one the clocks jump over: refused at its own field", () => {
+    const typed = {
+      ...filled,
+      ends: "2026-11-01T01:45",
+      starts: "2026-03-08T02:30",
+    };
+    expect(newWindowInputOf(typed, newYork, at(4), "ar")).toEqual({
+      errors: {
+        ends: "maintenance_refused_repeated",
+        starts: "maintenance_refused_skipped",
+      },
+      ok: false,
+    });
+    expect(editInputOf(typed, "in_progress", newYork, at(5), "ar")).toEqual({
+      errors: { ends: "maintenance_refused_repeated" },
+      ok: false,
+    });
   });
 });
 

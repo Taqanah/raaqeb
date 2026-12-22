@@ -33,15 +33,17 @@ function render(
     locale = "ar",
     at = value,
     timeless,
+    zone = "Asia/Riyadh",
   }: {
     readonly at?: string;
     readonly timeless?: boolean;
     readonly clock?: Clock;
     readonly error?: string;
     readonly locale?: Locale;
+    readonly zone?: string;
   } = {}
 ): string {
-  const time: TimeOptions = { calendar, clock, timeZone: "Asia/Riyadh" };
+  const time: TimeOptions = { calendar, clock, timeZone: zone };
   return renderToString(
     <MessagesProvider i18n={createMessages(locale, locale === "ar" ? ar : en)}>
       <TimeField
@@ -264,5 +266,58 @@ describe("choosing one part of a Hijri time", () => {
       "2026-02-18T14:05"
     );
     expect(withPart(value, "period", 12, true)).toBe(value);
+  });
+});
+
+describe("a time field in the hour a clock change repeats", () => {
+  const repeated = "2026-10-25T02:30";
+  const berlin = "Europe/Berlin";
+  const items =
+    /aria-checked="(true|false)"[^>]*data-value="(2026[^"]*)"[^>]*>(.*?)<\/span>/gs;
+  const shown = (html: string) =>
+    [...html.matchAll(items)].map(([, checked, , words = ""]) => [
+      words.replaceAll(/<[^>]*>/g, ""),
+      checked === "true",
+    ]);
+
+  test("both times it could be: each with its offset, the one the draft holds chosen", () => {
+    const at = `${repeated}+01:00`;
+    expect(
+      shown(render("gregorian", { at, locale: "en", zone: berlin }))
+    ).toEqual([
+      ["02:30 (GMT+2)", false],
+      ["02:30 (GMT+1)", true],
+    ]);
+    expect(shown(render("hijri", { at, zone: berlin }))).toEqual([
+      ["02:30 (غرينتش+2)", false],
+      ["02:30 (غرينتش+1)", true],
+    ]);
+    // A minute typed there chooses neither.
+    expect(
+      shown(render("gregorian", { at: repeated, zone: berlin })).map(
+        ([, checked]) => checked
+      )
+    ).toEqual([false, false]);
+  });
+
+  test("a zone whose label is a name: the offset is said, not the name", () => {
+    const at = "2026-11-01T01:30-05:00";
+    expect(
+      shown(render("gregorian", { at, locale: "en", zone: "America/New_York" }))
+    ).toEqual([
+      ["01:30 (GMT-4)", false],
+      ["01:30 (GMT-5)", true],
+    ]);
+  });
+
+  test("any other time, a skipped one and a date alone: no choice", () => {
+    for (const html of [
+      render("gregorian", { zone: berlin }),
+      render("gregorian", { at: "2026-03-29T02:30", zone: berlin }),
+      render("gregorian", { at: repeated, timeless: true, zone: berlin }),
+      render("gregorian", { at: repeated }),
+    ]) {
+      expect(html).not.toContain('data-slot="time-passes"');
+    }
   });
 });

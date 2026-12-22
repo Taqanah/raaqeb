@@ -5093,6 +5093,18 @@ msgid "maintenance_refused_time"
 msgstr "اكتب تاريخًا ووقتًا."
 
 #. js-lingui-explicit-id
+msgid "maintenance_field_passes"
+msgstr "يأتي هذا الوقت مرتين، لأن الساعة ترجع."
+
+#. js-lingui-explicit-id
+msgid "maintenance_refused_repeated"
+msgstr "اختر أيّ المرتين تقصد."
+
+#. js-lingui-explicit-id
+msgid "maintenance_refused_skipped"
+msgstr "تقفز الساعة فوق هذا الوقت، فلا يأتي في هذا اليوم. اختر وقتًا آخر."
+
+#. js-lingui-explicit-id
 msgid "maintenance_refused_start_past"
 msgstr "مضت هذه البداية. اختر الآن أو وقتًا لاحقًا."
 

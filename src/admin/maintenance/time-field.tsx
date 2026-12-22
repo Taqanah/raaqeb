@@ -8,10 +8,13 @@
  * time is the clock's part alone.
  */
 import { type ChangeEvent, type ReactNode, useCallback } from "react";
+import { fieldChoices } from "@/shared/i18n/field-time.ts";
 import {
   dayPeriods,
+  formatClockTime,
   formatDay,
   type TimeOptions,
+  zoneLabel,
 } from "@/shared/i18n/format.ts";
 import {
   hijriDateOf,
@@ -48,7 +51,7 @@ export interface TimeFieldProps<Name extends string = "ends" | "starts"> {
   readonly onChange: (name: Name, value: string) => void;
   /** The date alone, as a report's range edge is: the clock is left out and the value keeps its midnight. */
   readonly timeless?: boolean;
-  /** `datetime-local` text in the operator's zone. */
+  /** The field's text in the operator's zone (field-time.ts). */
   readonly value: string;
 }
 
@@ -199,6 +202,9 @@ export function TimeField<Name extends string>(
             value={value}
           />
         )}
+        {timeless || dateless ? null : (
+          <Passes clock={clock} name={name} onChange={onChange} value={value} />
+        )}
         {clock.calendar === "hijri_gregorian" && !dateless ? (
           <FieldDescription data-slot="gregorian-date">
             {formatDay(locale, Date.parse(value.slice(0, 10)), "gregorian")}
@@ -274,6 +280,47 @@ function ClockRow({
           <SegmentedItem value="pm">{pm}</SegmentedItem>
         </Segmented>
       ) : null}
+    </div>
+  );
+}
+
+/** In the hour a clock change repeats, both times the field could be, each with its offset; nothing at any other time. */
+function Passes<Name extends string>({
+  clock: { clock, timeZone },
+  name,
+  onChange,
+  value,
+}: Pick<
+  TimeFieldProps<Name>,
+  "clock" | "name" | "onChange" | "value"
+>): ReactNode {
+  const { locale, t } = useMessages();
+  const onPass = useCallback(
+    (pass: unknown) => onChange(name, String(pass)),
+    [name, onChange]
+  );
+  const choices = fieldChoices(value, timeZone);
+  if (choices.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-2" data-slot="time-passes">
+      <FieldDescription id={`${name}-passes`}>
+        {t("maintenance_field_passes")}
+      </FieldDescription>
+      <Segmented
+        aria-labelledby={`${name}-passes`}
+        className="w-auto self-start"
+        name={`${name}-pass`}
+        onValueChange={onPass}
+        value={value}
+      >
+        {choices.map((each) => (
+          <SegmentedItem key={each.value} value={each.value}>
+            {`${formatClockTime(locale, value.slice(11, 16), clock)} (${zoneLabel(locale, each.at, timeZone, "shortOffset")})`}
+          </SegmentedItem>
+        ))}
+      </Segmented>
     </div>
   );
 }
