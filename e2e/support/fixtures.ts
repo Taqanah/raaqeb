@@ -1,6 +1,6 @@
 /**
  * The Playwright harness: `test`, `expect`, `expectPath`, `expectRefused`,
- * `expectSaidOnce`, `english` and `clientAddress`, imported by every spec in e2e/ instead of `@playwright/test`.
+ * `expectSaidOnce`, `english`, `declineOffer` and `clientAddress`, imported by every spec in e2e/ instead of `@playwright/test`.
  */
 import {
   test as base,
@@ -212,4 +212,14 @@ export function english(id: MessageId): string {
     return words.join("");
   }
   throw new Error(`${id} is not plain words in the English catalog`);
+}
+
+/** Leaves the shared install's monitors with no channel: applied to them, a spec's new channel would get their Down messages. */
+export async function declineOffer(page: Page): Promise<void> {
+  const offer = page.locator(
+    "[role=switch][aria-labelledby=appliesToMonitors-label]"
+  );
+  if ((await offer.count()) > 0) {
+    await offer.uncheck();
+  }
 }

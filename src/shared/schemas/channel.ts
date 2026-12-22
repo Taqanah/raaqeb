@@ -900,6 +900,12 @@ const channelInput = z.object({
 export const channelInputSchema = strict(channelInput);
 export type ChannelInput = z.infer<typeof channelInputSchema>;
 
+export const channelCreateSchema = z.object({
+  /** Selects the channel for every monitor that has none at the save. */
+  forSilentMonitors: z.boolean().optional(),
+  input: channelInputSchema,
+});
+
 export const channelEditSchema = z.object({
   id: z.string().min(1),
   input: channelInputSchema,
@@ -916,6 +922,14 @@ export type ChannelRefusal =
   | "not_allowed"
   | "not_found"
   | "unavailable";
+
+/** What a new channel's form offers beside the channel. */
+export interface ChannelOffer {
+  /** The install has no channel yet. */
+  readonly first: boolean;
+  /** How many monitors notify no channel. */
+  readonly monitors: number;
+}
 
 /** One channel on the list: what it is, what it reaches and how its newest notification went. */
 export interface ChannelListItem {

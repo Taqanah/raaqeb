@@ -1,10 +1,10 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { ChannelForm } from "@/admin/channels/form.tsx";
 import { FormSkeleton } from "@/admin/shell/page-skeleton.tsx";
 import { useSavedToast } from "@/admin/shell/toasts.tsx";
-import { createChannelFn } from "@/routes/-channels.ts";
+import { createChannelFn, readChannelOfferFn } from "@/routes/-channels.ts";
 import { readOperatorClockFn } from "@/routes/-monitors.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { Channel, ChannelInput } from "@/shared/schemas/channel.ts";
@@ -14,19 +14,27 @@ import type { Channel, ChannelInput } from "@/shared/schemas/channel.ts";
 export const Route = createFileRoute("/admin/channels/new")({
   component: NewChannelPage,
   pendingComponent: FormSkeleton,
-  loader: ({ abortController: { signal } }) => readOperatorClockFn({ signal }),
+  loader: async ({ abortController: { signal } }) => {
+    const [clock, offer] = await Promise.all([
+      readOperatorClockFn({ signal }),
+      readChannelOfferFn({ signal }),
+    ]);
+    return { clock, offer };
+  },
 });
 
 function NewChannelPage() {
-  const clock = Route.useLoaderData();
+  const { clock, offer } = Route.useLoaderData();
   const router = useRouter();
   const { t } = useMessages();
   const toast = useSavedToast();
   // Through useServerFn, a redirect the session check throws navigates (an expired session goes to sign-in).
   const createFn = useServerFn(createChannelFn);
+  const [applied, setApplied] = useState(offer.first);
   const save = useCallback(
-    (input: ChannelInput) => createFn({ data: input }),
-    [createFn]
+    (input: ChannelInput) =>
+      createFn({ data: { forSilentMonitors: applied, input } }),
+    [applied, createFn]
   );
   const saved = useCallback(
     (channel: Channel) => {
@@ -41,6 +49,11 @@ function NewChannelPage() {
     <ChannelForm
       clock={clock}
       form={undefined}
+      offer={{
+        applied,
+        monitors: offer.monitors,
+        onApplied: setApplied,
+      }}
       onSaved={saved}
       save={save}
       type="webhook"

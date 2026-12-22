@@ -7,7 +7,7 @@
 // channel ticked, so its down events notify nobody.
 
 import type { Page } from "@playwright/test";
-import { expect, expectPath, test } from "./support/fixtures.ts";
+import { declineOffer, expect, expectPath, test } from "./support/fixtures.ts";
 import {
   englishOrigin,
   operatorEmail,
@@ -514,6 +514,7 @@ test("in bulk, monitors gain and lose a channel, lose a tag and move group; on a
   await page.goto(`${englishOrigin}/admin/channels/new`);
   const channelForm = page.locator("[data-slot=channel-form]");
   await channelForm.locator("input[name=name]").fill(group);
+  await declineOffer(page);
   await channelForm
     .locator("[role=switch][aria-labelledby=appliesToNew-label]")
     .click();

@@ -17,6 +17,7 @@ import {
   editChannel,
   listChannels,
   readChannelForm,
+  readChannelOffer,
   sendTest,
 } from "@/server/notify/channels.ts";
 import { can } from "@/shared/domain/roles.ts";
@@ -24,11 +25,12 @@ import {
   type ChannelDeleteResult,
   type ChannelFormResult,
   type ChannelListResult,
+  type ChannelOffer,
   type ChannelSaveResult,
   type ChannelTestResult,
+  channelCreateSchema,
   channelEditSchema,
   channelIdSchema,
-  channelInputSchema,
 } from "@/shared/schemas/channel.ts";
 import { permitted } from "./-admin.ts";
 
@@ -61,18 +63,27 @@ export const readChannelFormFn = createServerFn({ method: "GET" })
     });
   });
 
+/** The monitors a new channel's form offers to use it for. */
+export const readChannelOfferFn = createServerFn({ method: "GET" })
+  .middleware([permitted("read")])
+  .handler(
+    ({ context }): Promise<ChannelOffer> => readChannelOffer(context.storage)
+  );
+
 export const createChannelFn = createServerFn({ method: "POST" })
   .middleware([permitted("channels")])
-  .validator(channelInputSchema)
+  .validator(channelCreateSchema)
   .handler(async ({ context, data }): Promise<ChannelSaveResult> => {
     if (
       !(await mayChangeChannel(context.storage, context.operator, {
-        type: data.type,
+        type: data.input.type,
       }))
     ) {
       return notAllowed;
     }
-    return createChannel(context.storage, context.boot.installKey, data);
+    return createChannel(context.storage, context.boot.installKey, data.input, {
+      forSilentMonitors: data.forSilentMonitors,
+    });
   });
 
 export const editChannelFn = createServerFn({ method: "POST" })

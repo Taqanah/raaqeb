@@ -424,7 +424,7 @@ msgstr "Create a status page and publish it"
 
 #. js-lingui-explicit-id
 msgid "monitor_getting_started_channel"
-msgstr "Add a notification channel"
+msgstr "Choose a notification channel for the monitor"
 
 #. js-lingui-explicit-id
 msgid "monitor_getting_started_done"
@@ -613,6 +613,10 @@ msgstr "Apply to new monitors by default"
 #. js-lingui-explicit-id
 msgid "channel_field_applies_to_new_hint"
 msgstr "Every new monitor starts with this channel selected."
+
+#. js-lingui-explicit-id
+msgid "channel_field_applies_to_monitors"
+msgstr "{count, plural, one {Apply to the 1 monitor that has no channel} other {Apply to the # monitors that have no channel}}"
 
 #. js-lingui-explicit-id
 msgid "channel_field_kept"
@@ -2705,6 +2709,14 @@ msgstr "Last check: {when}"
 #. js-lingui-explicit-id
 msgid "monitor_no_checks"
 msgstr "No checks yet."
+
+#. js-lingui-explicit-id
+msgid "monitor_tells_no_one"
+msgstr "No one is told when this goes down."
+
+#. js-lingui-explicit-id
+msgid "monitor_choose_channel"
+msgstr "Choose a channel"
 
 #. js-lingui-explicit-id
 msgid "monitor_uptime_window"

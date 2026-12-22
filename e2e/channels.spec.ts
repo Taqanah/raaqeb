@@ -6,7 +6,11 @@
 // two tests with channels of their own pin the switches and the refusals.
 
 import type { Page } from "@playwright/test";
-import { expect, expectPath, test } from "./support/fixtures.ts";
+import {
+  type MonitorInput,
+  monitorEventKinds,
+} from "@/shared/schemas/monitor.ts";
+import { declineOffer, expect, expectPath, test } from "./support/fixtures.ts";
 import {
   englishOrigin,
   operatorEmail,
@@ -22,6 +26,22 @@ const token = `secret${run.split("").reverse().join("")}`;
 const channelName = `Ops ${run}`;
 const channelPath = /^\/admin\/channels\/[0-9a-f-]{36}$/;
 const signingSecret = /^whsec_[A-Za-z0-9+/]{43}=$/;
+
+/** A heartbeat monitor notifying no channel: it makes no request of its own. */
+const silentMonitor: MonitorInput = {
+  channels: [],
+  config: {
+    graceMs: 60_000,
+    schedule: { everyMs: 3_600_000, kind: "every" },
+    type: "heartbeat",
+  },
+  events: [...monitorEventKinds],
+  intervalMs: 60_000,
+  name: "Nightly backup",
+  retries: 0,
+  tags: [],
+  timeoutMs: 10_000,
+};
 
 interface Received {
   readonly body: string;
@@ -90,6 +110,7 @@ test.describe("one webhook channel, from its creation to its deletion", () => {
     await page.click("[data-slot=add-channel]");
     await expectPath(page, "/admin/channels/new");
     await page.fill("[data-slot=channel-form] input[name=name]", channelName);
+    await declineOffer(page);
     await page.fill(
       "[data-slot=channel-form] input[name=url]",
       `${sinkOrigin}/ok/${token}`
@@ -310,6 +331,7 @@ for (const chat of chats) {
       form.locator("[role=radiogroup][data-name=locale]")
     ).toBeVisible();
     await form.locator("input[name=name]").fill(`${chat.type} ${run}`);
+    await declineOffer(page);
     // Applying to no new monitor keeps every other spec's down monitor from sending to the platform's real host (Telegram's is fixed).
     const appliesToNew = form.locator(
       "[role=switch][aria-labelledby=appliesToNew-label]"
@@ -468,6 +490,7 @@ test("a channel that does not apply to new monitors starts unticked on the new-m
     "[role=switch][aria-labelledby=appliesToNew-label]"
   );
   await form.locator("input[name=name]").fill(`Renew ${run}`);
+  await declineOffer(page);
   await expect(appliesToNew).toHaveAttribute("aria-checked", "true");
   await appliesToNew.click();
   await form.locator("input[name=url]").fill(`${sinkOrigin}${path}`);
@@ -552,4 +575,106 @@ test("the channel form refuses a bad webhook URL, an email sender that is not an
   await expect(page.locator("[data-channel]", { hasText: name })).toHaveCount(
     0
   );
+});
+
+// The journey of a first install: the monitor is added before the first channel, on an install of its own.
+test("the first channel is saved onto the monitor that has none, which says no one is told until then", async ({
+  page,
+}) => {
+  const install = await spawnInstall({
+    account: true,
+    records: async (storage) => {
+      await storage.monitors.create(silentMonitor);
+    },
+  });
+  try {
+    await signIn(page, install.origin);
+    const quiet = page.locator("[data-slot=monitor-tells-no-one]");
+    const step = page.locator(
+      "[data-slot=getting-started] [data-line=channel]"
+    );
+    await expect(quiet).toHaveCount(1);
+    await expect(step).toHaveAttribute("data-done", "false");
+    await page.click("[data-slot=monitor-name]");
+    await expect(
+      page.locator(
+        "[data-slot=monitor-summary] [data-slot=monitor-tells-no-one]"
+      )
+    ).toBeVisible();
+
+    await page.goto(`${install.origin}/admin/channels/new`);
+    const offer = page.locator("#appliesToMonitors");
+    await expect(offer).toBeChecked();
+    await page.fill("[data-slot=channel-form] input[name=name]", "First");
+    await page.fill(
+      "[data-slot=channel-form] input[name=url]",
+      `${sinkOrigin}/ok/first`
+    );
+    await page.click("[data-slot=channel-form] button[type=submit]");
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(channelPath);
+
+    await page.goto(`${install.origin}/admin/monitors`);
+    await expect(step).toHaveAttribute("data-done", "true");
+    await expect(quiet).toHaveCount(0);
+    await page.click("[data-slot=monitor-name]");
+    await expect(page.locator("[data-slot=monitor-summary]")).toBeVisible();
+    await expect(quiet).toHaveCount(0);
+
+    // Every monitor has a channel now, so a second one offers nothing.
+    await page.goto(`${install.origin}/admin/channels/new`);
+    await expect(page.locator("#appliesToNew")).toBeVisible();
+    await expect(offer).toHaveCount(0);
+  } finally {
+    await install.stop();
+  }
+});
+
+test("the first channel, saved with its switch on: a target killed after it sends its message there", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const target = Bun.serve({
+    fetch: () => new Response("up"),
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+  const install = await spawnInstall({
+    account: true,
+    records: async (storage) => {
+      await storage.monitors.create({
+        ...silentMonitor,
+        config: { host: "127.0.0.1", port: target.port ?? 0, type: "tcp" },
+        intervalMs: 20_000,
+        name: "Checkout",
+      });
+    },
+  });
+  const path = `/ok/killed-${run}`;
+  try {
+    await signIn(page, install.origin);
+    await expect(
+      page.locator("[data-monitor] [data-slot=monitor-state][data-state=up]")
+    ).toHaveCount(1, { timeout: 30_000 });
+    await page.goto(`${install.origin}/admin/channels/new`);
+    await expect(page.locator("#appliesToMonitors")).toBeChecked();
+    await page.fill("[data-slot=channel-form] input[name=name]", "First");
+    await page.fill(
+      "[data-slot=channel-form] input[name=url]",
+      `${sinkOrigin}${path}`
+    );
+    await page.click("[data-slot=channel-form] button[type=submit]");
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(channelPath);
+    await target.stop(true);
+    await expect
+      .poll(async () => (await receivedAt(path)).length, { timeout: 60_000 })
+      .toBe(1);
+    const [message] = await receivedAt(path);
+    expect(JSON.parse(message?.body ?? "")).toMatchObject({
+      data: { monitor: { name: "Checkout" } },
+      type: "monitor.down",
+    });
+  } finally {
+    await install.stop();
+    await target.stop(true);
+  }
 });

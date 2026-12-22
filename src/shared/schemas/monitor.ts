@@ -1304,7 +1304,7 @@ export type MonitorStates = Readonly<Record<string, CheckResult>>;
 
 /** The getting-started checklist's lines, each whether its thing exists. */
 export interface GettingStarted {
-  /** A notification channel exists. */
+  /** A monitor notifies a channel. */
   readonly channel: boolean;
   /** A component is linked to at least one monitor. */
   readonly link: boolean;

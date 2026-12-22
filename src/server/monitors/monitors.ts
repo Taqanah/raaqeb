@@ -224,7 +224,7 @@ export async function listMonitors(
     const gettingStarted = closed
       ? undefined
       : stillOpen({
-          channel: channels.length > 0,
+          channel: monitors.some((monitor) => monitor.channels.length > 0),
           link: reach.components.some(
             (component) => component.monitorIds.length > 0
           ),

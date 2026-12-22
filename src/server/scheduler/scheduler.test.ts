@@ -8,12 +8,14 @@ import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { sealCredentials } from "@/server/monitors/credentials.ts";
 import { readMonitorDetail } from "@/server/monitors/detail.ts";
 import {
+  changeMonitors,
   createMonitor,
   editMonitor,
   pauseMonitors,
   resumeMonitors,
 } from "@/server/monitors/monitors.ts";
 import { receiveAlertCall } from "@/server/monitors/webhook.ts";
+import { createChannel, deleteChannel } from "@/server/notify/channels.ts";
 import { type FakeSmtp, fakeSmtp, parse } from "@/server/notify/fixture.ts";
 import type { SubscriberEvent } from "@/server/notify/subscribers.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
@@ -2243,6 +2245,122 @@ async function webhookChannel(h: Harness): Promise<string> {
 async function queuedFor(h: Harness, channelId: string) {
   return (await h.storage.notifications.recent(channelId, 50)).toReversed();
 }
+
+describe("a channel saved for the monitors that have none, while the scheduler runs", () => {
+  /** A monitor over a target of its own, which the test stops. */
+  async function mortal(h: Harness, name: string) {
+    const target = Bun.serve({
+      fetch: () => new Response("up"),
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    const monitor = await h.storage.monitors.create(
+      input(name, http(target.port ?? 0), { retries: 0 })
+    );
+    return { id: monitor.id, stop: () => target.stop(true) };
+  }
+
+  /** Saves a webhook channel at the local target with the form's switch on. */
+  async function savedForSilent(h: Harness): Promise<string> {
+    const saved = await createChannel(
+      h.storage,
+      key,
+      {
+        appliesToNew: false,
+        locale: undefined,
+        name: "First",
+        type: "webhook",
+        values: { url: `http://127.0.0.1:${h.port}/hook` },
+      },
+      { forSilentMonitors: true }
+    );
+    if (!saved.ok) {
+      throw new Error(saved.reason);
+    }
+    return saved.channel.id;
+  }
+
+  /** One interval later: the checks, then the messages they queued. */
+  async function nextRound(h: Harness, s: ReturnType<typeof scheduler>) {
+    h.advance(20_000);
+    await s.tick();
+    await s.idle();
+    await s.tick();
+    await s.idle();
+  }
+
+  test("a target that dies after the save: its message arrives at the channel", async () => {
+    const h = await harness();
+    const site = await mortal(h, "Site");
+    const s = scheduler(h);
+    await nextRound(h, s);
+    const channel = await savedForSilent(h);
+    await site.stop();
+    await nextRound(h, s);
+    const [sent] = await queuedFor(h, channel);
+    expect(sent).toMatchObject({
+      payload: { data: { monitor: { id: site.id } }, type: "monitor.down" },
+      status: "sent",
+    });
+    expect(h.seen.map((headers) => headers.get("webhook-id"))).toEqual([
+      sent?.id ?? "",
+    ]);
+    await s.stop();
+  });
+
+  test("a monitor given a channel since the form opened: each death is told to its own channel", async () => {
+    const h = await harness();
+    const taken = await mortal(h, "Taken");
+    const silent = await mortal(h, "Silent");
+    const other = await webhookChannel(h);
+    const s = scheduler(h);
+    await nextRound(h, s);
+    await changeMonitors(h.storage, [taken.id], {
+      channel: other,
+      kind: "add_channel",
+    });
+    await nextRound(h, s);
+    const channel = await savedForSilent(h);
+    await Promise.all([taken.stop(), silent.stop()]);
+    await nextRound(h, s);
+    const told = async (id: string) =>
+      (await queuedFor(h, id)).map(({ payload, status }) => [
+        payload.type === "monitor.down" ? payload.data.monitor.id : undefined,
+        status,
+      ]);
+    expect(await told(other)).toEqual([[taken.id, "sent"]]);
+    expect(await told(channel)).toEqual([[silent.id, "sent"]]);
+    await s.stop();
+  });
+});
+
+describe("a channel deleted while the scheduler runs", () => {
+  test("a monitor that also notifies another channel: its next Down reaches the one left", async () => {
+    const h = await harness();
+    const gone = await webhookChannel(h);
+    const left = await webhookChannel(h);
+    await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [gone, left], retries: 0 })
+    );
+    const s = scheduler(h);
+    await s.tick();
+    await s.idle();
+    expect(await deleteChannel(h.storage, gone)).toEqual({ ok: true });
+    h.setMode("error");
+    h.advance(20_000);
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await s.tick();
+      await s.idle();
+    } finally {
+      quiet.mockRestore();
+    }
+    expect(
+      (await queuedFor(h, left)).map(({ payload }) => payload.type)
+    ).toEqual(["monitor.down"]);
+    await s.stop();
+  });
+});
 
 describe("the scheduler hands monitor events to the operator notifications", () => {
   test("a flapping monitor queues one notification per state change, with the stored public address's links", async () => {

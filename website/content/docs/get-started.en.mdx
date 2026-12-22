@@ -1,9 +1,9 @@
 ---
 title: Get started
-description: Install Raaqeb on a Linux server, finish onboarding, add your first monitor and publish your first status page.
+description: Install Raaqeb on a Linux server, finish onboarding, add your first monitor, have it tell you when it goes down and publish your first status page.
 ---
 
-This tutorial takes you from an empty server to a running install with one monitor and one public status page. You need a Linux server with systemd or OpenRC, root access through `sudo`, and a URL to monitor.
+This tutorial takes you from an empty server to a running install with one monitor, one notification channel and one public status page. You need a Linux server with systemd or OpenRC, root access through `sudo`, and a URL to monitor.
 
 ## 1. Install Raaqeb
 
@@ -64,9 +64,19 @@ You can change the public address later in the general settings, or from the ser
 
 Raaqeb opens the monitor's page. The first check runs within seconds; until it lands, the page says "No checks yet." Then the page shows whether the monitor is **Up** or **Down**, its uptime, a response-time chart, its **Daily uptime** and its **Recent checks**. A check that failed shows its reason, such as an unexpected status code, and the monitor's **Outages** list records each time it was down.
 
-The monitor has no notification channels yet, so nothing is sent when it goes down. Adding one is the second of the [next steps](#next-steps).
+Under its name the page says "No one is told when this goes down." The next step changes that.
 
-## 4. Publish your first status page
+## 4. Get told when it goes down [#first-channel]
+
+1. In the sidebar, open **Notification channels** and select **Add channel**.
+2. Type a **Name**, choose where the messages go under **Type**, and fill in the fields that type asks for. [Notification channels](/en/docs/notifications) has a page for each.
+3. Leave **Apply to the 1 monitor that has no channel** on, so your monitor uses the channel. Version 0.3 and earlier do not offer this: open the monitor's form after saving and tick the channel under **Notifications**.
+4. Select **Save**.
+5. On the channel's page, select **Send test**, and check that the message arrived.
+
+The line is gone from the monitor's page, and the channel gets a message when the monitor goes down and when it recovers.
+
+## 5. Publish your first status page
 
 A status page shows components, not monitors. A component is what your visitors read about, and linking it to a monitor lets the monitor drive its status.
 
@@ -92,5 +102,4 @@ Select **View page** to open it at `/status/<slug>`. The first status page of an
 ## Next steps
 
 - Put Raaqeb behind HTTPS with a [reverse proxy](/en/docs/operate/reverse-proxy), if you have not yet.
-- Add a [notification channel](/en/docs/notifications), then select it on your monitor, so a down monitor reaches you.
 - Set up [backups](/en/docs/operate/backups) of the data directory or your Postgres database.

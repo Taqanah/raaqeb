@@ -142,6 +142,7 @@ function broken(store: Storage): Storage {
       addTag: failing,
       allCredentials: failing,
       choices: failing,
+      countWithoutChannel: failing,
       create: failing,
       credentialsOf: failing,
       find: failing,
@@ -2585,6 +2586,13 @@ describe("the getting-started checklist above the list", () => {
     return listed.gettingStarted;
   }
 
+  /** A channel the monitor notifies. */
+  async function notified(store: Storage, id: string) {
+    const ops = await store.channels.create(channel);
+    await store.monitors.addChannel([id], ops.id);
+    return ops;
+  }
+
   test("a fresh install's checklist has every line open", async () => {
     const store = await storage();
     expect(await checklist(store)).toEqual({
@@ -2614,7 +2622,7 @@ describe("the getting-started checklist above the list", () => {
       monitor: true,
       published: false,
     });
-    await store.channels.create(channel);
+    await notified(store, id);
     expect(await checklist(store)).toEqual({
       channel: true,
       link: true,
@@ -2623,11 +2631,25 @@ describe("the getting-started checklist above the list", () => {
     });
   });
 
+  test("a channel no monitor notifies leaves its line open, and the checklist with it", async () => {
+    const store = await storage();
+    const id = await createdId(store, site);
+    await store.components.create(component([id]));
+    await store.pages.create(page(true, "status"));
+    await store.channels.create(channel);
+    expect(await checklist(store)).toEqual({
+      channel: false,
+      link: true,
+      monitor: true,
+      published: true,
+    });
+  });
+
   test("the list carries the checklist until its last line is done, then none", async () => {
     const store = await storage();
     const id = await createdId(store, site);
     await store.components.create(component([id]));
-    await store.channels.create(channel);
+    await notified(store, id);
     expect(await checklist(store)).toMatchObject({ published: false });
     await store.pages.create(page(true, "status"));
     expect(await checklist(store)).toBeUndefined();
@@ -2637,7 +2659,7 @@ describe("the getting-started checklist above the list", () => {
     const store = await storage();
     const id = await createdId(store, site);
     await store.components.create(component([id]));
-    const ops = await store.channels.create(channel);
+    const ops = await notified(store, id);
     await store.pages.create(page(true, "status"));
     expect(await store.settings.get(gettingStartedClosed)).toBeUndefined();
     expect(await checklist(store)).toBeUndefined();
@@ -2651,7 +2673,7 @@ describe("the getting-started checklist above the list", () => {
     const store = await storage();
     const id = await createdId(store, site);
     await store.components.create(component([id]));
-    await store.channels.create(channel);
+    await notified(store, id);
     await store.pages.create(page(true, "status"));
     const failing: Storage = {
       ...store,

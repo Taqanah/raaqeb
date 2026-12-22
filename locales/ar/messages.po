@@ -424,7 +424,7 @@ msgstr "إنشاء صفحة حالة ونشرها"
 
 #. js-lingui-explicit-id
 msgid "monitor_getting_started_channel"
-msgstr "إضافة قناة إشعار"
+msgstr "اختيار قناة إشعار للمراقبة"
 
 #. js-lingui-explicit-id
 msgid "monitor_getting_started_done"
@@ -613,6 +613,10 @@ msgstr "تطبيق على المراقبات الجديدة تلقائيًا"
 #. js-lingui-explicit-id
 msgid "channel_field_applies_to_new_hint"
 msgstr "تبدأ كل مراقبة جديدة وهذه القناة محددة فيها."
+
+#. js-lingui-explicit-id
+msgid "channel_field_applies_to_monitors"
+msgstr "{count, plural, zero {لا مراقبات بلا قناة} one {تطبيق على مراقبة واحدة بلا قناة} two {تطبيق على مراقبتين بلا قناة} few {تطبيق على # مراقبات بلا قناة} many {تطبيق على # مراقبة بلا قناة} other {تطبيق على # مراقبة بلا قناة}}"
 
 #. js-lingui-explicit-id
 msgid "channel_field_kept"
@@ -2705,6 +2709,14 @@ msgstr "آخر فحص: {when}"
 #. js-lingui-explicit-id
 msgid "monitor_no_checks"
 msgstr "لا فحوص بعد."
+
+#. js-lingui-explicit-id
+msgid "monitor_tells_no_one"
+msgstr "لا يصل تنبيه إلى أحد حين تتعطّل هذه المراقبة."
+
+#. js-lingui-explicit-id
+msgid "monitor_choose_channel"
+msgstr "اختيار قناة"
 
 #. js-lingui-explicit-id
 msgid "monitor_uptime_window"

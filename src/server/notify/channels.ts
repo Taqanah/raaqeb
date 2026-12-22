@@ -1,14 +1,7 @@
 /**
- * The channels module (CONTEXT.md "Notification channel"): what
- * the admin's server functions call to list, read, create, edit and delete
- * channels and to "send test". Every function answers a result and never
- * throws. Secrets are sealed here with the install key before
- * they reach the repository, as the monitors module does for a monitor's
- * credentials. A channel is not public content, so no
- * write here moves the change counter. "Send test" is one attempt through
- * the channel's own delivery path, not queued, recorded in its recent sends.
- * The page's read carries the notification preview (preview.ts), which
- * sends and writes nothing.
+ * Lists, reads, creates, edits, deletes and tests notification channels (CONTEXT.md "Notification
+ * channel"). Every function answers a result and never throws; secrets are sealed here with the
+ * install key.
  */
 
 import {
@@ -29,9 +22,9 @@ import {
   type ChannelFormResult,
   type ChannelInput,
   type ChannelListResult,
+  type ChannelOffer,
   type ChannelSaveResult,
   type ChannelTestResult,
-  type ChannelType,
   channelDeclarations,
 } from "@/shared/schemas/channel.ts";
 import { invalidAt } from "@/shared/schemas/issue.ts";
@@ -50,7 +43,7 @@ import {
 
 export type ChannelStorage = Pick<
   Storage,
-  "bump" | "channels" | "notifications" | "settings"
+  "channels" | "notifications" | "settings"
 >;
 
 /** The channel page shows this many recent sends. */
@@ -81,6 +74,21 @@ export async function listChannels(
       return { id: error.channelId, ok: false, reason: "corrupt" };
     }
     return unavailable;
+  }
+}
+
+/** What the new channel's form offers beside the channel; a failed read offers nothing. */
+export async function readChannelOffer(
+  storage: Pick<Storage, "channels" | "monitors">
+): Promise<ChannelOffer> {
+  try {
+    const [channels, monitors] = await Promise.all([
+      storage.channels.list(),
+      storage.monitors.countWithoutChannel(),
+    ]);
+    return { first: channels.length === 0, monitors };
+  } catch {
+    return { first: false, monitors: 0 };
   }
 }
 
@@ -178,7 +186,8 @@ export function channelFormFor(
 export async function createChannel(
   storage: ChannelStorage,
   key: InstallKey,
-  input: ChannelInput
+  input: ChannelInput,
+  { forSilentMonitors = false }: { readonly forSilentMonitors?: boolean } = {}
 ): Promise<ChannelSaveResult> {
   const declaration = channelDeclarations[input.type];
   const merged = valuesOrIssues(declaration, input.values, undefined, {
@@ -192,7 +201,8 @@ export async function createChannel(
     const { config, secrets } = splitValues(declaration, merged.values);
     const channel = await storage.channels.create(
       fieldsOf(input, config),
-      await sealSecrets(key, secrets)
+      await sealSecrets(key, secrets),
+      forSilentMonitors
     );
     if (channel.type === "email") {
       // The channel is made; a failed record leaves no choice, which fails closed and the next start records.
@@ -200,7 +210,6 @@ export async function createChannel(
         logError("the email channel sign-in mail goes through was not recorded")
       );
     }
-    await movedPublicPage(storage, channel.type);
     return { channel, ok: true };
   } catch {
     return unavailable;
@@ -262,24 +271,9 @@ export async function deleteChannel(
   id: string
 ): Promise<ChannelDeleteResult> {
   try {
-    const existing = await storage.channels.find(id);
-    if (!(existing && (await storage.channels.remove(id)))) {
-      return notFound;
-    }
-    await movedPublicPage(storage, existing.type);
-    return { ok: true };
+    return (await storage.channels.remove(id)) ? { ok: true } : notFound;
   } catch {
     return unavailable;
-  }
-}
-
-/** An email channel created or deleted changes whether a status page offers email to subscribers, so it moves the change counter; no other channel reaches a public page. */
-async function movedPublicPage(
-  storage: ChannelStorage,
-  type: ChannelType
-): Promise<void> {
-  if (type === "email") {
-    await storage.bump();
   }
 }
 

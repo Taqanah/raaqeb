@@ -1,10 +1,4 @@
-/**
- * The getting-started checklist (CONTEXT.md "Getting-started checklist"):
- * one card above the monitors list with the four steps, the first
- * three in the order they depend on each other, each ticked once its thing exists and linking
- * to its form while open. The card closes for good the first time every step
- * is done, or when the operator dismisses it.
- */
+/** The getting-started checklist: the steps stand in the order they depend on each other, and a closed card never comes back. */
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -19,12 +13,17 @@ import { CheckIcon, ChevronEndIcon, XIcon } from "@/shared/ui/icons.tsx";
 const steps: readonly {
   readonly line: keyof GettingStarted;
   readonly label: MessageId;
-  readonly to: string;
+  /** Its form; the channel step's depends on what the install has. */
+  readonly to?: string;
 }[] = [
   {
     label: "monitor_getting_started_monitor",
     line: "monitor",
     to: "/admin/monitors/new",
+  },
+  {
+    label: "monitor_getting_started_channel",
+    line: "channel",
   },
   {
     label: "monitor_getting_started_link",
@@ -36,17 +35,15 @@ const steps: readonly {
     line: "published",
     to: "/admin/pages/new",
   },
-  {
-    label: "monitor_getting_started_channel",
-    line: "channel",
-    to: "/admin/channels/new",
-  },
 ];
 
 export function GettingStartedCard({
+  channelStep,
   dismiss,
   lines,
 }: {
+  /** Where the channel step is done: the new channel's form, or the form of a monitor that can choose one the install has. */
+  readonly channelStep: { readonly hash?: string; readonly to: string };
   /** Stores the dismissal; the page reads the list again once it is stored. */
   readonly dismiss: () => Promise<SaveResult | undefined>;
   readonly lines: GettingStarted;
@@ -122,7 +119,7 @@ export function GettingStartedCard({
                 ) : (
                   <Link
                     className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-sm font-medium hover:underline"
-                    to={to}
+                    {...(to ? { to } : channelStep)}
                   >
                     {t(label)}
                     <ChevronEndIcon className="size-icon shrink-0 text-muted-foreground" />

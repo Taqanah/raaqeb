@@ -38,6 +38,8 @@ export interface MonitorsRepository {
   allCredentials: () => Promise<ReadonlyMap<string, string>>;
   /** Every monitor's id, name and target, in creation order: one query with no join, for the command palette. */
   choices: () => Promise<MonitorChoice[]>;
+  /** How many monitors select no channel. */
+  countWithoutChannel: () => Promise<number>;
   /** Stores a new monitor, active, with its sealed credentials and, for a heartbeat or webhook monitor, a new token; answers it with its id. */
   create: (input: MonitorFields, credentials?: string) => Promise<Monitor>;
   /** The monitor's sealed credentials, or nothing when it has none or does not exist. */
@@ -483,6 +485,12 @@ export function monitorsRepository(
         sql`SELECT ${monitors.id} AS id, ${monitors.credentials} AS credentials FROM ${monitors} WHERE ${monitors.credentials} IS NOT NULL`
       );
       return new Map(rows.map((row) => [row.id, row.credentials]));
+    },
+    countWithoutChannel: async () => {
+      const [row] = await executor.rows<{ count: number }>(
+        sql`SELECT COUNT(*) AS count FROM ${monitors} WHERE NOT EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id})`
+      );
+      return Number(row?.count ?? 0);
     },
     choices: async () => {
       const rows = await executor.rows<{

@@ -14,10 +14,16 @@ import {
 } from "@/server/storage/storage.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import {
+  type Channel,
   type ChannelInput,
+  type ChannelSaveResult,
   signingSecretShape,
 } from "@/shared/schemas/channel.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
+import {
+  type MonitorInput,
+  monitorEventKinds,
+} from "@/shared/schemas/monitor.ts";
 import type { DeliverIo } from "./channel.ts";
 import {
   channelFormFor,
@@ -26,6 +32,7 @@ import {
   editChannel,
   listChannels,
   readChannelForm,
+  readChannelOffer,
   recentShown,
   sendTest,
 } from "./channels.ts";
@@ -423,13 +430,38 @@ describe("the channels module", () => {
     expect(await store.channels.find(channel.id)).toBeUndefined();
   });
 
-  test("no webhook channel write moves the change counter, since no status page shows one", async () => {
+  test("a webhook channel no monitor notifies: no write to it moves the change counter", async () => {
     const store = await storage();
     const before = await store.changeCounter();
     const channel = await created(store);
     await editChannel(store, key, channel.id, { ...ops, values: {} });
     await deleteChannel(store, channel.id);
     expect(await store.changeCounter()).toBe(before);
+  });
+
+  test("a channel a monitor notifies: giving it and deleting it each move the change counter", async () => {
+    const store = await storage();
+    await store.monitors.create({
+      channels: [],
+      config: {
+        schedule: { everyMs: 3_600_000, kind: "every" },
+        type: "heartbeat",
+      },
+      events: [...monitorEventKinds],
+      intervalMs: 60_000,
+      name: "API",
+      retries: 0,
+      tags: [],
+      timeoutMs: 10_000,
+    });
+    const before = await store.changeCounter();
+    const { id } = channelOf(
+      await createChannel(store, key, ops, { forSilentMonitors: true })
+    );
+    expect(await store.changeCounter()).toBe(before + 1);
+    expect(await deleteChannel(store, id)).toEqual({ ok: true });
+    expect(await deleteChannel(store, id)).toMatchObject({ ok: false });
+    expect(await store.changeCounter()).toBe(before + 2);
   });
 
   test("a database that does not answer is unavailable, never a throw", async () => {
@@ -795,5 +827,95 @@ describe("an email channel", () => {
     } finally {
       server.stop();
     }
+  });
+});
+
+function channelOf(result: ChannelSaveResult): Channel {
+  if (!result.ok) {
+    throw new Error(result.reason);
+  }
+  return result.channel;
+}
+
+describe("the monitors a new channel's form offers to use it for", () => {
+  const monitor = (name: string, channels: string[]): MonitorInput => ({
+    channels,
+    config: {
+      schedule: { everyMs: 3_600_000, kind: "every" },
+      type: "heartbeat",
+    },
+    events: [...monitorEventKinds],
+    intervalMs: 60_000,
+    name,
+    retries: 0,
+    tags: [],
+    timeoutMs: 10_000,
+  });
+
+  test("an install with no channel: every monitor is offered, then only those that notify none", async () => {
+    const store = await storage();
+    await store.monitors.create(monitor("API", []));
+    expect(await readChannelOffer(store)).toEqual({ first: true, monitors: 1 });
+    await createChannel(store, key, ops);
+    expect(await readChannelOffer(store)).toEqual({
+      first: false,
+      monitors: 1,
+    });
+    await createChannel(store, key, ops, { forSilentMonitors: true });
+    expect(await readChannelOffer(store)).toEqual({
+      first: false,
+      monitors: 0,
+    });
+  });
+
+  test("a monitor given a channel since the form opened: the new channel is not added to it", async () => {
+    const store = await storage();
+    const taken = await store.monitors.create(monitor("API", []));
+    const silent = await store.monitors.create(monitor("Mail", []));
+    expect(await readChannelOffer(store)).toMatchObject({ monitors: 2 });
+    const other = channelOf(await createChannel(store, key, ops));
+    await store.monitors.addChannel([taken.id], other.id);
+    const made = channelOf(
+      await createChannel(store, key, ops, { forSilentMonitors: true })
+    );
+    expect((await store.monitors.find(taken.id))?.channels).toEqual([other.id]);
+    expect((await store.monitors.find(silent.id))?.channels).toEqual([made.id]);
+  });
+
+  test("a channel saved with the offer off: no monitor gets it", async () => {
+    const store = await storage();
+    const silent = await store.monitors.create(monitor("API", []));
+    channelOf(await createChannel(store, key, ops));
+    expect((await store.monitors.find(silent.id))?.channels).toEqual([]);
+  });
+
+  test("a channel that cannot be given to the monitors: nothing is stored", async () => {
+    const store = await storage();
+    await store.monitors.create(monitor("API", []));
+    await runSql(
+      open?.location ?? { backend: "sqlite", file: "" },
+      "ALTER TABLE monitor_channels RENAME TO gone",
+      []
+    );
+    expect(
+      await createChannel(store, key, ops, { forSilentMonitors: true })
+    ).toEqual({ ok: false, reason: "unavailable" });
+    expect(await store.channels.list()).toEqual([]);
+  });
+
+  test("a database that does not answer: no monitor is offered", async () => {
+    const store = await storage();
+    await store.monitors.create(monitor("API", []));
+    const failing = {
+      channels: store.channels,
+      monitors: {
+        ...store.monitors,
+        countWithoutChannel: () => Promise.reject(new Error("database gone")),
+      },
+    };
+    expect(await readChannelOffer(failing)).toEqual({
+      first: false,
+      monitors: 0,
+    });
   });
 });

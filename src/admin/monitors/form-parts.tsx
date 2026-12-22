@@ -73,7 +73,7 @@ export function Section({
   readonly title: string;
 }): ReactNode {
   return (
-    <Card data-section={slot}>
+    <Card data-section={slot} id={`section-${slot}`}>
       <CardHeader divided>
         <CardTitle>{title}</CardTitle>
         {description ? <CardDescription>{description}</CardDescription> : null}

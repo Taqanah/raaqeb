@@ -586,7 +586,7 @@ const calls: {
     ),
   createChannel: async ({ body }) =>
     answered(
-      await createChannelFn({ data: unparsed(body) }),
+      await createChannelFn({ data: { input: unparsed(body) } }),
       (done) => done.channel
     ),
   readChannel: async (input) =>
@@ -620,6 +620,7 @@ const calls: {
 
 /** Where an operation's body sits in its server function's input, so an issue names its place in the body. */
 const bodyAt: Partial<Record<ManagementOperationName, string>> = {
+  createChannel: "input",
   editChannel: "input",
   editComponent: "input",
   editIncident: "input",

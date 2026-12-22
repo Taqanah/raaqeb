@@ -146,6 +146,14 @@ function MonitorsPage() {
     </Link>
   ) : null;
   const empty = data.ok && data.monitors.length === 0;
+  // With a channel already there, the step is choosing it on a monitor, not adding a second one.
+  const channelStep =
+    data.ok && data.channels.length > 0
+      ? {
+          hash: "section-notifications",
+          to: `/admin/monitors/${data.monitors[0] ? `${data.monitors[0].id}/edit` : "new"}`,
+        }
+      : { to: "/admin/channels/new" };
   let body: ReactNode;
   if (!data.ok) {
     body = (
@@ -184,7 +192,11 @@ function MonitorsPage() {
     // While the list is empty its card holds the one add button.
     <Page action={empty ? undefined : add} title={t("monitor_list_title")}>
       {data.ok && data.gettingStarted && changes ? (
-        <GettingStartedCard dismiss={dismiss} lines={data.gettingStarted} />
+        <GettingStartedCard
+          channelStep={channelStep}
+          dismiss={dismiss}
+          lines={data.gettingStarted}
+        />
       ) : null}
       {body}
     </Page>

@@ -15,10 +15,15 @@ import {
   channelTypeSchema,
 } from "@/shared/schemas/channel.ts";
 import type { Executor } from "./connection.ts";
+import { bumpChangeCounter } from "./counter.ts";
 
 export interface ChannelsRepository {
-  /** Stores a new channel with its sealed secrets; answers it with its id. */
-  create: (fields: ChannelFields, credentials?: string) => Promise<Channel>;
+  /** Stores a new channel with its sealed secrets, selected in the same write by every monitor that has no channel when asked; answers it with its id. */
+  create: (
+    fields: ChannelFields,
+    credentials?: string,
+    forSilentMonitors?: boolean
+  ) => Promise<Channel>;
   /** The channel's sealed secrets, or nothing when it has none or does not exist. */
   credentialsOf: (id: string) => Promise<string | undefined>;
   /** The channel with that id, or nothing. */
@@ -65,7 +70,7 @@ export function channelsRepository(
   now: () => number,
   newId: () => string = () => Bun.randomUUIDv7()
 ): ChannelsRepository {
-  const { channels } = executor.tables;
+  const { channels, monitorChannels, monitors } = executor.tables;
   const column = (name: string) => sql.identifier(name);
   const select = (where: ReturnType<typeof sql>) =>
     executor.rows<ChannelRow>(
@@ -77,12 +82,26 @@ export function channelsRepository(
   };
 
   return {
-    create: async (fields, credentials) => {
+    create: async (fields, credentials, forSilentMonitors = false) => {
       const id = newId();
       const time = now();
-      await executor.run(
-        sql`INSERT INTO ${channels} (${column("id")}, ${column("name")}, ${column("type")}, ${column("config")}, ${column("credentials")}, ${column("locale")}, ${column("applies_to_new")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${fields.name}, ${fields.type}, ${JSON.stringify(fields.config)}, ${credentials ?? null}, ${fields.locale ?? null}, ${fields.appliesToNew ? 1 : 0}, ${time}, ${time})`
-      );
+      await executor.transaction(async (tx) => {
+        await tx.run(
+          sql`INSERT INTO ${channels} (${column("id")}, ${column("name")}, ${column("type")}, ${column("config")}, ${column("credentials")}, ${column("locale")}, ${column("applies_to_new")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${fields.name}, ${fields.type}, ${JSON.stringify(fields.config)}, ${credentials ?? null}, ${fields.locale ?? null}, ${fields.appliesToNew ? 1 : 0}, ${time}, ${time})`
+        );
+        if (forSilentMonitors) {
+          await tx.run(
+            sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitors.id}, ${id} FROM ${monitors} WHERE NOT EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id})`
+          );
+          await tx.run(
+            sql`UPDATE ${monitors} SET ${column("updated_at")} = ${time} WHERE EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id} AND ${monitorChannels.channelId} = ${id})`
+          );
+        }
+        // The scheduler reads its monitors' channels, and a status page whether email is offered, only when the counter moves.
+        if (forSilentMonitors || fields.type === "email") {
+          await bumpChangeCounter(tx);
+        }
+      });
       const created = await findOne(id);
       if (!created) {
         throw new Error(`the channel ${id} was not stored`);
@@ -97,10 +116,21 @@ export function channelsRepository(
     },
     find: findOne,
     list: async () => (await select(sql``)).map(channelOf),
-    remove: async (id) =>
-      (await executor.run(
-        sql`DELETE FROM ${channels} WHERE ${channels.id} = ${id}`
-      )) > 0,
+    remove: (id) =>
+      executor.transaction(async (tx) => {
+        // A scheduler still naming a deleted channel fails to queue the message for the monitor's others too.
+        const read = await tx.rows(
+          sql`SELECT ${channels.id} FROM ${channels} WHERE ${channels.id} = ${id} AND (${channels.type} = ${"email"} OR EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.channelId} = ${id}))`
+        );
+        if (read.length > 0) {
+          await bumpChangeCounter(tx);
+        }
+        return (
+          (await tx.run(
+            sql`DELETE FROM ${channels} WHERE ${channels.id} = ${id}`
+          )) > 0
+        );
+      }),
     update: async (id, fields, credentials) => {
       const changed = await executor.run(
         sql`UPDATE ${channels} SET ${column("name")} = ${fields.name}, ${column("config")} = ${JSON.stringify(fields.config)}, ${column("credentials")} = ${credentials ?? null}, ${column("locale")} = ${fields.locale ?? null}, ${column("applies_to_new")} = ${fields.appliesToNew ? 1 : 0}, ${column("updated_at")} = ${now()} WHERE ${channels.id} = ${id}`

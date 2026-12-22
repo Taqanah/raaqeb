@@ -8,7 +8,9 @@
  * "detected at", the certificate record and the domain registration. Every time is in the operator's time zone, relative
  * to the moment the server read the page, so hydration sees the same text.
  */
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useState } from "react";
+import { useCan } from "@/admin/shell/role.tsx";
 import {
   certificateExpiresWithin,
   expiryDaysOf,
@@ -386,6 +388,7 @@ function Summary({
   const { locale, t } = useMessages();
   const { monitor } = detail;
   const [latest] = detail.recent;
+  const changes = useCan("monitors");
   return (
     <div
       className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm"
@@ -440,6 +443,25 @@ function Summary({
             })
           : t("monitor_no_checks")}
       </span>
+      {monitor.channels.length === 0 ? (
+        <p
+          className="flex basis-full flex-wrap items-center gap-x-2 text-muted-foreground"
+          data-slot="monitor-tells-no-one"
+        >
+          <TriangleAlertIcon className="size-3.5 shrink-0 text-status-degraded-text" />
+          {t("monitor_tells_no_one")}
+          {changes ? (
+            <Link
+              className="font-medium text-foreground underline underline-offset-4"
+              hash="section-notifications"
+              params={{ id: monitor.id }}
+              to="/admin/monitors/$id/edit"
+            >
+              {t("monitor_choose_channel")}
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
     </div>
   );
 }

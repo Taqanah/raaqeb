@@ -39,6 +39,7 @@ const expected: Readonly<Record<string, string>> = {
   "admin/settings/api-keys.tsx revoke": "OAERV",
   // Reading the admin area.
   "-monitors.ts readMonitorList": "OAERV",
+  "-channels.ts readChannelOfferFn": "OAERV",
   "-monitors.ts readMonitorChoicesFn": "OAERV",
   "-monitors.ts readMonitorFormFn": "OAERV",
   "-monitors.ts readMonitorDetailFn": "OAERV",

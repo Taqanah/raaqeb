@@ -155,6 +155,12 @@ export interface ChannelFormProps {
   readonly clock: TimeOptions;
   /** The stored channel's read, or nothing for a new one. */
   readonly form: StoredChannel | undefined;
+  /** A new channel's offer to be selected for the monitors that have none. */
+  readonly offer?: {
+    readonly applied: boolean;
+    readonly monitors: number;
+    readonly onApplied: (on: boolean) => void;
+  };
   /** Called once the channel is deleted. */
   readonly onRemoved?: () => void;
   /** Called with the saved channel. */
@@ -173,6 +179,7 @@ export interface ChannelFormProps {
 export function ChannelForm({
   clock,
   form,
+  offer,
   onRemoved,
   onSaved,
   remove,
@@ -349,6 +356,21 @@ export function ChannelForm({
                       </FieldDescription>
                     </div>
                   </Field>
+                  {offer && offer.monitors > 0 ? (
+                    <Field orientation="horizontal">
+                      <Switch
+                        checked={offer.applied}
+                        id="appliesToMonitors"
+                        name="appliesToMonitors"
+                        onCheckedChange={offer.onApplied}
+                      />
+                      <FieldLabel htmlFor="appliesToMonitors">
+                        {t("channel_field_applies_to_monitors", {
+                          count: offer.monitors,
+                        })}
+                      </FieldLabel>
+                    </Field>
+                  ) : null}
                   {fieldsFor(declaration, draft.values).map((field) =>
                     field.kind === "generated" ? (
                       <GeneratedField

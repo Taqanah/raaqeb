@@ -34,6 +34,7 @@ import {
   PencilIcon,
   PlayIcon,
   TrashIcon,
+  TriangleAlertIcon,
 } from "@/shared/ui/icons.tsx";
 import { TableCell, TableRow } from "@/shared/ui/table.tsx";
 import { Token } from "@/shared/ui/token.tsx";
@@ -158,20 +159,33 @@ export function MonitorTableRow(props: MonitorItemProps): ReactNode {
 }
 
 function Name({ monitor }: { readonly monitor: Monitor }): ReactNode {
+  const { t } = useMessages();
   return (
     // The name leads on its own line and the target follows under it, so a long URL never cuts the name.
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       {/* The ellipsis clips at the padding box, and the underline sits 4 px under the text, so the padding gives it room and the margin takes the room back. */}
-      <Link
-        className="-mb-[0.25rem] min-w-0 max-w-full self-start truncate pb-[0.25rem] font-medium underline-offset-4 hover:underline"
-        data-slot="monitor-name"
-        // In the name's own direction the ellipsis falls at its end; `auto` skips the text of a bdi, so there is none inside.
-        dir="auto"
-        params={{ id: monitor.id }}
-        to="/admin/monitors/$id"
-      >
-        {monitor.name}
-      </Link>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Link
+          className="-mb-[0.25rem] min-w-0 max-w-full truncate pb-[0.25rem] font-medium underline-offset-4 hover:underline"
+          data-slot="monitor-name"
+          // In the name's own direction the ellipsis falls at its end; `auto` skips the text of a bdi, so there is none inside.
+          dir="auto"
+          params={{ id: monitor.id }}
+          to="/admin/monitors/$id"
+        >
+          {monitor.name}
+        </Link>
+        {monitor.channels.length === 0 ? (
+          <span
+            className="shrink-0 text-status-degraded-text"
+            data-slot="monitor-tells-no-one"
+            title={t("monitor_tells_no_one")}
+          >
+            <TriangleAlertIcon className="size-3.5" />
+            <span className="sr-only">{t("monitor_tells_no_one")}</span>
+          </span>
+        ) : null}
+      </div>
       {monitor.target ? (
         <Token className="min-w-0 max-w-full self-start truncate bg-transparent px-0 text-muted-foreground text-xs max-sm:hidden">
           {monitor.target}
