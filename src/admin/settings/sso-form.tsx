@@ -15,6 +15,7 @@ import { formWidth } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { roleWords } from "@/admin/shell/role-words.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { keepsClientSecret } from "@/shared/domain/sso.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
@@ -59,7 +60,7 @@ import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
 const messages: Readonly<Record<SsoRefusal | Rejection, MessageId>> = {
   limited: "auth_rate_limited",
   invalid: "setting_invalid",
-  secret_required: "setting_sso_secret_required",
+  secret_not_stored: "setting_sso_secret_required",
   unavailable: "setting_unavailable",
 };
 
@@ -75,11 +76,6 @@ const signUpWords: Readonly<Record<SsoSignUp, MessageId>> = {
   domains: "setting_sso_sign_up_domains",
   invitation: "setting_sso_sign_up_invitation",
 };
-
-function judge(draft: SsoDraft): SsoErrors {
-  const parsed = ssoInputOf(draft);
-  return parsed.ok ? {} : parsed.errors;
-}
 
 /** What the discovery test found: the issuer, or why it is not a provider Raaqeb can use. */
 function DiscoveryLine({
@@ -147,10 +143,11 @@ export function SsoForm({
     setDraft((current) => ({ ...current, requireSso }));
   }, []);
   // Set with the save's outcome: the page reads the provider back a moment later.
-  const [stored, setStored] = useState(view !== undefined);
+  const [storedUrl, setStoredUrl] = useState(view?.discoveryUrl);
+  const sentUrl = useRef("");
   // A saved secret empties its field, which then keeps the stored one.
   const emptySecret = useCallback(() => {
-    setStored(true);
+    setStoredUrl(sentUrl.current);
     setDraft((current) => ({ ...current, clientSecret: "" }));
     onSaved();
   }, [onSaved]);
@@ -160,6 +157,13 @@ export function SsoForm({
   });
   const { changed, fail, submit } = saving;
   const form = useRef<HTMLFormElement>(null);
+  const judge = useCallback(
+    (judged: SsoDraft): SsoErrors => {
+      const parsed = ssoInputOf(judged, storedUrl);
+      return parsed.ok ? {} : parsed.errors;
+    },
+    [storedUrl]
+  );
   const { clear, errors, refuse } = useRefusedFields(form, draft, judge);
   const [tested, setTested] = useState<DiscoveryResult | "pending">();
   const runTest = useCallback(() => {
@@ -171,20 +175,21 @@ export function SsoForm({
   const onSubmit = useCallback(
     (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = ssoInputOf(draft);
+      const parsed = ssoInputOf(draft, storedUrl);
       if (!parsed.ok) {
         refuse(parsed.errors);
         fail("invalid");
         return;
       }
       clear();
+      sentUrl.current = parsed.input.discoveryUrl;
       submit(parsed.input);
     },
-    [clear, draft, fail, refuse, submit]
+    [clear, draft, fail, refuse, storedUrl, submit]
   );
   const shown = useRef<HTMLElement>(null);
   // A provider stored or typed never hides behind a switch turned off.
-  const open = draft.enabled || stored || changed;
+  const open = draft.enabled || storedUrl !== undefined || changed;
   const footer = (
     <SaveFooter refusals={messages} slot="save-sso" view={saving} />
   );
@@ -310,10 +315,15 @@ export function SsoForm({
                     type="password"
                     value={draft.clientSecret}
                   />
-                  {view?.secretStored ? (
-                    <FieldDescription>
+                  {keepsClientSecret(storedUrl, draft.discoveryUrl.trim()) ? (
+                    <FieldDescription data-slot="sso-secret-kept">
                       {t("setting_sso_client_secret_kept")}
                     </FieldDescription>
+                  ) : null}
+                  {errors.clientSecret ? (
+                    <FieldError data-error-for="clientSecret">
+                      {t("setting_sso_secret_required")}
+                    </FieldError>
                   ) : null}
                 </Field>
               </>

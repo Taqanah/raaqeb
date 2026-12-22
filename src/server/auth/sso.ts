@@ -15,7 +15,11 @@ import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
 import { defineSetting } from "@/server/storage/settings.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type { Role } from "@/shared/domain/roles.ts";
-import { atDomain, roleOfClaims } from "@/shared/domain/sso.ts";
+import {
+  atDomain,
+  keepsClientSecret,
+  roleOfClaims,
+} from "@/shared/domain/sso.ts";
 import {
   type DiscoveryResult,
   type SsoInput,
@@ -87,7 +91,7 @@ export async function readSsoView(
   };
 }
 
-/** Stores the provider, sealing a new client secret and keeping the stored one when none is given; a required one ends the non-owners' password sessions. */
+/** Stores the provider, sealing a new client secret and keeping the stored one when none is given and the discovery URL is the same; a required one ends the non-owners' password sessions. */
 export async function saveSso(
   storage: Pick<Storage, "bump" | "operatorAccounts" | "settings">,
   key: InstallKey,
@@ -99,12 +103,17 @@ export async function saveSso(
   }
   try {
     const { clientSecret, ...rest } = parsed.data;
-    const sealed =
+    const held =
       clientSecret === undefined
-        ? (await storage.settings.get(ssoSetting))?.clientSecret
-        : await encrypt(key, clientSecret);
+        ? await storage.settings.get(ssoSetting)
+        : undefined;
+    const kept = keepsClientSecret(held?.discoveryUrl, rest.discoveryUrl)
+      ? held?.clientSecret
+      : undefined;
+    const sealed =
+      clientSecret === undefined ? kept : await encrypt(key, clientSecret);
     if (sealed === undefined) {
-      return { ok: false, reason: "secret_required" };
+      return { ok: false, reason: "secret_not_stored" };
     }
     await storage.settings.set(ssoSetting, { ...rest, clientSecret: sealed });
     // "Required" counts only while enabled, as `ssoRequired` does; then only owners use a password, so the password sessions already open end too.

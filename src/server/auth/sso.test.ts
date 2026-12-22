@@ -233,7 +233,7 @@ describe("the provider's settings", () => {
     const { clientSecret: _secret, ...withoutSecret } = input();
     expect(await saveSso(s.storage, s.boot.installKey, withoutSecret)).toEqual({
       ok: false,
-      reason: "secret_required",
+      reason: "secret_not_stored",
     });
     await saveSso(s.storage, s.boot.installKey, input());
     expect(
@@ -249,6 +249,40 @@ describe("the provider's settings", () => {
       name: "Renamed",
     });
   });
+
+  // The document at the address names where the secret is sent, so each is another place to send it.
+  const elsewhere: readonly [string, object][] = [
+    ["another host", { hostname: "id.example.net" }],
+    ["another port", { port: "1" }],
+    ["another scheme", { protocol: "https:" }],
+    ["another document on the same host", { pathname: "/other" }],
+    ["a redirect on the same host", { search: "?to=elsewhere" }],
+  ];
+  for (const [what, change] of elsewhere) {
+    test(`a stored secret does not follow the discovery URL to ${what}: it is asked for again`, async () => {
+      const s = await scratch();
+      const { clientSecret: _secret, ...withoutSecret } = input();
+      await saveSso(s.storage, s.boot.installKey, input());
+      const url = Object.assign(new URL(provider.discoveryUrl), change);
+      const moved = { ...withoutSecret, discoveryUrl: url.href };
+      expect(await saveSso(s.storage, s.boot.installKey, moved)).toEqual({
+        ok: false,
+        reason: "secret_not_stored",
+      });
+      expect(
+        (await readSso(s.storage, s.boot.installKey)).provider
+      ).toMatchObject({ discoveryUrl: provider.discoveryUrl });
+      expect(
+        await saveSso(s.storage, s.boot.installKey, {
+          ...moved,
+          clientSecret: "typed again",
+        })
+      ).toEqual({ ok: true });
+      expect(
+        (await readSso(s.storage, s.boot.installKey)).provider
+      ).toMatchObject({ clientSecret: "typed again", discoveryUrl: url.href });
+    });
+  }
 
   test("give an instance no provider while it is off, and the sign-in page no button", async () => {
     const s = await scratch();

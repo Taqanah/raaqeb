@@ -31,7 +31,7 @@ export const ssoRoleRuleSchema = z.object({
 });
 export type SsoRoleRule = z.infer<typeof ssoRoleRuleSchema>;
 
-/** What the settings page posts; the client secret, left out, keeps the stored one. */
+/** What the settings page posts; the client secret, left out, keeps the one stored for the same discovery URL. */
 export const ssoInputSchema = z.object({
   clientId: z.string().trim().min(1).max(500),
   clientSecret: z.string().min(1).max(2000).optional(),
@@ -58,7 +58,7 @@ export type SsoView = Omit<SsoInput, "clientSecret"> & {
 };
 
 /** Why the provider was not saved. */
-export type SsoRefusal = "invalid" | "secret_required" | "unavailable";
+export type SsoRefusal = "invalid" | "secret_not_stored" | "unavailable";
 
 export type SsoSaveResult =
   | { readonly ok: true }

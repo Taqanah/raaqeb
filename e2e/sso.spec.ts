@@ -86,6 +86,17 @@ test.describe("single sign-on", () => {
     await expect(
       page.locator("[data-slot=save-outcome][data-state=saved]")
     ).toBeVisible();
+    // The stored secret stays with the discovery URL it was typed for.
+    const discoveryUrl = page.locator("input[name=discoveryUrl]");
+    const secretRefused = page.locator("[data-error-for=clientSecret]");
+    await expect(page.locator("[data-slot=sso-secret-kept]")).toBeVisible();
+    await discoveryUrl.fill(`${provider?.issuer}/other`);
+    await expect(page.locator("[data-slot=sso-secret-kept]")).toHaveCount(0);
+    await page.click("[data-slot=save-sso]");
+    await expect(page.locator("input[name=clientSecret]")).toBeFocused();
+    await expect(secretRefused).toBeVisible();
+    await discoveryUrl.fill(provider?.discoveryUrl ?? "");
+    await expect(secretRefused).toHaveCount(0);
 
     await page.context().clearCookies();
     provider?.signInAs({

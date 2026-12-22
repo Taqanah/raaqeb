@@ -2,7 +2,9 @@
  * The single sign-on form's draft: the provider as the owner types it, turned into what the page
  * posts by the shared schema. Pure: the form holds one draft in state and calls these.
  */
+
 import { sameDraft } from "@/admin/shell/save-flow.ts";
+import { keepsClientSecret } from "@/shared/domain/sso.ts";
 import {
   type SsoInput,
   type SsoRole,
@@ -102,7 +104,9 @@ export type SsoErrors = Readonly<Partial<Record<SsoField, true>>>;
 
 /** What the form posts, or the fields that do not fit. */
 export function ssoInputOf(
-  draft: SsoDraft
+  draft: SsoDraft,
+  /** The discovery URL the stored secret was typed for; none before the first save. */
+  storedUrl: string | undefined
 ):
   | { readonly ok: true; readonly input: SsoInput }
   | { readonly ok: false; readonly errors: SsoErrors } {
@@ -116,7 +120,13 @@ export function ssoInputOf(
       .filter((domain) => domain !== ""),
     roleRules: roleRules ?? [],
   });
-  if (parsed.success && roleRules) {
+  const { discoveryUrl } = ssoInputSchema.shape;
+  const url = discoveryUrl.safeParse(draft.discoveryUrl.trim());
+  const missing =
+    draft.clientSecret === "" &&
+    url.success &&
+    !keepsClientSecret(storedUrl, url.data);
+  if (parsed.success && roleRules && !missing) {
     return { input: parsed.data, ok: true };
   }
   const errors: Partial<Record<SsoField, true>> = {};
@@ -129,6 +139,9 @@ export function ssoInputOf(
   }
   if (!roleRules) {
     errors.roleRules = true;
+  }
+  if (missing) {
+    errors.clientSecret = true;
   }
   return { errors, ok: false };
 }

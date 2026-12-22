@@ -6,6 +6,22 @@
 import type { SsoRole, SsoRoleRule } from "@/shared/schemas/sso.ts";
 import { roles } from "./roles.ts";
 
+/**
+ * Whether the stored client secret may be used at a discovery URL: only the one it was typed for,
+ * where every other secret follows its address's origin. The document there names where the secret
+ * is sent, and another path on the host can be another tenant's, or a redirect.
+ */
+export function keepsClientSecret(
+  stored: string | undefined,
+  sent: string
+): boolean {
+  return (
+    stored !== undefined &&
+    URL.canParse(sent) &&
+    new URL(stored).href === new URL(sent).href
+  );
+}
+
 /** The claim's values: a string alone, the strings of a list, or none. */
 function valuesOf(claim: unknown): readonly string[] {
   if (typeof claim === "string") {

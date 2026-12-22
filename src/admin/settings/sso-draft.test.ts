@@ -25,7 +25,7 @@ const stored: SsoView = {
 const { callbackUrl: _callback, secretStored: _stored, ...provider } = stored;
 
 const post = (part: Partial<SsoDraft>) =>
-  ssoInputOf({ ...ssoDraftOf(stored), ...part });
+  ssoInputOf({ ...ssoDraftOf(stored), ...part }, stored.discoveryUrl);
 
 describe("the single sign-on form's draft", () => {
   test("posts a stored provider as it was read, its secret left out to keep the stored one", () => {
@@ -69,6 +69,24 @@ describe("the single sign-on form's draft", () => {
       errors: { roleRules: true },
       ok: false,
     });
+  });
+});
+
+describe("the client secret left empty", () => {
+  const asked = { errors: { clientSecret: true }, ok: false } as const;
+  const elsewhere = "https://id.example.com/other";
+
+  test("a secret left empty is asked for again at another discovery URL, and kept at the stored one", () => {
+    expect(post({ discoveryUrl: elsewhere })).toEqual(asked);
+    expect(post({ clientSecret: "typed", discoveryUrl: elsewhere }).ok).toBe(
+      true
+    );
+    const spelled = ` ${stored.discoveryUrl.replace("id.example", "ID.example")} `;
+    expect(post({ discoveryUrl: spelled }).ok).toBe(true);
+  });
+
+  test("a secret left empty is asked for before the first save", () => {
+    expect(ssoInputOf(ssoDraftOf(stored), undefined)).toEqual(asked);
   });
 });
 
