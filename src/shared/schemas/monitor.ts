@@ -1005,6 +1005,11 @@ export function locationsOf(
   return monitor.locations ?? [mainLocation];
 }
 
+/** Whether the monitor is checked from probes alone: the install reads their results and asks the target nothing. */
+export function probesOnly(monitor: Pick<MonitorFields, "locations">): boolean {
+  return !locationsOf(monitor).includes(mainLocation);
+}
+
 /** The locations' rules: a probe checks only the check types it can, a database monitor only with its credentials shared, and a monitor needs no more confirmations than it has locations. */
 function refuseLocations(
   input: Pick<

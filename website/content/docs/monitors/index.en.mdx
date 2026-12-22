@@ -55,7 +55,7 @@ The scheduler looks for due monitors every second. A monitor is due one interval
 
 - After Raaqeb starts, first checks are spread over 30 seconds, each no later than its own interval.
 - After you save a change to a monitor, it is due at once.
-- **Check now** on the monitor's page runs a check at the next tick, with retries, and records it like any other. The interval continues from it. A heartbeat monitor has no **Check now**, and a paused monitor's is disabled.
+- **Check now** on the monitor's page runs a check at the next tick, with retries, and records it like any other. The interval continues from it. A heartbeat monitor and one checked from [probes](/en/docs/monitors/locations) alone have no **Check now**, and a paused monitor's is disabled.
 
 One check is one or more attempts. An attempt that fails is followed, one second later, by another, until one succeeds or the retries are spent. The check takes the result, reason and response time of the attempt that ended it, and records how many attempts it took. Retries never produce checks of their own. The longest one check can take is every attempt at its timeout plus one second between attempts: with the defaults, 3 attempts of 10 seconds and 2 pauses, 32 seconds.
 

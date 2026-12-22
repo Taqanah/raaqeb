@@ -79,7 +79,8 @@ import {
   editMonitorFn,
   pauseMonitorsFn,
   readMonitorFormFn,
-  readMonitorList,
+  readMonitorStatesFn,
+  readOutageFn,
   readOutagesFn,
   resumeMonitorsFn,
   testMonitorFn,
@@ -243,19 +244,29 @@ const queryOf = (input: Input) =>
   Object.fromEntries(new URL(input.request.url).searchParams);
 
 /** A monitor as the document names it: what Raaqeb keeps to judge its past checks by stays inside. */
-function monitorRecord({ pastGapLimits: _, ...monitor }: Monitor) {
+function monitorRecord<Read extends Monitor>({
+  pastGapLimits: _,
+  ...monitor
+}: Read) {
   return monitor;
 }
 
-/** One monitor as its read answers it: the record, the names of its stored credentials and, for a heartbeat monitor, its address. */
+/** One monitor as its read answers it: the record with its state, the names of its stored credentials and, for a heartbeat monitor, its address. */
 async function monitorRead(id: string): Promise<Outcome> {
-  const result = await readMonitorFormFn({ data: { id } });
+  const [result, stated] = await Promise.all([
+    readMonitorFormFn({ data: { id } }),
+    readMonitorStatesFn({ data: { id } }),
+  ]);
   if (!result.ok) {
     return refused(result);
   }
+  if (!stated.ok) {
+    return refused(stated);
+  }
+  const [monitor] = stated.monitors;
   return found(
-    result.monitor && {
-      ...monitorRecord(result.monitor),
+    monitor && {
+      ...monitorRecord(monitor),
       credentials: result.credentials,
       heartbeat: result.heartbeat,
     }
@@ -268,15 +279,10 @@ const calls: {
     input: Input
   ) => Promise<Outcome>;
 } = {
-  listMonitors: async () => {
-    const result = await readMonitorList();
-    return answered(result, (done) =>
-      done.monitors.map((monitor) => ({
-        ...monitorRecord(monitor),
-        state: monitor.paused ? null : (done.states[monitor.id] ?? null),
-      }))
-    );
-  },
+  listMonitors: async () =>
+    answered(await readMonitorStatesFn({ data: {} }), (done) =>
+      done.monitors.map(monitorRecord)
+    ),
   createMonitor: async ({ body }) =>
     answered(
       await createMonitorFn({ data: unparsed(body) }),
@@ -329,6 +335,16 @@ const calls: {
       await readOutagesFn({ data: unparsed(queryOf(input)) }),
       (done) => done.page
     ),
+  readOutage: async (input) =>
+    answered(
+      await readOutageFn({
+        data: {
+          ...unparsed<object>(queryOf(input)),
+          id: param(input, "monitorId"),
+        },
+      }),
+      (done) => done.outage
+    ),
   readUptime: async (input) => {
     const result = await readReportFn({
       data: {
@@ -363,7 +379,7 @@ const calls: {
     return answered(result, ({ acknowledgedAt }) => ({ acknowledgedAt }));
   },
   listGroups: async () =>
-    answered(await readMonitorList(), (done) => {
+    answered(await readMonitorStatesFn({ data: {} }), (done) => {
       const groups = new Map<string, string[]>();
       for (const monitor of done.monitors) {
         if (monitor.group !== undefined) {

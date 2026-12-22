@@ -13,8 +13,12 @@ import type { Executor } from "./connection.ts";
 
 /** Which outages to list: every part given narrows it. A time counts an outage that ran at any moment of `[from, to)`. */
 export interface OutageFilter {
+  /** Every monitor's but this one's. */
+  readonly exceptMonitorId?: string;
   readonly from?: number;
   readonly monitorId?: string;
+  /** Only outages that started then or later. */
+  readonly startedFrom?: number;
   readonly state?: "ended" | "open";
   readonly to?: number;
 }
@@ -136,16 +140,25 @@ export function outagesRepository(executor: Executor): OutagesRepository {
       }
       return read;
     },
-    matching: async ({ from, monitorId, state, to }, { limit, offset }) => {
+    matching: async (
+      { exceptMonitorId, from, monitorId, startedFrom, state, to },
+      { limit, offset }
+    ) => {
       const kept = and(
         monitorId === undefined
           ? undefined
           : sql`${outages.monitorId} = ${monitorId}`,
+        exceptMonitorId === undefined
+          ? undefined
+          : sql`${outages.monitorId} <> ${exceptMonitorId}`,
         state === "open" ? sql`${outages.endedAt} IS NULL` : undefined,
         state === "ended" ? sql`${outages.endedAt} IS NOT NULL` : undefined,
         from === undefined
           ? undefined
           : sql`(${outages.endedAt} IS NULL OR ${outages.endedAt} > ${from})`,
+        startedFrom === undefined
+          ? undefined
+          : sql`${outages.startedAt} >= ${startedFrom}`,
         to === undefined ? undefined : sql`${outages.startedAt} < ${to}`
       );
       const where = kept ? sql` WHERE ${kept}` : sql``;

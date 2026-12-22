@@ -1216,12 +1216,21 @@ describe("check now", () => {
     expect(asked).toEqual([monitor.id]);
   });
 
-  test("refuses a paused monitor, a heartbeat monitor and an unknown one, without asking the scheduler", async () => {
+  test("a paused monitor, one its probes check, a heartbeat and an unknown one: refused, nothing asked", async () => {
     const store = await storage();
     const paused = await store.monitors.create(site);
     await store.monitors.pause([paused.id]);
     const heartbeat = await store.monitors.create(beat);
+    const probe = await store.probes.create("Frankfurt", "hash");
+    const probed = await store.monitors.create({
+      ...site,
+      locations: [probe.id],
+    });
     const { asked, scheduler } = requests("queued");
+    expect(await checkNow(store, scheduler, probed.id)).toEqual({
+      ok: false,
+      reason: "probes_only",
+    });
     expect(await checkNow(store, scheduler, paused.id)).toEqual({
       ok: false,
       reason: "paused",

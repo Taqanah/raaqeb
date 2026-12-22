@@ -56,6 +56,7 @@ import {
   locationsOf,
   type Monitor,
   mainLocation,
+  probesOnly,
 } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import {
@@ -99,13 +100,6 @@ import {
   spreadFirstRuns,
   tickPeriodMs,
 } from "./schedule.ts";
-
-/** Whether the monitor is checked from probes alone: its run reads their verdict and starts no check of its own. */
-function probesOnly(monitor: Pick<Monitor, "locations">): boolean {
-  return (
-    monitor.locations !== undefined && !monitor.locations.includes(mainLocation)
-  );
-}
 
 /** The credentials a probe needs for the monitor's check type, and no other: an HTTP request's auth (an OAuth 2.0 client secret included), client certificate key, headers and proxy sign-in, a database monitor's connection URL. */
 function sentWith(
@@ -187,7 +181,7 @@ export interface SchedulerOptions {
 
 /** "Check now": the monitor's next scheduled check runs at the next tick, recorded like any other. */
 export interface CheckRequests {
-  /** Asks for the monitor's check at the next tick; `running` when one is already in flight, which the caller waits for instead. The caller refuses a paused or heartbeat monitor first; the tick skips one all the same. */
+  /** Asks for the monitor's check at the next tick; `running` when one is already in flight, which the caller waits for instead. The caller refuses first a monitor that is paused, a heartbeat or checked from probes alone; the tick skips one all the same. */
   readonly checkNow: (monitorId: string) => CheckAsked;
 }
 
@@ -210,6 +204,11 @@ export interface LocationRequests {
   ) => ProbeAssignments | undefined;
   /** Each location's state for a monitor checked from more than one, in its order; nothing for one checked from the main location alone. */
   readonly locationStates: (monitorId: string) => LocationState[] | undefined;
+  /** When the oldest location result behind the monitor's check of this start was measured; nothing for a check this run did not write from locations. */
+  readonly measuredAt: (
+    monitorId: string,
+    startedAt: number
+  ) => number | undefined;
   /** Takes a probe's results as received at `receivedAt`: one for a monitor not assigned to it, or older than the state held, is dropped; one that would change the monitor's verdict brings its next run to the next tick. */
   readonly report: (
     probeId: string,
@@ -278,6 +277,11 @@ export function createScheduler(
   let telling: Promise<void> = Promise.resolve();
   /** Each location's latest result, by monitor and location, for the monitors checked from more than one (ADR-0012). */
   const held = new Map<string, Map<string, LocationResult>>();
+  /** The latest check written from a monitor's locations, and when the oldest result behind it was measured. */
+  const measured = new Map<
+    string,
+    { readonly measuredAt: number; readonly startedAt: number }
+  >();
   /** The state before the next check of each monitor, seeded once from the latest checks. */
   const states = new Map<string, CheckResult>();
   let statesSeeded = false;
@@ -369,6 +373,7 @@ export function createScheduler(
       const wanted = located.get(monitorId);
       if (!wanted) {
         held.delete(monitorId);
+        measured.delete(monitorId);
         continue;
       }
       for (const location of results.keys()) {
@@ -408,6 +413,7 @@ export function createScheduler(
     ) {
       return;
     }
+    measured.set(monitor.id, { measuredAt: verdict.measuredAt, startedAt });
     return {
       locations: verdict.down.map((id) => ({
         id,
@@ -1231,17 +1237,13 @@ export function createScheduler(
     acknowledge: (outage) => operator.acknowledge(outage),
     assignmentsOf,
     locationStates,
+    measuredAt: (monitorId, startedAt) => {
+      const latest = measured.get(monitorId);
+      return latest?.startedAt === startedAt ? latest.measuredAt : undefined;
+    },
     report,
     checkNow: (monitorId) => {
       const monitor = monitors.find((each) => each.id === monitorId);
-      if (
-        monitor &&
-        probesOnly(monitor) &&
-        !verdictOf(monitor, heldOf(monitorId), io.now())
-      ) {
-        // Checked from probes alone and none answering: a run would write nothing.
-        return { answer: "unknown", from: io.now() };
-      }
       const startedAt = flightStarts.get(monitorId);
       if (startedAt !== undefined) {
         // A webhook monitor's check in flight may have read its alerts before the call that asks: one more follows it.

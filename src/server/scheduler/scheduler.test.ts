@@ -5259,6 +5259,59 @@ describe("the scheduler over a monitor checked from several locations", () => {
     ).toBeUndefined();
   });
 
+  test("a check written from results already held: measured when the oldest of them was", async () => {
+    const h = await harness();
+    const { probe, site } = await located(h);
+    const s = scheduler(h);
+    const read = async () => {
+      const [latest] = await h.storage.checks.recent(site.id, 1);
+      return {
+        latest,
+        measured: s.measuredAt(site.id, latest?.startedAt ?? 0),
+      };
+    };
+    await run(s);
+    h.advance(20_000);
+    s.report(probe.id, [probeSaw(site.id, "up", 5000)], h.io.now());
+    const probed = h.io.now() - 5000;
+    await run(s);
+    const first = await read();
+    expect(first.latest?.startedAt).toBeGreaterThan(probed);
+    expect(first.measured).toBe(probed);
+    // The target breaks, and "check now" runs before the probe looks again.
+    h.setMode("error");
+    h.advance(10_000);
+    const { from } = s.checkNow(site.id);
+    await run(s);
+    const asked = await read();
+    expect(asked.latest).toMatchObject({ result: "up" });
+    expect(asked.latest?.startedAt).toBeGreaterThanOrEqual(from);
+    expect(asked.measured).toBe(probed);
+    h.advance(1000);
+    const again = h.io.now();
+    s.report(probe.id, [probeSaw(site.id, "down")], again);
+    await run(s);
+    const seen = await read();
+    expect(seen.latest?.result).toBe("down");
+    expect(seen.measured).toBeGreaterThanOrEqual(from);
+  });
+
+  test("a check of a monitor no probe checks, or of a run before this one: no measurement is known", async () => {
+    const h = await harness();
+    const { probe, site } = await located(h);
+    const alone = await h.storage.monitors.create(input("Alone", http(h.port)));
+    const s = scheduler(h);
+    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
+    await run(s);
+    const [latest] = await h.storage.checks.recent(site.id, 1);
+    const startedAt = latest?.startedAt ?? 0;
+    expect(s.measuredAt(site.id, startedAt)).toBeDefined();
+    expect(s.measuredAt(site.id, startedAt - 1)).toBeUndefined();
+    expect(scheduler(h).measuredAt(site.id, startedAt)).toBeUndefined();
+    const [own] = await h.storage.checks.recent(alone.id, 1);
+    expect(s.measuredAt(alone.id, own?.startedAt ?? 0)).toBeUndefined();
+  });
+
   test("a result no newer than the one held is dropped", async () => {
     const h = await harness();
     const { probe, site } = await located(h);
@@ -5620,22 +5673,6 @@ describe("the scheduler over a monitor checked from several locations", () => {
       await run(s);
     }
     expect(await queuedFor(h, channel)).toHaveLength(1);
-  });
-
-  test("a monitor checked from probes alone has no recent result once none is fresh, and check now says so at once", async () => {
-    const h = await harness();
-    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
-    const site = await h.storage.monitors.create(
-      input("Site", http(h.port), { locations: [probe.id] })
-    );
-    h.advance(60_000);
-    const s = scheduler(h);
-    await run(s);
-    s.report(probe.id, [probeSaw(site.id, "up")], h.io.now());
-    await run(s);
-    expect(s.checkNow(site.id).answer).toBe("queued");
-    h.advance(120_000);
-    expect(s.checkNow(site.id).answer).toBe("unknown");
   });
 
   test("a probe's result from before a pause opens no outage after the resume", async () => {

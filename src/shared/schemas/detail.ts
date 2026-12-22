@@ -197,13 +197,15 @@ export type CheckNowRefusal =
   /** A heartbeat monitor's check is its window's evaluation, never brought forward. */
   | "heartbeat"
   | "not_found"
+  /** Checked from probes alone: a probe keeps its own schedule and cannot be asked. */
+  | "probes_only"
   /** No database or no scheduler answers. */
   | "unavailable";
 
 /** What the scheduler said to "check now", and from when the page waits for the asked check. */
 export interface CheckAsked {
-  /** `running` when a check of the monitor was already in flight; the page waits for it all the same. `unknown` when the monitor is checked from probes alone and none has a recent result, so no check would be written: the page says so at once. */
-  readonly answer: "queued" | "running" | "unknown";
+  /** `running` when a check of the monitor was already in flight; the page waits for it all the same. */
+  readonly answer: "queued" | "running";
   /** The asked check starts at this time or later: when the check in flight started, or when the ask arrived. */
   readonly from: number;
 }

@@ -7507,8 +7507,12 @@ msgid "monitor_state_unknown"
 msgstr "لا نتيجة حديثة"
 
 #. js-lingui-explicit-id
-msgid "monitor_check_now_unknown"
-msgstr "لا نتيجة حديثة من أي موقع لهذه المراقبة، فلا فحص يُكتب حتى يجيب موقع."
+msgid "monitor_from_probes"
+msgstr "تُفحص من مسابيرها."
+
+#. js-lingui-explicit-id
+msgid "monitor_from_probes_next"
+msgstr "تُفحص من مسابيرها، والنتيجة التالية {when}."
 
 #. js-lingui-explicit-id
 msgid "page_access_label"

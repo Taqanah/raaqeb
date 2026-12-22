@@ -53,13 +53,17 @@ import {
   type SpanChecksPage,
   type SpanChecksResult,
 } from "@/shared/schemas/detail.ts";
-import { isCalled, type Monitor } from "@/shared/schemas/monitor.ts";
+import {
+  isCalled,
+  type Monitor,
+  probesOnly,
+} from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { LocationState } from "@/shared/schemas/probe.ts";
 import { dayView, readMonitorDays } from "./days.ts";
 import { heartbeatView, readReach } from "./monitors.ts";
 
-type DetailStorage = Pick<
+export type DetailStorage = Pick<
   Storage,
   | "certificates"
   | "checks"
@@ -105,7 +109,7 @@ function ranOn(outages: readonly Outage[], day: number): Outage[] {
 }
 
 /** A stored record this version cannot read, named by its monitor. */
-function shapeError(error: unknown): string | undefined {
+export function shapeError(error: unknown): string | undefined {
   if (
     error instanceof MonitorShapeError ||
     error instanceof CheckShapeError ||
@@ -330,7 +334,7 @@ export async function readCheckRecord(
   }
 }
 
-/** "Check now": refused for a paused or heartbeat monitor, otherwise the scheduler runs its next check at the next tick. */
+/** "Check now": refused for a monitor that is paused, a heartbeat or checked from probes alone, otherwise the scheduler runs its next check at the next tick. */
 export async function checkNow(
   storage: DetailStorage,
   scheduler: CheckRequests | undefined,
@@ -353,6 +357,9 @@ export async function checkNow(
   }
   if (monitor.config.type === "heartbeat") {
     return { ok: false, reason: "heartbeat" };
+  }
+  if (probesOnly(monitor)) {
+    return { ok: false, reason: "probes_only" };
   }
   return { ...scheduler.checkNow(id), ok: true };
 }

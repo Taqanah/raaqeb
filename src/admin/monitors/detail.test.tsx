@@ -126,6 +126,24 @@ describe("the recent checks open to what a check kept", () => {
 });
 
 describe("the detail's state", () => {
+  test("a monitor checked from probes alone: its page says so, and no other's does", () => {
+    const from = (locations: string[] | undefined) => {
+      const read = detail("off");
+      return render(
+        "en",
+        <MonitorDetailView
+          clock={clock}
+          detail={{ ...read, monitor: { ...read.monitor, locations } }}
+          onRange={noRange}
+          openRecord={noRecord}
+        />
+      );
+    };
+    expect(from(["p1"])).toContain('data-slot="from-probes"');
+    expect(from(["main", "p1"])).not.toContain('data-slot="from-probes"');
+    expect(from(undefined)).not.toContain('data-slot="from-probes"');
+  });
+
   test("a monitor with no check yet waits for its first check in the header too", () => {
     const html = render(
       "en",

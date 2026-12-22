@@ -111,6 +111,7 @@ describe("the verdict of a monitor's locations", () => {
       down: [mainLocation],
       from: mainLocation,
       known: 1,
+      measuredAt: now - 5000,
       result: "down",
     });
   });
@@ -129,6 +130,7 @@ describe("the verdict of a monitor's locations", () => {
       down: [mainLocation],
       from: frankfurt,
       known: 3,
+      measuredAt: now - 5000,
       result: "up",
     });
   });
@@ -148,6 +150,7 @@ describe("the verdict of a monitor's locations", () => {
       down: [mainLocation, frankfurt],
       from: mainLocation,
       known: 3,
+      measuredAt: now - 5000,
       result: "down",
     });
   });
@@ -167,6 +170,7 @@ describe("the verdict of a monitor's locations", () => {
       down: [frankfurt, riyadh],
       from: frankfurt,
       known: 3,
+      measuredAt: now - 5000,
       result: "down",
     });
   });
@@ -210,6 +214,7 @@ describe("the verdict of a monitor's locations", () => {
       down: [mainLocation],
       from: frankfurt,
       known: 3,
+      measuredAt: now - 5000,
       result: "degraded",
     });
     expect(
@@ -305,6 +310,7 @@ describe("the check the install writes for a verdict", () => {
         down: [mainLocation, frankfurt],
         from: mainLocation,
         known: 2,
+        measuredAt: now - 5000,
         result: "down",
       },
       states,
@@ -330,7 +336,13 @@ describe("the check the install writes for a verdict", () => {
     };
     const outcome = verdictOutcome(
       "m",
-      { down: [frankfurt], from: frankfurt, known: 1, result: "down" },
+      {
+        down: [frankfurt],
+        from: frankfurt,
+        known: 1,
+        measuredAt: now,
+        result: "down",
+      },
       held({ [frankfurt]: probe }),
       now,
       undefined
@@ -364,7 +376,13 @@ describe("the check the install writes for a verdict", () => {
   test("an up verdict lent by a probe keeps no failure detail and no capture of the main location's failed check", () => {
     const outcome = verdictOutcome(
       "m",
-      { down: [mainLocation], from: frankfurt, known: 2, result: "up" },
+      {
+        down: [mainLocation],
+        from: frankfurt,
+        known: 2,
+        measuredAt: now,
+        result: "up",
+      },
       held({ [frankfurt]: seen("up", 1000, 87), main: locationResultOf(own) }),
       now - 5000,
       own

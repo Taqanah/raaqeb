@@ -7507,8 +7507,12 @@ msgid "monitor_state_unknown"
 msgstr "No recent result"
 
 #. js-lingui-explicit-id
-msgid "monitor_check_now_unknown"
-msgstr "No location has a recent result for this monitor, so no check is written until one answers."
+msgid "monitor_from_probes"
+msgstr "Checked from its probes."
+
+#. js-lingui-explicit-id
+msgid "monitor_from_probes_next"
+msgstr "Checked from its probes, next result {when}."
 
 #. js-lingui-explicit-id
 msgid "page_access_label"

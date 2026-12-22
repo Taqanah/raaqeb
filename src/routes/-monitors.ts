@@ -31,8 +31,10 @@ import {
   heartbeatFor,
   listMonitorChoices,
   listMonitors,
+  type MonitorStatesResult,
   pauseMonitors,
   readMonitorForm,
+  readMonitorStates,
   resumeMonitors,
   testMonitor,
   ungroupMonitors,
@@ -40,10 +42,15 @@ import {
 import {
   listOutages,
   type OutageListResult,
+  type OutageReadResult,
+  readOutage,
 } from "@/server/monitors/outages.ts";
 import { dismissGettingStarted } from "@/server/settings/getting-started.ts";
 import { readOperatorClock } from "@/server/settings/operator.ts";
-import { outageQuerySchema } from "@/shared/api/records.ts";
+import {
+  outageQuerySchema,
+  outageReadQuerySchema,
+} from "@/shared/api/records.ts";
 import { longestCheckMs } from "@/shared/domain/checks.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import {
@@ -85,6 +92,20 @@ export const readMonitorList = createServerFn({ method: "GET" })
   .handler(
     ({ context }): Promise<MonitorListResult> =>
       listMonitors(context.storage, Date.now())
+  );
+
+/** The management API's read of every monitor, or of one, with its state: never the list's bars. */
+export const readMonitorStatesFn = createServerFn({ method: "GET" })
+  .middleware([permitted("read")])
+  .validator(monitorFormReadSchema.pick({ id: true }))
+  .handler(
+    ({ context, data }): Promise<MonitorStatesResult> =>
+      readMonitorStates(
+        context.storage,
+        Date.now(),
+        data.id,
+        context.scheduler?.measuredAt
+      )
   );
 
 /** The command palette's read: names and targets alone, never the list's bars. */
@@ -283,6 +304,15 @@ export const readOutagesFn = createServerFn({ method: "GET" })
   .handler(
     ({ context, data }): Promise<OutageListResult> =>
       listOutages(context.storage, data)
+  );
+
+/** One outage with why it opened, which the management API answers. */
+export const readOutageFn = createServerFn({ method: "GET" })
+  .middleware([permitted("read")])
+  .validator(outageReadQuerySchema.extend(checkNowSchema.shape))
+  .handler(
+    ({ context, data: { id, ...query } }): Promise<OutageReadResult> =>
+      readOutage(context.storage, id, query)
   );
 
 /** Dismisses the getting-started checklist for good. */

@@ -50,10 +50,11 @@ import {
   type SpanChecksPage,
   type SpanChecksResult,
 } from "@/shared/schemas/detail.ts";
-import type {
-  CaptureMode,
-  CheckType,
-  Monitor,
+import {
+  type CaptureMode,
+  type CheckType,
+  type Monitor,
+  probesOnly,
 } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { reasonMessageId, reasonName } from "@/shared/schemas/reason.ts";
@@ -388,6 +389,8 @@ function Summary({
   const { locale, t } = useMessages();
   const { monitor } = detail;
   const [latest] = detail.recent;
+  // Its probes keep their own schedule: the install reads their results once an interval.
+  const nextResultAt = latest && latest.startedAt + monitor.intervalMs;
   const changes = useCan("monitors");
   return (
     <div
@@ -422,6 +425,18 @@ function Summary({
           <Schedule locale={locale} monitor={monitor} />
         </span>
       )}
+      {probesOnly(monitor) && !monitor.paused ? (
+        <span className="text-muted-foreground" data-slot="from-probes">
+          {nextResultAt === undefined || nextResultAt <= detail.now
+            ? t("monitor_from_probes")
+            : t("monitor_from_probes_next", {
+                when: formatWhen(locale, nextResultAt, {
+                  ...clock,
+                  now: detail.now,
+                }),
+              })}
+        </span>
+      ) : null}
       {monitor.group ? (
         <Badge variant="secondary">
           <FolderIcon />

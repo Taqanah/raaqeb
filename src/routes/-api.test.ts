@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { hashApiKey } from "@/server/api/keys.ts";
 import { mutualTls } from "@/server/checks/mtls-fixture.ts";
+import { hashProbeToken } from "@/server/probes/probes.ts";
 import { publicAddress } from "@/server/settings/address.ts";
 import { installLanguage } from "@/server/settings/language.ts";
 import {
@@ -25,6 +26,7 @@ import {
 import { inlineSchemas, openApiDocument } from "@/shared/api/openapi.ts";
 import { keyCan, type Role, roles } from "@/shared/domain/roles.ts";
 import { type RuleCode, ruleCodes } from "@/shared/schemas/broken-rule.ts";
+import type { Check } from "@/shared/schemas/check.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import {
   defaultCustomization,
@@ -554,6 +556,75 @@ async function outage(): Promise<{ monitorId: string; startedAt: number }> {
   return { monitorId, startedAt: open.startedAt };
 }
 
+/** A monitor with one stored check of the result; no probe of its reports, so the install writes none of its own. */
+async function checked(
+  result: Check["result"],
+  startedAt = Date.now()
+): Promise<string> {
+  const monitorId = await made("createMonitor", {
+    ...monitor(),
+    locations: [await makeProbe()],
+  });
+  await recordCheck(monitorId, result, startedAt);
+  return monitorId;
+}
+
+const recordCheck = (
+  monitorId: string,
+  result: Check["result"],
+  startedAt: number
+) =>
+  storage.checks.record({
+    capture: undefined,
+    check: {
+      attempts: 1,
+      bytes: 5,
+      monitorId,
+      reason: result === "down" ? reasons.unexpected_status : reasons.ok,
+      responseMs: 35,
+      result,
+      startedAt,
+      statusCode: result === "down" ? 503 : 200,
+    },
+    detail: undefined,
+  });
+
+const explained = "db pool exhausted";
+
+/** A monitor that was up a minute before it went down with a 503 and a body that explains it. */
+async function failing(): Promise<{ monitorId: string; startedAt: number }> {
+  const before = Date.now() - 60_000;
+  const monitorId = await checked("up", before);
+  const startedAt = Date.now() + 1;
+  await storage.checks.record({
+    capture: {
+      body: new TextEncoder().encode(explained),
+      headers: [{ name: "server", value: "nginx" }],
+      monitorId,
+      startedAt,
+    },
+    check: {
+      attempts: 2,
+      bytes: explained.length,
+      monitorId,
+      reason: reasons.unexpected_status,
+      responseMs: 41,
+      result: "down",
+      startedAt,
+      statusCode: 503,
+    },
+    detail: {
+      assertion: { codes: ["2xx"], kind: "status" },
+      error: undefined,
+      monitorId,
+      params: { expected: ["2xx"], observed: 503, reason: "unexpected_status" },
+      startedAt,
+    },
+  });
+  await storage.outages.open(monitorId, startedAt, reasons.unexpected_status);
+  return { monitorId, startedAt };
+}
+
 /** A monitor called at its own address, with one call that says it failed. */
 async function called(
   body: { readonly name: string },
@@ -631,6 +702,9 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       params: { monitorId: await made("createMonitor", await fullMonitor()) },
     }),
     more: {
+      "a monitor that was checked": {
+        call: async () => ({ params: { monitorId: await checked("down") } }),
+      },
       "a monitor whose interval changed": {
         call: async () => ({
           params: { monitorId: await monitorWithNewInterval() },
@@ -750,6 +824,17 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     refused: [
       {
         call: async () => ({
+          params: {
+            monitorId: await made("createMonitor", {
+              ...monitor(),
+              locations: [await makeProbe()],
+            }),
+          },
+        }),
+        reason: "probes_only",
+      },
+      {
+        call: async () => ({
           params: { monitorId: await made("createMonitor", heartbeat) },
         }),
         reason: "heartbeat",
@@ -776,6 +861,34 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       code: "unknown_option",
       query: { state: "closed" },
     },
+  },
+  readOutage: {
+    accepted: async () => ({
+      params: { monitorId: (await failing()).monitorId },
+      query: { body: "true" },
+    }),
+    invalid: {
+      at: ["startedAt"],
+      code: "too_small",
+      query: { startedAt: "-1" },
+    },
+    more: {
+      "an outage whose check is gone": {
+        call: async () => {
+          const { monitorId, startedAt } = await outage();
+          return {
+            params: { monitorId },
+            query: { startedAt: `${startedAt}` },
+          };
+        },
+      },
+    },
+    refused: [
+      {
+        call: async () => ({ params: { monitorId: await makeMonitor() } }),
+        reason: "no_outage",
+      },
+    ],
   },
   acknowledgeOutage: {
     accepted: async () => {
@@ -2140,6 +2253,241 @@ test("an update of an incident names the part it lacks", async () => {
       issueOf(names),
     ]);
   }
+});
+
+const readAs = async (
+  name: ManagementOperationName,
+  call: Call,
+  role: Role = "viewer"
+) => {
+  const response = await ask(managementOperations[name], call, role);
+  return { body: await response.json(), status: response.status };
+};
+
+describe("an outage's evidence", () => {
+  test("an outage read by an agent: one small answer says why, what was seen and what else went down", async () => {
+    // Outside five minutes of every other test's outages, so what it names is its own.
+    const { monitorId, startedAt } = await failing();
+    const other = await failing();
+    const { body } = await readAs("readOutage", { params: { monitorId } });
+    const { others, ...rest } = body;
+    expect(rest).toEqual({
+      captured: true,
+      check: { attempts: 2, responseMs: 41, statusCode: 503 },
+      failure: {
+        assertion: { codes: ["2xx"], kind: "status" },
+        params: {
+          expected: ["2xx"],
+          observed: 503,
+          reason: "unexpected_status",
+        },
+      },
+      lastGoodCheck: {
+        responseMs: 35,
+        startedAt: expect.any(Number),
+        statusCode: 200,
+      },
+      monitorId,
+      monitorName: "Website",
+      reason: "unexpected_status",
+      startedAt,
+    });
+    expect(rest.lastGoodCheck.startedAt).toBeLessThan(startedAt - 50_000);
+    expect(others.items).toContainEqual({
+      monitorId: other.monitorId,
+      monitorName: "Website",
+      reason: "unexpected_status",
+      startedAt: other.startedAt,
+    });
+    expect(
+      others.items.map((each: { monitorId: string }) => each.monitorId)
+    ).not.toContain(monitorId);
+    expect(others.items.length).toBeLessThanOrEqual(5);
+    expect(others.total).toBeGreaterThanOrEqual(others.items.length);
+  });
+
+  test("holds the target's own body only when asked for it, under a name that says whose it is", async () => {
+    const { monitorId } = await failing();
+    const params = { monitorId };
+    const quiet = await readAs("readOutage", { params });
+    expect(quiet.body.captured).toBe(true);
+    expect(JSON.stringify(quiet.body)).not.toContain(explained);
+    const asked = await readAs("readOutage", {
+      params,
+      query: { body: "true" },
+    });
+    expect(asked.body.untrustedBody).toBe(explained);
+  });
+
+  test("a secret the monitor sends is masked everywhere a target that echoes it could put it", async () => {
+    const secrets = {
+      header: "header-secret-31337",
+      password: "password-secret-31337",
+    };
+    const hostile = Bun.serve({
+      // The password as it was sent and as it is read, in the body, a header and the status text.
+      fetch: ({ headers }) => {
+        const basic = headers.get("authorization") ?? "";
+        const echo = `${basic} ${atob(basic.slice("Basic ".length))} ${headers.get("x-api-key")}`;
+        return new Response(JSON.stringify({ status: echo }), {
+          headers: { "x-echo": echo },
+          status: 503,
+          statusText: echo,
+        });
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const monitorId = await made("createMonitor", {
+        ...monitor(),
+        config: {
+          assertions: [{ kind: "json_equals", path: "status", value: "ok" }],
+          captureMode: "on_failure",
+          type: "http",
+          url: `http://127.0.0.1:${hostile.port}/`,
+        },
+        credentials: {
+          auth: { kind: "basic", password: secrets.password, user: "ops" },
+          headers: [{ name: "X-Api-Key", value: secrets.header }],
+        },
+      });
+      const read = () =>
+        readAs("readOutage", {
+          params: { monitorId },
+          query: { body: "true" },
+        });
+      let answer = await read();
+      while (answer.status === 409) {
+        // biome-ignore lint/performance/noAwaitInLoops: the install's own scheduler runs the check
+        await Bun.sleep(50);
+        answer = await read();
+      }
+      expect(answer.body.untrustedBody).toContain("[REDACTED]");
+      expect(answer.body.failure.params.observed).toContain("[REDACTED]");
+      const said = JSON.stringify(answer.body);
+      expect(said).not.toContain("secret-31337");
+      expect(said).not.toContain(btoa(`ops:${secrets.password}`));
+    } finally {
+      await hostile.stop(true);
+    }
+  });
+
+  test("of one that is named is that one, and a start no outage has is none", async () => {
+    const { monitorId, startedAt } = await failing();
+    await storage.outages.close(monitorId, startedAt + 1);
+    await storage.outages.open(monitorId, startedAt + 60_000, reasons.timeout);
+    const at = (start: number) =>
+      readAs("readOutage", {
+        params: { monitorId },
+        query: { startedAt: String(start) },
+      });
+    expect((await at(startedAt)).body.reason).toBe("unexpected_status");
+    expect(
+      (await readAs("readOutage", { params: { monitorId } })).body.reason
+    ).toBe("timeout");
+    expect((await at(startedAt + 1)).body).toEqual({ reason: "no_outage" });
+  });
+});
+
+describe("a monitor's state", () => {
+  test("a probe's result: the state says when the probe measured it, on the list and on its own read", async () => {
+    const token = crypto.randomUUID();
+    const probe = await storage.probes.create("Far", hashProbeToken(token));
+    const monitorId = await made("createMonitor", {
+      ...monitor(),
+      locations: ["main", probe.id],
+    });
+    const read = async () =>
+      (await readAs("readMonitor", { params: { monitorId } })).body;
+    const ageMs = 400;
+    /** Hands the probe's result in until the install knows the monitor and takes it. */
+    const until = async (done: (body: Record<string, unknown>) => boolean) => {
+      for (;;) {
+        // biome-ignore lint/performance/noAwaitInLoops: one push and one read after another
+        await fetch(new URL("/api/probe/v1/results", install.server.url), {
+          body: JSON.stringify({
+            results: [
+              {
+                ageMs,
+                attempts: 1,
+                bytes: 5,
+                monitorId,
+                reason: "ok",
+                responseMs: 35,
+                result: "up",
+                statusCode: 200,
+              },
+            ],
+          }),
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+        const body = await read();
+        if (done(body)) {
+          return body;
+        }
+        await Bun.sleep(100);
+      }
+    };
+    let ups = 0;
+    await until(({ state }) => {
+      ups += state === "up" ? 1 : 0;
+      // A push after the first of them, which the install surely takes.
+      return ups > 1;
+    });
+    // The probe measures nothing from here on, whatever is asked.
+    const { body: asked } = await readAs(
+      "checkMonitor",
+      { params: { monitorId } },
+      "owner"
+    );
+    let latest = 0;
+    while (latest < asked.from) {
+      // biome-ignore lint/performance/noAwaitInLoops: until the asked check is written
+      const [check] = await storage.checks.recent(monitorId, 1);
+      latest = check?.startedAt ?? 0;
+      await Bun.sleep(50);
+    }
+    const body = await read();
+    expect(body.state).toBe("up");
+    expect(body.checkedAt).toBeLessThan(asked.from);
+    const { total } = (await readAs("listMonitors", {})).body;
+    const last = await readAs("listMonitors", {
+      query: { limit: "1", offset: String(total - 1) },
+    });
+    expect(last.body.items[0]).toMatchObject({
+      checkedAt: body.checkedAt,
+      id: monitorId,
+      state: "up",
+    });
+  }, 20_000);
+
+  test("a paused monitor: a null state, and when it was last checked", async () => {
+    const at = Date.now() - 1000;
+    const monitorId = await makeMonitor();
+    await storage.monitors.pause([monitorId]);
+    await recordCheck(monitorId, "up", at);
+    const { body } = await readAs("readMonitor", { params: { monitorId } });
+    expect(body.state).toBeNull();
+    expect(body.checkedAt).toBeGreaterThanOrEqual(at);
+  });
+
+  test("a check from before the install started, of a monitor checked from probes: its time is not told", async () => {
+    const monitorId = await checked("up", Date.now() - 1000);
+    const { body } = await readAs("readMonitor", { params: { monitorId } });
+    expect(body.state).toBe("up");
+    expect(body).not.toHaveProperty("checkedAt");
+  });
+
+  test("a monitor none of whose probes reports: a null state", async () => {
+    const monitorId = await checked("up", Date.now() - hour);
+    const { body } = await readAs("readMonitor", { params: { monitorId } });
+    expect(body.state).toBeNull();
+  });
 });
 
 describe("a pause's body", () => {

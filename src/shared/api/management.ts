@@ -52,7 +52,9 @@ import {
   monitorTestRecordSchema,
   notificationRecordSchema,
   outageAcknowledgedSchema,
+  outageDetailSchema,
   outageFilterSchema,
+  outageReadQuerySchema,
   outageRecordSchema,
   probeRecordSchema,
   statusPageDetailSchema,
@@ -148,7 +150,7 @@ export const managementOperations = {
   listMonitors: {
     answer: monitorItemSchema,
     description:
-      "Every monitor in creation order, with its latest check's result.",
+      "Every monitor in creation order, with its latest check's result and when that check started.",
     list: true,
     method: "get",
     path: "/api/v1/monitors",
@@ -188,7 +190,7 @@ export const managementOperations = {
   readMonitor: {
     answer: monitorDetailSchema,
     description:
-      "One monitor, with the names of its stored credentials and, for a heartbeat or webhook monitor, its address.",
+      "One monitor, with its latest check's result and time, the names of its stored credentials and, for a heartbeat or webhook monitor, its address.",
     method: "get",
     path: "/api/v1/monitors/{monitorId}",
     permission: "read",
@@ -258,11 +260,11 @@ export const managementOperations = {
   checkMonitor: {
     answer: checkAskedSchema,
     description:
-      "Runs the monitor's next check at the scheduler's next tick, as the admin's check now does, and answers before it runs.",
+      "Runs the monitor's next check at the scheduler's next tick, as the admin's check now does, and answers before it runs. `probes_only`: it is checked from probes alone, which keep their own schedule and cannot be asked.",
     method: "post",
     path: "/api/v1/monitors/{monitorId}/check",
     permission: "check_now",
-    refusals: ["paused", "heartbeat"],
+    refusals: ["paused", "heartbeat", "probes_only"],
     status: 202,
     summary: "Check a monitor now",
     tag: "Monitors",
@@ -278,6 +280,19 @@ export const managementOperations = {
     query: outageFilterSchema,
     status: 200,
     summary: "List outages",
+    tag: "Outages",
+  },
+  readOutage: {
+    answer: outageDetailSchema,
+    description:
+      "One outage of the monitor, the newest unless `startedAt` names another, with why it opened: the failure of the check that opened it, the last good check before it and the other monitors that went down with it. The body the target answered is left out unless asked for.",
+    method: "get",
+    path: "/api/v1/monitors/{monitorId}/outage",
+    permission: "read",
+    query: outageReadQuerySchema,
+    refusals: ["no_outage"],
+    status: 200,
+    summary: "Read an outage and why it opened",
     tag: "Outages",
   },
   acknowledgeOutage: {

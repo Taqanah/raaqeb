@@ -56,7 +56,8 @@ Each location checks the monitor on its interval and keeps its latest result. A 
 - A silent probe is never down. Its location's state is unknown, and while fewer locations are known than the number chosen, every one that is must agree: a dead probe never hides a real outage. Two minutes after its last call the channels of the monitors it checks are told it went silent, once, and again when it reports.
 - A result from a check that started before the monitor was last edited, paused or resumed counts for nothing.
 - After the install restarts, a down that fewer locations than the number chosen decide waits one freshness window, so the probes can answer before the install alone pages.
-- A monitor checked from probes alone that none has a recent result for gets no check: it shows **No recent result**, never up or down, and its components keep their last status, as for a paused monitor. **Check now** on it says so at once.
+- A monitor checked from probes alone that none has a recent result for gets no check: it shows **No recent result**, never up or down, and its components keep their last status, as for a paused monitor.
+- A monitor checked from probes alone has no **Check now**: a probe keeps its own schedule and is never asked. Its page says when the next result is expected.
 
 The down notification names the locations that saw the monitor down, and the webhook's `monitor.down` body carries them in `locations`.
 

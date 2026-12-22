@@ -28,7 +28,7 @@ import {
   type ChartSpan,
   monitorDetailSearchSchema,
 } from "@/shared/schemas/detail.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import { type Monitor, probesOnly } from "@/shared/schemas/monitor.ts";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import {
@@ -103,8 +103,6 @@ function MonitorDetailPage(): ReactNode {
     { readonly from: number; readonly until: number } | undefined
   >();
   const [refused, setRefused] = useState(false);
-  /** "Check now" found no location with a recent result, so no check would come. */
-  const [noResult, setNoResult] = useState(false);
   const detail = result.ok ? result.detail : undefined;
   const latestAt = detail?.recent[0]?.startedAt;
 
@@ -173,11 +171,8 @@ function MonitorDetailPage(): ReactNode {
       return;
     }
     setRefused(false);
-    setNoResult(false);
     const answer = await checkNow({ data: { id } });
-    if (answer?.ok && answer.answer === "unknown") {
-      setNoResult(true);
-    } else if (answer?.ok) {
+    if (answer?.ok) {
       setWaiting({
         from: answer.from,
         until: Date.now() + longestCheckMs(detail.monitor) + waitMarginMs,
@@ -263,15 +258,6 @@ function MonitorDetailPage(): ReactNode {
       title={monitor.name}
     >
       {refused ? <DetailRefused refusal={{ reason: "action" }} /> : null}
-      {noResult ? (
-        <p
-          className="text-muted-foreground text-sm"
-          data-slot="check-now-unknown"
-          role="status"
-        >
-          {t("monitor_check_now_unknown")}
-        </p>
-      ) : null}
       <MonitorDetailView
         clock={clock}
         detail={detail}
@@ -327,9 +313,10 @@ function DetailActions({
           <span className="max-sm:sr-only">{t("monitor_acknowledge")}</span>
         </Button>
       ) : null}
-      {/* A heartbeat monitor's checks come from its heartbeats, and a paused monitor runs none: neither offers check now. */}
+      {/* A heartbeat monitor's checks come from its heartbeats, a paused monitor runs none, and probes keep their own schedule: none offers check now. */}
       {monitor.config.type === "heartbeat" ||
       monitor.paused ||
+      probesOnly(monitor) ||
       !allowed("check_now") ? null : (
         <Button
           className={iconOnPhone}

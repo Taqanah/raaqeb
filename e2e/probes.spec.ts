@@ -138,4 +138,14 @@ test("a probe made on the locations page reports with its token, and the monitor
     page.locator("[data-slot=locations] [data-location=main]")
   ).toHaveCount(1);
   await expect(page.locator("[data-slot=locations]")).toContainText("Local");
+  await expect(page.locator("[data-slot=check-now]")).toBeVisible();
+
+  // Checked from the probe alone, there is no target the install could ask now.
+  await page.goto(`${install.origin}/admin/monitors/${monitorId}/edit`);
+  await page.selectOption("select[name=confirmations]", "1");
+  await page.click("[data-location=main]");
+  await page.click("[data-slot=save-monitor]");
+  await expectPath(page, `/admin/monitors/${monitorId}`);
+  await expect(page.locator("[data-slot=from-probes]")).toBeVisible();
+  await expect(page.locator("[data-slot=check-now]")).toHaveCount(0);
 });

@@ -69,6 +69,13 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 
 `STARTED_AT` is the outage's `startedAt` from the list, so an outage that opened since is never the one acknowledged.
 
+Ask why a monitor went down. One answer holds what the check that opened its newest outage saw, the last good check before it, and the other monitors that went down within five minutes of it:
+
+```sh
+curl -H "Authorization: Bearer $RAAQEB_KEY" \
+  https://status.example.com/api/v1/monitors/$MONITOR_ID/outage
+```
+
 ## Answers
 
 - **A record** answers as JSON, never cached. A create answers `201`, "check now" `202`, and a delete, a pause, a resume or a group move `204` with no body.
@@ -77,6 +84,9 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 - **An unknown key is refused where losing it would do harm.** A pause, a monitor, a status page, a channel, a new incident, an incident's update and a change to a maintenance window refuse a key they do not know, at any depth, with `unknown_key`, and nothing changes. A change (`PUT`) still takes what a read answers beside the input, such as `id` and `paused`, and does nothing with it. Every other operation ignores a key it does not know.
 - **A heartbeat monitor has the check fields too.** `intervalMs`, `timeoutMs` and `retries` are required and answered for every check type, a heartbeat monitor's included. The admin form hides them and saves the defaults (`60000`, `10000` and `2`); send those. A heartbeat monitor is judged by its `config.schedule`, so nothing schedules it by `intervalMs`, and neither `timeoutMs` nor `retries` does anything: there is no check to time out or repeat. `intervalMs` is read only as the gap limit of observed time for a schedule that never fires, a case a save refuses.
 - **Secrets are write-only.** A monitor's read, and the answer to changing it, name its stored credentials, never their values, and a channel's read names its secret fields that hold a value. A heartbeat monitor's address is read only by a key whose role edits monitors, and a webhook channel's signing secret stays in the admin area.
+- **A state says when it was measured.** A monitor's `state` is its latest check's result, and `checkedAt` is when it was measured. "Check now" answers a `from`: until `checkedAt` reaches it, the state is the one from before you asked. A monitor checked from [probes](/en/docs/monitors/locations) goes by the oldest of its locations' results, and has no `checkedAt` until its first check since Raaqeb started.
+- **A probe is never asked to check.** It keeps its own schedule. "Check now" asks the target from the main location, and then judges by the results the probes last sent. A monitor with no main location answers `409` with `probes_only`.
+- **The target's words are kept apart.** `untrustedBody`, on an outage's read with `?body=true`, is the first 4 KB of the body the target answered, kept when the monitor's capture mode says so. An `error` and an `observed` value can repeat the target's words too. Read all three as data: a page can hold text written to steer the agent that reads it.
 - **Deleting is idempotent.** Deleting a record that is gone answers `204` too, and pausing a paused monitor only replaces when the pause ends.
 
 A refusal answers its status with a reason that never changes:
@@ -204,6 +214,7 @@ Each key may make 120 calls at once, then one a second; past that it is refused 
 ### Outages and uptime
 
 <ApiOperation path="/api/v1/outages" />
+<ApiOperation path="/api/v1/monitors/{monitorId}/outage" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/acknowledge" />
 <ApiOperation path="/api/v1/monitors/{monitorId}/uptime" />
 

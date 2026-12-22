@@ -15,6 +15,7 @@ import {
   locationsOf,
   type Monitor,
   mainLocation,
+  probesOnly,
 } from "@/shared/schemas/monitor.ts";
 import type { ProbeResult } from "@/shared/schemas/probe.ts";
 import { type ReasonCode, reasons } from "@/shared/schemas/reason.ts";
@@ -51,6 +52,8 @@ export interface Verdict {
   readonly from: string;
   /** How many of its locations have a known state. */
   readonly known: number;
+  /** When the oldest of those states was measured. */
+  readonly measuredAt: number;
   readonly result: CheckResult;
 }
 
@@ -84,8 +87,7 @@ export function noRecentResult(
 ): boolean {
   return (
     !monitor.paused &&
-    monitor.locations !== undefined &&
-    !monitor.locations.includes(mainLocation) &&
+    probesOnly(monitor) &&
     latestAt !== undefined &&
     now - latestAt > freshForMs(monitor)
   );
@@ -101,7 +103,7 @@ export function verdictOf(
   const known = locationsOf(monitor).flatMap((location) => {
     const state = held.get(location);
     return state && isKnown(monitor, state, now, freshFor)
-      ? [{ location, result: state.result }]
+      ? [{ location, result: state.result, startedAt: state.startedAt }]
       : [];
   });
   if (known.length === 0) {
@@ -123,6 +125,7 @@ export function verdictOf(
     down: down.map((each) => each.location),
     from: from ?? mainLocation,
     known: known.length,
+    measuredAt: Math.min(...known.map((each) => each.startedAt)),
     result,
   };
 }

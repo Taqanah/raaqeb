@@ -25,6 +25,7 @@ import { runCheck } from "@/server/checks/run.ts";
 import { replyText } from "@/server/checks/udp.ts";
 import { strandsAlerts } from "@/server/checks/webhook.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
+import type { LocationRequests } from "@/server/scheduler/scheduler.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import { readClock, readSetting } from "@/server/settings/clock.ts";
 import { gettingStartedClosed } from "@/server/settings/getting-started.ts";
@@ -267,6 +268,62 @@ export async function listMonitors(
       return { id: error.monitorId, ok: false, reason: "corrupt" };
     }
     return unavailable;
+  }
+}
+
+/** A monitor with its latest check's result and when that was measured. */
+type MonitorWithState = Monitor & {
+  readonly checkedAt: number | undefined;
+  /** Null while paused, before the first check, and while no location has a recent result. */
+  readonly state: CheckResult | null;
+};
+
+export type MonitorStatesResult =
+  | { readonly monitors: readonly MonitorWithState[]; readonly ok: true }
+  | { readonly ok: false; readonly reason: "unavailable" }
+  /** A stored record this version cannot read; `id` names its monitor. */
+  | { readonly id: string; readonly ok: false; readonly reason: "corrupt" };
+
+/** Every monitor in creation order, or the one named, with its state; none when there is no such monitor. A client that waits asks for it again and again, so it reads no history. */
+export async function readMonitorStates(
+  storage: Pick<Storage, "checks" | "monitors">,
+  now: number,
+  id?: string,
+  measuredAt?: LocationRequests["measuredAt"]
+): Promise<MonitorStatesResult> {
+  try {
+    const [monitors, latest] = await Promise.all(
+      id === undefined
+        ? [storage.monitors.list(), storage.checks.latest()]
+        : [
+            storage.monitors.find(id).then((found) => (found ? [found] : [])),
+            storage.checks.recent(id, 1),
+          ]
+    );
+    const checks = new Map(latest.map((check) => [check.monitorId, check]));
+    return {
+      monitors: monitors.map((monitor) => {
+        const check = checks.get(monitor.id);
+        const known =
+          check &&
+          !(monitor.paused || noRecentResult(monitor, check.startedAt, now));
+        return {
+          ...monitor,
+          // A check written from locations may repeat a result older than itself.
+          checkedAt:
+            check && monitor.locations
+              ? measuredAt?.(monitor.id, check.startedAt)
+              : check?.startedAt,
+          state: known ? check.result : null,
+        };
+      }),
+      ok: true,
+    };
+  } catch (error) {
+    return error instanceof MonitorShapeError ||
+      error instanceof CheckShapeError
+      ? { id: error.monitorId, ok: false, reason: "corrupt" }
+      : unavailable;
   }
 }
 
