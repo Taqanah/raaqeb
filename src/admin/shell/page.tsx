@@ -33,7 +33,9 @@ export function FormFooter({
   return (
     <CardFooter className="flex flex-wrap items-center justify-between gap-3">
       {outcome}
-      <div className="ms-auto flex items-center gap-2">{children}</div>
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+        {children}
+      </div>
     </CardFooter>
   );
 }

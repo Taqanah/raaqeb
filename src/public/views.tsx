@@ -30,7 +30,7 @@ import { Empty, EmptyDescription } from "@/shared/ui/empty.tsx";
 import { Field, FieldLabel } from "@/shared/ui/field.tsx";
 import { ChevronEndIcon, LockIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
-import { Paragraphs } from "./cards.tsx";
+import { Paragraphs, WindowMessage } from "./cards.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
 import { PageFrame, useViewTime } from "./overview.tsx";
 import { Prose } from "./prose.tsx";
@@ -450,9 +450,7 @@ export function MaintenanceView({
         <h2 className="font-semibold text-lg">
           <Prose content={window.title} />
         </h2>
-        <div className="flex flex-col gap-1.5 text-sm">
-          <Paragraphs content={window.message} />
-        </div>
+        <WindowMessage content={window.message} />
         <dl className={times}>
           <dt className="text-muted-foreground">
             {t(

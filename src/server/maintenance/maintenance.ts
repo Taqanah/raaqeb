@@ -31,7 +31,7 @@ import {
   windowTimes,
 } from "@/shared/domain/maintenance.ts";
 import { nextOccurrenceStart } from "@/shared/domain/series.ts";
-import type { Content } from "@/shared/schemas/content.ts";
+import { type Content, hasAny } from "@/shared/schemas/content.ts";
 import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
 import type {
   MaintenanceComponent,
@@ -239,6 +239,17 @@ export async function readWindow(
   }
 }
 
+/** Why a window's or a series' text is refused: a title without the install language's, or a message written only in another. */
+export function textRefusal(
+  storage: Pick<Storage, "settings">,
+  { message, title }: Pick<MaintenanceInput, "message" | "title">
+): Promise<Invalid | undefined> {
+  return languageRefusal(storage, {
+    message: hasAny(message) ? message : undefined,
+    title,
+  });
+}
+
 /** Schedules a window; times in the past, an end not after the start, or no component that exists are refused as invalid. Its subscribers hear "maintenance scheduled" through `announce`, unless it starts in the current minute. */
 export async function createWindow(
   storage: MaintenanceStorage,
@@ -251,10 +262,7 @@ export async function createWindow(
     return invalidTimes(times.refusal);
   }
   try {
-    const wrong = await languageRefusal(storage, {
-      message: input.message,
-      title: input.title,
-    });
+    const wrong = await textRefusal(storage, input);
     if (wrong) {
       return wrong;
     }
@@ -362,10 +370,7 @@ export async function editWindow(
     if (!window) {
       return notFound;
     }
-    const wrong = await languageRefusal(storage, {
-      message: input.message,
-      title: input.title,
-    });
+    const wrong = await textRefusal(storage, input);
     if (wrong) {
       return wrong;
     }

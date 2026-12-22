@@ -321,7 +321,8 @@ export async function sourceInstall(): Promise<Install & { ids: SourceIds }> {
   await storage.maintenance.createSeries(
     {
       componentIds: [website.id],
-      message: { ar: "نحدّث الخوادم كل أسبوع.", en: "Weekly server upkeep." },
+      // A series with no description, so a move keeps that too.
+      message: {},
       recurrence: {
         days: { repeat: "weekly", weekdays: [2, 4] },
         minutes: 90,

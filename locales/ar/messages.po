@@ -4565,16 +4565,8 @@ msgid "maintenance_affects_none"
 msgstr "لا يؤثر في أي مكوّن بعد حذف مكوّناته."
 
 #. js-lingui-explicit-id
-msgid "maintenance_section_details"
-msgstr "وقت الصيانة"
-
-#. js-lingui-explicit-id
 msgid "maintenance_field_title"
 msgstr "العنوان"
-
-#. js-lingui-explicit-id
-msgid "maintenance_field_title_hint"
-msgstr "يقرؤه الزوار في عنوان بطاقة الصيانة."
 
 #. js-lingui-explicit-id
 msgid "maintenance_field_message"
@@ -4582,15 +4574,11 @@ msgstr "الوصف"
 
 #. js-lingui-explicit-id
 msgid "maintenance_field_message_hint"
-msgstr "نص عادي بلا تنسيق يقرؤه الزوار. كل فقرة تتخذ اتجاه لغتها."
+msgstr "نص عادي يظهر بلا تنسيق."
 
 #. js-lingui-explicit-id
 msgid "maintenance_section_times"
 msgstr "الأوقات"
-
-#. js-lingui-explicit-id
-msgid "maintenance_times_hint"
-msgstr "تُكتب الأوقات بالدقيقة في منطقتك الزمنية. البداية في الدقيقة الحالية تعني الآن."
 
 #. js-lingui-explicit-id
 msgid "maintenance_times_zone"
@@ -4634,7 +4622,7 @@ msgstr "المكوّنات المتأثرة"
 
 #. js-lingui-explicit-id
 msgid "maintenance_section_components_hint"
-msgstr "تظهر «قيد الصيانة» طوال مدته، وكل مراقبة مرتبطة بأحدها لا ترسل إشعارًا حتى ينتهي."
+msgstr "تظهر «قيد الصيانة»، ولا ترسل مراقباتها إشعارًا."
 
 #. js-lingui-explicit-id
 msgid "maintenance_components_none"
@@ -4666,7 +4654,7 @@ msgstr "جُدوِل وقت الصيانة."
 
 #. js-lingui-explicit-id
 msgid "maintenance_locked_started"
-msgstr "بدأ وقت الصيانة، فلا تتغير بدايته ولا مكوّناته. عدّل النص والنهاية، أو أنهِه الآن."
+msgstr "بدأ وقت الصيانة، فلا يتغير فيه إلا النص والنهاية."
 
 #. js-lingui-explicit-id
 msgid "maintenance_locked_completed"
@@ -5853,16 +5841,8 @@ msgid "maintenance_repeat_monthly"
 msgstr "شهريًا"
 
 #. js-lingui-explicit-id
-msgid "maintenance_repeat_once_hint"
-msgstr "وقت صيانة واحد ببداية ونهاية."
-
-#. js-lingui-explicit-id
-msgid "maintenance_repeat_weekly_hint"
-msgstr "موعد في كل يوم تختاره من أيام الأسبوع، يُجدول كل موعد قبل بدايته بأسبوع. ويعلم المشتركون بوقت الصيانة المتكرر مرة واحدة، مع موعده الأول."
-
-#. js-lingui-explicit-id
-msgid "maintenance_repeat_monthly_hint"
-msgstr "موعد واحد كل شهر، يُجدول كل موعد قبل بدايته بأسبوع. ويعلم المشتركون بوقت الصيانة المتكرر مرة واحدة، مع موعده الأول."
+msgid "maintenance_repeat_hint"
+msgstr "يُجدول كل موعد قبل بدايته بأسبوع، ويُعلَن التكرار للمشتركين مرة واحدة."
 
 #. js-lingui-explicit-id
 msgid "maintenance_field_weekdays"
@@ -5925,10 +5905,6 @@ msgid "maintenance_minutes_unit"
 msgstr "دقيقة"
 
 #. js-lingui-explicit-id
-msgid "maintenance_series_times_hint"
-msgstr "يبدأ كل موعد في وقته على ساعة المنطقة الزمنية المختارة، ولو تغيّر التوقيت الصيفي."
-
-#. js-lingui-explicit-id
 msgid "maintenance_weekday"
 msgstr "{weekday, select, 0 {أحد} 1 {اثنين} 2 {ثلاثاء} 3 {أربعاء} 4 {خميس} 5 {جمعة} other {سبت}}"
 
@@ -5989,17 +5965,13 @@ msgid "maintenance_series_occurrences"
 msgstr "المواعيد المجدولة"
 
 #. js-lingui-explicit-id
-msgid "maintenance_series_occurrences_hint"
-msgstr "يُجدول كل موعد ويُعلَن للمشتركين قبل بدايته بأسبوع. افتح موعدًا لتغييره أو إلغائه وحده."
-
-#. js-lingui-explicit-id
 msgid "maintenance_series_occurrences_none"
 msgstr "لا مواعيد في الأسبوع القادم."
 
 
 #. js-lingui-explicit-id
 msgid "maintenance_series_edit_hint"
-msgstr "يحلّ الحفظ محل المواعيد المجدولة بمواعيد التكرار بعد تعديله، ومنها موعد غيّرته وحده. ويبقى الموعد الذي ألغيته وحده ملغى، ولا يتغيّر الموعد الجاري ولا المكتمل."
+msgstr "يستبدل الحفظ كل المواعيد المجدولة، ومنها ما عدّلته وحده."
 
 #. js-lingui-explicit-id
 msgid "maintenance_series_create"
@@ -6036,7 +6008,7 @@ msgstr "موعد من وقت الصيانة المتكرر"
 
 #. js-lingui-explicit-id
 msgid "maintenance_occurrence_alone"
-msgstr "تغييره أو إلغاؤه هنا لا يمسّ وقت الصيانة المتكرر ولا مواعيده الأخرى."
+msgstr "ما تغيّره هنا لا يمسّ بقية المواعيد."
 
 #. js-lingui-explicit-id
 msgid "auth_mail_invitation_subject"
@@ -6635,10 +6607,6 @@ msgid "setting_sso_enabled"
 msgstr "الدخول عبر مزوّد الهوية"
 
 #. js-lingui-explicit-id
-msgid "setting_sso_enabled_hint"
-msgstr "تُظهر صفحة الدخول زرّ المزوّد للمشغّلين."
-
-#. js-lingui-explicit-id
 msgid "setting_sso_name"
 msgstr "اسم المزوّد"
 
@@ -6649,10 +6617,6 @@ msgstr "يظهر على الزر: «المتابعة عبر» ثم هذا الا
 #. js-lingui-explicit-id
 msgid "setting_sso_discovery_url"
 msgstr "عنوان الاكتشاف"
-
-#. js-lingui-explicit-id
-msgid "setting_sso_discovery_url_hint"
-msgstr "عنوان مستند OpenID Connect لدى المزوّد، وينتهي عادة بـ:"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_discovery_test"
@@ -6695,12 +6659,8 @@ msgid "setting_sso_client_secret"
 msgstr "سر العميل"
 
 #. js-lingui-explicit-id
-msgid "setting_sso_client_secret_hint"
-msgstr "يُحفظ مشفّرًا بمفتاح التثبيت."
-
-#. js-lingui-explicit-id
 msgid "setting_sso_client_secret_kept"
-msgstr "محفوظ. اتركه فارغًا للإبقاء عليه."
+msgstr "اتركه فارغًا للإبقاء على المحفوظ."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_secret_required"
@@ -6711,20 +6671,16 @@ msgid "setting_sso_sign_up"
 msgstr "من يُنشئ حسابًا"
 
 #. js-lingui-explicit-id
+msgid "setting_sso_sign_up_hint"
+msgstr "يأخذ العنوان المدعو الدور المذكور في دعوته."
+
+#. js-lingui-explicit-id
 msgid "setting_sso_sign_up_invitation"
 msgstr "المدعوون فقط"
 
 #. js-lingui-explicit-id
-msgid "setting_sso_sign_up_invitation_line"
-msgstr "يُنشأ الحساب لعنوان له دعوة مفتوحة، بدورها."
-
-#. js-lingui-explicit-id
 msgid "setting_sso_sign_up_domains"
 msgstr "المدعوون ونطاقات"
-
-#. js-lingui-explicit-id
-msgid "setting_sso_sign_up_domains_line"
-msgstr "ويُنشأ أيضًا لعنوان في أحد النطاقات أدناه، بالدور الذي تعطيه مطالباته."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_domains"
@@ -6732,7 +6688,7 @@ msgstr "النطاقات المسموحة"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_domains_hint"
-msgstr "نطاقات البريد مفصولة بفواصل. مثال:"
+msgstr "نطاقات البريد، تفصل بينها فواصل."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_default_role"
@@ -6740,15 +6696,11 @@ msgstr "الدور الافتراضي"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_default_role_hint"
-msgstr "لحساب من نطاق مسموح لا تطابق مطالباته أي قاعدة. لا يُعطى دور المالك من المزوّد أبدًا."
+msgstr "لحساب من نطاق مسموح لا تطابق مطالباته أي قاعدة."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_claim"
 msgstr "مطالبة الدور"
-
-#. js-lingui-explicit-id
-msgid "setting_sso_role_claim_hint"
-msgstr "المطالبة التي تقرؤها القواعد، مثل groups أو roles."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_rules"
@@ -6756,7 +6708,7 @@ msgstr "قواعد الأدوار"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_rules_hint"
-msgstr "سطر لكل قيمة ودورها، ويغلب أقوى دور مطابق. تُقرأ عند إنشاء الحساب فقط. مثال:"
+msgstr "سطر لكل قيمة ودورها، يُقرأ عند إنشاء الحساب فقط، مثل"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_rules_invalid"
@@ -6768,7 +6720,7 @@ msgstr "اشتراط الدخول الموحد"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_require_hint"
-msgstr "لا يدخل بكلمة المرور إلا المالكون، ليبقى طريق للدخول إن تعطل المزوّد."
+msgstr "لا يدخل بعدها بكلمة المرور إلا المالكون."
 
 #. js-lingui-explicit-id
 msgid "auth_sso_continue"

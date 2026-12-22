@@ -450,6 +450,29 @@ describe('a status page\'s feed (CONTEXT.md "Feed")', () => {
     expect(textOf(feed, "updated")).toBe(iso(d0));
   });
 
+  test("a window with no description ends its entry at the components it affects", async () => {
+    scratch = await scratchPages(d0);
+    const web = await component(scratch, "الموقع");
+    const pageId = await page(scratch, [web]);
+    scratch.at(now);
+    await createWindow(
+      scratch.storage,
+      {
+        componentIds: [web],
+        endsAt: now + 2 * hour,
+        message: {},
+        startsAt: now + hour,
+        title: { ar: "صيانة" },
+      },
+      now
+    );
+    const result = await readFeed(scratch.storage, pageId, "ar", paths);
+    const [entry = ""] = entries(result.ok ? result.document : "");
+    expect(entry).toContain("الموقع");
+    expect(entry).not.toContain('<p dir="auto">');
+    expect(entry).not.toContain("undefined");
+  });
+
   test("a single line break inside a paragraph stays a break", async () => {
     scratch = await scratchPages(d0);
     const web = await component(scratch, "الموقع");

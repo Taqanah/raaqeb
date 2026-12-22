@@ -70,6 +70,20 @@ describe("what the new-window form posts", () => {
     });
   });
 
+  test("a title, times and components are enough, at every stage that takes a save", () => {
+    const alone = { ...draft, message: { ar: "", en: " " } };
+    expect(newWindowInputOf(alone, riyadh, now, "ar")).toMatchObject({
+      input: { message: {} },
+      ok: true,
+    });
+    for (const stage of ["scheduled", "in_progress", "completed"] as const) {
+      expect(editInputOf(alone, stage, riyadh, now, "ar")).toMatchObject({
+        input: { message: {} },
+        ok: true,
+      });
+    }
+  });
+
   test("each field that does not fit is refused on its own", () => {
     expect(
       newWindowInputOf(
@@ -88,7 +102,6 @@ describe("what the new-window form posts", () => {
       errors: {
         components: "maintenance_refused_components",
         ends: "maintenance_refused_time",
-        message: "maintenance_missing_message",
         starts: "maintenance_refused_time",
         title: "maintenance_missing_title",
       },

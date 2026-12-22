@@ -117,7 +117,7 @@ export const maintenanceDocumentSchema = viewFrameSchema.extend({
       endsAt: timestampSchema.describe("When the window ends, in UTC."),
       id: z.string().describe("The maintenance window's id."),
       message: contentShapeSchema.describe(
-        `What the window is for, ${perLocale}.`
+        `What the window is for, ${perLocale}. No key when the operator wrote no message.`
       ),
       stage: maintenanceStageSchema.describe(
         "The window's stage: scheduled, in progress or completed."

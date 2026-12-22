@@ -1,14 +1,6 @@
 /**
- * The maintenance window screens: the new
- * window's form, and a window's page with its summary, the same form and
- * what its stage allows beside it. The title and the description, the
- * start and the end typed to the minute on the operator's clock, and the
- * affected components with their status now. While scheduled every field
- * changes and the window may be cancelled; in progress only the text and
- * the end change and it may be ended now; completed only the text. A new
- * window may repeat weekly or monthly instead, which creates a maintenance
- * series; an occurrence's page names its series. Every
- * write reads the page again; a save the scheduler overtook says so and
+ * The new maintenance window's form, and a window's page with its summary, the same form and what
+ * its stage allows. Every write reads the page again; a save the scheduler overtook says so and
  * keeps the text typed.
  */
 import { Link } from "@tanstack/react-router";
@@ -21,6 +13,7 @@ import {
   useState,
 } from "react";
 import { When } from "@/admin/incidents/incident-words.tsx";
+import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import {
   ContentField,
   ContentText,
@@ -38,7 +31,7 @@ import {
 } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import type { ContentDraft } from "@/shared/schemas/content.ts";
+import { type ContentDraft, hasAny } from "@/shared/schemas/content.ts";
 import type {
   MaintenanceComponent,
   MaintenanceDeleteResult,
@@ -81,7 +74,7 @@ import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import { FieldError } from "@/shared/ui/field.tsx";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
-import { RecurrenceCard, RepeatChoice } from "./recurrence-card.tsx";
+import { RecurrenceFields, RepeatChoice } from "./recurrence-card.tsx";
 import {
   type RecurrenceDraft,
   recurrenceDraftOf,
@@ -237,9 +230,6 @@ export function NewWindowForm({
       report,
     ]
   );
-  const repeat = (
-    <RepeatChoice onRecurrence={onRecurrence} value={draft.recurrence.repeat} />
-  );
   return (
     <Page
       parent={{ label: t("maintenance_list_title"), to: "/admin/maintenance" }}
@@ -272,6 +262,13 @@ export function NewWindowForm({
           components={form.components}
           draft={draft.window}
           errors={errors}
+          now={form.now}
+          onDraft={onWindow}
+          repeats={repeats}
+          stage="scheduled"
+        />
+        {/* A new window starts with no description and happens once, so there is nothing here to open for. */}
+        <Advanced
           footer={
             <SaveFooter
               disabled={form.components.length === 0}
@@ -292,23 +289,29 @@ export function NewWindowForm({
               </Link>
             </SaveFooter>
           }
-          lead={repeat}
-          now={form.now}
-          onDraft={onWindow}
-          stage="scheduled"
-          times={
-            repeats ? (
-              <RecurrenceCard
+          holds={false}
+        >
+          <AdvancedGroup>
+            <MessageField
+              draft={draft.window}
+              errors={errors}
+              onDraft={onWindow}
+            />
+            <RepeatChoice
+              onRecurrence={onRecurrence}
+              value={draft.recurrence.repeat}
+            />
+            {repeats ? (
+              <RecurrenceFields
                 clock={clock}
                 errors={errors}
-                lead={repeat}
                 now={form.now}
                 onRecurrence={onRecurrence}
                 recurrence={draft.recurrence}
               />
-            ) : undefined
-          }
-        />
+            ) : null}
+          </AdvancedGroup>
+        </Advanced>
       </form>
     </Page>
   );
@@ -590,6 +593,11 @@ function EditForm({
         components={page.components}
         draft={draft}
         errors={errors}
+        now={page.now}
+        onDraft={setDraft}
+        stage={window.stage}
+      />
+      <Advanced
         footer={
           <SaveFooter
             pendingLabel={t("maintenance_saving")}
@@ -599,41 +607,37 @@ function EditForm({
             view={saving}
           />
         }
-        now={page.now}
-        onDraft={setDraft}
-        stage={window.stage}
-      />
+        holds={hasAny(window.message)}
+      >
+        <AdvancedGroup>
+          <MessageField draft={draft} errors={errors} onDraft={setDraft} />
+        </AdvancedGroup>
+      </Advanced>
     </form>
   );
 }
 
-/** A window's fields in up to three cards: what its stage still lets change, the rest left to the summary above. */
+/** A window's fields: its title and its times in one card, then its components; what its stage no longer lets change is left to the summary above. */
 function WindowFields({
   clock,
   components,
   draft,
   errors,
-  footer,
-  lead,
   now,
   onDraft,
+  repeats = false,
   stage,
-  times,
 }: {
   readonly clock: TimeOptions;
   readonly components: readonly MaintenanceComponent[];
   readonly draft: WindowDraft;
   readonly errors: WindowFieldErrors;
-  /** The save's footer, on whichever card the stage leaves last. */
-  readonly footer: ReactNode;
-  /** Above the times: how a new window repeats. */
-  readonly lead?: ReactNode;
   /** The server's read time, for the zone's label. */
   readonly now: number;
   readonly onDraft: (update: (current: WindowDraft) => WindowDraft) => void;
+  /** Whether a recurrence sets the times in place of a start and an end. */
+  readonly repeats?: boolean;
   readonly stage: MaintenanceStage;
-  /** In place of the start and the end: a series' recurrence. */
-  readonly times?: ReactNode;
 }): ReactNode {
   const onTime = useCallback(
     (name: "ends" | "starts", value: string) =>
@@ -651,32 +655,23 @@ function WindowFields({
   const scheduled = stage === "scheduled";
   return (
     <>
-      <DetailsCard
-        draft={draft}
-        errors={errors}
-        footer={stage === "completed" ? footer : null}
-        onDraft={onDraft}
-      />
-      {stage === "completed"
-        ? null
-        : (times ?? (
-            <TimesCard
-              clock={clock}
-              draft={draft}
-              errors={errors}
-              footer={scheduled ? null : footer}
-              lead={lead}
-              now={now}
-              onTime={onTime}
-              scheduled={scheduled}
-            />
-          ))}
+      <TitleCard draft={draft} errors={errors} onDraft={onDraft}>
+        {repeats || stage === "completed" ? null : (
+          <Times
+            clock={clock}
+            draft={draft}
+            errors={errors}
+            now={now}
+            onTime={onTime}
+            scheduled={scheduled}
+          />
+        )}
+      </TitleCard>
       {scheduled ? (
         <ComponentsCard
           chosen={draft.componentIds}
           components={components}
           errors={errors}
-          footer={footer}
           onComponent={onComponent}
         />
       ) : null}
@@ -694,18 +689,17 @@ export function chosenOf(
   return chosen ? [...rest, id] : rest;
 }
 
-/** The text visitors read: the title and the description. */
-export function DetailsCard<
-  Draft extends Pick<WindowDraft, "message" | "title">,
->({
+/** The title visitors read, over a window's times. */
+export function TitleCard<Draft extends Pick<WindowDraft, "title">>({
+  children,
   draft,
   errors,
-  footer,
   onDraft,
 }: {
+  /** Under the title: the window's start and end. */
+  readonly children?: ReactNode;
   readonly draft: Draft;
   readonly errors: WindowFieldErrors;
-  readonly footer: ReactNode;
   readonly onDraft: (update: (current: Draft) => Draft) => void;
 }): ReactNode {
   const { t } = useMessages();
@@ -714,19 +708,12 @@ export function DetailsCard<
     (title: ContentDraft) => onDraft((current) => ({ ...current, title })),
     [onDraft]
   );
-  const onMessage = useCallback(
-    (message: ContentDraft) => onDraft((current) => ({ ...current, message })),
-    [onDraft]
-  );
   return (
     <Card>
-      <CardHeader divided>
-        <CardTitle>{t("maintenance_section_details")}</CardTitle>
-      </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <ContentField
-          description={t("maintenance_field_title_hint")}
           error={errors.title && t(errors.title)}
+          folds
           id="title"
           label={t("maintenance_field_title")}
           max={maintenanceTitleMaxLength}
@@ -734,30 +721,49 @@ export function DetailsCard<
           required={language}
           value={draft.title}
         />
-        <ContentField
-          description={t("maintenance_field_message_hint")}
-          error={errors.message && t(errors.message)}
-          id="message"
-          label={t("maintenance_field_message")}
-          max={maintenanceMessageMaxLength}
-          multiline={4}
-          onChange={onMessage}
-          required={language}
-          value={draft.message}
-        />
+        {children}
       </CardContent>
-      {footer}
     </Card>
   );
 }
 
+/** What the work is for, which a window may leave out. */
+export function MessageField<Draft extends Pick<WindowDraft, "message">>({
+  draft,
+  errors,
+  onDraft,
+}: {
+  readonly draft: Draft;
+  readonly errors: WindowFieldErrors;
+  readonly onDraft: (update: (current: Draft) => Draft) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  const onMessage = useCallback(
+    (message: ContentDraft) => onDraft((current) => ({ ...current, message })),
+    [onDraft]
+  );
+  return (
+    <ContentField
+      description={t("maintenance_field_message_hint")}
+      error={errors.message && t(errors.message)}
+      folds
+      id="message"
+      label={t("maintenance_field_message")}
+      max={maintenanceMessageMaxLength}
+      multiline={4}
+      onChange={onMessage}
+      optional
+      required={useInstallLanguage()}
+      value={draft.message}
+    />
+  );
+}
+
 /** The times: the start while the window is scheduled, the end until it completes. */
-function TimesCard({
+function Times({
   clock,
   draft,
   errors,
-  footer,
-  lead,
   now,
   onTime,
   scheduled,
@@ -765,58 +771,47 @@ function TimesCard({
   readonly clock: TimeOptions;
   readonly draft: WindowDraft;
   readonly errors: WindowFieldErrors;
-  readonly footer: ReactNode;
-  /** Above the times: how the window repeats, on a new window. */
-  readonly lead?: ReactNode;
   readonly now: number;
   readonly onTime: (name: "ends" | "starts", value: string) => void;
   readonly scheduled: boolean;
 }): ReactNode {
   const { locale, t } = useMessages();
   return (
-    <Card>
-      <CardHeader divided>
-        <CardTitle>{t("maintenance_section_times")}</CardTitle>
-        <CardDescription>{t("maintenance_times_hint")}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        {lead}
-        <div className={cn("grid gap-5", scheduled && "sm:grid-cols-2")}>
-          {scheduled ? (
-            <TimeField
-              clock={clock}
-              error={errors.starts && t(errors.starts)}
-              label={t("maintenance_field_starts")}
-              name="starts"
-              now={now}
-              onChange={onTime}
-              value={draft.starts}
-            />
-          ) : null}
+    <>
+      <div className={cn("grid gap-5", scheduled && "sm:grid-cols-2")}>
+        {scheduled ? (
           <TimeField
             clock={clock}
-            error={errors.ends && t(errors.ends)}
-            label={t("maintenance_field_ends")}
-            name="ends"
+            error={errors.starts && t(errors.starts)}
+            label={t("maintenance_field_starts")}
+            name="starts"
             now={now}
             onChange={onTime}
-            value={draft.ends}
+            value={draft.starts}
           />
-        </div>
-        <p className="flex items-center gap-2 text-muted-foreground text-xs">
-          {t("maintenance_times_zone")}
-          {/* Localized words, not a machine token: isolated, in the text face. */}
-          <bdi
-            className="font-medium text-foreground"
-            data-slot="window-zone"
-            data-zone={clock.timeZone}
-          >
-            {zoneLabel(locale, now, clock.timeZone)}
-          </bdi>
-        </p>
-      </CardContent>
-      {footer}
-    </Card>
+        ) : null}
+        <TimeField
+          clock={clock}
+          error={errors.ends && t(errors.ends)}
+          label={t("maintenance_field_ends")}
+          name="ends"
+          now={now}
+          onChange={onTime}
+          value={draft.ends}
+        />
+      </div>
+      <p className="flex items-center gap-2 text-muted-foreground text-xs">
+        {t("maintenance_times_zone")}
+        {/* Localized words, not a machine token: isolated, in the text face. */}
+        <bdi
+          className="font-medium text-foreground"
+          data-slot="window-zone"
+          data-zone={clock.timeZone}
+        >
+          {zoneLabel(locale, now, clock.timeZone)}
+        </bdi>
+      </p>
+    </>
   );
 }
 
@@ -825,13 +820,11 @@ export function ComponentsCard({
   chosen,
   components,
   errors,
-  footer,
   onComponent,
 }: {
   readonly chosen: readonly string[];
   readonly components: readonly MaintenanceComponent[];
   readonly errors: WindowFieldErrors;
-  readonly footer: ReactNode;
   readonly onComponent: (id: string, chosen: boolean) => void;
 }): ReactNode {
   const { t } = useMessages();
@@ -864,7 +857,6 @@ export function ComponentsCard({
           <FieldError>{t(errors.components)}</FieldError>
         ) : null}
       </CardContent>
-      {footer}
     </Card>
   );
 }

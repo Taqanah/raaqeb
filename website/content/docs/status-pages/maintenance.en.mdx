@@ -12,26 +12,26 @@ A window is one period, or one occurrence of a [maintenance series](#repeat) tha
 A window names the components it covers, so at least one [component](/en/docs/status-pages/components) must exist.
 
 1. In the admin area, open **Maintenance windows** and select **Add maintenance window**.
-2. Fill in **Title** and **Description**, the text visitors read.
-3. Under **Times**, set **Starts** and **Ends**.
+2. Fill in **Title**, which visitors read. To say more, open **Advanced** and fill in **Description**.
+3. Set **Starts** and **Ends**.
 4. Under **Affected components**, tick the components the work touches.
 5. Select **Schedule window**.
 
 | Field | Rule |
 | --- | --- |
 | **Title** | Up to 200 characters. Visitors read it at the top of the maintenance card. |
-| **Description** | Plain text up to 5,000 characters, with no formatting. Each paragraph takes its own language's direction. |
+| **Description** | Optional: without one, visitors and subscribers read the title and the times. Plain text up to 5,000 characters, with no formatting. Each paragraph takes its own language's direction. |
 | **Starts** | To the minute, now or later. A start in the current minute means now. A start in the past is refused. |
 | **Ends** | At least one minute after the start, and not in the past. |
 
-Times are entered on your own clock, in the time zone shown under **Time zone**, and stored in UTC. **Title** and **Description** have one input per language; the install language's text is required.
+Times are entered on your own clock, in the time zone shown under **Time zone**, and stored in UTC. **Title** shows the install language's field, whose text is required, and so does **Description**, which needs the install language's text once it has any. **Add Arabic** or **Add English** beside a field brings the other language's.
 
 ## Repeat a window [#repeat]
 
 A maintenance series schedules a window at each of its occurrences: weekly on one or more days, or monthly on a day of the month or on a weekday by its place in the month (the second Tuesday, the last Friday), at a start time on its time zone's clock, for a duration.
 
-1. In **New maintenance window**, fill in **Title** and **Description** as for a single window.
-2. Under **Times**, set **Repeats** to **Weekly** or **Monthly**.
+1. In **New maintenance window**, fill in **Title** as for a single window.
+2. Open **Advanced** and set **Repeats** to **Weekly** or **Monthly**. The start and the end give way to the series' own times.
 3. Choose the days, the start time, the duration and the time zone.
 4. Tick the **Affected components** and select **Schedule recurring maintenance**. Its page opens with its scheduled occurrences.
 

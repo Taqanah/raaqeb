@@ -275,7 +275,6 @@ test("the admin's writes reach a confirmed subscriber: an incident published and
   await expect(page.locator("[data-slot=incident-notify]")).toBeChecked();
   await page.goto(`${englishOrigin}/admin/maintenance/new`);
   await page.fill("input[name=title-en]", "Relay swap");
-  await page.fill("textarea[name=message-en]", "We replace the relay.");
   await page.click(
     `[data-slot=window-component][data-component="${componentId}"] label`
   );

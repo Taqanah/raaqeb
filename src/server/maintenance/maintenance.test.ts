@@ -14,9 +14,11 @@ import {
 } from "@/server/pages/fixture.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import type {
-  MaintenanceInput,
-  MaintenanceSaveResult,
+import {
+  type MaintenanceInput,
+  type MaintenanceSaveResult,
+  maintenanceEditInputSchema,
+  maintenanceInputSchema,
 } from "@/shared/schemas/maintenance.ts";
 import {
   createWindow,
@@ -1025,6 +1027,30 @@ describe("a window's content in each locale", () => {
       message: { ar: "ننقل القاعدة.", en: "We move the database." },
       title: { ar: "ترقية", en: "Upgrade" },
     });
+  });
+
+  test("a window is scheduled with no description, gains one and loses it again", async () => {
+    const { storage } = await opened();
+    const web = await component(storage, "الموقع");
+    const { message: _none, ...alone } = planned([web]);
+    // As the server function and the management API read what they are sent.
+    const window = saved(
+      await createWindow(storage, maintenanceInputSchema.parse(alone), noon)
+    );
+    const stored = async () =>
+      (await storage.maintenance.find(window.id))?.message;
+    expect(await stored()).toEqual({});
+    saved(await editWindow(storage, window.id, planned([web]), noon));
+    expect(await stored()).toEqual(planned([web]).message);
+    saved(
+      await editWindow(
+        storage,
+        window.id,
+        maintenanceEditInputSchema.parse(alone),
+        noon
+      )
+    );
+    expect(await stored()).toEqual({});
   });
 
   test("a title or a description without the install language's text is refused on scheduling and on edit, and nothing is written", async () => {

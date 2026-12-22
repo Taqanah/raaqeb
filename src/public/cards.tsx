@@ -12,7 +12,7 @@ import { joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { repeatWords } from "@/shared/i18n/recurrence.ts";
-import type { Content } from "@/shared/schemas/content.ts";
+import { type Content, hasAny } from "@/shared/schemas/content.ts";
 import type { ImpactLevel, OpenStage } from "@/shared/schemas/incident.ts";
 import type {
   OverviewIncident,
@@ -68,6 +68,19 @@ export function Paragraphs({
         <span dir="auto">{paragraph}</span>
       </p>
     ));
+}
+
+/** What a maintenance window is for; nothing at all where the operator wrote no message, so its card keeps no gap for one. */
+export function WindowMessage({
+  content,
+}: {
+  readonly content: Content;
+}): ReactNode {
+  return hasAny(content) ? (
+    <div className="flex flex-col gap-1.5 text-sm" data-slot="window-message">
+      <Paragraphs content={content} />
+    </div>
+  ) : null;
 }
 
 /** The names of the components a card affects, as chips. */
@@ -212,9 +225,7 @@ export function MaintenanceCard({
           <Prose content={window.title} />
         </ViewLink>
       </h2>
-      <div className="flex flex-col gap-1.5 text-sm">
-        <Paragraphs content={window.message} />
-      </div>
+      <WindowMessage content={window.message} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">
           {t(

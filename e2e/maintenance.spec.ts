@@ -9,7 +9,12 @@ import {
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
-import { fillTime, startingNow, wallTime } from "./support/status-page.ts";
+import {
+  fillTime,
+  openAdvanced,
+  startingNow,
+  wallTime,
+} from "./support/status-page.ts";
 
 const run = Date.now().toString(36);
 const componentName = `Payments ${run}`;
@@ -58,7 +63,6 @@ test.describe("two windows on one component", () => {
 
     await page.goto(`${englishOrigin}/admin/maintenance/new`);
     await page.fill("input[name=title-en]", `Database upgrade ${run}`);
-    await page.fill("textarea[name=message-en]", "We move the database.");
     await page
       .locator(
         `[data-slot=window-component][data-component="${componentId}"] label`
@@ -71,11 +75,19 @@ test.describe("two windows on one component", () => {
       page.locator("[data-slot=window-summary] [data-slot=window-stage]")
     ).toHaveAttribute("data-stage", "scheduled");
 
+    // Scheduled with no description, it gains one under Advanced.
+    await openAdvanced(page);
+    await page.fill("textarea[name=message-en]", "We move the database.");
     await page.fill("input[name=title-en]", `Database upgrade, renamed ${run}`);
     await page.click("[data-slot=save-window]");
     await expect(
       page.locator("[data-slot=save-outcome][data-state=saved]")
     ).toBeVisible();
+
+    await page.reload();
+    const description = page.locator("textarea[name=message-en]");
+    await expect(description).toBeVisible();
+    await expect(description).toHaveValue("We move the database.");
 
     await page.goto(`${englishOrigin}/admin/maintenance`);
     await expect(page.locator(`[data-window] a[href="${path}"]`)).toHaveText(
@@ -107,7 +119,6 @@ test.describe("two windows on one component", () => {
         .locator("[data-slot=window-zone]")
         .getAttribute("data-zone")) ?? "UTC";
     await page.fill("input[name=title-en]", `Network work ${run}`);
-    await page.fill("textarea[name=message-en]", "We replace a switch.");
     await fillTime(page, "starts", startingNow(zone));
     await fillTime(page, "ends", wallTime(Date.now() + 30 * 60_000, zone));
     await page
@@ -167,7 +178,6 @@ test("a window that ends before it starts, or starts in the past, is refused on 
   const starts = page.locator("#starts");
   const ends = page.locator("#ends");
   await page.fill("input[name=title-en]", `Backwards ${run}`);
-  await page.fill("textarea[name=message-en]", "Ends first.");
   await fillTime(page, "starts", wallTime(Date.now() + 2 * hour, zone));
   await fillTime(page, "ends", wallTime(Date.now() + hour, zone));
   await page.click("[data-slot=create-window]");
@@ -179,4 +189,22 @@ test("a window that ends before it starts, or starts in the past, is refused on 
   await expect(starts).toHaveAttribute("aria-invalid", "true");
   await expect(ends).not.toHaveAttribute("aria-invalid", "true");
   await expectPath(page, "/admin/maintenance/new");
+});
+
+test("a refused description comes into view with its message", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/maintenance/new`);
+  await page.fill("input[name=title-en]", `Too long ${run}`);
+  await page
+    .locator("[data-slot=window-component] [role=checkbox]")
+    .first()
+    .click();
+  await openAdvanced(page);
+  await page.fill("textarea[name=message-en]", "x".repeat(5001));
+  await page.click("[data-slot=advanced] > summary");
+  await page.click("[data-slot=create-window]");
+  await expect(page.locator("textarea[name=message-en]")).toBeFocused();
+  await expect(page.locator("#message-error")).toBeInViewport({ ratio: 1 });
 });

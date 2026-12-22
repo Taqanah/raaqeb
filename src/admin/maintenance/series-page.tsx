@@ -16,6 +16,7 @@ import {
 } from "react";
 import { When } from "@/admin/incidents/incident-words.tsx";
 import { zoneOption } from "@/admin/settings/zones.ts";
+import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { useContentIn, useInstallLanguage } from "@/admin/shell/content.tsx";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
@@ -23,6 +24,7 @@ import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { hasAny } from "@/shared/schemas/content.ts";
 import type {
   MaintenanceDeleteResult,
   MaintenanceRefusal,
@@ -31,15 +33,9 @@ import type {
   SeriesInput,
 } from "@/shared/schemas/maintenance.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
-import { RecurrenceCard, RepeatChoice } from "./recurrence-card.tsx";
+import { RecurrenceCard } from "./recurrence-card.tsx";
 import {
   type RecurrenceDraft,
   type SeriesTextDraft,
@@ -51,8 +47,9 @@ import {
   ComponentsCard,
   Confirmed,
   chosenOf,
-  DetailsCard,
+  MessageField,
   outcomeOf,
+  TitleCard,
 } from "./window-form.tsx";
 import { recurrenceWords, refusalWords, StageBadge } from "./window-words.tsx";
 
@@ -183,9 +180,6 @@ function Occurrences({
     <Card>
       <CardHeader divided>
         <CardTitle>{t("maintenance_series_occurrences")}</CardTitle>
-        <CardDescription>
-          {t("maintenance_series_occurrences_hint")}
-        </CardDescription>
       </CardHeader>
       <CardContent>
         {page.occurrences.length === 0 ? (
@@ -321,23 +315,11 @@ function SeriesForm({
       <Alert data-slot="series-edit-hint">
         <AlertDescription>{t("maintenance_series_edit_hint")}</AlertDescription>
       </Alert>
-      <DetailsCard
-        draft={draft.text}
-        errors={errors}
-        footer={null}
-        onDraft={onText}
-      />
+      <TitleCard draft={draft.text} errors={errors} onDraft={onText} />
       <RecurrenceCard
         clock={clock}
         errors={errors}
         key={series.updatedAt}
-        lead={
-          <RepeatChoice
-            onRecurrence={onRecurrence}
-            series
-            value={draft.recurrence.repeat}
-          />
-        }
         now={page.now}
         onRecurrence={onRecurrence}
         recurrence={draft.recurrence}
@@ -346,6 +328,9 @@ function SeriesForm({
         chosen={draft.text.componentIds}
         components={page.components}
         errors={errors}
+        onComponent={onComponent}
+      />
+      <Advanced
         footer={
           <SaveFooter
             pendingLabel={t("maintenance_saving")}
@@ -355,8 +340,12 @@ function SeriesForm({
             view={saving}
           />
         }
-        onComponent={onComponent}
-      />
+        holds={hasAny(series.message)}
+      >
+        <AdvancedGroup>
+          <MessageField draft={draft.text} errors={errors} onDraft={onText} />
+        </AdvancedGroup>
+      </Advanced>
     </form>
   );
 }

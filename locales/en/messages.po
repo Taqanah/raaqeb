@@ -4565,16 +4565,8 @@ msgid "maintenance_affects_none"
 msgstr "It affects no component since its components were deleted."
 
 #. js-lingui-explicit-id
-msgid "maintenance_section_details"
-msgstr "The maintenance window"
-
-#. js-lingui-explicit-id
 msgid "maintenance_field_title"
 msgstr "Title"
-
-#. js-lingui-explicit-id
-msgid "maintenance_field_title_hint"
-msgstr "Visitors read it at the top of the maintenance card."
 
 #. js-lingui-explicit-id
 msgid "maintenance_field_message"
@@ -4582,15 +4574,11 @@ msgstr "Description"
 
 #. js-lingui-explicit-id
 msgid "maintenance_field_message_hint"
-msgstr "Plain text, no formatting, which visitors read. Each paragraph takes its own language's direction."
+msgstr "Plain text, shown without formatting."
 
 #. js-lingui-explicit-id
 msgid "maintenance_section_times"
 msgstr "Times"
-
-#. js-lingui-explicit-id
-msgid "maintenance_times_hint"
-msgstr "Times are to the minute, in your time zone. A start in the current minute means now."
 
 #. js-lingui-explicit-id
 msgid "maintenance_times_zone"
@@ -4634,7 +4622,7 @@ msgstr "Affected components"
 
 #. js-lingui-explicit-id
 msgid "maintenance_section_components_hint"
-msgstr "They show under maintenance for its whole length, and every monitor linked to one of them sends no notification until it ends."
+msgstr "They show under maintenance, and their monitors send no notification."
 
 #. js-lingui-explicit-id
 msgid "maintenance_components_none"
@@ -4666,7 +4654,7 @@ msgstr "Maintenance window scheduled."
 
 #. js-lingui-explicit-id
 msgid "maintenance_locked_started"
-msgstr "The window has started, so its start and components no longer change. Edit its text and its end, or end it now."
+msgstr "The window has started, so only its text and its end change."
 
 #. js-lingui-explicit-id
 msgid "maintenance_locked_completed"
@@ -5853,16 +5841,8 @@ msgid "maintenance_repeat_monthly"
 msgstr "Monthly"
 
 #. js-lingui-explicit-id
-msgid "maintenance_repeat_once_hint"
-msgstr "One window with a start and an end."
-
-#. js-lingui-explicit-id
-msgid "maintenance_repeat_weekly_hint"
-msgstr "An occurrence on each day of the week you choose, each scheduled a week before it starts. Subscribers hear of the series once, with its first occurrence."
-
-#. js-lingui-explicit-id
-msgid "maintenance_repeat_monthly_hint"
-msgstr "One occurrence a month, each scheduled a week before it starts. Subscribers hear of the series once, with its first occurrence."
+msgid "maintenance_repeat_hint"
+msgstr "Each occurrence is scheduled a week ahead; the series is announced once."
 
 #. js-lingui-explicit-id
 msgid "maintenance_field_weekdays"
@@ -5925,10 +5905,6 @@ msgid "maintenance_minutes_unit"
 msgstr "min"
 
 #. js-lingui-explicit-id
-msgid "maintenance_series_times_hint"
-msgstr "Each occurrence starts at its time on the chosen time zone's clock, across daylight-saving changes."
-
-#. js-lingui-explicit-id
 msgid "maintenance_weekday"
 msgstr "{weekday, select, 0 {Sunday} 1 {Monday} 2 {Tuesday} 3 {Wednesday} 4 {Thursday} 5 {Friday} other {Saturday}}"
 
@@ -5989,17 +5965,13 @@ msgid "maintenance_series_occurrences"
 msgstr "Scheduled occurrences"
 
 #. js-lingui-explicit-id
-msgid "maintenance_series_occurrences_hint"
-msgstr "Each occurrence is scheduled, and announced to subscribers, a week before it starts. Open one to change or cancel it on its own."
-
-#. js-lingui-explicit-id
 msgid "maintenance_series_occurrences_none"
 msgstr "No occurrence in the coming week."
 
 
 #. js-lingui-explicit-id
 msgid "maintenance_series_edit_hint"
-msgstr "Saving replaces the scheduled occurrences with the edited recurrence's, one you changed on its own included. One you cancelled on its own stays cancelled; one in progress and the completed ones stay as they are."
+msgstr "Saving replaces every scheduled occurrence, even one you edited on its own."
 
 #. js-lingui-explicit-id
 msgid "maintenance_series_create"
@@ -6036,7 +6008,7 @@ msgstr "An occurrence of the series"
 
 #. js-lingui-explicit-id
 msgid "maintenance_occurrence_alone"
-msgstr "Changing or cancelling it here leaves the series and its other occurrences as they are."
+msgstr "Changes here leave the rest of the series as it is."
 
 #. js-lingui-explicit-id
 msgid "auth_mail_invitation_subject"
@@ -6635,10 +6607,6 @@ msgid "setting_sso_enabled"
 msgstr "Sign in through the identity provider"
 
 #. js-lingui-explicit-id
-msgid "setting_sso_enabled_hint"
-msgstr "The sign-in page shows the provider's button to operators."
-
-#. js-lingui-explicit-id
 msgid "setting_sso_name"
 msgstr "Provider name"
 
@@ -6649,10 +6617,6 @@ msgstr "The button reads \"Continue with\" and this name."
 #. js-lingui-explicit-id
 msgid "setting_sso_discovery_url"
 msgstr "Discovery URL"
-
-#. js-lingui-explicit-id
-msgid "setting_sso_discovery_url_hint"
-msgstr "The provider's OpenID Connect document, usually ending in:"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_discovery_test"
@@ -6695,12 +6659,8 @@ msgid "setting_sso_client_secret"
 msgstr "Client secret"
 
 #. js-lingui-explicit-id
-msgid "setting_sso_client_secret_hint"
-msgstr "Stored encrypted with the install key."
-
-#. js-lingui-explicit-id
 msgid "setting_sso_client_secret_kept"
-msgstr "Stored. Leave it empty to keep it."
+msgstr "Leave it empty to keep the stored one."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_secret_required"
@@ -6711,20 +6671,16 @@ msgid "setting_sso_sign_up"
 msgstr "Who gets an account"
 
 #. js-lingui-explicit-id
+msgid "setting_sso_sign_up_hint"
+msgstr "An invited address takes the role its invitation gives."
+
+#. js-lingui-explicit-id
 msgid "setting_sso_sign_up_invitation"
 msgstr "Invited only"
 
 #. js-lingui-explicit-id
-msgid "setting_sso_sign_up_invitation_line"
-msgstr "An account is made for an address with an open invitation, with its role."
-
-#. js-lingui-explicit-id
 msgid "setting_sso_sign_up_domains"
 msgstr "Invited and domains"
-
-#. js-lingui-explicit-id
-msgid "setting_sso_sign_up_domains_line"
-msgstr "Also for an address at one of the domains below, with the role its claims give."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_domains"
@@ -6732,7 +6688,7 @@ msgstr "Allowed domains"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_domains_hint"
-msgstr "Email domains, separated by commas. For example:"
+msgstr "Email domains, separated by commas."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_default_role"
@@ -6740,15 +6696,11 @@ msgstr "Default role"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_default_role_hint"
-msgstr "For an account from an allowed domain whose claims match no rule. The provider never gives the owner role."
+msgstr "For an account from an allowed domain whose claims match no rule."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_claim"
 msgstr "Role claim"
-
-#. js-lingui-explicit-id
-msgid "setting_sso_role_claim_hint"
-msgstr "The claim the rules read, such as groups or roles."
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_rules"
@@ -6756,7 +6708,7 @@ msgstr "Role rules"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_rules_hint"
-msgstr "One value and its role a line; the strongest match wins. Read when the account is made only. For example:"
+msgstr "One value and its role a line, read only when the account is made, such as"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_role_rules_invalid"
@@ -6768,7 +6720,7 @@ msgstr "Require single sign-on"
 
 #. js-lingui-explicit-id
 msgid "setting_sso_require_hint"
-msgstr "Only owners sign in with a password, so there is a way in when the provider is down."
+msgstr "Only owners can then sign in with a password."
 
 #. js-lingui-explicit-id
 msgid "auth_sso_continue"

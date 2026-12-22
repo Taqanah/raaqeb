@@ -12,7 +12,7 @@
  */
 import { z } from "zod";
 import { timeZoneSchema } from "./clock.ts";
-import { type Content, contentSchema } from "./content.ts";
+import { type Content, contentOrNoneSchema, contentSchema } from "./content.ts";
 import type { StatusLevel } from "./status.ts";
 
 /** The lifecycle in order, Statuspage's machine values. */
@@ -33,7 +33,7 @@ export interface MaintenanceWindow {
   readonly createdAt: number;
   readonly endsAt: number;
   readonly id: string;
-  /** Plain text in each locale; each paragraph picks its own direction. */
+  /** Plain text in each locale, no key in any when the operator wrote none; each paragraph picks its own direction. */
   readonly message: Content;
   /** The maintenance series it is an occurrence of; none for a window scheduled on its own, or once its series ended. */
   readonly seriesId?: string;
@@ -131,7 +131,9 @@ export interface MaintenanceSeries {
 }
 
 const titleSchema = contentSchema(maintenanceTitleMaxLength);
-const messageSchema = contentSchema(maintenanceMessageMaxLength);
+const messageSchema = contentOrNoneSchema(maintenanceMessageMaxLength).describe(
+  "What the work is for. Left out, the window has no message, and visitors read its title and times."
+);
 /** A time the form typed, in UTC milliseconds; the module judges it against now. */
 const timeSchema = z.int().nonnegative();
 

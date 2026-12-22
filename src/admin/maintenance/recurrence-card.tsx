@@ -1,9 +1,6 @@
 /**
- * The recurrence picker (CONTEXT.md "Maintenance series"): once, weekly or
- * monthly, and for a series the days it falls on, its start time on the
- * chosen zone's clock, its length in hours and minutes, and the zone. The
- * line under the choice says what the option chosen does; a picker, never a
- * cron line.
+ * The recurrence picker (CONTEXT.md "Maintenance series"): the days a window repeats on, its start
+ * time on the chosen zone's clock, its length and the zone. A picker, never a cron line.
  */
 import { type ChangeEvent, type ReactNode, useCallback, useMemo } from "react";
 import { TimeZonePicker } from "@/admin/settings/time-zone-picker.tsx";
@@ -12,13 +9,7 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { timeZones } from "@/shared/i18n/timezone.ts";
 import { monthWeeks } from "@/shared/schemas/maintenance.ts";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import {
   Field,
@@ -40,21 +31,10 @@ type OnRecurrence = (
   update: (current: RecurrenceDraft) => RecurrenceDraft
 ) => void;
 
-const repeatWords: Readonly<
-  Record<Repeat, { readonly hint: MessageId; readonly label: MessageId }>
-> = {
-  monthly: {
-    hint: "maintenance_repeat_monthly_hint",
-    label: "maintenance_repeat_monthly",
-  },
-  once: {
-    hint: "maintenance_repeat_once_hint",
-    label: "maintenance_repeat_once",
-  },
-  weekly: {
-    hint: "maintenance_repeat_weekly_hint",
-    label: "maintenance_repeat_weekly",
-  },
+const repeatWords: Readonly<Record<Repeat, MessageId>> = {
+  monthly: "maintenance_repeat_monthly",
+  once: "maintenance_repeat_once",
+  weekly: "maintenance_repeat_weekly",
 };
 
 const repeats: readonly Repeat[] = ["once", "weekly", "monthly"];
@@ -63,7 +43,7 @@ function isRepeat(value: unknown): value is Repeat {
   return repeats.some((each) => each === value);
 }
 
-/** How the window repeats, with the line that says what the choice does. A series' own page offers weekly and monthly alone. */
+/** How the window repeats. A series' own page offers weekly and monthly alone. */
 export function RepeatChoice({
   onRecurrence,
   series = false,
@@ -96,11 +76,13 @@ export function RepeatChoice({
           .filter((each) => !(series && each === "once"))
           .map((each) => (
             <SegmentedItem key={each} value={each}>
-              {t(repeatWords[each].label)}
+              {t(repeatWords[each])}
             </SegmentedItem>
           ))}
       </Segmented>
-      <FieldDescription>{t(repeatWords[value].hint)}</FieldDescription>
+      {value === "once" || series ? null : (
+        <FieldDescription>{t("maintenance_repeat_hint")}</FieldDescription>
+      )}
     </Field>
   );
 }
@@ -109,23 +91,42 @@ const numbers = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
-/** A series' times: its days, its start time, its length and its zone, under the repeat choice. */
-export function RecurrenceCard({
-  clock,
-  errors,
-  lead,
-  now,
-  onRecurrence,
-  recurrence,
-}: {
+interface RecurrenceProps {
   readonly clock: TimeOptions;
   readonly errors: WindowFieldErrors;
-  /** Above the days: how the window repeats. */
-  readonly lead: ReactNode;
   readonly now: number;
   readonly onRecurrence: OnRecurrence;
   readonly recurrence: RecurrenceDraft;
-}): ReactNode {
+}
+
+/** A series' times on its own page, in a card under its repeat choice. */
+export function RecurrenceCard(props: RecurrenceProps): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Card>
+      <CardHeader divided>
+        <CardTitle>{t("maintenance_section_times")}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <RepeatChoice
+          onRecurrence={props.onRecurrence}
+          series
+          value={props.recurrence.repeat}
+        />
+        <RecurrenceFields {...props} />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A series' times: its days, its start time, its length and its zone. */
+export function RecurrenceFields({
+  clock,
+  errors,
+  now,
+  onRecurrence,
+  recurrence,
+}: RecurrenceProps): ReactNode {
   const { t } = useMessages();
   const onTime = useCallback(
     (_name: "time", value: string) =>
@@ -140,53 +141,46 @@ export function RecurrenceCard({
   // The picker's own zone: its clock reads the start time, whatever the operator's.
   const zoneClock = { ...clock, timeZone: recurrence.timeZone };
   return (
-    <Card>
-      <CardHeader divided>
-        <CardTitle>{t("maintenance_section_times")}</CardTitle>
-        <CardDescription>{t("maintenance_series_times_hint")}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        {lead}
-        {recurrence.repeat === "weekly" ? (
-          <Weekdays
-            error={errors.weekdays && t(errors.weekdays)}
-            onRecurrence={onRecurrence}
-            recurrence={recurrence}
-          />
-        ) : (
-          <MonthDay onRecurrence={onRecurrence} recurrence={recurrence} />
-        )}
-        <div className="grid gap-5 sm:grid-cols-2">
-          <TimeField
-            clock={zoneClock}
-            dateless
-            label={t("maintenance_field_time")}
-            name="time"
-            now={now}
-            onChange={onTime}
-            value={`2000-01-01T${recurrence.time}`}
-          />
-          <Duration
-            error={errors.duration && t(errors.duration)}
-            onRecurrence={onRecurrence}
-            recurrence={recurrence}
-          />
-        </div>
-        <Field>
-          <FieldLabel id="series-zone-label">
-            {t("maintenance_times_zone")}
-          </FieldLabel>
-          <TimeZonePicker
-            defaultValue={recurrence.timeZone}
-            labelledBy="series-zone-label"
-            name="timeZone"
-            onZone={onZone}
-            suggested={[clock.timeZone]}
-            zones={zones}
-          />
-        </Field>
-      </CardContent>
-    </Card>
+    <>
+      {recurrence.repeat === "weekly" ? (
+        <Weekdays
+          error={errors.weekdays && t(errors.weekdays)}
+          onRecurrence={onRecurrence}
+          recurrence={recurrence}
+        />
+      ) : (
+        <MonthDay onRecurrence={onRecurrence} recurrence={recurrence} />
+      )}
+      <div className="grid gap-5 sm:grid-cols-2">
+        <TimeField
+          clock={zoneClock}
+          dateless
+          label={t("maintenance_field_time")}
+          name="time"
+          now={now}
+          onChange={onTime}
+          value={`2000-01-01T${recurrence.time}`}
+        />
+        <Duration
+          error={errors.duration && t(errors.duration)}
+          onRecurrence={onRecurrence}
+          recurrence={recurrence}
+        />
+      </div>
+      <Field>
+        <FieldLabel id="series-zone-label">
+          {t("maintenance_times_zone")}
+        </FieldLabel>
+        <TimeZonePicker
+          defaultValue={recurrence.timeZone}
+          labelledBy="series-zone-label"
+          name="timeZone"
+          onZone={onZone}
+          suggested={[clock.timeZone]}
+          zones={zones}
+        />
+      </Field>
+    </>
   );
 }
 

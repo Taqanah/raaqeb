@@ -10,6 +10,7 @@ import {
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 const run = Date.now().toString(36);
 const componentPath = /^\/admin\/components\/[0-9a-f-]{36}$/;
@@ -39,8 +40,20 @@ test("a weekly series schedules its week as windows; one cancelled on its own le
 
   await page.goto(`${englishOrigin}/admin/maintenance/new`);
   await page.fill("input[name=title-en]", `Nightly upkeep ${run}`);
+  await openAdvanced(page);
   await page.fill("textarea[name=message-en]", "We rotate the backups.");
   await page.click("[data-slot=repeat] [data-value=weekly]");
+  // A series has no start and end of its own; its days and time are beside the choice.
+  await expect(page.locator("#starts")).toHaveCount(0);
+  // With no day ticked, the refusal opens the section it was closed under.
+  const ticked = page.locator("[data-slot=weekday] [aria-checked=true]");
+  await expect(ticked).toHaveCount(1);
+  await ticked.click();
+  await page.click("[data-slot=advanced] > summary");
+  await page.click("[data-slot=create-window]");
+  await expect(
+    page.locator("[data-slot=weekday] [role=checkbox]").first()
+  ).toBeFocused();
   // Every day, so the coming week holds seven occurrences whenever the test runs.
   for (const weekday of ["0", "1", "2", "3", "4", "5", "6"]) {
     const box = page.locator(
@@ -58,6 +71,8 @@ test("a weekly series schedules its week as windows; one cancelled on its own le
     .click();
   await page.click("[data-slot=create-window]");
   const series = await pathOf(page, seriesPath);
+  // A description it holds is never hidden.
+  await expect(page.locator("textarea[name=message-en]")).toBeVisible();
 
   const occurrences = page.locator("[data-slot=series-occurrence]");
   await expect(occurrences).toHaveCount(7);

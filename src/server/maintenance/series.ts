@@ -19,7 +19,6 @@ import {
   announceNothing,
   type SubscriberEvent,
 } from "@/server/notify/subscribers.ts";
-import { languageRefusal } from "@/server/settings/language.ts";
 import {
   NoWindowComponentError,
   type SeriesWrite,
@@ -43,6 +42,7 @@ import {
   listItemOf,
   type MaintenanceStorage,
   noComponentNamed,
+  textRefusal,
 } from "./maintenance.ts";
 
 const unavailable = { ok: false, reason: "unavailable" } as const;
@@ -126,10 +126,7 @@ export async function createSeries(
   announce: Announce = announceNothing
 ): Promise<MaintenanceSeriesSaveResult> {
   try {
-    const wrong = await languageRefusal(storage, {
-      message: input.message,
-      title: input.title,
-    });
+    const wrong = await textRefusal(storage, input);
     if (wrong) {
       return wrong;
     }
@@ -161,10 +158,7 @@ export async function editSeries(
   announce: Announce = announceNothing
 ): Promise<MaintenanceSeriesSaveResult> {
   try {
-    const wrong = await languageRefusal(storage, {
-      message: input.message,
-      title: input.title,
-    });
+    const wrong = await textRefusal(storage, input);
     if (wrong) {
       return wrong;
     }

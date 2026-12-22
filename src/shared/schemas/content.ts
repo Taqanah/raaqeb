@@ -35,6 +35,11 @@ export function optionalContentSchema(max: number) {
     .optional();
 }
 
+/** The same, where no text in any locale is content with no key, as is content left out. */
+export function contentOrNoneSchema(max: number) {
+  return typedSchema(max).default({});
+}
+
 /** Each locale's text trimmed, at most `max` characters, an empty one dropped. */
 function typedSchema(max: number) {
   return z
@@ -47,7 +52,8 @@ function typedSchema(max: number) {
     );
 }
 
-function hasAny(content: Content): boolean {
+/** Whether the content holds text in any locale. */
+export function hasAny(content: Content): boolean {
   return locales.some((locale) => hasText(content, locale));
 }
 

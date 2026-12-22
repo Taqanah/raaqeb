@@ -338,6 +338,13 @@ describe("a maintenance card", () => {
     );
   }
 
+  test("shows what the work is for, and no block for it where the operator wrote nothing", () => {
+    expect(card(backup)).toContain('data-slot="window-message"');
+    const bare = card({ ...backup, message: {} });
+    expect(bare).toContain("Backup");
+    expect(bare).not.toContain('data-slot="window-message"');
+  });
+
   test("of a series' occurrence says the days the series repeats on", () => {
     const repeating = card({
       ...backup,

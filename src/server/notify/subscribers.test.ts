@@ -25,6 +25,7 @@ import type {
   IncidentCreateInput,
   IncidentUpdateInput,
 } from "@/shared/schemas/incident.ts";
+import type { MaintenanceInput } from "@/shared/schemas/maintenance.ts";
 import {
   defaultCustomization,
   type PageInput,
@@ -262,13 +263,18 @@ async function update(
   return posted.incident;
 }
 
-async function window(s: PagesScratch, componentIds: string[], start: number) {
+async function window(
+  s: PagesScratch,
+  componentIds: string[],
+  start: number,
+  message: MaintenanceInput["message"] = { ar: "ننقل قاعدة البيانات." }
+) {
   const created = await createWindow(
     s.storage,
     {
       componentIds,
       endsAt: start + hour,
-      message: { ar: "ننقل قاعدة البيانات." },
+      message,
       startsAt: start,
       title: { ar: "ترقية قاعدة البيانات" },
     },
@@ -1143,6 +1149,34 @@ describe("a subscriber's email", () => {
       formatDateTimeWithZone("ar", start + hour, time)
     );
     expect(mail.text).toContain("ننقل قاعدة البيانات.");
+  });
+
+  test("a window with no description is told by its title and times, with no blank for the text", async () => {
+    const w = await world();
+    const start = now + day;
+    const payloadOf = async (message: MaintenanceInput["message"]) => {
+      const created = await window(w.s, [w.web], start, message);
+      const [only] = await subscriberPayloads(w.s.storage, {
+        type: "maintenance.scheduled",
+        windowId: created.id,
+      });
+      return defined(only).payload;
+    };
+    const mailOf = async (message: MaintenanceInput["message"]) =>
+      await subscriberMail(await payloadOf(message), "ar", time, links);
+    const bare = await mailOf({});
+    const full = await mailOf({ ar: "ننقل قاعدة البيانات." });
+    expect(bare.text).toContain(formatDateTimeWithZone("ar", start, time));
+    const blocks = (text: string) => text.split("\n\n").length;
+    expect(blocks(bare.text)).toBe(blocks(full.text) - 1);
+    for (const part of [bare.text, bare.html]) {
+      expect(part).not.toContain("undefined");
+      expect(part).not.toContain("\n\n\n");
+    }
+    const payload = await payloadOf({});
+    expect(payload).toMatchObject({
+      incident: { incident_updates: [{ body: "", status: "scheduled" }] },
+    });
   });
 
   test("a window's email gives its times in the install's calendar", async () => {

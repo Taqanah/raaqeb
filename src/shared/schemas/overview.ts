@@ -157,7 +157,9 @@ export const overviewMaintenanceSchema = z.object({
     ),
   endsAt: timestampSchema.describe("When the window ends, in UTC."),
   id: z.string().describe("The maintenance window's id."),
-  message: contentShapeSchema.describe(`What the window is for, ${perLocale}.`),
+  message: contentShapeSchema.describe(
+    `What the window is for, ${perLocale}. No key when the operator wrote no message.`
+  ),
   repeats: recurrenceDaysShapeSchema
     .optional()
     .describe(

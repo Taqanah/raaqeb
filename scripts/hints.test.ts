@@ -34,14 +34,6 @@ const frozen: readonly string[] = [
   "incident_resolve_hint",
   "incident_resolved_note",
   "incident_section_components_hint",
-  "maintenance_field_message_hint",
-  "maintenance_repeat_monthly_hint",
-  "maintenance_repeat_weekly_hint",
-  "maintenance_section_components_hint",
-  "maintenance_series_edit_hint",
-  "maintenance_series_occurrences_hint",
-  "maintenance_series_times_hint",
-  "maintenance_times_hint",
   "monitor_confirmations_hint",
   "monitor_field_answer_expected_hint",
   "monitor_field_ca_certificates_hint",
@@ -114,11 +106,6 @@ const frozen: readonly string[] = [
   "setting_sessions_note",
   "setting_setup_intro",
   "setting_size_budget_hint",
-  "setting_sso_client_secret_kept",
-  "setting_sso_default_role_hint",
-  "setting_sso_domains_hint",
-  "setting_sso_require_hint",
-  "setting_sso_role_rules_hint",
   "setting_trusted_proxies_hint",
   "team_intro",
   "team_invitation_intro",
@@ -127,7 +114,7 @@ const frozen: readonly string[] = [
 ];
 
 /** How many are left. It goes down with each hint rewritten, and never up. */
-const frozenCount = 118;
+const frozenCount = 105;
 
 const cap = 80;
 /** The endings the catalog gives a line that explains a field, a card or a choice. */

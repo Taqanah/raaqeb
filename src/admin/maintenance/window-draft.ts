@@ -147,7 +147,7 @@ export function judged<Input>(
     ...(draftWrittenIn(draft.title, language, true)
       ? {}
       : { title: "maintenance_missing_title" as const }),
-    ...(draftWrittenIn(draft.message, language, true)
+    ...(draftWrittenIn(draft.message, language, false)
       ? {}
       : { message: "maintenance_missing_message" as const }),
     ...times,

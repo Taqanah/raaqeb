@@ -590,7 +590,7 @@ export const managementOperations = {
     answer: maintenanceWindowRecordSchema,
     body: maintenanceEditInputSchema,
     description:
-      "Changes what the window's stage allows: every field while scheduled, the text and the end while in progress, the text once completed. A body with more than the stage allows is refused as `changed`.",
+      "Changes what the window's stage allows: every field while scheduled, the text and the end while in progress, the text once completed. A body with no message removes the one the window had, and one with more than the stage allows is refused as `changed`.",
     method: "put",
     path: "/api/v1/maintenance-windows/{windowId}",
     permission: "maintenance",
@@ -670,7 +670,7 @@ export const managementOperations = {
     answer: maintenanceSeriesRecordSchema,
     body: seriesInputSchema,
     description:
-      "Replaces every field of the series; its scheduled occurrences take the new text, components and times.",
+      "Replaces every field of the series, a message left out with none; its scheduled occurrences take the new text, components and times.",
     method: "put",
     path: "/api/v1/maintenance-series/{seriesId}",
     permission: "maintenance",

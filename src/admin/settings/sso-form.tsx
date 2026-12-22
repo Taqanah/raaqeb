@@ -1,9 +1,6 @@
 /**
- * The single sign-on page (CONTEXT.md "Single sign-on", "Identity
- * provider"), an owner's: the one OIDC provider's discovery address, client
- * id and secret, the callback address to register with it, who may make an
- * account through it, how a claim maps to roles, and whether operators who
- * are not owners must use it.
+ * The single sign-on page (CONTEXT.md "Single sign-on"), an owner's. While it is off with no
+ * provider stored, only its switch shows.
  */
 import {
   type ChangeEvent,
@@ -13,7 +10,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { formWidth } from "@/admin/shell/page.tsx";
+import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { roleWords } from "@/admin/shell/role-words.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -22,16 +21,15 @@ import {
   type DiscoveryResult,
   type SsoInput,
   type SsoRefusal,
-  type SsoRoleRule,
   type SsoSignUp,
   type SsoView,
-  ssoInputSchema,
   ssoRoleSchema,
   ssoRoles,
   ssoSignUps,
 } from "@/shared/schemas/sso.ts";
 import { Button } from "@/shared/ui/button.tsx";
 import { Card, CardContent } from "@/shared/ui/card.tsx";
+import { cn } from "@/shared/ui/cn.ts";
 import { CopyButton } from "@/shared/ui/copy-button.tsx";
 import {
   Field,
@@ -49,6 +47,13 @@ import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import { Textarea } from "@/shared/ui/textarea.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import {
+  holdsAdvanced,
+  type SsoDraft,
+  type SsoErrors,
+  ssoDraftOf,
+  ssoInputOf,
+} from "./sso-draft.ts";
 import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
 
 const messages: Readonly<Record<SsoRefusal | Rejection, MessageId>> = {
@@ -66,42 +71,14 @@ const discoveryWords: Readonly<
   unreachable: "setting_sso_discovery_unreachable",
 };
 
-const signUpWords: Readonly<
-  Record<SsoSignUp, { readonly line: MessageId; readonly name: MessageId }>
-> = {
-  domains: {
-    line: "setting_sso_sign_up_domains_line",
-    name: "setting_sso_sign_up_domains",
-  },
-  invitation: {
-    line: "setting_sso_sign_up_invitation_line",
-    name: "setting_sso_sign_up_invitation",
-  },
+const signUpWords: Readonly<Record<SsoSignUp, MessageId>> = {
+  domains: "setting_sso_sign_up_domains",
+  invitation: "setting_sso_sign_up_invitation",
 };
 
-const lineBreak = /\r?\n/;
-const listSeparator = /[\s,]+/;
-
-/** The rules as typed, one `value = role` a line; nothing when a line is not one. */
-function rulesOf(text: string): SsoRoleRule[] | undefined {
-  const rules: SsoRoleRule[] = [];
-  for (const line of text.split(lineBreak)) {
-    if (line.trim() === "") {
-      continue;
-    }
-    const at = line.lastIndexOf("=");
-    const role = ssoRoleSchema.safeParse(line.slice(at + 1).trim());
-    const value = line.slice(0, at).trim();
-    if (at < 1 || !role.success || value === "") {
-      return;
-    }
-    rules.push({ role: role.data, value });
-  }
-  return rules;
-}
-
-function rulesText(rules: readonly SsoRoleRule[]): string {
-  return rules.map((rule) => `${rule.value} = ${rule.role}`).join("\n");
+function judge(draft: SsoDraft): SsoErrors {
+  const parsed = ssoInputOf(draft);
+  return parsed.ok ? {} : parsed.errors;
 }
 
 /** What the discovery test found: the issuer, or why it is not a provider Raaqeb can use. */
@@ -144,207 +121,210 @@ export function SsoForm({
   view,
 }: SsoFormProps): ReactNode {
   const { t } = useMessages();
-  const [typed, setTyped] = useState({
-    clientId: view?.clientId ?? "",
-    clientSecret: "",
-    defaultRole: view?.defaultRole ?? "viewer",
-    discoveryUrl: view?.discoveryUrl ?? "",
-    domains: view?.domains.join(", ") ?? "",
-    name: view?.name ?? "",
-    roleClaim: view?.roleClaim ?? "groups",
-    roleRules: rulesText(view?.roleRules ?? []),
-  });
-  const [enabled, setEnabled] = useState(view?.enabled ?? false);
-  const [requireSso, setRequireSso] = useState(view?.requireSso ?? false);
-  const [signUp, setSignUp] = useState<SsoSignUp>(view?.signUp ?? "invitation");
+  const [draft, setDraft] = useState(() => ssoDraftOf(view));
   const onTyped = useCallback(
     (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       const { name, value } = event.currentTarget;
-      setTyped((current) => ({ ...current, [name]: value }));
+      setDraft((current) => ({ ...current, [name]: value }));
     },
     []
   );
   const onRole = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
     const role = ssoRoleSchema.safeParse(event.currentTarget.value);
     if (role.success) {
-      setTyped((current) => ({ ...current, defaultRole: role.data }));
+      setDraft((current) => ({ ...current, defaultRole: role.data }));
     }
   }, []);
   const onSignUp = useCallback((value: unknown) => {
     if (value === "domains" || value === "invitation") {
-      setSignUp(value);
+      setDraft((current) => ({ ...current, signUp: value }));
     }
   }, []);
-  const draft = { ...typed, enabled, requireSso, signUp };
+  const onEnabled = useCallback((enabled: boolean) => {
+    setDraft((current) => ({ ...current, enabled }));
+  }, []);
+  const onRequire = useCallback((requireSso: boolean) => {
+    setDraft((current) => ({ ...current, requireSso }));
+  }, []);
+  // Set with the save's outcome: the page reads the provider back a moment later.
+  const [stored, setStored] = useState(view !== undefined);
   // A saved secret empties its field, which then keeps the stored one.
   const emptySecret = useCallback(() => {
-    setTyped((current) => ({ ...current, clientSecret: "" }));
+    setStored(true);
+    setDraft((current) => ({ ...current, clientSecret: "" }));
     onSaved();
   }, [onSaved]);
   const saving = useDraftSave(save, draft, {
     emptied: { ...draft, clientSecret: "" },
     onSaved: emptySecret,
   });
-  const { fail, submit } = saving;
-  const [rulesRefused, setRulesRefused] = useState(false);
+  const { changed, fail, submit } = saving;
+  const form = useRef<HTMLFormElement>(null);
+  const { clear, errors, refuse } = useRefusedFields(form, draft, judge);
   const [tested, setTested] = useState<DiscoveryResult | "pending">();
   const runTest = useCallback(() => {
     setTested("pending");
-    testDiscovery(typed.discoveryUrl.trim()).then(setTested, () =>
+    testDiscovery(draft.discoveryUrl.trim()).then(setTested, () =>
       setTested({ ok: false, reason: "unreachable" })
     );
-  }, [testDiscovery, typed.discoveryUrl]);
+  }, [draft.discoveryUrl, testDiscovery]);
   const onSubmit = useCallback(
     (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const roleRules = rulesOf(typed.roleRules);
-      setRulesRefused(roleRules === undefined);
-      const parsed = ssoInputSchema.safeParse({
-        clientId: typed.clientId,
-        clientSecret:
-          typed.clientSecret === "" ? undefined : typed.clientSecret,
-        defaultRole: typed.defaultRole,
-        discoveryUrl: typed.discoveryUrl.trim(),
-        domains: typed.domains
-          .split(listSeparator)
-          .filter((domain) => domain !== ""),
-        enabled,
-        name: typed.name,
-        requireSso,
-        roleClaim: typed.roleClaim,
-        roleRules: roleRules ?? [],
-        signUp,
-      });
-      if (!(parsed.success && roleRules)) {
+      const parsed = ssoInputOf(draft);
+      if (!parsed.ok) {
+        refuse(parsed.errors);
         fail("invalid");
         return;
       }
-      submit(parsed.data);
+      clear();
+      submit(parsed.input);
     },
-    [enabled, fail, requireSso, signUp, submit, typed]
+    [clear, draft, fail, refuse, submit]
   );
   const shown = useRef<HTMLElement>(null);
+  // A provider stored or typed never hides behind a switch turned off.
+  const open = draft.enabled || stored || changed;
+  const footer = (
+    <SaveFooter refusals={messages} slot="save-sso" view={saving} />
+  );
   return (
-    <form data-slot="sso-form" method="post" noValidate onSubmit={onSubmit}>
-      <Card className={formWidth}>
+    <form
+      className={cn("flex flex-col gap-6", formWidth)}
+      data-slot="sso-form"
+      method="post"
+      noValidate
+      onSubmit={onSubmit}
+      ref={form}
+    >
+      <Card>
         <CardContent>
           <FieldGroup>
             <Field orientation="horizontal">
               <Switch
-                checked={enabled}
+                checked={draft.enabled}
                 id="enabled"
                 name="enabled"
-                onCheckedChange={setEnabled}
+                onCheckedChange={onEnabled}
               />
-              <div className="flex flex-col gap-0.5">
-                <FieldLabel htmlFor="enabled">
-                  {t("setting_sso_enabled")}
-                </FieldLabel>
-                <FieldDescription>
-                  {t("setting_sso_enabled_hint")}
-                </FieldDescription>
-              </div>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="name">{t("setting_sso_name")}</FieldLabel>
-              <Input
-                defaultValue={typed.name}
-                id="name"
-                name="name"
-                onChange={onTyped}
-              />
-              <FieldDescription>{t("setting_sso_name_hint")}</FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="discoveryUrl">
-                {t("setting_sso_discovery_url")}
+              <FieldLabel htmlFor="enabled">
+                {t("setting_sso_enabled")}
               </FieldLabel>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  defaultValue={typed.discoveryUrl}
-                  id="discoveryUrl"
-                  name="discoveryUrl"
-                  onChange={onTyped}
-                  type="url"
-                  variant="token"
-                />
-                <Button
-                  data-slot="sso-test"
-                  disabled={
-                    tested === "pending" || typed.discoveryUrl.trim() === ""
-                  }
-                  onClick={runTest}
-                  type="button"
-                  variant="outline"
-                >
-                  {t("setting_sso_discovery_test")}
-                </Button>
-              </div>
-              <FieldDescription>
-                {t("setting_sso_discovery_url_hint")}{" "}
-                <Token>/.well-known/openid-configuration</Token>
-              </FieldDescription>
-              <DiscoveryLine tested={tested} />
             </Field>
-            <Field>
-              <FieldLabel>{t("setting_sso_callback_url")}</FieldLabel>
-              {callbackUrl ? (
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                  <Token
-                    className="wrap-anywhere min-w-0 select-all py-1 sm:flex-1"
-                    data-slot="sso-callback"
-                    ref={shown}
-                  >
-                    {callbackUrl}
-                  </Token>
-                  <CopyButton
-                    className="shrink-0 self-start"
-                    size="sm"
-                    target={shown}
-                    text={callbackUrl}
+            {open ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="name">
+                    {t("setting_sso_name")}
+                  </FieldLabel>
+                  <Input
+                    aria-invalid={errors.name}
+                    defaultValue={draft.name}
+                    id="name"
+                    name="name"
+                    onChange={onTyped}
                   />
-                </div>
-              ) : null}
-              <FieldDescription>
-                {t(
-                  callbackUrl
-                    ? "setting_sso_callback_url_hint"
-                    : "setting_sso_callback_none"
-                )}
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="clientId">
-                {t("setting_sso_client_id")}
-              </FieldLabel>
-              <Input
-                defaultValue={typed.clientId}
-                id="clientId"
-                name="clientId"
-                onChange={onTyped}
-                variant="token"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="clientSecret">
-                {t("setting_sso_client_secret")}
-              </FieldLabel>
-              <Input
-                autoComplete="off"
-                id="clientSecret"
-                name="clientSecret"
-                onChange={onTyped}
-                type="password"
-                value={typed.clientSecret}
-              />
-              <FieldDescription>
-                {t(
-                  view?.secretStored
-                    ? "setting_sso_client_secret_kept"
-                    : "setting_sso_client_secret_hint"
-                )}
-              </FieldDescription>
-            </Field>
+                  <FieldDescription>
+                    {t("setting_sso_name_hint")}
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="discoveryUrl">
+                    {t("setting_sso_discovery_url")}
+                  </FieldLabel>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      aria-invalid={errors.discoveryUrl}
+                      defaultValue={draft.discoveryUrl}
+                      id="discoveryUrl"
+                      name="discoveryUrl"
+                      onChange={onTyped}
+                      placeholder="https://id.example.com/.well-known/openid-configuration"
+                      type="url"
+                      variant="token"
+                    />
+                    <Button
+                      data-slot="sso-test"
+                      disabled={
+                        tested === "pending" || draft.discoveryUrl.trim() === ""
+                      }
+                      onClick={runTest}
+                      type="button"
+                      variant="outline"
+                    >
+                      {t("setting_sso_discovery_test")}
+                    </Button>
+                  </div>
+                  <DiscoveryLine tested={tested} />
+                </Field>
+                <Field>
+                  <FieldLabel>{t("setting_sso_callback_url")}</FieldLabel>
+                  {callbackUrl ? (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                      <Token
+                        className="wrap-anywhere min-w-0 select-all py-1 sm:flex-1"
+                        data-slot="sso-callback"
+                        ref={shown}
+                      >
+                        {callbackUrl}
+                      </Token>
+                      <CopyButton
+                        className="shrink-0 self-start"
+                        size="sm"
+                        target={shown}
+                        text={callbackUrl}
+                      />
+                    </div>
+                  ) : null}
+                  <FieldDescription>
+                    {t(
+                      callbackUrl
+                        ? "setting_sso_callback_url_hint"
+                        : "setting_sso_callback_none"
+                    )}
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="clientId">
+                    {t("setting_sso_client_id")}
+                  </FieldLabel>
+                  <Input
+                    aria-invalid={errors.clientId}
+                    defaultValue={draft.clientId}
+                    id="clientId"
+                    name="clientId"
+                    onChange={onTyped}
+                    variant="token"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="clientSecret">
+                    {t("setting_sso_client_secret")}
+                  </FieldLabel>
+                  <Input
+                    aria-invalid={errors.clientSecret}
+                    autoComplete="off"
+                    id="clientSecret"
+                    name="clientSecret"
+                    onChange={onTyped}
+                    type="password"
+                    value={draft.clientSecret}
+                  />
+                  {view?.secretStored ? (
+                    <FieldDescription>
+                      {t("setting_sso_client_secret_kept")}
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              </>
+            ) : null}
+          </FieldGroup>
+        </CardContent>
+        {!open && footer}
+      </Card>
+      {open ? (
+        <Advanced footer={footer} holds={holdsAdvanced(view)}>
+          <AdvancedGroup>
             <Field>
               <FieldLabel id="signUp-label">
                 {t("setting_sso_sign_up")}
@@ -353,31 +333,34 @@ export function SsoForm({
                 aria-labelledby="signUp-label"
                 name="signUp"
                 onValueChange={onSignUp}
-                value={signUp}
+                value={draft.signUp}
               >
                 {ssoSignUps.map((each) => (
                   <SegmentedItem key={each} value={each}>
-                    {t(signUpWords[each].name)}
+                    {t(signUpWords[each])}
                   </SegmentedItem>
                 ))}
               </Segmented>
-              <FieldDescription>{t(signUpWords[signUp].line)}</FieldDescription>
+              <FieldDescription>
+                {t("setting_sso_sign_up_hint")}
+              </FieldDescription>
             </Field>
-            {signUp === "domains" ? (
+            {draft.signUp === "domains" || errors.domains ? (
               <Field>
                 <FieldLabel htmlFor="domains">
                   {t("setting_sso_domains")}
                 </FieldLabel>
                 <Input
-                  defaultValue={typed.domains}
+                  aria-invalid={errors.domains}
+                  defaultValue={draft.domains}
                   id="domains"
                   name="domains"
                   onChange={onTyped}
+                  placeholder="example.com, ops.example.org"
                   variant="token"
                 />
                 <FieldDescription>
-                  {t("setting_sso_domains_hint")}{" "}
-                  <Token>example.com, ops.example.org</Token>
+                  {t("setting_sso_domains_hint")}
                 </FieldDescription>
               </Field>
             ) : null}
@@ -389,7 +372,7 @@ export function SsoForm({
                 id="defaultRole"
                 name="defaultRole"
                 onChange={onRole}
-                value={typed.defaultRole}
+                value={draft.defaultRole}
               >
                 {ssoRoles.map((role) => (
                   <NativeSelectOption key={role} value={role}>
@@ -406,24 +389,22 @@ export function SsoForm({
                 {t("setting_sso_role_claim")}
               </FieldLabel>
               <Input
-                defaultValue={typed.roleClaim}
+                aria-invalid={errors.roleClaim}
+                defaultValue={draft.roleClaim}
                 id="roleClaim"
                 name="roleClaim"
                 onChange={onTyped}
                 variant="token"
               />
-              <FieldDescription>
-                {t("setting_sso_role_claim_hint")}
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="roleRules">
                 {t("setting_sso_role_rules")}
               </FieldLabel>
               <Textarea
-                aria-invalid={rulesRefused ? true : undefined}
+                aria-invalid={errors.roleRules ? true : undefined}
                 className="font-mono"
-                defaultValue={typed.roleRules}
+                defaultValue={draft.roleRules}
                 dir="ltr"
                 id="roleRules"
                 name="roleRules"
@@ -433,7 +414,7 @@ export function SsoForm({
               <FieldDescription>
                 {t("setting_sso_role_rules_hint")} <Token>sre = editor</Token>
               </FieldDescription>
-              {rulesRefused ? (
+              {errors.roleRules ? (
                 <FieldError data-error-for="roleRules">
                   {t("setting_sso_role_rules_invalid")}
                 </FieldError>
@@ -441,10 +422,10 @@ export function SsoForm({
             </Field>
             <Field orientation="horizontal">
               <Switch
-                checked={requireSso}
+                checked={draft.requireSso}
                 id="requireSso"
                 name="requireSso"
-                onCheckedChange={setRequireSso}
+                onCheckedChange={onRequire}
               />
               <div className="flex flex-col gap-0.5">
                 <FieldLabel htmlFor="requireSso">
@@ -455,10 +436,9 @@ export function SsoForm({
                 </FieldDescription>
               </div>
             </Field>
-          </FieldGroup>
-        </CardContent>
-        <SaveFooter refusals={messages} slot="save-sso" view={saving} />
-      </Card>
+          </AdvancedGroup>
+        </Advanced>
+      ) : null}
     </form>
   );
 }

@@ -7,10 +7,11 @@ import {
   scratchPages,
 } from "@/server/pages/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import type {
-  MaintenanceSeriesSaveResult,
-  Recurrence,
-  SeriesInput,
+import {
+  type MaintenanceSeriesSaveResult,
+  type Recurrence,
+  type SeriesInput,
+  seriesInputSchema,
 } from "@/shared/schemas/maintenance.ts";
 import {
   createWindow,
@@ -135,6 +136,19 @@ describe("creating a maintenance series", () => {
       { type: "maintenance.scheduled", windowId: windows[0]?.id ?? "" },
     ]);
     expect(await storage.changeCounter()).toBeGreaterThan(before);
+  });
+
+  test("a series with no description schedules occurrences with none", async () => {
+    const { storage } = await opened();
+    const web = await component(storage, "الموقع");
+    const { message: _none, ...alone } = planned([web]);
+    const series = saved(
+      await createSeries(storage, seriesInputSchema.parse(alone), noon)
+    );
+    expect(series.message).toEqual({});
+    expect(
+      (await storage.maintenance.list()).map((each) => each.message)
+    ).toEqual([{}, {}]);
   });
 
   test("a series whose first occurrence is more than a week away schedules it at once and announces it", async () => {

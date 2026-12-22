@@ -17,7 +17,7 @@ import { localeSchema } from "@/shared/i18n/locale.ts";
 import { channelTypeSchema } from "./channel.ts";
 import { checkResults } from "./check.ts";
 import { calendarSchema, clockSchema, timeZoneSchema } from "./clock.ts";
-import { contentSchema } from "./content.ts";
+import { contentOrNoneSchema, contentSchema } from "./content.ts";
 import { credentialsSchema } from "./credentials.ts";
 import { chartRangeSchema } from "./detail.ts";
 import { impactLevelSchema, incidentStageSchema } from "./incident.ts";
@@ -115,6 +115,10 @@ const count = z.number().int().min(0);
 const plain = z.string();
 /** Content: one text per locale, an object in the file and its JSON text in storage; one with no text in any locale refuses the line. */
 const content = jsonTextCodec(contentSchema(Number.MAX_SAFE_INTEGER));
+/** A maintenance window's or series' message: the same, where no text in any locale is a window without one. */
+const contentOrNone = jsonTextCodec(
+  contentOrNoneSchema(Number.MAX_SAFE_INTEGER)
+);
 /** A monitor's numbers take the bounds its form takes, so an import cannot store one the form would refuse. */
 const monitorFields = monitorFieldsSchema.shape;
 
@@ -277,7 +281,7 @@ export const configurationSchema = z.object({
     z.object({
       id,
       title: content,
-      message: content,
+      message: contentOrNone,
       recurrence: jsonTextCodec(recurrenceSchema),
       // The starts of occurrences cancelled on their own, which an edit of the series keeps cancelled.
       skippedStarts: jsonTextCodec(z.array(z.int())),
@@ -293,7 +297,7 @@ export const configurationSchema = z.object({
     z.object({
       id,
       title: content,
-      message: content,
+      message: contentOrNone,
       startsAt: timeCodec,
       endsAt: timeCodec,
       stage: maintenanceStageSchema,

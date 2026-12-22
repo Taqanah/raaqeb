@@ -259,7 +259,6 @@ test("deleting a component names the incidents and the maintenance windows it is
 
   await page.goto(`${englishOrigin}/admin/maintenance/new`);
   await page.fill("input[name=title-en]", `Only on last ${run}`);
-  await page.fill("textarea[name=message-en]", "Touches one component.");
   await page
     .locator(`[data-slot=window-component][data-component="${lastId}"] label`)
     .click();

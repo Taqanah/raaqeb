@@ -799,6 +799,16 @@ describe("the OpenAPI document", () => {
     });
   });
 
+  test("a maintenance window and a series are sent with or without a message", () => {
+    const { schemas } = openApiDocument().components;
+    for (const name of ["MaintenanceInput", "SeriesInput"]) {
+      const required = schemas[name]?.required;
+      expect(required, name).toContain("title");
+      expect(required, name).not.toContain("message");
+      expect(schemas[name]?.properties, name).toHaveProperty("message");
+    }
+  });
+
   test("resolving a $ref to no schema throws", () => {
     const document = openApiDocument();
     expect(() =>

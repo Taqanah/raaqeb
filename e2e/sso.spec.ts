@@ -14,6 +14,7 @@ import {
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
 import { type Install, seedAccount, spawnInstall } from "./support/spawn.ts";
+import { openAdvanced } from "./support/status-page.ts";
 
 test.describe("single sign-on", () => {
   let provider: OidcProviderFixture | undefined;
@@ -53,16 +54,28 @@ test.describe("single sign-on", () => {
     await page.click("form button[type=submit]");
     await expectPath(page, "/admin/monitors");
     await page.goto(`${origin}/admin/settings/single-sign-on`);
+    // Off with no provider stored, the page is its switch.
+    await expect(page.locator("input[name=discoveryUrl]")).toHaveCount(0);
+    await page.click("label[for=enabled]");
     await page.fill("input[name=name]", "Company login");
     await page.fill("input[name=discoveryUrl]", provider?.discoveryUrl ?? "");
     await page.fill("input[name=clientId]", provider?.clientId ?? "");
     await page.fill("input[name=clientSecret]", provider?.clientSecret ?? "");
-    await page.click("label[for=enabled]");
     await page.click("[data-slot=sso-test]");
     await expect(page.locator("[data-slot=sso-tested]")).toHaveAttribute(
       "data-state",
       "ok"
     );
+    // A refused rule in the closed section opens it on the field.
+    const rules = page.locator("textarea[name=roleRules]");
+    await openAdvanced(page);
+    await rules.fill("sre is an editor");
+    await page.click("[data-slot=advanced] > summary");
+    await expect(rules).toBeHidden();
+    await page.click("[data-slot=save-sso]");
+    await expect(rules).toBeFocused();
+    await expect(page.locator("[data-error-for=roleRules]")).toBeVisible();
+    await rules.fill("");
     await page.click("[data-slot=save-sso]");
     // Settled, not only pending: a disabled button is also a save still on its way.
     await expect(
@@ -132,16 +145,27 @@ test.describe("required single sign-on", () => {
     await signIn();
     await expectPath(page, "/admin/monitors");
     await page.goto(`${origin}/admin/settings/single-sign-on`);
+    // Off with no provider stored, the page is its switch.
+    await expect(page.locator("input[name=discoveryUrl]")).toHaveCount(0);
+    await page.click("label[for=enabled]");
     await page.fill("input[name=name]", "Company login");
     await page.fill("input[name=discoveryUrl]", provider?.discoveryUrl ?? "");
     await page.fill("input[name=clientId]", provider?.clientId ?? "");
     await page.fill("input[name=clientSecret]", provider?.clientSecret ?? "");
+    // Saved first with the switch off, the provider stays and so does the focus on Save.
+    const save = page.locator("[data-slot=save-sso]");
+    const saved = page.locator("[data-slot=save-outcome][data-state=saved]");
     await page.click("label[for=enabled]");
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(saved).toBeVisible();
+    await expect(save).toBeFocused();
+    await expect(page.locator("input[name=clientId]")).toBeVisible();
+    await page.click("label[for=enabled]");
+    await openAdvanced(page);
     await page.click("label[for=requireSso]");
-    await page.click("[data-slot=save-sso]");
-    await expect(
-      page.locator("[data-slot=save-outcome][data-state=saved]")
-    ).toBeVisible();
+    await save.click();
+    await expect(saved).toBeVisible();
 
     await page.goto(`${origin}/admin/team`);
     const heir = page.locator("[data-slot=team-member][data-role=admin]");

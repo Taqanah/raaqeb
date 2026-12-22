@@ -126,7 +126,6 @@ const forms: readonly {
   {
     fill: async (page, name) => {
       await page.fill("input[name=title-en]", name);
-      await page.fill("textarea[name=message-en]", "Sent twice.");
       await page
         .locator(
           `[data-slot=window-component][data-component="${componentId}"] label`

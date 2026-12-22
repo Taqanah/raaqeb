@@ -199,7 +199,7 @@ Some fields to know:
 - `meta.event` names the event. It is how a receiver tells `maintenance.cancelled` from `maintenance.completed`: a cancelled window arrives with `status` `completed`.
 - `meta.repeats` is in a window's body when the window is an occurrence of a series that has not ended: the days the series repeats on, in words in the subscription language, such as `Every Monday and Thursday`.
 - `incident_updates` is newest first. On the update that first names a component, `old_status` is the status the page showed for it just before.
-- A window has one entry in `incident_updates`: its description at its stage. At its start it lists each affected component with `new_status` `under_maintenance`; at its end, with `old_status` `under_maintenance`. On scheduled, rescheduled and cancelled it lists no component.
+- A window has one entry in `incident_updates`: its description at its stage, with an empty `body` when it has none. At its start it lists each affected component with `new_status` `under_maintenance`; at its end, with `old_status` `under_maintenance`. On scheduled, rescheduled and cancelled it lists no component.
 - `page.status_indicator` is the [summary's indicator](/en/docs/status-pages/badge-and-feed#summary) when the event was queued.
 
 The [API reference](/en/docs/api) holds the full schema of both bodies, under the OpenAPI document's `webhooks`.

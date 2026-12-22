@@ -195,7 +195,6 @@ test("a window as the visitor sees it: scheduled, moved to start now and under m
     (await page.locator("[data-slot=window-zone]").getAttribute("data-zone")) ??
     "UTC";
   await page.fill("input[name=title-en]", `Db move ${run}`);
-  await page.fill("textarea[name=message-en]", "We move the database.");
   await page
     .locator(
       `[data-slot=window-component][data-component="${componentId}"] label`
@@ -210,6 +209,9 @@ test("a window as the visitor sees it: scheduled, moved to start now and under m
   const stage = visitor.locator(
     `[data-slot=maintenance-card][data-window="${windowId}"] [data-slot=window-stage]`
   );
+  // Scheduled with its title, times and components alone, its card has no block for a text.
+  await expect(stage).toBeVisible();
+  await expect(visitor.locator("[data-slot=window-message]")).toHaveCount(0);
   const component = visitor.locator(
     `[data-slot=page-component][data-component="${componentId}"] [data-slot=component-status]`
   );
