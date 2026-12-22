@@ -285,6 +285,10 @@ function UptimeFigures({
   });
 }
 
+/** A status word on a phone: on a line of its own, where a page's own name for a state can still be wider than the row, it breaks. */
+const wordOnPhone =
+  "max-sm:wrap-break-word max-sm:block max-sm:min-w-0 max-sm:shrink max-sm:whitespace-normal max-sm:text-end";
+
 function ComponentRow({
   calendar,
   component,
@@ -307,31 +311,42 @@ function ComponentRow({
       data-component={component.id}
       data-slot="page-component"
     >
-      <div className="flex items-start gap-2.5">
-        <StatusLevelIcon className="mt-px" level={component.status} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-medium text-sm">
-            <Prose content={component.name} />
-          </span>
-          {component.description ? (
-            <span className="text-muted-foreground text-xs">
-              <Prose content={component.description} />
+      {/* What the row holds beside the word is one item, so on a phone a word with no room beside it takes a line of its own and moves nothing. */}
+      <div
+        className={cn(
+          "flex items-start gap-y-0.5 max-sm:flex-wrap",
+          // With no figure, the gap before its empty place is the one before the word.
+          component.uptime && "gap-x-2"
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-auto">
+          <StatusLevelIcon className="mt-px" level={component.status} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-medium text-sm">
+              <Prose content={component.name} />
             </span>
-          ) : null}
+            {component.description ? (
+              <span className="text-muted-foreground text-xs">
+                <Prose content={component.description} />
+              </span>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <UptimeFigures component={component} />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <UptimeFigures component={component} />
-          <StatusLevelBadge
-            // The icon carries the level; the word stays for a screen reader, and shows on a wider screen when it is not operational.
-            className={
-              component.status === "operational" ? "sr-only" : "max-sm:sr-only"
-            }
-            label={labels[component.status]}
-            level={component.status}
-            mark={false}
-            slot="component-status"
-          />
-        </div>
+        <StatusLevelBadge
+          // The icon carries the operational level; its word stays for a screen reader.
+          className={
+            component.status === "operational"
+              ? "sr-only"
+              : cn("ms-auto", wordOnPhone)
+          }
+          label={labels[component.status]}
+          level={component.status}
+          mark={false}
+          slot="component-status"
+        />
       </div>
       {component.days ? (
         <UptimeBar
@@ -384,24 +399,27 @@ function Components({
                     className="group/fold"
                     open={item.status !== "operational"}
                   >
-                    <summary className="flex cursor-pointer list-none items-center gap-2.5 px-(--card-spacing) py-3 [&::-webkit-details-marker]:hidden">
-                      <StatusLevelIcon level={item.status} />
-                      <Prose
-                        className="font-semibold text-sm"
-                        content={item.name}
-                      />
-                      <span className="whitespace-nowrap text-muted-foreground text-xs">
-                        {t("public_group_size", {
-                          count: item.components.length,
-                        })}
+                    {/* The name's part is one item, so on a phone only the word drops to a line of its own. */}
+                    <summary className="flex cursor-pointer list-none items-center gap-x-2.5 gap-y-0.5 px-(--card-spacing) py-3 max-sm:flex-wrap [&::-webkit-details-marker]:hidden">
+                      <span className="flex min-w-0 items-center gap-2.5 sm:contents">
+                        <StatusLevelIcon level={item.status} />
+                        <Prose
+                          className="font-semibold text-sm"
+                          content={item.name}
+                        />
+                        <span className="whitespace-nowrap text-muted-foreground text-xs">
+                          {t("public_group_size", {
+                            count: item.components.length,
+                          })}
+                        </span>
+                        <ChevronEndIcon className="size-4 text-muted-foreground group-open/fold:hidden" />
+                        <ChevronDownIcon className="hidden size-4 text-muted-foreground group-open/fold:block" />
                       </span>
-                      <ChevronEndIcon className="size-4 text-muted-foreground group-open/fold:hidden" />
-                      <ChevronDownIcon className="hidden size-4 text-muted-foreground group-open/fold:block" />
                       <StatusLevelBadge
                         className={
                           item.status === "operational"
                             ? "sr-only"
-                            : "ms-auto max-sm:sr-only"
+                            : cn("ms-auto", wordOnPhone)
                         }
                         label={labels[item.status]}
                         level={item.status}
