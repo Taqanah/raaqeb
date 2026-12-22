@@ -697,51 +697,79 @@ const forms: readonly ((c: string) => string)[] = [
   (c) => `a{1,${c}`,
 ];
 
-describe("a pattern's meaning", () => {
-  test("every escape and bracket form: refused, or the answer JavaScript gives", () => {
-    const texts = (c: string) => [
-      ...new Set([
-        c,
-        `\\${c}`,
-        `${c}a`,
-        ...["", "a", "aa", "ab", "b", "L", "1", "-", "]", "_", " ", ":"],
-        ...["\n", "\r", "\t", "\v", "\0", "\b", "\x07", "\x01", "\x11"],
-        ...["a\nb", "a\rb", "\na.b", "\ra.b", "\u2028a.b", "a.b", "A.B"],
-        ...["é", "ء", "\u00a0", "\u2028", "a".repeat(61), "aaaaaaaaaaaaL"],
-      ]),
-    ];
-    const wrong: string[] = [];
-    let ran = 0;
-    for (let code = 0; code < 128; code += 1) {
-      const c = String.fromCharCode(code);
-      for (const form of forms) {
-        const pattern = form(c);
-        let javaScript: RegExp;
-        try {
-          javaScript = new RegExp(pattern);
-        } catch {
-          continue;
-        }
-        for (const value of texts(c)) {
-          const verdict = evaluateAssertions(
-            [{ kind: "json_matches", path: "v", pattern }],
-            response({ text: JSON.stringify({ v: value }) })
-          );
-          if (!verdict.ok && verdict.reason === "pattern_unsupported") {
-            break;
-          }
-          ran += 1;
-          if (verdict.ok !== javaScript.test(value)) {
-            wrong.push(`${pattern} on ${JSON.stringify(value)}`);
-            break;
-          }
-        }
-      }
-    }
-    expect(wrong).toEqual([]);
-    expect(ran).toBeGreaterThan(50_000);
-  });
+const ascii = Array.from({ length: 128 }, (_, code) =>
+  String.fromCharCode(code)
+);
 
+const textsOf = (c: string) => [
+  ...new Set([
+    c,
+    `\\${c}`,
+    `${c}a`,
+    ...["", "a", "aa", "ab", "b", "L", "1", "-", "]", "_", " ", ":"],
+    ...["\n", "\r", "\t", "\v", "\0", "\b", "\x07", "\x01", "\x11"],
+    ...["a\nb", "a\rb", "\na.b", "\ra.b", "\u2028a.b", "a.b", "A.B"],
+    ...["é", "ء", "\u00a0", "\u2028", "a".repeat(61), "aaaaaaaaaaaaL"],
+  ]),
+];
+
+/** JavaScript's reading of a pattern both engines take; nothing when either refuses it. */
+function readByBoth(pattern: string): RegExp | undefined {
+  const verdict = verdictOn(pattern, "");
+  if (!verdict.ok && verdict.reason === "pattern_unsupported") {
+    return;
+  }
+  try {
+    return new RegExp(pattern);
+  } catch {
+    // Not a pattern at all, which the form refuses.
+  }
+}
+
+const verdictOn = (pattern: string, value: string) =>
+  evaluateAssertions(
+    [{ kind: "json_matches", path: "v", pattern }],
+    response({ text: JSON.stringify({ v: value }) })
+  );
+
+// A test for each form and half of ASCII, so that a busy machine keeps every one far from the runner's limit.
+describe("a form with each ASCII character for ◌: refused, or JavaScript's answer", () => {
+  for (const form of forms) {
+    for (const [half, from] of [
+      ["control characters to ?", 0],
+      ["@ to DEL", 64],
+    ] as const) {
+      test(`${form("◌")}, ${half}`, () => {
+        const wrong = ascii.slice(from, from + 64).flatMap((c) => {
+          const pattern = form(c);
+          const javaScript = readByBoth(pattern);
+          return textsOf(c)
+            .filter(
+              (value) =>
+                javaScript &&
+                verdictOn(pattern, value).ok !== javaScript.test(value)
+            )
+            .map((value) => `${pattern} on ${JSON.stringify(value)}`);
+        });
+        expect(wrong).toEqual([]);
+      });
+    }
+  }
+
+  test("a backreference, a lookaround and RE2's quote: the only forms refused with every character", () => {
+    const refused = forms.filter(
+      (form) => !ascii.some((c) => readByBoth(form(c)))
+    );
+    expect(refused.map((form) => form("◌"))).toEqual([
+      "\\◌[a]\\E",
+      "\\1◌",
+      `${"(a)".repeat(11)}\\1◌`,
+      "(?<◌a)b",
+    ]);
+  });
+});
+
+describe("a pattern's meaning", () => {
   test("a group name given twice or in Arabic: the names change nothing in the match", () => {
     for (const [pattern, matched, missed] of [
       ["^(?:(?<n>a)|(?<n>b))$", "b", "c"],
