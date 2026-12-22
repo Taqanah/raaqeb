@@ -24,6 +24,7 @@ import {
 } from "@/server/notify/destination.ts";
 import type { GuardedPage } from "@/server/pages/access.ts";
 import { canonicalPaths } from "@/server/pages/public.ts";
+import { seeOther } from "@/server/see-other.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type { StoredSubscription } from "@/server/storage/subscriptions.ts";
@@ -346,11 +347,5 @@ export function actionResponse(
   if (oneClick) {
     return plain(200, "Unsubscribed");
   }
-  return new Response(null, {
-    headers: {
-      "cache-control": "no-store",
-      location: subscriptionPath(token),
-    },
-    status: 303,
-  });
+  return seeOther(subscriptionPath(token), { "cache-control": "no-store" });
 }

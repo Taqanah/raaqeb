@@ -64,7 +64,7 @@ const configurationOf = (header: Line | undefined) =>
 /** A monitor checked every minute from four days before today to now, each check varied as a real one is, its closed days sealed. */
 async function variedMonitor(
   install: Awaited<ReturnType<typeof source>>
-): Promise<void> {
+): Promise<string> {
   const { storage } = install;
   const monitor = await storage.monitors.create({
     channels: [],
@@ -99,6 +99,7 @@ async function variedMonitor(
     // biome-ignore lint/performance/noAwaitInLoops: oldest day first, as the sealing job seals
     await storage.checks.seal(monitor.id, sealed, steadyLimit(10 * minute), []);
   }
+  return monitor.id;
 }
 
 describe("an export", () => {
@@ -635,6 +636,40 @@ describe("one monitor's history", () => {
       (5 * minute + 12 * hour) / (5 * minute)
     );
     expect(lines.every((line) => line.monitor === install.ids.dns)).toBe(true);
+  });
+
+  test("a fifth download while four are unread: refused, the export not held up, free once one is left", async () => {
+    const install = await source();
+    const id = await variedMonitor(install);
+    const ask = () => historyDownload(install.storage, id, "90d", now);
+    const unread = await Promise.all([ask(), ask(), ask(), ask()]);
+    expect(unread.map((each) => each.ok)).toEqual([true, true, true, true]);
+    expect(await ask()).toMatchObject({ ok: false, reason: "busy" });
+    const backup = await exportInstall(
+      install.storage,
+      install.key,
+      "configuration",
+      now
+    );
+    expect(backup.ok).toBe(true);
+    const [left] = unread;
+    await (left?.ok && left.body.cancel());
+    expect((await ask()).ok).toBe(true);
+    expect(await ask()).toMatchObject({ ok: false, reason: "busy" });
+  });
+
+  test("a download of a monitor that is gone holds no place", async () => {
+    const install = await source();
+    for (let asked = 0; asked < 5; asked += 1) {
+      expect(
+        // biome-ignore lint/performance/noAwaitInLoops: one after another
+        await historyDownload(install.storage, "gone", "24h", now)
+      ).toEqual({ ok: false, reason: "not_found" });
+    }
+    const id = install.ids.api;
+    expect((await historyDownload(install.storage, id, "24h", now)).ok).toBe(
+      true
+    );
   });
 
   test("downloads no check older than the range", async () => {

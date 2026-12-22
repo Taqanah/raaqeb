@@ -447,9 +447,7 @@ describe("every server function's permission", () => {
         const location = answer.headers.get("location");
         const refused =
           (answer.status === 401 ||
-            (answer.status === 303 &&
-              location !== null &&
-              new URL(location).pathname === "/sign-in")) &&
+            (answer.status === 303 && location === "/sign-in")) &&
           (await answer.text()) === "";
         return `${label}: ${refused ? "refused" : answer.status}`;
       })

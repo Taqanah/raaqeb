@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { downloadHeaders, signedIn } from "@/routes/-transfer.ts";
 import { reportDownload } from "@/server/reports/download.ts";
+import { seeOther } from "@/server/see-other.ts";
 import { reportDownloadSchema } from "@/shared/schemas/report.ts";
 
 // A report as a CSV file: the page's link asks for it by a plain GET, so the
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/admin/reports/report.csv")({
       GET: async ({ context, request }) => {
         const operator = await signedIn(context, request, "read");
         if (!operator) {
-          return Response.redirect(new URL("/sign-in", request.url), 303);
+          return seeOther("/sign-in");
         }
         // A quarter of many monitors reads a few at a time, which Bun's idle timer would cut at about ten seconds.
         context.holdOpen(downloadStartsWithinSeconds);

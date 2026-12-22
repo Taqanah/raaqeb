@@ -46,6 +46,7 @@ import {
   type ChartSpan,
   type CheckRecordResult,
   chartRanges,
+  type HistoryRefusal,
   type MonitorDay,
   type MonitorDetail,
   type SpanChecksPage,
@@ -71,6 +72,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card.tsx";
+import { FieldError } from "@/shared/ui/field.tsx";
 import { FolderIcon, TriangleAlertIcon, XIcon } from "@/shared/ui/icons.tsx";
 import {
   Table,
@@ -116,6 +118,22 @@ function windowWords(locale: Locale, window: UptimeWindow): string {
   return formatUnit(locale, amount, unit, "long");
 }
 
+const historyRefusals: Readonly<Record<HistoryRefusal, MessageId>> = {
+  busy: "monitor_history_busy",
+  unavailable: "setting_export_unavailable",
+};
+
+function HistoryRefused({
+  refused,
+}: Pick<MonitorDetailViewProps, "refused">): ReactNode {
+  const { t } = useMessages();
+  return refused ? (
+    <FieldError data-slot="history-refused">
+      {t(historyRefusals[refused])}
+    </FieldError>
+  ) : null;
+}
+
 export interface MonitorDetailViewProps {
   readonly clock: TimeOptions;
   readonly detail: MonitorDetail;
@@ -126,6 +144,8 @@ export interface MonitorDetailViewProps {
   readonly openRecord: (startedAt: number) => Promise<CheckRecordResult>;
   /** Reads a page of a zoomed span's checks for "show more"; without it the list keeps its first page. */
   readonly readSpanChecks?: (span: ChartSpan) => Promise<SpanChecksResult>;
+  /** Why the history asked for could not download, from the page's search. */
+  readonly refused?: HistoryRefusal;
   /** The span the address asks the chart to zoom into, if any. */
   readonly zoom?: ChartSpan;
 }
@@ -143,6 +163,7 @@ export function MonitorDetailView({
   onZoomOut,
   openRecord,
   readSpanChecks,
+  refused,
   zoom,
 }: MonitorDetailViewProps): ReactNode {
   const { locale, t } = useMessages();
@@ -202,14 +223,14 @@ export function MonitorDetailView({
               <a
                 className={buttonVariants({ variant: "outline" })}
                 data-slot="history-download"
-                download
                 href={`/admin/monitors/${encodeURIComponent(monitor.id)}/history.jsonl.zst?${download}`}
               >
                 {t("monitor_history_download")}
               </a>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-col gap-3">
+            <HistoryRefused refused={refused} />
             <ResponseChart
               clock={clock}
               degradedMs={monitor.degradedMs}

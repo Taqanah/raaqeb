@@ -5725,6 +5725,10 @@ msgid "setting_import_no_file"
 msgstr "Choose the export file first."
 
 #. js-lingui-explicit-id
+msgid "monitor_history_busy"
+msgstr "Other histories are downloading; try again when one finishes."
+
+#. js-lingui-explicit-id
 msgid "monitor_history_download"
 msgstr "Download the history"
 

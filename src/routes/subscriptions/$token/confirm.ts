@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { seeOther } from "@/server/see-other.ts";
 import {
   actionResponse,
   confirmSubscription,
@@ -11,11 +12,7 @@ import { subscriptionPath } from "@/shared/schemas/subscription.ts";
 export const Route = createFileRoute("/subscriptions/$token/confirm")({
   server: {
     handlers: {
-      GET: ({ params }) =>
-        new Response(null, {
-          headers: { location: subscriptionPath(params.token) },
-          status: 303,
-        }),
+      GET: ({ params }) => seeOther(subscriptionPath(params.token)),
       POST: async ({ context, params }) =>
         actionResponse(
           context.storage

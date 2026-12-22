@@ -21,6 +21,7 @@ import {
   type ChartRange,
   type ChartSpan,
   chartRangeMs,
+  type HistoryRefusal,
 } from "@/shared/schemas/detail.ts";
 import {
   type ExportMode,
@@ -116,18 +117,10 @@ export async function exportInstall(
   if (!storage) {
     return { ok: false, reason: "unavailable" };
   }
-  if (downloading.has(storage)) {
+  const release = placeFor(storage, "export");
+  if (!release) {
     return { ok: false, reason: "busy" };
   }
-  downloading.add(storage);
-  let held = true;
-  // Once only, so a late cancel cannot free the download after this one.
-  const release = () => {
-    if (held) {
-      held = false;
-      downloading.delete(storage);
-    }
-  };
   let started: Awaited<ReturnType<typeof exportLines>> | undefined;
   try {
     started = await exportLines(storage, key, mode, now);
@@ -143,8 +136,33 @@ export async function exportInstall(
   return { body: compressLines(until(started.lines, release)), ok: true };
 }
 
-// One export downloads at a time, since each holds tens of megabytes while it streams.
-const downloading = new WeakSet<Storage>();
+/**
+ * An unread download holds what it has read, tens of megabytes for an export and four and a half for
+ * a history. The export has a place of its own, so no viewer's downloads hold up a backup.
+ */
+const places = { export: 1, history: 4 };
+const downloading = new WeakMap<Storage, Record<keyof typeof places, number>>();
+
+/** Takes a place for a download and answers what frees it, or nothing when all are taken. */
+function placeFor(
+  storage: Storage,
+  kind: keyof typeof places
+): (() => void) | undefined {
+  const taken = downloading.get(storage) ?? { export: 0, history: 0 };
+  if (taken[kind] >= places[kind]) {
+    return;
+  }
+  downloading.set(storage, taken);
+  taken[kind] += 1;
+  let held = true;
+  // Once only, so a late cancel cannot free the download after this one.
+  return () => {
+    if (held) {
+      held = false;
+      taken[kind] -= 1;
+    }
+  };
+}
 
 /** The lines, then `done` once they end, fail or are cancelled; a generator's `finally` would not run on a cancel before its first line. */
 function until(
@@ -341,7 +359,10 @@ async function byteLength(body: ReadableStream<Uint8Array>): Promise<number> {
 /** A monitor's download, or why there is none. */
 export type HistoryDownload =
   | { readonly ok: true; readonly body: ReadableStream<Uint8Array> }
-  | { readonly ok: false; readonly reason: "not_found" | "unavailable" };
+  | {
+      readonly ok: false;
+      readonly reason: HistoryRefusal | "not_found";
+    };
 
 /** One monitor's records over the chart's range ending now, or over the span zoomed into, zstd-compressed JSON Lines. */
 export async function historyDownload(
@@ -376,7 +397,10 @@ export async function historyDownload(
       yield JSON.stringify(recordSchema.encode(record));
     }
   }
-  return { body: compressLines(lines(storage)), ok: true };
+  const release = placeFor(storage, "history");
+  return release
+    ? { body: compressLines(until(lines(storage), release)), ok: true }
+    : { ok: false, reason: "busy" };
 }
 
 /** A stored reason's name; a code this version does not know cannot be written. */

@@ -148,10 +148,15 @@ export const monitorDetailReadSchema = z.object({
   span: chartSpanSchema.optional(),
 });
 
-/** The page's search parameters (`/admin/monitors/<id>?range=7d&from=…&to=…`): a range, and the span zoomed into; anything else is the day, unzoomed. */
+/** Why a history download could not start: as many as may run at once are running, or the database did not answer. */
+const historyRefusals = ["busy", "unavailable"] as const;
+export type HistoryRefusal = (typeof historyRefusals)[number];
+
+/** The page's search parameters (`/admin/monitors/<id>?range=7d&from=…&to=…`): a range, the span zoomed into, and why the download asked for could not start; anything else is the day, unzoomed. */
 export const monitorDetailSearchSchema = z.object({
   from: z.int().nonnegative().optional().catch(undefined),
   range: chartRangeSchema.optional().catch(undefined),
+  refused: z.enum(historyRefusals).optional().catch(undefined),
   to: z.int().nonnegative().optional().catch(undefined),
 });
 

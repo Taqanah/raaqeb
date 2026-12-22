@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { downloadHeaders, signedIn } from "@/routes/-transfer.ts";
 import { historyDownload } from "@/server/export/export.ts";
+import { seeOther } from "@/server/see-other.ts";
 import { historyDownloadSearchSchema } from "@/shared/schemas/export.ts";
 
 // One monitor's history over the chart's range, or the span zoomed into
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/admin/monitors/$id/history.jsonl.zst")({
       GET: async ({ context, params, request }) => {
         const operator = await signedIn(context, request, "read");
         if (!operator) {
-          return Response.redirect(new URL("/sign-in", request.url), 303);
+          return seeOther("/sign-in");
         }
         // The configuration is read, opened and written before the first byte, which Bun's idle timer would otherwise cut at about ten seconds.
         context.holdOpen(downloadStartsWithinSeconds);
@@ -37,9 +38,12 @@ export const Route = createFileRoute("/admin/monitors/$id/history.jsonl.zst")({
           span
         );
         if (!download.ok) {
-          return new Response(null, {
-            status: download.reason === "not_found" ? 404 : 503,
-          });
+          // The page says it, or that the monitor is gone, with the chart as it was.
+          const { searchParams } = new URL(request.url);
+          searchParams.set("refused", download.reason);
+          return seeOther(
+            `/admin/monitors/${encodeURIComponent(params.id)}?${searchParams}`
+          );
         }
         return new Response(download.body, {
           headers: downloadHeaders(

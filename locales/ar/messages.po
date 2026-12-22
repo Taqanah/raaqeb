@@ -5725,6 +5725,10 @@ msgid "setting_import_no_file"
 msgstr "اختر ملف التصدير أولًا."
 
 #. js-lingui-explicit-id
+msgid "monitor_history_busy"
+msgstr "يجري تنزيل سجلات أخرى الآن. حاول مرة أخرى بعد انتهاء أحدها."
+
+#. js-lingui-explicit-id
 msgid "monitor_history_download"
 msgstr "تنزيل السجل"
 

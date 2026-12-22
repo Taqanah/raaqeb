@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { seeOther } from "@/server/see-other.ts";
 import {
   actionResponse,
   unsubscribe,
@@ -22,11 +23,7 @@ async function oneClick(request: Request): Promise<boolean> {
 export const Route = createFileRoute("/subscriptions/$token/unsubscribe")({
   server: {
     handlers: {
-      GET: ({ params }) =>
-        new Response(null, {
-          headers: { location: subscriptionPath(params.token) },
-          status: 303,
-        }),
+      GET: ({ params }) => seeOther(subscriptionPath(params.token)),
       POST: async ({ context, params, request }) =>
         actionResponse(
           context.storage

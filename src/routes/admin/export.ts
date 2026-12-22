@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { downloadHeaders, signedIn } from "@/routes/-transfer.ts";
 import { exportInstall } from "@/server/export/export.ts";
+import { seeOther } from "@/server/see-other.ts";
 import { exportFileName, exportModeSchema } from "@/shared/schemas/export.ts";
 
 // The export's download: the settings page's form asks for it by
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/admin/export")({
       GET: async ({ context, request }) => {
         const operator = await signedIn(context, request, "transfer");
         if (!operator) {
-          return Response.redirect(new URL("/sign-in", request.url), 303);
+          return seeOther("/sign-in");
         }
         // The configuration is read, opened and written before the first byte, which Bun's idle timer would otherwise cut at about ten seconds.
         context.holdOpen(downloadStartsWithinSeconds);
@@ -31,12 +32,11 @@ export const Route = createFileRoute("/admin/export")({
           Date.now()
         );
         if (!started.ok) {
-          const back = new URL(settingsPage, request.url);
-          back.searchParams.set("refused", started.reason);
-          if (started.record) {
-            back.searchParams.set("record", started.record);
-          }
-          return Response.redirect(back, 303);
+          const search = new URLSearchParams({
+            refused: started.reason,
+            ...(started.record && { record: started.record }),
+          });
+          return seeOther(`${settingsPage}?${search}`);
         }
         return new Response(started.body, {
           headers: downloadHeaders(exportFileName, operator.setCookie),

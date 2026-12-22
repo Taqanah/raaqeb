@@ -266,6 +266,7 @@ function MonitorDetailPage(): ReactNode {
         onZoomOut={onZoomOut}
         openRecord={openRecord}
         readSpanChecks={readSpanChecks}
+        refused={search.refused}
         zoom={
           search.from === undefined || search.to === undefined
             ? undefined

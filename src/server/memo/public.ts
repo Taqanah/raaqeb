@@ -52,6 +52,7 @@ import {
   type ViewResult,
   type ViewStorage,
 } from "@/server/pages/views.ts";
+import { seeOther } from "@/server/see-other.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { historyMonth, monthOf } from "@/shared/domain/history.ts";
@@ -660,18 +661,14 @@ export function createPublicMemo(options: {
         now
       );
       const url = new URL(request.url);
-      return new Response(null, {
-        headers: {
-          "cache-control": "no-store",
-          location: `${url.pathname}${url.search}`,
-          "set-cookie": passCookie(
-            target.pageId,
-            pass,
-            request.headers.get(requestOriginHeader)?.startsWith("https:") ??
-              false
-          ),
-        },
-        status: 303,
+      return seeOther(`${url.pathname}${url.search}`, {
+        "cache-control": "no-store",
+        "set-cookie": passCookie(
+          target.pageId,
+          pass,
+          request.headers.get(requestOriginHeader)?.startsWith("https:") ??
+            false
+        ),
       });
     },
     answer: async (request, storage, render, counted, renderMissing, check) => {

@@ -114,6 +114,34 @@ function page(locale: Locale, captureMode: CaptureMode): string {
 const detailsButton = /data-slot="check-details"/g;
 const chosenDay = /aria-pressed="true"[^>]*data-range="24h"/;
 
+describe("a history download that could not start", () => {
+  const refusedAs = (refused: "busy" | undefined) =>
+    render(
+      "en",
+      <MonitorDetailView
+        clock={clock}
+        detail={{
+          ...detail("off"),
+          chart: {
+            bucketMs: minute,
+            buckets: [],
+            from: now - 1440 * minute,
+            gapLimits: steadyLimit(5 * minute),
+            range: "24h",
+            to: now,
+          },
+        }}
+        onRange={noRange}
+        openRecord={noRecord}
+        refused={refused}
+      />
+    );
+  test("a page the refusal came back to: it says so, and otherwise nothing", () => {
+    expect(refusedAs("busy")).toContain('data-slot="history-refused"');
+    expect(refusedAs(undefined)).not.toContain("history-refused");
+  });
+});
+
 describe("the recent checks open to what a check kept", () => {
   test("with capture always, an up check opens too, since it kept its response", () => {
     expect(page("en", "always").match(detailsButton)).toHaveLength(2);
