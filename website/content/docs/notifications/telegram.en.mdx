@@ -34,20 +34,18 @@ Raaqeb posts this JSON to `https://api.telegram.org/bot<token>/sendMessage`:
   "chat_id": "-1001234567890",
   "link_preview_options": { "is_disabled": true },
   "parse_mode": "HTML",
-  "text": "Main website is down\n\nThe monitor is down.\n\nMonitor: Main website\nTarget: https://example.com\nReason: Timed out\nTime: Sep 25, 2026, 18:49 (UTC)\n<a href=\"https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d\">Open the monitor</a>\n<a href=\"https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d\">Open an incident</a>"
+  "text": "Main website is down: status 503\n\nTarget: https://example.com\nExpected: 2xx\nObserved: 503\nTime: Sep 25, 2026, 18:49 (UTC)\n<a href=\"https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d\">Open the monitor</a>\n<a href=\"https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d\">Open an incident</a>"
 }
 ```
 
 In Telegram it reads:
 
 ```text
-Main website is down
+Main website is down: status 503
 
-The monitor is down.
-
-Monitor: Main website
 Target: https://example.com
-Reason: Timed out
+Expected: 2xx
+Observed: 503
 Time: Sep 25, 2026, 18:49 (UTC)
 Open the monitor
 Open an incident

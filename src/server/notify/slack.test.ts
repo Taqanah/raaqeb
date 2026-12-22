@@ -42,7 +42,7 @@ describe("the Slack channel", () => {
     );
     const { text } = JSON.parse(posts[0]?.body ?? "{}");
     expect(text).toStartWith(
-      "&lt;!channel&gt; &amp; &lt;https://evil.example|API&gt;: متعطّل\n"
+      "تعطّل: &lt;!channel&gt; &amp; &lt;https://evil.example|API&gt;، انتهت مهلة الانتظار\n"
     );
     const lines = text.split("\n");
     expect(lines.slice(0, -1).join("\n")).not.toContain("<");

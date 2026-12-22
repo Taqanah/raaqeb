@@ -14,6 +14,7 @@ import { type ReactNode, useId } from "react";
 import {
   formatChartTick,
   formatNumber,
+  formatResponseTime,
   formatTimeSpan,
   formatUnit,
   type TimeOptions,
@@ -36,7 +37,7 @@ import {
   timeTicks,
   xOf,
 } from "./chart.ts";
-import { formatResponseTime, Pair, resultWords } from "./check-parts.tsx";
+import { Pair, resultWords } from "./check-parts.tsx";
 import { useChartPointer } from "./use-chart-pointer.ts";
 
 type TimeFormat = typeof formatResponseTime;

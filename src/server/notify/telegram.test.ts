@@ -96,10 +96,10 @@ describe("the Telegram channel", () => {
       sampleDownOf({ name: '<b>API</b> & "v2" &amp; <a href="x">' })
     );
     expect(text.split("\n")[0]).toBe(
-      '&lt;b&gt;API&lt;/b&gt; &amp; "v2" &amp;amp; &lt;a href="x"&gt;: متعطّل'
+      'تعطّل: &lt;b&gt;API&lt;/b&gt; &amp; "v2" &amp;amp; &lt;a href="x"&gt;، انتهت مهلة الانتظار'
     );
     expect(shown(text).split("\n")[0]).toBe(
-      '<b>API</b> & "v2" &amp; <a href="x">: متعطّل'
+      'تعطّل: <b>API</b> & "v2" &amp; <a href="x">، انتهت مهلة الانتظار'
     );
   });
 

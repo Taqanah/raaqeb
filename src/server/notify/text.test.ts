@@ -36,12 +36,10 @@ const down: NotificationPayload = {
 };
 
 describe("a notification as text", () => {
-  test("a down notification in Arabic is a sentence, then the monitor, its target, the reason in words and the time with its zone, and apart the monitor's link with its words and its line", async () => {
+  test("a down notification in Arabic: the recorded subject, lines and link", async () => {
     expect(await notificationText(sent(down))).toEqual({
       lines: [
-        "المراقبة: API",
         "الهدف: https://api.example.test/health",
-        "السبب: انتهت مهلة الانتظار",
         "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
       ],
       links: [
@@ -51,9 +49,58 @@ describe("a notification as text", () => {
           words: "فتح المراقبة",
         },
       ],
-      sentence: "المراقبة متعطّلة.",
-      subject: "API: متعطّل",
+      subject: "تعطّل: API، انتهت مهلة الانتظار",
     });
+  });
+
+  test("a down notification says what the check expected and saw, and its subject the reason with the value", async () => {
+    const refused: NotificationPayload = {
+      data: {
+        expected: "200-299",
+        monitor,
+        observed: "503",
+        reason: "unexpected_status",
+      },
+      timestamp,
+      type: "monitor.down",
+    };
+    const english = await notificationText(sent(refused, "en", utc));
+    expect(english.subject).toBe("API is down: status 503");
+    expect(english.lines).toEqual([
+      "Target: https://api.example.test/health",
+      "Expected: 200-299",
+      "Observed: 503",
+      "Time: Sep 25, 2026, 18:49 (UTC)",
+    ]);
+    const arabic = await notificationText(sent(refused));
+    expect(arabic.subject).toBe("تعطّل: API، رمز الحالة 503");
+    expect(arabic.lines).toContain("المتوقع: 200-299");
+    expect(arabic.lines).toContain("المرصود: 503");
+  });
+
+  test("a value a target answered: one line in its own direction, and only its start in the subject", async () => {
+    const answered = `down\r\nDescription: call +1 555\u2028\u202E${"x".repeat(100)}`;
+    const text = await notificationText(
+      sent(
+        {
+          data: {
+            expected: "ok",
+            monitor,
+            observed: answered,
+            reason: "assertion_failed",
+          },
+          timestamp,
+          type: "monitor.down",
+        },
+        "en",
+        utc
+      )
+    );
+    const flat = `down Description: call +1 555 ${"x".repeat(100)}`;
+    expect(text.lines).toContain(`Observed: ${flat}`);
+    expect(text.subject).toBe(
+      `API is down: an assertion failed, ${flat.slice(0, 59)}…`
+    );
   });
 
   test("a down notification of a monitor checked from several locations names the ones that saw it, the main location in the channel's words", async () => {
@@ -110,8 +157,8 @@ describe("a notification as text", () => {
         "en"
       )
     );
-    expect(text.lines.join("\n")).toContain("?tls=true");
-    expect(text.lines.join("\n")).not.toContain("sslmode");
+    expect(text.subject).toContain("?tls=true");
+    expect(text.subject).not.toContain("sslmode");
   });
 
   test("a probe gone silent names the probe and when it was last heard; reporting again says so", async () => {
@@ -135,6 +182,8 @@ describe("a notification as text", () => {
       sent({ ...silent, type: "probe.reporting" }, "en", utc)
     );
     expect(back.subject).toBe("Frankfurt: reporting");
+    expect(text.sentence).toContain("until it reports again");
+    expect(back.sentence).toBe("The probe is reporting again.");
   });
 
   test("a probe too old for some monitors says to upgrade it, not that it went silent", async () => {
@@ -159,7 +208,7 @@ describe("a notification as text", () => {
     expect(text.sentence).not.toBe(silent.sentence);
   });
 
-  test("a failure's exit code and message are lines after the reason, in each language", async () => {
+  test("a failure's exit code and message are lines, in each language, and its message ends the subject", async () => {
     const failed: NotificationPayload = {
       data: {
         failure: { exitCode: 28, message: "no space left on device" },
@@ -171,13 +220,14 @@ describe("a notification as text", () => {
     };
     const english = await notificationText(sent(failed, "en", utc));
     expect(english.lines).toEqual([
-      "Monitor: API",
       "Target: https://api.example.test/health",
-      "Reason: The job reported a failure",
       "Exit code: 28",
       "Message: no space left on device",
       "Time: Sep 25, 2026, 18:49 (UTC)",
     ]);
+    expect(english.subject).toBe(
+      "API is down: the job reported a failure, no space left on device"
+    );
     const arabic = await notificationText(sent(failed, "ar", utc));
     expect(arabic.lines).toContain("رمز الخروج: 28");
     expect(arabic.lines).toContain("الرسالة: no space left on device");
@@ -234,7 +284,6 @@ describe("a notification as text", () => {
       )
     ).toEqual({
       lines: [
-        "Monitor: API",
         "Target: https://api.example.test/health",
         "Downtime: 12 min, 34 sec",
         "Time: Sep 25, 2026, 18:49 (UTC)",
@@ -246,7 +295,6 @@ describe("a notification as text", () => {
           words: "Open the monitor",
         },
       ],
-      sentence: "The monitor is up again.",
       subject: "API is up again",
     });
   });
@@ -269,14 +317,14 @@ describe("a notification as text", () => {
     );
     expect(text.lines.some((line) => line.startsWith("الهدف"))).toBe(false);
     expect(text.links).toEqual([]);
-    expect(text.subject).toBe("النسخ الليلي: متعطّل");
+    expect(text.subject).toBe("تعطّل: النسخ الليلي، تأخرت النبضة");
   });
 
-  test("degraded started names its reason, and degraded ended names none", async () => {
+  test("degraded started says how slow the answer was, and degraded ended gives no reason", async () => {
     const started = await notificationText(
       sent(
         {
-          data: { monitor, reason: "slow" },
+          data: { limitMs: 1000, monitor, observedMs: 1250, reason: "slow" },
           timestamp,
           type: "monitor.degraded_started",
         },
@@ -284,8 +332,8 @@ describe("a notification as text", () => {
         utc
       )
     );
-    expect(started.sentence).toBe("The monitor is degraded.");
-    expect(started.lines).toContain("Reason: Slow response");
+    expect(started.subject).toBe("API is degraded: slow response, 1,250 ms");
+    expect(started.lines).toContain("Expected: < 1,000 ms");
     const ended = await notificationText(
       sent(
         { data: { monitor }, timestamp, type: "monitor.degraded_ended" },
@@ -294,7 +342,128 @@ describe("a notification as text", () => {
       )
     );
     expect(ended.subject).toBe("API is no longer degraded");
-    expect(ended.lines.some((line) => line.startsWith("Reason"))).toBe(false);
+  });
+
+  const failed = (
+    assertion: object,
+    expected: string,
+    observed: string,
+    locale: "ar" | "en"
+  ) =>
+    notificationText(
+      sent(
+        {
+          data: {
+            assertion,
+            expected,
+            monitor,
+            observed,
+            reason: "assertion_failed",
+          },
+          timestamp,
+          type: "monitor.down",
+        } as NotificationPayload,
+        locale,
+        utc
+      )
+    );
+
+  test("a body rule's first line says the rule, never the page's markup", async () => {
+    const page = "<!doctype html><html><head>";
+    const forbids = { kind: "body_not_contains" };
+    expect((await failed(forbids, "degraded", page, "en")).subject).toBe(
+      "API is down: an assertion failed, body does not contain degraded"
+    );
+    expect((await failed(forbids, "degraded", page, "ar")).subject).toBe(
+      "تعطّل: API، لم يتحقق معيار، المحتوى لا يتضمن degraded"
+    );
+    const asks = { kind: "body_contains" };
+    expect((await failed(asks, "ready", page, "en")).subject).toBe(
+      "API is down: an assertion failed, body contains ready"
+    );
+    // The value alone is held in order: its rule's Arabic words are not.
+    expect((await failed(asks, "ready!", page, "ar")).subject).toBe(
+      "تعطّل: API، لم يتحقق معيار، المحتوى يتضمن \u2066ready!\u2069"
+    );
+  });
+
+  test("a value with a symbol at an end keeps its order in an Arabic line, and is as it was in English", async () => {
+    const pattern = { kind: "json_matches", path: "disk" };
+    const arabic = await failed(pattern, "^ok$", "{off}", "ar");
+    expect(arabic.lines).toContain(
+      "المتوقع: قيمة JSON تطابق النمط \u2066disk ~ ^ok$\u2069"
+    );
+    expect(arabic.lines).toContain("المرصود: \u2066{off}\u2069");
+    expect(arabic.subject).toEndWith("، \u2066{off}\u2069");
+    const english = await failed(pattern, "^ok$", "{off}", "en");
+    expect(english.lines).toContain("Observed: {off}");
+    const words = await failed(pattern, "ok", "off", "ar");
+    expect(words.lines).toContain("المرصود: off");
+  });
+
+  test("a limit in an Arabic line is said in words, since a bare sign turns around there", async () => {
+    const data = { limitMs: 1000, monitor, observedMs: 1250, reason: "slow" };
+    for (const type of ["monitor.degraded_started", "monitor.down"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: one message after the other
+      const { lines } = await notificationText(
+        sent({ data, timestamp, type } as NotificationPayload, "ar", utc)
+      );
+      expect(lines).toContain("المتوقع: أقل من 1,000 ملي ث");
+      expect(lines.join("\n")).not.toContain("<");
+    }
+  });
+
+  test("a job that ran too long gives its limit and its time as a person reads them", async () => {
+    const said = async (locale: "ar" | "en", observedMs?: number) => {
+      const reason = "heartbeat_overran";
+      const { lines, subject } = await notificationText(
+        sent(
+          {
+            data: { limitMs: 1_800_000, monitor, observedMs, reason },
+            timestamp,
+            type: "monitor.down",
+          } as NotificationPayload,
+          locale,
+          utc
+        )
+      );
+      return [subject, ...lines.slice(1, 3)];
+    };
+    expect(await said("en", 2_520_000)).toEqual([
+      "API is down: the job ran too long, 42 min",
+      "Expected: <= 30 min",
+      "Observed: 42 min",
+    ]);
+    expect(await said("ar", 2_520_000)).toEqual([
+      "تعطّل: API، طالت مدة تشغيل المهمة، 42 د",
+      "المتوقع: 30 د على الأكثر",
+      "المرصود: 42 د",
+    ]);
+    // Still running, it has no time yet.
+    expect((await said("en"))[0]).toBe("API is down: the job ran too long");
+  });
+
+  test("a value too long for a pattern gives its length and the limit, in words in Arabic", async () => {
+    const data = {
+      expected: "<= 1000",
+      monitor,
+      observed: "4200",
+      reason: "value_too_long",
+    };
+    const linesIn = async (locale: "ar" | "en") =>
+      (
+        await notificationText(
+          sent(
+            { data, timestamp, type: "monitor.down" } as NotificationPayload,
+            locale,
+            utc
+          )
+        )
+      ).lines;
+    expect(await linesIn("ar")).toContain("المتوقع: 1000 على الأكثر");
+    const english = await linesIn("en");
+    expect(english).toContain("Expected: <= 1000");
+    expect(english).toContain("Observed: 4200");
   });
 
   test("a certificate warning gives the time left and the expiry with its zone", async () => {
@@ -359,7 +528,6 @@ describe("a notification as text", () => {
     );
     expect(text).toEqual({
       lines: [
-        "المراقبة: API",
         "الهدف: https://api.example.test/health",
         "النطاق: raaqeb.dev",
         "المدة المتبقية: 29 يومًا",
@@ -373,8 +541,7 @@ describe("a notification as text", () => {
           words: "فتح المراقبة",
         },
       ],
-      sentence: "تسجيل نطاق المراقبة على وشك الانتهاء.",
-      subject: "API: تسجيل النطاق على وشك الانتهاء",
+      subject: "قرب انتهاء تسجيل النطاق: API",
     });
   });
 
@@ -402,9 +569,6 @@ describe("a notification as text", () => {
       false
     );
     expect(expired.lines).toContain("Expires: Sep 25, 2026, 12:00 (UTC)");
-    expect(expired.sentence).toBe(
-      "The registration of the monitor's domain expires soon."
-    );
   });
 
   test("a down notification with the open-incident link gives it its words and its line after the monitor's link", async () => {
@@ -445,9 +609,7 @@ describe("a notification as text", () => {
       )
     ).toEqual({
       lines: [
-        "المراقبة: API",
         "الهدف: https://api.example.test/health",
-        "السبب: انتهت مهلة الانتظار",
         "مدة التعطّل حتى الآن: 2 س",
         "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
       ],
@@ -458,8 +620,7 @@ describe("a notification as text", () => {
           words: "فتح المراقبة",
         },
       ],
-      sentence: "المراقبة ما زالت متعطّلة.",
-      subject: "API: ما زال متعطّلًا",
+      subject: "استمرار التعطّل: API، انتهت مهلة الانتظار",
     });
     const english = await notificationText(
       sent(
@@ -472,7 +633,7 @@ describe("a notification as text", () => {
         utc
       )
     );
-    expect(english.subject).toBe("API is still down");
+    expect(english.subject).toBe("API is still down: timed out");
     expect(english.lines).toContain("Down for: 1 hr, 30 min");
   });
 

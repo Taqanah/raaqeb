@@ -29,7 +29,7 @@ description: كيف تحصل على رابط Webhook في Discord، وماذا �
 ```json
 {
   "allowed_mentions": { "parse": [] },
-  "content": "الموقع الرئيسي: متعطّل\n\nالمراقبة متعطّلة.\n\nالمراقبة: الموقع الرئيسي\nالهدف: https://example.com\nالسبب: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 18:49 (UTC)\n[فتح المراقبة](<https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)\n[فتح حادثة](<https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)",
+  "content": "تعطّل: الموقع الرئيسي، رمز الحالة 503\n\nالهدف: https://example.com\nالمتوقع: 2xx\nالمرصود: 503\nالوقت: 25 سبتمبر 2026، 18:49 (UTC)\n[فتح المراقبة](<https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)\n[فتح حادثة](<https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)",
   "flags": 4
 }
 ```
@@ -37,13 +37,11 @@ description: كيف تحصل على رابط Webhook في Discord، وماذا �
 ويظهر في Discord هكذا:
 
 ```text
-الموقع الرئيسي: متعطّل
+تعطّل: الموقع الرئيسي، رمز الحالة 503
 
-المراقبة متعطّلة.
-
-المراقبة: الموقع الرئيسي
 الهدف: https://example.com
-السبب: انتهت مهلة الانتظار
+المتوقع: 2xx
+المرصود: 503
 الوقت: 25 سبتمبر 2026، 18:49 (UTC)
 فتح المراقبة
 فتح حادثة

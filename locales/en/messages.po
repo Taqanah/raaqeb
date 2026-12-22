@@ -3176,7 +3176,7 @@ msgstr "Password"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_down"
-msgstr "{monitor} is down"
+msgstr "{monitor} is down: {reason}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_recovered"
@@ -3184,7 +3184,7 @@ msgstr "{monitor} is up again"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_degraded_started"
-msgstr "{monitor} is degraded"
+msgstr "{monitor} is degraded: {reason}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_degraded_ended"
@@ -3203,48 +3203,44 @@ msgid "channel_subject_test"
 msgstr "Test message from Raaqeb"
 
 #. js-lingui-explicit-id
-msgid "channel_text_down"
-msgstr "The monitor is down."
-
-#. js-lingui-explicit-id
-msgid "channel_text_recovered"
-msgstr "The monitor is up again."
-
-#. js-lingui-explicit-id
-msgid "channel_text_degraded_started"
-msgstr "The monitor is degraded."
-
-#. js-lingui-explicit-id
-msgid "channel_text_degraded_ended"
-msgstr "The monitor is no longer degraded."
-
-#. js-lingui-explicit-id
-msgid "channel_text_certificate_expiring"
-msgstr "The monitor's certificate expires soon."
-
-#. js-lingui-explicit-id
-msgid "channel_text_domain_expiring"
-msgstr "The registration of the monitor's domain expires soon."
-
-#. js-lingui-explicit-id
 msgid "channel_text_test"
 msgstr "This is a test message from Raaqeb. Its arrival means the channel works."
-
-#. js-lingui-explicit-id
-msgid "channel_line_monitor"
-msgstr "Monitor: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_target"
 msgstr "Target: {value}"
 
 #. js-lingui-explicit-id
-msgid "channel_line_domain"
-msgstr "Domain: {value}"
+msgid "channel_reason_status"
+msgstr "status {value}"
 
 #. js-lingui-explicit-id
-msgid "channel_line_reason"
-msgstr "Reason: {value}"
+msgid "channel_reason_seen"
+msgstr "{reason}, {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_expected"
+msgstr "Expected: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_observed"
+msgstr "Observed: {value}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_empty"
+msgstr "empty"
+
+#. js-lingui-explicit-id
+msgid "reason_value_under"
+msgstr "< {limit}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_at_most"
+msgstr "<= {limit}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_domain"
+msgstr "Domain: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_exit_code"
@@ -3288,11 +3284,7 @@ msgstr "Channel: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_reminder"
-msgstr "{monitor} is still down"
-
-#. js-lingui-explicit-id
-msgid "channel_text_reminder"
-msgstr "The monitor is still down."
+msgstr "{monitor} is still down: {reason}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_down_for"

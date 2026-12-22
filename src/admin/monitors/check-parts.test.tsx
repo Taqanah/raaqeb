@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { formatUnit } from "@/shared/i18n/format.ts";
+import { formatResponseTime, formatUnit } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import { MessagesProvider } from "@/shared/i18n/react.tsx";
@@ -10,7 +10,6 @@ import { messages as en } from "../../../locales/en/messages.ts";
 import {
   CapturedResponse,
   FailureDetail,
-  formatResponseTime,
   printableBody,
 } from "./check-parts.tsx";
 
@@ -46,17 +45,15 @@ describe("the failure detail of a slow check", () => {
     expect(render("ar", slow)).not.toMatch(latinUnit);
   });
 
-  test("leaves the less-than sign in the line's direction, so Arabic mirrors it and it still reads less than", () => {
-    const html = render("ar", slow);
-    expect(html).not.toContain('dir="ltr">&lt;');
-    expect(html).toContain(
-      `>&lt; <!-- -->${formatUnit("ar", 3000, "millisecond")}</dd>`
-    );
+  test("the limit is said in words in Arabic, where a bare sign turns around, and by the sign in English", () => {
+    expect(render("ar", slow)).toContain(">أقل من 3,000 ملي ث</dd>");
+    expect(render("ar", slow)).not.toContain("&lt;");
+    expect(render("en", slow)).toContain(">&lt; 3,000 ms</dd>");
   });
 });
 
 describe("the failure detail of a value too long for a pattern", () => {
-  test("says the limit and the length, as machine tokens", () => {
+  test("says the limit in the message's words and the length, a machine token", () => {
     const html = render(
       "ar",
       <FailureDetail
@@ -66,7 +63,7 @@ describe("the failure detail of a value too long for a pattern", () => {
         }}
       />
     );
-    expect(html).toContain("&lt;= 8192</");
+    expect(html).toContain(">8192 على الأكثر</dd>");
     expect(html).toContain(">200000</");
   });
 });
@@ -88,6 +85,33 @@ describe("the failure detail of an unexpected status", () => {
     );
     expect(html).toContain('data-slot="token" dir="ltr">2xx, 301</bdi>');
     expect(html).toContain('data-slot="token" dir="ltr">503</bdi>');
+  });
+});
+
+describe("the failure detail of a failed assertion", () => {
+  const forbidden = (
+    <FailureDetail
+      failure={{
+        assertion: { kind: "body_not_contains", text: "disk array degraded" },
+        error: undefined,
+        params: {
+          expected: "disk array degraded",
+          observed: "",
+          reason: "assertion_failed",
+        },
+      }}
+    />
+  );
+
+  test("a rule that forbids its value says so before it, in either language", () => {
+    const words = (locale: "ar" | "en") =>
+      render(locale, forbidden).replace(/<[^>]*>/g, "");
+    expect(words("en")).toContain("Body does not contain disk array degraded");
+    expect(words("ar")).toContain("المحتوى لا يتضمن disk array degraded");
+  });
+
+  test("a value that came back empty is said to be empty", () => {
+    expect(render("en", forbidden)).toContain(">empty</dd>");
   });
 });
 

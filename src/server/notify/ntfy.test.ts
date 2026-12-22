@@ -42,9 +42,9 @@ describe("the ntfy channel", () => {
         ],
         click: "https://status.example.test/admin/monitors/0199",
         message:
-          "المراقبة متعطّلة.\n\nالمراقبة: API\nالهدف: https://api.example.test/health\nالسبب: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
+          "الهدف: https://api.example.test/health\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
         priority: 4,
-        title: "API: متعطّل",
+        title: "تعطّل: API، انتهت مهلة الانتظار",
         topic: "raaqeb-alerts-7f3k",
       },
       headers: {

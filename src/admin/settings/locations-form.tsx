@@ -13,11 +13,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { formatResponseTime } from "@/admin/monitors/check-parts.tsx";
 import { FormFooter } from "@/admin/shell/page.tsx";
 import { type ProbeState, probeStateOf } from "@/shared/domain/probes.ts";
 import {
   formatDateTimeWithZone,
+  formatResponseTime,
   formatWhen,
   type TimeOptions,
 } from "@/shared/i18n/format.ts";

@@ -310,7 +310,7 @@ const ar: Copy = {
     title: "كل مراقبة في *نظرة واحدة*.",
   },
   alerts: {
-    down: ["بوابة الدفع: متعطّل", "رمز حالة غير متوقع (503)"],
+    down: ["تعطّل: بوابة الدفع، رمز الحالة 503", "المتوقع: 2xx"],
     channel: "#العمليات",
     email: "البريد",
     through: "ينبّهك عبر",
@@ -344,7 +344,7 @@ const ar: Copy = {
       },
     ],
     title: "*يتأكد* قبل أن ينبّهك.",
-    up: ["بوابة الدفع: تعمل من جديد", "دام الانقطاع 4 دقائق."],
+    up: ["تعافٍ: بوابة الدفع", "دام الانقطاع 4 دقائق."],
   },
   arabic: {
     calendar: {
@@ -539,7 +539,7 @@ const en: Copy = {
     title: "Everything you watch, *at a glance*.",
   },
   alerts: {
-    down: ["Payments is down", "Unexpected status code (503)"],
+    down: ["Payments is down: status 503", "Expected: 2xx"],
     channel: "#ops",
     email: "Email",
     through: "Alerts through",

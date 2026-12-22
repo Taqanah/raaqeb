@@ -53,20 +53,22 @@ describe("the Discord channel", () => {
       name: "# **API** _v2_ ~x~ `y` ||z|| > [open](https://evil.example) <@123>",
     });
     expect(content.split("\n")[0]).toBe(
-      "\\# \\*\\*API\\*\\* \\_v2\\_ \\~x\\~ \\`y\\` \\|\\|z\\|\\| \\> \\[open\\](https://evil.example) \\<@123\\>: متعطّل"
+      "تعطّل: \\# \\*\\*API\\*\\* \\_v2\\_ \\~x\\~ \\`y\\` \\|\\|z\\|\\| \\> \\[open\\](https://evil.example) \\<@123\\>، انتهت مهلة الانتظار"
     );
   });
 
   test("a URL ends where Discord's link ends, at <, so a mention glued to it is escaped", async () => {
     const content = await contentFor({ name: "x https://a.b/y<@&1> **b**" });
     expect(content.split("\n")[0]).toBe(
-      "x https://a.b/y\\<@&1\\> \\*\\*b\\*\\*: متعطّل"
+      "تعطّل: x https://a.b/y\\<@&1\\> \\*\\*b\\*\\*، انتهت مهلة الانتظار"
     );
   });
 
   test("a backslash and a dash are escaped too, so a name cannot undo an escape or start a list", async () => {
     const content = await contentFor({ name: "- a\\b" });
-    expect(content.split("\n")[0]).toBe("\\- a\\\\b: متعطّل");
+    expect(content.split("\n")[0]).toBe(
+      "تعطّل: \\- a\\\\b، انتهت مهلة الانتظار"
+    );
   });
 
   test("a URL stays whole, its underscores unescaped, so the link still opens", async () => {

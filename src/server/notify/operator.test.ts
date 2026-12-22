@@ -3,7 +3,7 @@ import type { MonitorEvent } from "@/server/scheduler/schedule.ts";
 import { type Monitor, monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
-import { reasons } from "@/shared/schemas/reason.ts";
+import { type ReasonParams, reasons } from "@/shared/schemas/reason.ts";
 import {
   createOperatorNotifications,
   nextReminderAt,
@@ -107,6 +107,59 @@ describe("what a monitor event sends", () => {
       timestamp: "2026-09-26T09:00:00.000Z",
       type: "monitor.down",
     });
+  });
+
+  test("a down notification and its reminder: what the check expected and saw, where it has a value", () => {
+    const params: ReasonParams = {
+      expected: ["200-299"],
+      observed: 503,
+      reason: "unexpected_status",
+    };
+    const refused: MonitorEvent = {
+      ...down,
+      detail: { assertion: undefined, params },
+      reason: reasons.unexpected_status,
+    };
+    const seen = { expected: "200-299", observed: "503" };
+    expect(notificationOf(refused, monitor(), address)?.data).toMatchObject(
+      seen
+    );
+    expect(
+      reminderOf(monitor(), opened, address, t0 + hour, {
+        assertion: undefined,
+        params,
+      }).data
+    ).toMatchObject(seen);
+    const timedOut = notificationOf(
+      {
+        ...down,
+        detail: {
+          assertion: undefined,
+          params: { reason: "timeout", timeoutMs: 1000 },
+        },
+      },
+      monitor(),
+      address
+    );
+    expect(timedOut?.data).toHaveProperty("reason", "timeout");
+    expect(timedOut?.data).not.toHaveProperty("expected");
+    expect(timedOut?.data).not.toHaveProperty("observed");
+  });
+
+  test("a job that ran too long: its limit and how long it took", () => {
+    const params: ReasonParams = {
+      limitMs: 30_000,
+      observedMs: 40_000,
+      reason: "heartbeat_overran",
+    };
+    const overran: MonitorEvent = {
+      ...down,
+      detail: { assertion: undefined, params },
+      reason: reasons.heartbeat_overran,
+    };
+    expect(notificationOf(overran, monitor(), address)?.data).toMatchObject(
+      params
+    );
   });
 
   test("the monitor's description goes with its notifications, and an empty one is left out", () => {
@@ -220,20 +273,26 @@ describe("what a monitor event sends", () => {
     ).toBeUndefined();
   });
 
-  test("the degraded pair sends the reason when it starts and nothing more when it ends", () => {
+  test("the degraded pair sends the reason and the times it saw when it starts and nothing more when it ends", () => {
     expect(
       notificationOf(
         {
           at: t0,
           kind: "degraded_started",
           monitorId: "0199",
-          reason: reasons.slow,
+          reason: reasons.ok,
+          responseMs: 1250,
         },
         monitor(),
         address
       )
     ).toEqual({
-      data: { monitor: sampleMonitorData, reason: "slow" },
+      data: {
+        limitMs: 800,
+        monitor: sampleMonitorData,
+        observedMs: 1250,
+        reason: "slow",
+      },
       timestamp: "2026-09-26T09:00:00.000Z",
       type: "monitor.degraded_started",
     });
@@ -552,6 +611,42 @@ describe("the reminders while a monitor stays down", () => {
       reminderOf(reminding, opened, address, t0 + 2 * hour + 1)
     );
     expect(w.queued[2]?.channelIds).toEqual(["c1", "c2"]);
+  });
+
+  test("say what the check that opened the outage saw, which a restart forgets", async () => {
+    const covered = new Set<string>();
+    const w = world([], covered);
+    const refused: MonitorEvent = {
+      ...down,
+      detail: {
+        assertion: undefined,
+        params: {
+          expected: ["200-299"],
+          observed: 503,
+          reason: "unexpected_status",
+        },
+      },
+      reason: reasons.unexpected_status,
+    };
+    await remindAt(w, t0, [reminding]);
+    await w.notifications.raise(refused, reminding, t0);
+    await remindAt(w, t0 + hour, [reminding]);
+    await w.notifications.uncovered(["0199"], t0 + hour + 1, [reminding]);
+    expect(
+      w.queued.map(({ payload }) => [
+        payload.type,
+        "observed" in payload.data ? payload.data.observed : undefined,
+      ])
+    ).toEqual([
+      ["monitor.down", "503"],
+      ["monitor.reminder", "503"],
+      ["monitor.down", "503"],
+    ]);
+    const restarted = world([announced]);
+    await remindAt(restarted, t0 + 1, [reminding]);
+    await remindAt(restarted, t0 + hour, [reminding]);
+    expect(restarted.types()).toEqual(["monitor.reminder"]);
+    expect(restarted.queued[0]?.payload.data).not.toHaveProperty("observed");
   });
 
   test("are off by default", async () => {
@@ -980,7 +1075,7 @@ describe("a monitor a maintenance window covers", () => {
         at: t0,
         kind: "degraded_started",
         monitorId: "0199",
-        reason: reasons.slow,
+        reason: reasons.ok,
       },
       monitor(),
       t0

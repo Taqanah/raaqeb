@@ -6,11 +6,16 @@
  * empty and says so, and the server keeps it.
  */
 import type { MouseEvent, ReactNode } from "react";
+import { assertionLabels } from "@/shared/domain/assertions.ts";
 import { formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { oauthMethods } from "@/shared/schemas/credentials.ts";
-import { captureModes, comparisons } from "@/shared/schemas/monitor.ts";
+import {
+  assertionKinds,
+  captureModes,
+  comparisons,
+} from "@/shared/schemas/monitor.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Button } from "@/shared/ui/button.tsx";
 import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
@@ -24,7 +29,6 @@ import { Textarea } from "@/shared/ui/textarea.tsx";
 import {
   type AssertionDraft,
   assertionFields,
-  assertionKinds,
   authKinds,
   captureBytesPerDay,
   type FieldErrors,
@@ -90,25 +94,6 @@ export function SuccessRuleSection({
   );
 }
 
-const kindLabels: Readonly<Record<AssertionDraft["kind"], MessageId>> = {
-  body_contains: "monitor_assertion_body_contains",
-  body_not_contains: "monitor_assertion_body_not_contains",
-  header_equals: "monitor_assertion_header_equals",
-  json_equals: "monitor_assertion_json_equals",
-  json_exists: "monitor_assertion_json_exists",
-  json_length: "monitor_assertion_json_length",
-  json_matches: "monitor_assertion_json_matches",
-  json_number: "monitor_assertion_json_number",
-  json_one_of: "monitor_assertion_json_one_of",
-  resolved_ip: "monitor_assertion_resolved_ip",
-  response_time_under: "monitor_assertion_response_time_under",
-  status: "monitor_assertion_status",
-};
-
-export function assertionKindLabel(kind: AssertionDraft["kind"]): MessageId {
-  return kindLabels[kind];
-}
-
 type AssertionField = (typeof assertionFields)[number];
 
 interface RowProps {
@@ -141,7 +126,7 @@ function AssertionRow({
         >
           {assertionKinds.map((kind) => (
             <NativeSelectOption key={kind} value={kind}>
-              {t(kindLabels[kind])}
+              {t(assertionLabels[kind])}
             </NativeSelectOption>
           ))}
         </NativeSelect>

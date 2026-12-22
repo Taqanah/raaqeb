@@ -45,14 +45,11 @@ To try the channel against a local mail catcher such as Mailpit, choose **None**
 
 ## The message
 
-Each notification is one message in two parts: plain text, and HTML that reads in the channel language's direction. A mail client shows the HTML part, and one that cannot shows the text. The subject names the monitor and the event. The plain text is the sentence and the label and value lines described in [What a notification says](/en/docs/notifications#what-a-notification-says). The HTML part shows the same lines under the monitor's name, keeps the monitor's target left to right, and turns each link into a button with the words that open it. This is the plain-text part:
+Each notification is one message in two parts: plain text, and HTML that reads in the channel language's direction. A mail client shows the HTML part, and one that cannot shows the text. The subject names the monitor, what happened and why. The plain text is the label and value lines described in [What a notification says](/en/docs/notifications#what-a-notification-says). The HTML part shows the same lines under the subject, keeps the monitor's target and what was expected and observed left to right, and turns each link into a button with the words that open it. This is the plain-text part:
 
 ```text
 Subject: Main website is up again
 
-The monitor is up again.
-
-Monitor: Main website
 Target: https://example.com
 Downtime: 12 min, 34 sec
 Time: Sep 25, 2026, 19:01 (UTC)

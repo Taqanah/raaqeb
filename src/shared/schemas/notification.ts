@@ -8,7 +8,7 @@
  * schema is a public contract: a type or a field is added, never changed.
  */
 import { z } from "zod";
-import { checkTypes } from "./monitor.ts";
+import { assertionKinds, checkTypes } from "./monitor.ts";
 import {
   type ReasonName,
   type ReasonParams,
@@ -87,6 +87,42 @@ function probeEvent<Type extends string>(type: Type, when: string) {
   });
 }
 
+const timeMs = z.int().min(0).optional();
+
+/** What the check behind an outage expected and saw, where its reason carries values. */
+const seen = {
+  assertion: z
+    .object({
+      kind: z
+        .enum(assertionKinds)
+        .describe(
+          "The kind, which says whether `expected` is asked for or, for `body_not_contains`, forbidden."
+        ),
+      name: z.string().optional().describe("The header it reads."),
+      path: z.string().optional().describe("The JSON path it reads."),
+    })
+    .optional()
+    .describe("The assertion that failed; absent for any other reason."),
+  expected: z
+    .string()
+    .optional()
+    .describe(
+      "What the check expected, as text of up to 200 characters; absent when its reason has no expected value."
+    ),
+  observed: z
+    .string()
+    .optional()
+    .describe(
+      "What the check saw instead, as text of up to 200 characters, with every credential of the monitor masked; absent when its reason saw no value."
+    ),
+  limitMs: timeMs.describe(
+    "The response time a slow check had to stay under, or the longest a heartbeat monitor's job may run, in milliseconds; absent for any other reason."
+  ),
+  observedMs: timeMs.describe(
+    "The response time a slow check took, or how long the job ran, in milliseconds; absent for any other reason and while the job still runs."
+  ),
+};
+
 /** Every notification a channel can receive, by its type. */
 export const notificationPayloadSchema = z.discriminatedUnion("type", [
   event("monitor.down", {
@@ -113,6 +149,7 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
         "The locations whose checks saw the monitor down, for a monitor checked from more than one; absent otherwise."
       ),
     reason: reasonNameSchema.describe("Why the check failed."),
+    ...seen,
     failure: z
       .object({
         exitCode: z
@@ -144,6 +181,12 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
   }),
   event("monitor.degraded_started", {
     reason: reasonNameSchema.describe("Why the check is degraded."),
+    limitMs: timeMs.describe(
+      "The monitor's degraded threshold, in milliseconds."
+    ),
+    observedMs: timeMs.describe(
+      "The response time the check saw, in milliseconds."
+    ),
   }),
   event("monitor.degraded_ended", {}),
   event("monitor.reminder", {
@@ -154,6 +197,7 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
         "How long ago the monitor went down, in milliseconds. With a success threshold above 1, since the first outage the down notification spoke for."
       ),
     reason: reasonNameSchema.describe("The reason the outage opened with."),
+    ...seen,
   }),
   event("monitor.certificate_expiring", {
     certificate: z

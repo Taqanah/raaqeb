@@ -75,10 +75,14 @@ export const teamsChannel: NotificationChannel = {
                   // An event with no colour leaves the key out of the JSON.
                   color: colour,
                 },
-                block(text.sentence),
+                ...(text.sentence ? [block(text.sentence)] : []),
                 ...text.lines
                   .flatMap((line) => line.split("\n"))
-                  .map((line) => ({ ...block(line), spacing: "None" })),
+                  .map((line, place) => ({
+                    ...block(line),
+                    // Apart from the title, close together.
+                    ...((place > 0 || text.sentence) && { spacing: "None" }),
+                  })),
               ],
               msteams: { width: "Full" },
               type: "AdaptiveCard",

@@ -10,6 +10,7 @@
 import { type ReactNode, useCallback, useRef } from "react";
 import {
   formatDateTimeWithZone,
+  formatRunTime,
   type TimeOptions,
 } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -33,7 +34,6 @@ import { CopyButton } from "@/shared/ui/copy-button.tsx";
 import { Field, FieldLabel } from "@/shared/ui/field.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Token } from "@/shared/ui/token.tsx";
-import { formatRunTime } from "./check-parts.tsx";
 import { curlLine, type DurationUnit, durationUnits } from "./draft.ts";
 import {
   ChoiceField,

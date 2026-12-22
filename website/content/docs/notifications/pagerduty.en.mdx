@@ -55,11 +55,11 @@ Raaqeb posts this JSON, here for a down notification:
   "event_action": "trigger",
   "payload": {
     "custom_details": {
-      "details": "The monitor is down.\n\nMonitor: Main website\nTarget: https://example.com\nReason: Timed out\nTime: Sep 25, 2026, 18:49 (UTC)"
+      "details": "Target: https://example.com\nExpected: 2xx\nObserved: 503\nTime: Sep 25, 2026, 18:49 (UTC)"
     },
     "severity": "critical",
     "source": "https://example.com",
-    "summary": "Main website is down",
+    "summary": "Main website is down: status 503",
     "timestamp": "2026-09-25T18:49:00.000Z"
   },
   "routing_key": "<integration key>",
@@ -76,9 +76,9 @@ Raaqeb posts this JSON, here for a down notification:
 }
 ```
 
-- **Summary**: the subject, such as `Main website is down`, cut to PagerDuty's 1024 characters.
+- **Summary**: the subject, such as `Main website is down: status 503`, cut to PagerDuty's 1024 characters.
 - **Source**: the monitor's target, or its name for a heartbeat monitor, which has none.
-- **Details**: the sentence and the label and value lines, without the link lines. See [What a notification says](/en/docs/notifications#what-a-notification-says).
+- **Details**: the label and value lines, without the link lines. See [What a notification says](/en/docs/notifications#what-a-notification-says).
 - **Links**: **Open the monitor**, and on a down notification **Open an incident**. They need a stored public address; without one they are left out.
 
 A resolve event carries the same fields, so the recovery's text appears in the alert's log.

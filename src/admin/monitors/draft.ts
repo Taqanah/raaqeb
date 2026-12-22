@@ -27,7 +27,7 @@ import {
 import type { Issue } from "@/shared/schemas/issue.ts";
 import {
   type Assertion,
-  assertionSchema,
+  assertionKinds,
   type CaptureMode,
   type CheckType,
   captureModes,
@@ -186,10 +186,6 @@ const webhookPresets = {
 
 export const authKinds = ["none", "basic", "bearer", "oauth2"] as const;
 export type AuthKind = (typeof authKinds)[number];
-
-export const assertionKinds = assertionSchema.options.map(
-  (option) => option.shape.kind.value
-);
 
 export interface MonitorDraft {
   /** The text a database monitor's first answered value must equal; empty accepts any answer. */

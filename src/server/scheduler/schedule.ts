@@ -9,7 +9,11 @@
 
 import { evaluationAt } from "@/server/checks/heartbeat.ts";
 import type { CertificateWarning } from "@/shared/schemas/certificate.ts";
-import type { Check, CheckResult } from "@/shared/schemas/check.ts";
+import type {
+  Check,
+  CheckResult,
+  FailureDetail,
+} from "@/shared/schemas/check.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
@@ -256,6 +260,9 @@ export interface SeenFrom {
   readonly name: string | undefined;
 }
 
+/** The assertion a down check failed, when one did, and what the check saw. */
+export type SeenDetail = Pick<FailureDetail, "assertion" | "params">;
+
 /** A monitor event (CONTEXT.md "Monitor event"): the four a settled check raises, certificate expiring, which the certificate pass raises, and domain expiring, which the registration pass raises. */
 export type MonitorEvent =
   | {
@@ -269,12 +276,16 @@ export type MonitorEvent =
       readonly reason: ReasonCode;
       /** What a heartbeat that reported failure carried, on the down event it opened. */
       readonly failure?: HeartbeatFailure;
+      /** What the check behind a down event saw. */
+      readonly detail?: SeenDetail;
     }
   | {
       readonly at: number;
       readonly kind: "degraded_started" | "degraded_ended";
       readonly monitorId: string;
       readonly reason: ReasonCode;
+      /** How long the check behind a degraded start took. */
+      readonly responseMs?: number | undefined;
     }
   | {
       readonly at: number;
@@ -297,6 +308,8 @@ export type MonitorEvent =
 export interface Settlement {
   readonly check: Check;
   readonly closed: Outage | undefined;
+  /** What the check saw, when it kept a failure detail. */
+  readonly detail?: SeenDetail | undefined;
   /** What the failing heartbeat behind a down check carried. */
   readonly failure?: HeartbeatFailure | undefined;
   /** The locations that saw it down, for a monitor checked from more than one. */
@@ -308,6 +321,7 @@ export interface Settlement {
 /** What a down check says: its outage when it opened one, and what it saw. */
 export function downOf({
   check,
+  detail,
   failure,
   locations,
   opened,
@@ -323,6 +337,7 @@ export function downOf({
     reason,
     ...(locations && { locations }),
     ...(failure && { failure }),
+    ...(detail && { detail }),
   };
 }
 
@@ -352,7 +367,11 @@ export function eventsOf(settlement: Settlement): MonitorEvent[] {
     events.push(downOf(settlement));
   }
   if (previous !== "degraded" && result === "degraded") {
-    events.push({ ...base, kind: "degraded_started" });
+    events.push({
+      ...base,
+      kind: "degraded_started",
+      responseMs: check.responseMs,
+    });
   }
   return events;
 }

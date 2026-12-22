@@ -41,7 +41,7 @@ describe("the Teams channel", () => {
     ]);
   });
 
-  test("a down notification in Arabic is posted to the workflow's URL as the recorded sample: an Adaptive Card of the subject, the sentence and one text block a line, the monitor's page as a button, read right to left", async () => {
+  test("a down notification in Arabic: the recorded Adaptive Card, read right to left", async () => {
     expect(await posted(sampleDown, "ar")).toEqual({
       body: {
         attachments: [
@@ -59,27 +59,22 @@ describe("the Teams channel", () => {
                 {
                   color: "Attention",
                   size: "Medium",
-                  text: "API: متعطّل",
+                  text: "تعطّل: API، انتهت مهلة الانتظار",
                   type: "TextBlock",
                   weight: "Bolder",
                   wrap: true,
                 },
                 {
-                  text: "المراقبة متعطّلة.",
+                  text: "الهدف: https://api.example.test/health",
                   type: "TextBlock",
                   wrap: true,
                 },
-                ...[
-                  "المراقبة: API",
-                  "الهدف: https://api.example.test/health",
-                  "السبب: انتهت مهلة الانتظار",
-                  "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
-                ].map((text) => ({
+                {
                   spacing: "None",
-                  text,
+                  text: "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
                   type: "TextBlock",
                   wrap: true,
-                })),
+                },
               ],
               msteams: { width: "Full" },
               rtl: true,
@@ -101,7 +96,7 @@ describe("the Teams channel", () => {
   test("a card in English is read left to right, so it says nothing of direction", async () => {
     const { card } = await posted(sampleDown);
     expect(card.rtl).toBeUndefined();
-    expect(texts(card)[0]).toBe("API is down");
+    expect(texts(card)[0]).toBe("API is down: timed out");
   });
 
   test("the open-incident link follows the monitor's, each a button of the words that open it", async () => {
@@ -140,10 +135,7 @@ describe("the Teams channel", () => {
       })
     );
     expect(texts(card)[0]).toBe(
-      "\\*b\\* \\[x\\](https://evil.example) \\<at\\>x\\</at\\> \\`c\\` \\~d\\~ \\#e \\| \\_f\\_ is down"
-    );
-    expect(texts(card).join("\n")).toContain(
-      "Monitor: \\*b\\* \\[x\\](https://evil.example)"
+      "\\*b\\* \\[x\\](https://evil.example) \\<at\\>x\\</at\\> \\`c\\` \\~d\\~ \\#e \\| \\_f\\_ is down: timed out"
     );
   });
 

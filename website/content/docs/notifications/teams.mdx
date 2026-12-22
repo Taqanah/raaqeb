@@ -46,11 +46,10 @@ description: كيف تحصل على رابط Webhook من Workflows في Microso
         "msteams": { "width": "Full" },
         "rtl": true,
         "body": [
-          { "type": "TextBlock", "text": "الموقع الرئيسي: متعطّل", "wrap": true, "size": "Medium", "weight": "Bolder", "color": "Attention" },
-          { "type": "TextBlock", "text": "المراقبة متعطّلة.", "wrap": true },
-          { "type": "TextBlock", "text": "المراقبة: الموقع الرئيسي", "wrap": true, "spacing": "None" },
-          { "type": "TextBlock", "text": "الهدف: https://example.com", "wrap": true, "spacing": "None" },
-          { "type": "TextBlock", "text": "السبب: انتهت مهلة الانتظار", "wrap": true, "spacing": "None" },
+          { "type": "TextBlock", "text": "تعطّل: الموقع الرئيسي، رمز الحالة 503", "wrap": true, "size": "Medium", "weight": "Bolder", "color": "Attention" },
+          { "type": "TextBlock", "text": "الهدف: https://example.com", "wrap": true },
+          { "type": "TextBlock", "text": "المتوقع: 2xx", "wrap": true, "spacing": "None" },
+          { "type": "TextBlock", "text": "المرصود: 503", "wrap": true, "spacing": "None" },
           { "type": "TextBlock", "text": "الوقت: 25 سبتمبر 2026، 18:49 (UTC)", "wrap": true, "spacing": "None" }
         ],
         "actions": [
@@ -63,8 +62,8 @@ description: كيف تحصل على رابط Webhook من Workflows في Microso
 }
 ```
 
-- **العنوان**: عنوان الرسالة، مثل `الموقع الرئيسي: متعطّل`. ولونه `Attention` للتعطّل وتذكيره، و`Good` للتعافي وانتهاء التعثّر، و`Warning` لبدء التعثّر واقتراب انتهاء الشهادة أو تسجيل النطاق. ولا لون للرسالة التجريبية.
-- **الأسطر**: الجملة، ثم كتلة نص لكل سطر من أسطر الاسم والقيمة. انظر [ما يقوله الإشعار](/docs/notifications#what-a-notification-says).
+- **العنوان**: عنوان الرسالة، مثل `تعطّل: الموقع الرئيسي، رمز الحالة 503`. ولونه `Attention` للتعطّل وتذكيره، و`Good` للتعافي وانتهاء التعثّر، و`Warning` لبدء التعثّر واقتراب انتهاء الشهادة أو تسجيل النطاق. ولا لون للرسالة التجريبية.
+- **الأسطر**: كتلة نص لكل سطر من أسطر الاسم والقيمة. انظر [ما يقوله الإشعار](/docs/notifications#what-a-notification-says).
 - **الأزرار**: «فتح المراقبة»، وفي إشعار التعطّل «فتح حادثة» أيضًا. يلزمهما عنوان عام محفوظ، وبدونه يُتركان.
 - **الاتجاه**: تضع البطاقة العربية `"rtl": true`، فتُقرأ من اليمين إلى اليسار.
 - **Markdown**: يقرأ Teams تنسيق Markdown في كتلة النص. يضيف راقب شرطة مائلة عكسية قبل `\` و`*` و`_` و`~` و`` ` `` و`|` و`<` و`>` و`#` و`[` و`]` خارج الروابط، فيظهر اسم المراقبة كما كُتب ولا يستطيع أن يصنع رابطًا أو إشارة أو تنسيقًا.

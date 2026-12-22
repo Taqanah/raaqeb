@@ -32,9 +32,9 @@ Raaqeb publishes this JSON to the server's root, here `https://ntfy.sh/`:
 
 ```json
 {
-  "message": "The monitor is down.\n\nMonitor: Main website\nTarget: https://example.com\nReason: Timed out\nTime: Sep 25, 2026, 18:49 (UTC)",
+  "message": "Target: https://example.com\nExpected: 2xx\nObserved: 503\nTime: Sep 25, 2026, 18:49 (UTC)",
   "priority": 4,
-  "title": "Main website is down",
+  "title": "Main website is down: status 503",
   "topic": "raaqeb-alerts-x7k2p9",
   "click": "https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d",
   "actions": [
@@ -52,8 +52,8 @@ Raaqeb publishes this JSON to the server's root, here `https://ntfy.sh/`:
 }
 ```
 
-- **Title**: the subject, such as `Main website is down`.
-- **Message**: the sentence and the label and value lines, without the link lines. See [What a notification says](/en/docs/notifications#what-a-notification-says).
+- **Title**: the subject, such as `Main website is down: status 503`.
+- **Message**: the label and value lines, without the link lines. See [What a notification says](/en/docs/notifications#what-a-notification-says).
 - **Click**: tapping the notification opens the monitor in the admin area.
 - **Buttons**: **Open the monitor**, and on a down notification **Open an incident**.
 - **Priority**: `4` (high) for down and its reminder, `3` (default) for everything else. The priorities cannot be changed.

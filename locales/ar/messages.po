@@ -3176,75 +3176,71 @@ msgstr "كلمة المرور"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_down"
-msgstr "{monitor}: متعطّل"
+msgstr "تعطّل: {monitor}، {reason}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_recovered"
-msgstr "{monitor}: يعمل من جديد"
+msgstr "تعافٍ: {monitor}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_degraded_started"
-msgstr "{monitor}: متعثّر"
+msgstr "تعثّر: {monitor}، {reason}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_degraded_ended"
-msgstr "{monitor}: انتهى التعثّر"
+msgstr "انتهاء التعثّر: {monitor}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_certificate_expiring"
-msgstr "{monitor}: الشهادة على وشك الانتهاء"
+msgstr "قرب انتهاء الشهادة: {monitor}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_domain_expiring"
-msgstr "{monitor}: تسجيل النطاق على وشك الانتهاء"
+msgstr "قرب انتهاء تسجيل النطاق: {monitor}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_test"
 msgstr "رسالة تجريبية من راقب"
 
 #. js-lingui-explicit-id
-msgid "channel_text_down"
-msgstr "المراقبة متعطّلة."
-
-#. js-lingui-explicit-id
-msgid "channel_text_recovered"
-msgstr "تعافت المراقبة."
-
-#. js-lingui-explicit-id
-msgid "channel_text_degraded_started"
-msgstr "المراقبة متعثّرة."
-
-#. js-lingui-explicit-id
-msgid "channel_text_degraded_ended"
-msgstr "انتهى تعثّر المراقبة."
-
-#. js-lingui-explicit-id
-msgid "channel_text_certificate_expiring"
-msgstr "شهادة المراقبة على وشك الانتهاء."
-
-#. js-lingui-explicit-id
-msgid "channel_text_domain_expiring"
-msgstr "تسجيل نطاق المراقبة على وشك الانتهاء."
-
-#. js-lingui-explicit-id
 msgid "channel_text_test"
 msgstr "هذه رسالة تجريبية من راقب. وصولها يعني أن القناة تعمل."
-
-#. js-lingui-explicit-id
-msgid "channel_line_monitor"
-msgstr "المراقبة: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_target"
 msgstr "الهدف: {value}"
 
 #. js-lingui-explicit-id
-msgid "channel_line_domain"
-msgstr "النطاق: {value}"
+msgid "channel_reason_status"
+msgstr "رمز الحالة {value}"
 
 #. js-lingui-explicit-id
-msgid "channel_line_reason"
-msgstr "السبب: {value}"
+msgid "channel_reason_seen"
+msgstr "{reason}، {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_expected"
+msgstr "المتوقع: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_observed"
+msgstr "المرصود: {value}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_empty"
+msgstr "فارغ"
+
+#. js-lingui-explicit-id
+msgid "reason_value_under"
+msgstr "أقل من {limit}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_at_most"
+msgstr "{limit} على الأكثر"
+
+#. js-lingui-explicit-id
+msgid "channel_line_domain"
+msgstr "النطاق: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_exit_code"
@@ -3288,11 +3284,7 @@ msgstr "القناة: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_subject_reminder"
-msgstr "{monitor}: ما زال متعطّلًا"
-
-#. js-lingui-explicit-id
-msgid "channel_text_reminder"
-msgstr "المراقبة ما زالت متعطّلة."
+msgstr "استمرار التعطّل: {monitor}، {reason}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_down_for"

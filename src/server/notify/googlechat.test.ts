@@ -42,13 +42,13 @@ describe("the Google Chat channel", () => {
         cardsV2: [
           {
             card: {
-              header: { title: "API: متعطّل" },
+              header: { title: "تعطّل: API، انتهت مهلة الانتظار" },
               sections: [
                 {
                   widgets: [
                     {
                       textParagraph: {
-                        text: "المراقبة متعطّلة.<br><br>المراقبة: API<br>الهدف: https://api.example.test/health<br>السبب: انتهت مهلة الانتظار<br>الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
+                        text: "الهدف: https://api.example.test/health<br>الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
                       },
                     },
                     {
@@ -116,13 +116,15 @@ describe("the Google Chat channel", () => {
 
   test("the characters Chat reads as HTML are escaped in the paragraph, so a name cannot make a tag or a link, while the title and the fallback carry it as typed", async () => {
     const name = '<b>x</b> & <a href="https://evil.example">y</a>';
-    const { body, card } = await posted(sampleDownOf({ name }));
+    const { body, card } = await posted(
+      sampleDownOf({ description: name, name })
+    );
     expect(paragraph(card)).toContain(
-      'Monitor: &lt;b&gt;x&lt;/b&gt; &amp; &lt;a href="https://evil.example"&gt;y&lt;/a&gt;'
+      'Description: &lt;b&gt;x&lt;/b&gt; &amp; &lt;a href="https://evil.example"&gt;y&lt;/a&gt;'
     );
     expect(paragraph(card)).not.toContain("<b>");
-    expect(card.header.title).toBe(`${name} is down`);
-    expect(body.fallbackText).toStartWith(`${name} is down\n`);
+    expect(card.header.title).toBe(`${name} is down: timed out`);
+    expect(body.fallbackText).toStartWith(`${name} is down: timed out\n`);
   });
 
   test("the monitor's description keeps its line breaks in the paragraph", async () => {

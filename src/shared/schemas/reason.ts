@@ -200,3 +200,57 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
   }),
 ]);
 export type ReasonParams = z.infer<typeof reasonParamsSchema>;
+
+/** What a check expected and saw, as the machine values its reason carries; neither for a reason that saw no value, or saw a time. */
+export function seenOf(params: ReasonParams | undefined): {
+  readonly expected?: string;
+  readonly observed?: string;
+} {
+  switch (params?.reason) {
+    case "assertion_failed":
+    case "dns_mismatch":
+      return { expected: params.expected, observed: params.observed };
+    case "unexpected_status":
+      return {
+        expected: params.expected.join(", "),
+        observed: String(params.observed),
+      };
+    // The value itself was never judged: its length and the limit alone.
+    case "value_too_long":
+      return {
+        expected: `<= ${params.limit}`,
+        observed: String(params.length),
+      };
+    case "pattern_unsupported":
+      return params.part === undefined ? {} : { observed: params.part };
+    // Docker's own words, as `docker ps` shows them: `exited (137)`.
+    case "container_not_running":
+      return {
+        observed:
+          params.state === "exited"
+            ? `exited (${params.exitCode})`
+            : params.state,
+      };
+    case "container_restarting":
+      return { observed: `restarting (${params.exitCode})` };
+    // The job's own exit code, as a shell says it.
+    case "heartbeat_failed":
+      return params.exitCode === undefined
+        ? {}
+        : { observed: `exit ${params.exitCode}` };
+    // The token endpoint's HTTP status and the error it named, as it wrote them: `401 invalid_client`.
+    case "oauth2_token_failed": {
+      const said = [params.status, params.code].filter(
+        (part) => part !== undefined
+      );
+      return said.length === 0 ? {} : { observed: said.join(" ") };
+    }
+    // The status the proxy refused with, when it answered at all.
+    case "proxy_failed":
+      return params.status === undefined
+        ? {}
+        : { observed: String(params.status) };
+    default:
+      return {};
+  }
+}

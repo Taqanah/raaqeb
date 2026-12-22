@@ -29,7 +29,7 @@ Raaqeb posts this JSON to the webhook URL:
 ```json
 {
   "allowed_mentions": { "parse": [] },
-  "content": "Main website is down\n\nThe monitor is down.\n\nMonitor: Main website\nTarget: https://example.com\nReason: Timed out\nTime: Sep 25, 2026, 18:49 (UTC)\n[Open the monitor](<https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)\n[Open an incident](<https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)",
+  "content": "Main website is down: status 503\n\nTarget: https://example.com\nExpected: 2xx\nObserved: 503\nTime: Sep 25, 2026, 18:49 (UTC)\n[Open the monitor](<https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)\n[Open an incident](<https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d>)",
   "flags": 4
 }
 ```
@@ -37,13 +37,11 @@ Raaqeb posts this JSON to the webhook URL:
 In Discord it reads:
 
 ```text
-Main website is down
+Main website is down: status 503
 
-The monitor is down.
-
-Monitor: Main website
 Target: https://example.com
-Reason: Timed out
+Expected: 2xx
+Observed: 503
 Time: Sep 25, 2026, 18:49 (UTC)
 Open the monitor
 Open an incident

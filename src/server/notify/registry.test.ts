@@ -64,7 +64,9 @@ async function sentThrough(type: ChannelType): Promise<string> {
         data: {
           incidentUrl: sampleIncidentUrl,
           monitor: { ...sampleMonitor, description: "Restart api" },
-          reason: "timeout",
+          expected: "200",
+          observed: "503",
+          reason: "unexpected_status",
         },
         timestamp: "2026-09-25T18:49:00.000Z",
         type: "monitor.down",
@@ -94,9 +96,10 @@ test("a down notification: every type that writes text carries all its parts", a
     // biome-ignore lint/performance/noAwaitInLoops: one type after another, so a failure names its type
     const sent = await sentThrough(type);
     for (const part of [
-      "API is down",
+      "API is down: status 503",
       sampleMonitor.target,
-      "Timed out",
+      "Expected: 200",
+      "Observed: 503",
       "Restart api",
       sampleMonitor.adminUrl,
       sampleIncidentUrl,
@@ -107,5 +110,7 @@ test("a down notification: every type that writes text carries all its parts", a
 });
 
 test("a text message carries the subject alone, since it is billed by its length", async () => {
-  expect(await sentThrough("twilio")).toBe("Body=API is down&From=R&To=+1");
+  expect(await sentThrough("twilio")).toBe(
+    "Body=API is down: status 503&From=R&To=+1"
+  );
 });

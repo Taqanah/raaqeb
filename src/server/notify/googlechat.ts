@@ -30,7 +30,10 @@ export const googlechatChannel: NotificationChannel = {
                   widgets: [
                     {
                       textParagraph: {
-                        text: [text.sentence, "", ...text.lines]
+                        text: [
+                          ...(text.sentence ? [text.sentence, ""] : []),
+                          ...text.lines,
+                        ]
                           .map(escaped)
                           .map((line) => line.replaceAll("\n", "<br>"))
                           .join("<br>"),

@@ -4,9 +4,10 @@
  */
 import type { z } from "zod";
 import { error as logError, reasonOf } from "@/server/log.ts";
-import type { MonitorEvent } from "@/server/scheduler/schedule.ts";
+import type { MonitorEvent, SeenDetail } from "@/server/scheduler/schedule.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { downNeeds, goes, type Held } from "@/shared/domain/announcements.ts";
+import { assertionRead } from "@/shared/domain/assertions.ts";
 import { daysLeft } from "@/shared/domain/certificates.ts";
 import { notifies } from "@/shared/domain/events.ts";
 import type { Check } from "@/shared/schemas/check.ts";
@@ -20,6 +21,7 @@ import {
   type ReasonCode,
   type ReasonName,
   reasonName,
+  seenOf,
 } from "@/shared/schemas/reason.ts";
 import type { NotificationQueue } from "./queue.ts";
 
@@ -49,6 +51,25 @@ function monitorOf(
     name: monitor.name,
     target: monitor.target ?? null,
   };
+}
+
+/** What the check behind an outage expected and saw. A job's own failure is carried apart, with its message. */
+function seenIn(detail: SeenDetail | undefined) {
+  const { assertion, params } = detail ?? {};
+  switch (params?.reason) {
+    case "heartbeat_failed":
+      return {};
+    case "heartbeat_overran":
+    case "slow":
+      return { limitMs: params.limitMs, observedMs: params.observedMs };
+    case "assertion_failed":
+      return {
+        ...(assertion && { assertion: assertionRead(assertion) }),
+        ...seenOf(params),
+      };
+    default:
+      return seenOf(params);
+  }
 }
 
 /** The notification a monitor event sends, or nothing when the monitor does not notify it. */
@@ -95,6 +116,7 @@ export function notificationOf(
           }),
           monitor: named,
           reason: nameOf(event.reason),
+          ...seenIn(event.detail),
         },
         timestamp,
         type: "monitor.down",
@@ -113,7 +135,13 @@ export function notificationOf(
     }
     case "degraded_started":
       return {
-        data: { monitor: named, reason: nameOf(event.reason) },
+        data: {
+          limitMs: monitor.degradedMs,
+          monitor: named,
+          observedMs: event.responseMs,
+          // A degraded check succeeded, so its own reason is "ok"; slow is what the threshold makes of it.
+          reason: "slow",
+        },
         timestamp,
         type: "monitor.degraded_started",
       };
@@ -151,18 +179,20 @@ export function notificationOf(
   }
 }
 
-/** A reminder's notification: the monitor is still down, `now` minus the start of the outage, or of the trouble it is part of, after it went down. */
+/** A reminder's notification: the monitor is still down, `now` minus the start of the outage, or of the trouble it is part of, after it went down. `detail` is what the check that opened the outage saw. */
 export function reminderOf(
   monitor: Monitor,
   outage: Outage,
   context: OperatorContext,
-  now: number
+  now: number,
+  detail?: SeenDetail
 ): NotificationPayload {
   return {
     data: {
       downForMs: now - outage.startedAt,
       monitor: monitorOf(monitor, context),
       reason: nameOf(outage.reason),
+      ...seenIn(detail),
     },
     timestamp: iso(now),
     type: "monitor.reminder",
@@ -187,6 +217,8 @@ interface Entry {
   readonly announced: boolean;
   /** When its latest down check began, in this run: what an announcement tried again is judged by. */
   readonly checkedAt?: number;
+  /** What the check that opened it saw; a restart forgets it. */
+  readonly detail?: SeenDetail | undefined;
   readonly outage: Outage;
   /** An earlier trouble whose recovered notification waits: owed again if this outage ends untold. */
   readonly owed?: Trouble | undefined;
@@ -419,7 +451,11 @@ export function createOperatorNotifications(
   }
 
   /** Holds the outage that opened: part of the trouble that goes on, already told, unless the monitor changed since (an edit, a pause), when it is counted and told on its own and what the trouble is owed waits. */
-  async function take(outage: Outage, monitor: Monitor): Promise<void> {
+  async function take(
+    outage: Outage,
+    monitor: Monitor,
+    detail: SeenDetail | undefined
+  ): Promise<void> {
     const trouble = await troubleOf(monitor, outage.startedAt);
     recovering.delete(monitor.id);
     const goesOn =
@@ -428,6 +464,7 @@ export function createOperatorNotifications(
     down.set(monitor.id, {
       acknowledged: isAcknowledged(outage),
       announced: false,
+      detail,
       outage,
       owed: goesOn ? undefined : trouble,
       sentAt: goesOn ? trouble.sentAt : outage.startedAt,
@@ -506,7 +543,13 @@ export function createOperatorNotifications(
       // biome-ignore lint/performance/noAwaitInLoops: one queue write per due reminder, rare
       const sent = await send(
         monitor,
-        reminderOf(monitor, await wholeOf(entry), options.context(), now),
+        reminderOf(
+          monitor,
+          await wholeOf(entry),
+          options.context(),
+          now,
+          entry.detail
+        ),
         now
       );
       // A reminder the queue refused is tried again at the next pass. The entry is read again after the write, so an acknowledgement or a recovery made meanwhile stands.
@@ -577,6 +620,7 @@ export function createOperatorNotifications(
             kind: "down",
             monitorId: monitor.id,
             outage,
+            ...(entry.detail && { detail: entry.detail }),
             reason: outage.reason,
           },
       monitor,
@@ -788,7 +832,7 @@ export function createOperatorNotifications(
     raise: async (event, monitor, now, checkedAt = event.at) => {
       if (event.kind === "down") {
         if (event.outage) {
-          await take(event.outage, monitor);
+          await take(event.outage, monitor, event.detail);
         }
         // Held, its outage stays known for the notification once nothing holds it.
         return await announce(monitor, checkedAt, now, event);

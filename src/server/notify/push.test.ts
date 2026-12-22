@@ -18,7 +18,7 @@ const recovered: NotificationPayload = {
   type: "monitor.recovered",
 };
 const details =
-  "The monitor is down.\n\nMonitor: API\nTarget: https://api.example.test/health\nReason: Timed out\nTime: Sep 25, 2026, 9:49 PM (GMT+3)";
+  "Target: https://api.example.test/health\nTime: Sep 25, 2026, 9:49 PM (GMT+3)";
 const link = "https://status.example.test/admin/monitors/0199";
 
 /** The one post a channel makes for a notification in English. */
@@ -45,7 +45,7 @@ describe("Pushover", () => {
     expect(JSON.parse(down.body)).toEqual({
       message: details,
       priority: 1,
-      title: "API is down",
+      title: "API is down: timed out",
       token: "app",
       url: link,
       url_title: "Open the monitor",
@@ -83,7 +83,7 @@ test("Gotify gets the title, the text with its links and a priority that vibrate
     extras: { "client::notification": { click: { url: link } } },
     message: `${details}\nLink: ${link}`,
     priority: 8,
-    title: "API is down",
+    title: "API is down: timed out",
   });
   const up = await posted(gotifyChannel, values, recovered);
   expect(JSON.parse(up.body)).toMatchObject({
@@ -110,7 +110,7 @@ describe("Twilio SMS", () => {
       "content-type": "application/x-www-form-urlencoded",
     });
     expect(Object.fromEntries(new URLSearchParams(down.body))).toEqual({
-      Body: "API is down",
+      Body: "API is down: timed out",
       From: "MGMT",
       To: "+966500000000",
     });

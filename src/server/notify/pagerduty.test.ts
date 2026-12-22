@@ -93,11 +93,11 @@ describe("the PagerDuty channel", () => {
         payload: {
           custom_details: {
             details:
-              "المراقبة متعطّلة.\n\nالمراقبة: API\nالهدف: https://api.example.test/health\nالسبب: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
+              "الهدف: https://api.example.test/health\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
           },
           severity: "critical",
           source: "https://api.example.test/health",
-          summary: "API: متعطّل",
+          summary: "تعطّل: API، انتهت مهلة الانتظار",
           timestamp: "2026-09-25T18:49:00.000Z",
         },
         routing_key: values.routingKey,
@@ -117,7 +117,7 @@ describe("the PagerDuty channel", () => {
       event_action: "resolve",
       routing_key: values.routingKey,
     });
-    expect(resolve?.body.payload.summary).toBe("API is down");
+    expect(resolve?.body.payload.summary).toBe("API is down: timed out");
   });
 
   test("the open-incident link follows the monitor's, each with the words that open it", async () => {

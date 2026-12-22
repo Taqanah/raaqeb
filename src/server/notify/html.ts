@@ -31,7 +31,8 @@ export interface MailContent {
   readonly heading?: string;
   readonly lines: readonly MailLine[];
   readonly locale: Locale;
-  readonly sentence: string;
+  /** Under the heading, and what an inbox shows beside the subject; without one an inbox shows the lines. */
+  readonly sentence?: string | undefined;
   /** The document's title. */
   readonly subject: string;
   /** An operator's own words, an incident update's or a monitor's description, each paragraph in the direction of its first letter. */
@@ -153,7 +154,7 @@ ${darkStyles}
 </style>
 </head>
 <body dir="${dir}" class="bg" style="margin:0;padding:0;background-color:${light.tint};">
-<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${Bun.escapeHTML(mail.sentence)}</div>
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${Bun.escapeHTML(mail.sentence ?? mail.lines.map((each) => each.text).join(" · "))}</div>
 ${table(` width="100%" class="bg" style="background-color:${light.tint};"`)}
 <tr><td align="center" class="outer" style="padding:32px 12px 40px;">
 <!--[if mso]><table role="presentation" width="560" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
@@ -161,7 +162,7 @@ ${table(` width="100%" style="max-width:560px;"`)}
 <tr><td class="card px" style="background-color:${light.card};border:1px solid ${light.border};border-radius:12px;padding:28px 32px;">
 ${table(` width="100%"`)}
 ${mail.heading === undefined ? "" : `<tr>${cell(`font-size:20px;line-height:28px;font-weight:700;color:${light.foreground};`, "fg")}${Bun.escapeHTML(mail.heading)}</td></tr>`}
-<tr>${cell(`padding:6px 0 18px;font-size:15px;line-height:24px;color:${light.muted};`, "muted")}${Bun.escapeHTML(mail.sentence)}</td></tr>
+<tr>${cell(`padding:6px 0 18px;font-size:15px;line-height:24px;color:${light.muted};`, "muted")}${Bun.escapeHTML(mail.sentence ?? "")}</td></tr>
 ${mail.update === undefined ? "" : `<tr>${cell("padding:0 0 12px;", "")}${updateHtml(mail.update)}</td></tr>`}
 ${lines}
 ${buttons}

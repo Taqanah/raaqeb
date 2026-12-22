@@ -5,14 +5,18 @@
  * page's recent checks render the same parts.
  */
 import type { ReactNode } from "react";
+import {
+  assertionLabels,
+  assertionRead,
+  assertionRule,
+} from "@/shared/domain/assertions.ts";
 import { addressOf } from "@/shared/domain/monitors.ts";
-import { formatDuration, formatUnit } from "@/shared/i18n/format.ts";
-import type { Locale } from "@/shared/i18n/locale.ts";
+import { formatRunTime, formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CaptureHeader, CheckResult } from "@/shared/schemas/check.ts";
-import type { CheckType } from "@/shared/schemas/monitor.ts";
-import type { ReasonParams } from "@/shared/schemas/reason.ts";
+import type { Assertion, CheckType } from "@/shared/schemas/monitor.ts";
+import { type ReasonParams, seenOf } from "@/shared/schemas/reason.ts";
 import { Token } from "@/shared/ui/token.tsx";
 
 export const resultWords: Readonly<Record<CheckResult, MessageId>> = {
@@ -39,20 +43,6 @@ export const checkTypeLabels: Readonly<Record<CheckType, MessageId>> = {
   websocket: "monitor_type_websocket",
 };
 
-/** A check's response time in the locale's millisecond unit; under 1 ms reads "< 1 ms", never 0. */
-export function formatResponseTime(locale: Locale, ms: number): string {
-  return ms < 1
-    ? `< ${formatUnit(locale, 1, "millisecond")}`
-    : formatUnit(locale, ms, "millisecond");
-}
-
-/** How long a job ran: a second or more in the units a person reads. */
-export function formatRunTime(locale: Locale, ms: number): string {
-  return ms < 1000
-    ? formatResponseTime(locale, ms)
-    : formatDuration(locale, ms);
-}
-
 export function Pair({
   children,
   label,
@@ -73,11 +63,16 @@ export function FailureDetail({
   failure,
 }: {
   readonly failure:
-    | { readonly error: string | undefined; readonly params: ReasonParams }
+    | {
+        readonly assertion?: Assertion | undefined;
+        readonly error: string | undefined;
+        readonly params: ReasonParams;
+      }
     | undefined;
 }): ReactNode {
-  const { locale, t } = useMessages();
-  const detail = detailOf(locale, failure?.params);
+  const messages = useMessages();
+  const { t } = messages;
+  const detail = detailOf(messages, failure);
   return (
     <>
       {detail.target === undefined &&
@@ -119,96 +114,70 @@ export function FailureDetail({
 
 /** The expected and observed values a reason's parameters carry: machine values as tokens, times inline in the locale's unit. */
 function detailOf(
-  locale: Locale,
-  params: ReasonParams | undefined
+  { locale, t }: Pick<ReturnType<typeof useMessages>, "locale" | "t">,
+  failure:
+    | {
+        readonly assertion?: Assertion | undefined;
+        readonly params: ReasonParams;
+      }
+    | undefined
 ): {
   readonly expected?: ReactNode;
   readonly observed?: ReactNode;
   readonly target?: ReactNode;
 } {
+  const { assertion, params } = failure ?? {};
   switch (params?.reason) {
     // What the check tried to reach, written as the monitor's target is.
     case "connection_refused":
       return { target: <Token>{addressOf(params.host, params.port)}</Token> };
     case "dns_failed":
       return { target: <Token>{params.host}</Token> };
-    case "assertion_failed":
-    case "dns_mismatch":
-      return {
-        expected: <Token>{params.expected}</Token>,
-        observed: <Token>{params.observed}</Token>,
-      };
     // Lengths alone: the value is too long to show, and no part of it was judged.
     case "value_too_long":
       return {
-        expected: <Token>{`<= ${params.limit}`}</Token>,
+        expected: t("reason_value_at_most", { limit: params.limit }),
         observed: <Token>{String(params.length)}</Token>,
       };
-    case "pattern_unsupported":
-      return params.part === undefined
-        ? {}
-        : { observed: <Token>{params.part}</Token> };
-    case "unexpected_status":
-      return {
-        expected: <Token>{params.expected.join(", ")}</Token>,
-        observed: <Token>{String(params.observed)}</Token>,
-      };
-    // Docker's own words, as `docker ps` shows them: `exited (137)`.
-    case "container_not_running":
-      return {
-        observed: (
-          <Token>
-            {params.state === "exited"
-              ? `exited (${params.exitCode})`
-              : params.state}
-          </Token>
-        ),
-      };
-    // The job's own exit code, as a shell says it.
-    case "heartbeat_failed":
-      return params.exitCode === undefined
-        ? {}
-        : { observed: <Token>{`exit ${params.exitCode}`}</Token> };
-    // The token endpoint's HTTP status and the error it named, as it wrote them: `401 invalid_client`.
-    case "oauth2_token_failed": {
-      const said = [params.status, params.code].filter(
-        (part) => part !== undefined
-      );
-      return said.length === 0
-        ? {}
-        : { observed: <Token>{said.join(" ")}</Token> };
-    }
-    // The status the proxy refused with, when it answered at all.
-    case "proxy_failed":
-      return params.status === undefined
-        ? {}
-        : { observed: <Token>{String(params.status)}</Token> };
-    case "container_restarting":
-      return { observed: <Token>{`restarting (${params.exitCode})`}</Token> };
     case "heartbeat_overran":
       return {
-        expected: (
-          <>
-            {"≤ "}
-            {formatRunTime(locale, params.limitMs)}
-          </>
-        ),
+        expected: t("reason_value_at_most", {
+          limit: formatRunTime(locale, params.limitMs),
+        }),
         ...(params.observedMs !== undefined && {
           observed: formatRunTime(locale, params.observedMs),
         }),
       };
     case "slow":
       return {
-        expected: (
-          <>
-            {"< "}
-            {formatUnit(locale, params.limitMs, "millisecond")}
-          </>
-        ),
+        // In words where a bare sign would turn around: an Arabic line mirrors it.
+        expected: t("reason_value_under", {
+          limit: formatUnit(locale, params.limitMs, "millisecond"),
+        }),
         observed: formatUnit(locale, params.observedMs, "millisecond"),
       };
-    default:
-      return {};
+    default: {
+      const { expected, observed } = seenOf(params);
+      const token = (value: string | undefined) =>
+        value === ""
+          ? t("reason_value_empty")
+          : value && <Token>{value}</Token>;
+      return {
+        // A rule may forbid its value, so its words come before it.
+        expected:
+          assertion && params?.reason === "assertion_failed" ? (
+            <>
+              {t(assertionLabels[assertion.kind])}{" "}
+              <Token>
+                {assertionRule(assertionRead(assertion), params.expected)}
+              </Token>
+            </>
+          ) : (
+            token(expected)
+          ),
+        observed: token(observed),
+      };
+    }
   }
 }
 

@@ -210,6 +210,11 @@ export const assertionSchema = z.discriminatedUnion("kind", [
 ]);
 export type Assertion = z.infer<typeof assertionSchema>;
 
+/** Every assertion kind, in the order the form offers them. */
+export const assertionKinds = assertionSchema.options.map(
+  (option) => option.shape.kind.value
+);
+
 /** The kinds that read a JSON path. */
 const jsonKinds: readonly string[] = assertionSchema.options
   .filter((option) => "path" in option.shape)

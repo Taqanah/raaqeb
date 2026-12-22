@@ -59,10 +59,10 @@ webhook-signature: v1,ZQq6cK+z7eUi6D9zZWTUyqr1MZ/7a41TG2GEWUF7CAs=
 
 | `type` | ما يُضاف إلى `data` |
 | --- | --- |
-| `monitor.down` | `reason`؛ و`incidentUrl`، صفحة الإدارة التي تفتح حادثة لهذه المراقبة، ولا يوجد دون عنوان عام. |
-| `monitor.reminder` | `reason`، السبب الذي بدأ به الانقطاع؛ و`downForMs`، المدة التي قضتها المراقبة متعطّلة حتى الآن. |
-| `monitor.recovered` | `downtimeMs`، مدة الانقطاع. وإذا زاد [الحدّان](/docs/monitors) على 1، حُسبت المدتان من أول انقطاع تكلّم عنه إشعار التعطّل. |
-| `monitor.degraded_started` | `reason`. |
+| `monitor.down` | `reason`؛ و`expected` و`observed`، ما توقعه الفحص وما رصده نصًا، ولا يوجدان إن لم يكونا للسبب؛ و`assertion`، المعيار الذي لم يتحقق إن وُجد: فيه `kind` نوعه، و`name` الترويسة أو `path` مسار JSON الذي يقرؤه؛ و`observedMs` و`limitMs` مكانهما حين لا يتحقق معيار مدة الاستجابة أو تطول مدة تشغيل المهمة، المدة التي رصدها الفحص، ولا توجد ما دامت المهمة تعمل، والحد؛ و`incidentUrl`، صفحة الإدارة التي تفتح حادثة لهذه المراقبة، ولا يوجد دون عنوان عام. |
+| `monitor.reminder` | `reason`، السبب الذي بدأ بها الانقطاع؛ وما توقعه الفحص وما رصده كما في إشعار التعطّل؛ و`downForMs`، المدة التي قضتها المراقبة متعطّلة حتى الآن. |
+| `monitor.recovered` | `downtimeMs`، مدة الانقطاع. وإذا زاد [الحدّان](/docs/monitors) على 1، حُسبت هي و`downForMs` من أول انقطاع تكلّم عنه إشعار التعطّل. |
+| `monitor.degraded_started` | `reason`، وهو `slow` دائمًا؛ و`observedMs`، مدة الاستجابة، و`limitMs`، حد التعثّر. |
 | `monitor.degraded_ended` | لا شيء. |
 | `monitor.certificate_expiring` | `certificate`: فيه `daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، و`notAfter`، لحظة انتهاء الصلاحية. |
 | `monitor.domain_expiring` | `domain`: فيه `name`، النطاق المسجّل، و`daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، و`expiresAt`، لحظة انتهاء التسجيل. |

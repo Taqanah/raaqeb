@@ -66,7 +66,7 @@ describe("a chat's message", () => {
         url,
       });
       const { body } = await requested(channel, { url }, recovered);
-      expect(body.text).toStartWith("API: ");
+      expect(body.text).toStartWith("تعافٍ: API\n\n");
       expect(body.text).toContain("12");
     }
   });
@@ -97,7 +97,7 @@ describe("a chat's message", () => {
       // biome-ignore lint/performance/noAwaitInLoops: three channels, one after the other
       const { body } = await requested(channel, values, jobSaid(typed));
       const text: string = body.text ?? body.markdown;
-      expect(text).toStartWith("api\\_\\*db\\*: ");
+      expect(text).toStartWith("تعطّل: api\\_\\*db\\*، ");
       expect(text).toContain(shown);
     }
   });
@@ -108,7 +108,7 @@ describe("a chat's message", () => {
       { url },
       jobSaid("@**all** failed")
     );
-    expect(body.text).toStartWith("api_*db*: ");
+    expect(body.text).toStartWith("تعطّل: api_*db*، ");
     expect(body.text).toContain("@\u200B**all** failed");
   });
 
@@ -130,16 +130,16 @@ describe("a chat's message", () => {
     });
     expect(body.msgtype).toBe("m.text");
     expect(body.format).toBe("org.matrix.custom.html");
-    expect(body.body).toStartWith("<b>API</b>: متعطّل\n\n");
+    expect(body.body).toStartWith("تعطّل: <b>API</b>، انتهت مهلة الانتظار\n\n");
     expect(body.body).toEndWith(`: ${link}`);
     expect(body.formatted_body).toStartWith(
-      "&lt;b&gt;API&lt;/b&gt;: متعطّل<br><br>"
+      "تعطّل: &lt;b&gt;API&lt;/b&gt;، انتهت مهلة الانتظار<br><br>"
     );
     expect(body.formatted_body).toEndWith(
       `<br><a href="${link}">فتح المراقبة</a>`
     );
     const again = await requested(matrixChannel, values, recovered);
-    expect(again.body.body).toStartWith("API: ");
+    expect(again.body.body).toStartWith("تعافٍ: API\n\n");
   });
 
   test("Webex gets the text in markdown that keeps its line breaks, for the space, as the bot", async () => {
@@ -157,7 +157,7 @@ describe("a chat's message", () => {
       url: "https://webexapis.com/v1/messages",
     });
     const { body } = await requested(webexChannel, values, recovered);
-    expect(body.markdown).toStartWith("API: ");
+    expect(body.markdown).toStartWith("تعافٍ: API");
   });
 });
 

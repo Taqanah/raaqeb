@@ -32,7 +32,7 @@ const recovered: NotificationPayload = {
   type: "monitor.recovered",
 };
 const details =
-  "The monitor is down.\n\nMonitor: API\nTarget: https://api.example.test/health\nReason: Timed out\nTime: Sep 25, 2026, 9:49 PM (GMT+3)";
+  "Target: https://api.example.test/health\nTime: Sep 25, 2026, 9:49 PM (GMT+3)";
 const link = "https://status.example.test/admin/monitors/0199";
 const source = "https://api.example.test/health";
 
@@ -67,7 +67,7 @@ describe("a tool that keeps alerts", () => {
         metadata: { severity: "critical", source },
         source_url: link,
         status: "firing",
-        title: "API is down",
+        title: "API is down: timed out",
       },
       headers: { authorization: "Bearer tok" },
       url,
@@ -91,7 +91,7 @@ describe("a tool that keeps alerts", () => {
         integrationKey: "il1api",
         links: [{ href: link, text: "Open the monitor" }],
         priority: "HIGH",
-        summary: "API is down",
+        summary: "API is down: timed out",
       },
       headers: {},
       url: "https://api.ilert.com/api/events",
@@ -110,7 +110,7 @@ describe("a tool that keeps alerts", () => {
       body: {
         message: details,
         "Open the monitor": link,
-        title: "API is down",
+        title: "API is down: timed out",
         "X-S4-ExternalID": "raaqeb:0199:down",
         "X-S4-Status": "new",
       },
@@ -130,7 +130,7 @@ describe("a tool that keeps alerts", () => {
       body: {
         description: `${details}\nOpen the monitor: ${link}`,
         event_id: "raaqeb:0199:down",
-        message: "API is down",
+        message: "API is down: timed out",
         priority: "P1",
         status: "trigger",
       },
@@ -153,7 +153,7 @@ describe("a tool that keeps alerts", () => {
         alias: "raaqeb:0199:down",
         description: details,
         details: { "Open the monitor": link },
-        message: "API is down",
+        message: "API is down: timed out",
         priority: "P1",
         source: "Raaqeb",
       },
@@ -189,7 +189,7 @@ describe("a tool that keeps alerts", () => {
         "Open the monitor": link,
         severity: "critical",
         start_time: "2026-09-25T18:49:00.000Z",
-        title: "API is down",
+        title: "API is down: timed out",
       },
       headers: { authorization: "Bearer key" },
       url,
@@ -268,7 +268,7 @@ describe("a tool that stores events", () => {
             severity: "critical",
             source,
             status: "open",
-            title: "API is down",
+            title: "API is down: timed out",
           },
           source: "raaqeb",
           sourcetype: "_json",
@@ -310,7 +310,7 @@ describe("a tool that stores events", () => {
               message: details,
               tags: ["source:raaqeb"],
               timestamp: "2026-09-25T18:49:00.000Z",
-              title: "API is down",
+              title: "API is down: timed out",
             },
             type: "event",
           },
@@ -339,7 +339,7 @@ describe("a tool that stores events", () => {
             source,
             status: "open",
             timestamp: 1_790_362_140_000,
-            title: "API is down",
+            title: "API is down: timed out",
           },
         ],
         headers: { "api-key": "nr" },

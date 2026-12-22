@@ -85,7 +85,7 @@ describe("the email channel over SMTP", () => {
           from: { address: "alerts@example.test", name: "راقب" },
           html: notificationHtml(payload, await notificationText(payload)),
           id: payload.id,
-          subject: "API: متعطّل",
+          subject: "تعطّل: API، انتهت مهلة الانتظار",
           text: await bodyOf(),
           to: ["ops@example.test", "oncall@example.test"],
         },
@@ -195,7 +195,7 @@ describe("the email channel's message", () => {
       { ...payload, locale: "en" },
       transport
     );
-    expect(mails[0]?.message.subject).toBe("API is down");
+    expect(mails[0]?.message.subject).toBe("API is down: timed out");
   });
 
   test("a sender that is not an address fails the send before anything is sent", async () => {
@@ -269,6 +269,34 @@ describe("a subscriber's email carries its extra headers", () => {
 });
 
 describe("a notification's HTML part", () => {
+  test("a failed assertion's rule is one left-to-right piece, its path beside its value", async () => {
+    const { monitor } = notification.data as { monitor: object };
+    const sent = {
+      ...payload,
+      notification: {
+        ...notification,
+        data: {
+          assertion: { kind: "json_number", path: "queue.depth" },
+          expected: "< 5",
+          monitor,
+          observed: "9",
+          reason: "assertion_failed",
+        },
+      } as NotificationPayload,
+    };
+    const html = notificationHtml(sent, await notificationText(sent));
+    expect(html).toContain('font-size:13px;">queue.depth &lt; 5</span>');
+    const symbols = {
+      ...sent,
+      notification: {
+        ...notification,
+        data: { monitor, observed: "(?<=", reason: "pattern_unsupported" },
+      } as NotificationPayload,
+    };
+    const shown = notificationHtml(symbols, await notificationText(symbols));
+    expect(shown).toContain('font-size:13px;">(?&lt;=</span>');
+  });
+
   const incidentUrl =
     "https://status.example.test/admin/incidents/new?monitor=0199";
   const withIncident: ChannelPayload = {
@@ -281,19 +309,17 @@ describe("a notification's HTML part", () => {
   const htmlOf = async (sent: ChannelPayload) =>
     notificationHtml(sent, await notificationText(sent));
 
-  test("has the monitor's name as its heading in place of the line that names it, and no name above the card", async () => {
+  test("the subject is its heading, and no name stands above the card", async () => {
     const shown = htmlText(await htmlOf(payload)).split("\n");
     expect(shown).not.toContain("راقب");
-    expect(shown).toContain("API");
-    expect(shown).toContain("المراقبة متعطّلة.");
-    expect(shown).not.toContain("المراقبة: API");
+    expect(shown).toContain("تعطّل: API، انتهت مهلة الانتظار");
   });
 
   test("shows every other line as the plain-text part writes it, the target left to right", async () => {
     const text = await notificationText(payload);
     const html = notificationHtml(payload, text);
     const shown = htmlText(html).split("\n");
-    for (const line of text.lines.slice(1)) {
+    for (const line of text.lines) {
       expect(shown).toContain(line);
     }
     expect(html).toContain('<span dir="ltr" style="unicode-bidi:isolate;');
@@ -339,10 +365,10 @@ describe("a notification's HTML part", () => {
     const html = await htmlOf({ ...payload, locale: "en" });
     expect(html).toContain('<html lang="en" dir="ltr">');
     const shown = htmlText(html).split("\n");
-    expect(shown).toContain("The monitor is down.");
+    expect(shown).toContain("API is down: timed out");
   });
 
-  test("a test send shows its lines with no heading and no button", async () => {
+  test("a test send shows its subject, its sentence and its lines with no button", async () => {
     const testSend: ChannelPayload = {
       ...payload,
       notification: {
@@ -354,14 +380,15 @@ describe("a notification's HTML part", () => {
     const text = await notificationText(testSend);
     const html = notificationHtml(testSend, text);
     expect(htmlText(html).split("\n")).toEqual([
-      text.sentence,
-      text.sentence,
+      text.sentence ?? "",
+      text.subject,
+      text.sentence ?? "",
       ...text.lines,
     ]);
     expect(htmlLinks(html)).toEqual([]);
   });
 
-  test("shows everything the plain-text part says: each line as written, but the monitor's own, which is its heading, and the link lines, whose addresses its buttons open", async () => {
+  test("the HTML part says all the plain-text part does, each link as a button", async () => {
     const { monitor } = notification.data;
     const sends: ChannelPayload[] = [
       withIncident,
@@ -391,10 +418,7 @@ describe("a notification's HTML part", () => {
       const text = await notificationText(sent);
       const html = notificationHtml(sent, text);
       const shown = htmlText(html).split("\n");
-      const [named = "", ...lines] = text.lines;
-      expect(shown).toContain(monitor.name);
-      expect(named).toContain(monitor.name);
-      for (const line of [text.sentence, ...lines]) {
+      for (const line of [text.subject, ...text.lines]) {
         expect(shown).toContain(line);
       }
       expect(htmlLinks(html).map((each) => each.url)).toEqual(

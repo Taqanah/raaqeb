@@ -40,6 +40,7 @@ import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
 import type {
+  Assertion,
   HeartbeatConfig,
   HttpConfig,
   MonitorInput,
@@ -1108,6 +1109,224 @@ describe("the scheduler over three monitors and a local target", () => {
   });
 });
 
+describe("what a message says the check saw", () => {
+  /** The text and the webhook's data that the first two checks of a monitor of the local target send. */
+  async function told(h: Harness, monitor: MonitorInput) {
+    const received: { data?: unknown; text?: string }[] = [];
+    const receiver = Bun.serve({
+      fetch: async (request) => {
+        received.push(await request.json());
+        return new Response("ok");
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    const secrets = {
+      secret: newSigningSecret(),
+      url: `http://127.0.0.1:${receiver.port}/`,
+    };
+    const channelOf = async (type: "slack" | "webhook") =>
+      (
+        await h.storage.channels.create(
+          {
+            appliesToNew: false,
+            config: {},
+            locale: "en",
+            name: type,
+            type,
+          },
+          await encrypt(key, JSON.stringify(secrets))
+        )
+      ).id;
+    const channels = [await channelOf("slack"), await channelOf("webhook")];
+    await h.storage.monitors.create({ ...monitor, channels, retries: 0 });
+    const s = scheduler(h);
+    try {
+      for (let tick = 0; tick < 3; tick += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+        await s.tick();
+        await s.idle();
+      }
+    } finally {
+      await s.stop();
+      await receiver.stop(true);
+    }
+    return {
+      data: received.find((body) => body.data)?.data,
+      text: received.find((body) => body.text)?.text,
+    };
+  }
+
+  test("a slow target over the degraded threshold: the time it took and the threshold", async () => {
+    const h = await harness();
+    h.setMode("slow", 1250);
+    const { data, text } = await told(
+      h,
+      input("Payments", http(h.port), { degradedMs: 1000 })
+    );
+    expect(text).toStartWith("Payments is degraded: slow response, 1,250 ms\n");
+    expect(text).toContain("Expected: &lt; 1,000 ms\nObserved: 1,250 ms");
+    expect(data).toMatchObject({
+      limitMs: 1000,
+      observedMs: 1250,
+      reason: "slow",
+    });
+  });
+
+  test("a response-time assertion takes a monitor down: the same two times", async () => {
+    const h = await harness();
+    h.setMode("slow", 1250);
+    const assertions = [{ kind: "response_time_under", ms: 1000 }] as const;
+    const { data, text } = await told(
+      h,
+      input("Payments", { ...http(h.port), assertions: [...assertions] })
+    );
+    expect(text).toStartWith("Payments is down: slow response, 1,250 ms\n");
+    expect(text).toContain("Expected: &lt; 1,000 ms\nObserved: 1,250 ms");
+    expect(data).toMatchObject({
+      limitMs: 1000,
+      observedMs: 1250,
+      reason: "slow",
+    });
+  });
+
+  const document = {
+    disk: "degraded",
+    items: [1, 2],
+    load: 9,
+  };
+  test.each<[Assertion, string, string]>([
+    [
+      { kind: "body_contains", text: "ready" },
+      "Body contains ready",
+      JSON.stringify(document),
+    ],
+    [
+      { kind: "body_not_contains", text: "degraded" },
+      "Body does not contain degraded",
+      JSON.stringify(document),
+    ],
+    [
+      { kind: "header_equals", name: "x-cache", value: "HIT" },
+      "Header equals x-cache: HIT",
+      "MISS",
+    ],
+    [
+      { kind: "header_equals", name: "x-absent", value: "HIT" },
+      "Header equals x-absent: HIT",
+      "empty",
+    ],
+    [
+      { kind: "json_equals", path: "disk", value: "ok" },
+      "JSON value equals disk = ok",
+      "degraded",
+    ],
+    [
+      { kind: "json_equals", path: "queue.depth", value: "0" },
+      "JSON value equals queue.depth = 0",
+      "empty",
+    ],
+    [
+      { kind: "json_matches", path: "disk", pattern: "^ok$" },
+      "JSON value matches disk ~ ^ok$",
+      "degraded",
+    ],
+    [
+      { kind: "json_exists", path: "queue.depth" },
+      "JSON path exists queue.depth",
+      "empty",
+    ],
+    [
+      { comparison: ">", kind: "json_length", path: "items", value: 5 },
+      "JSON array length items > 5",
+      "2",
+    ],
+    [
+      { comparison: "<", kind: "json_number", path: "load", value: 5 },
+      "JSON number load < 5",
+      "9",
+    ],
+    [
+      { kind: "json_one_of", path: "disk", values: ["ok", "idle"] },
+      "JSON value in disk = ok, idle",
+      "degraded",
+    ],
+    [
+      { kind: "resolved_ip", ranges: ["10.0.0.0/8"] },
+      "Resolved IP in 10.0.0.0/8",
+      "127.0.0.1",
+    ],
+  ])(
+    "a failed %o: the message says the rule and what came back",
+    async (assertion, rule, observed) => {
+      const h = await harness();
+      const target = Bun.serve({
+        fetch: () =>
+          Response.json(document, { headers: { "x-cache": "MISS" } }),
+        hostname: "127.0.0.1",
+        port: 0,
+      });
+      try {
+        const { data, text } = await told(
+          h,
+          input("Payments", {
+            ...http(target.port ?? 0),
+            assertions: [assertion],
+          })
+        );
+        const lines = (text ?? "")
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .split("\n");
+        expect(lines).toContain(`Expected: ${rule}`);
+        expect(lines).toContain(`Observed: ${observed}`);
+        const { kind } = assertion;
+        expect(data).toMatchObject({
+          assertion: {
+            kind,
+            ...("name" in assertion && { name: assertion.name }),
+            ...("path" in assertion && { path: assertion.path }),
+          },
+        });
+      } finally {
+        await target.stop(true);
+      }
+    }
+  );
+
+  test("a pattern that cannot run: the message says what in it", async () => {
+    const h = await harness();
+    const { data, text } = await told(
+      h,
+      input("Payments", {
+        ...http(h.port),
+        assertions: [{ kind: "json_matches", path: "a", pattern: "(?<=a)b" }],
+      })
+    );
+    expect(text).toStartWith(
+      "Payments is down: the assertion's pattern is not supported"
+    );
+    expect(text).toContain("Observed: (?&lt;=");
+    expect(data).toMatchObject({ reason: "pattern_unsupported" });
+  });
+
+  test("a value that came back empty is said to be empty", async () => {
+    const h = await harness();
+    const assertions = [
+      { kind: "header_equals", name: "x-ready", value: "yes" },
+    ] as const;
+    const { data, text } = await told(
+      h,
+      input("Payments", { ...http(h.port), assertions: [...assertions] })
+    );
+    expect(text).toStartWith("Payments is down: an assertion failed, empty\n");
+    expect(text).toContain(
+      "Expected: Header equals x-ready: yes\nObserved: empty"
+    );
+    expect(data).toMatchObject({ expected: "yes", observed: "" });
+  });
+});
+
 describe("an HTTP monitor's credentials on its scheduled checks", () => {
   const bearer = (token: string): Partial<MonitorInput> => ({
     credentials: { auth: { kind: "bearer", token }, headers: [] },
@@ -1133,6 +1352,72 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
     await firstChecks(h, s);
     expect(h.seen.at(-1)?.get("authorization")).toBe("Bearer tok-1");
     await s.stop();
+  });
+
+  test("a target that echoes the token it was sent: the message holds it masked and cut", async () => {
+    const token = "tok_9f8e7d6c5b4a";
+    const h = await harness();
+    const echoing = Bun.serve({
+      fetch: (request) =>
+        Response.json({
+          status: `refused ${request.headers.get("authorization")} ${"x".repeat(300)}`,
+        }),
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    const received: string[] = [];
+    const chat = Bun.serve({
+      fetch: async (request) => {
+        received.push(await request.text());
+        return new Response("ok");
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const url = JSON.stringify({ url: `http://127.0.0.1:${chat.port}/` });
+      const channel = await h.storage.channels.create(
+        {
+          appliesToNew: false,
+          config: {},
+          locale: "en",
+          name: "Ops",
+          type: "slack",
+        },
+        await encrypt(key, url)
+      );
+      await createMonitor(
+        h.storage,
+        key,
+        input(
+          "API",
+          {
+            ...http(echoing.port ?? 0),
+            assertions: [{ kind: "json_equals", path: "status", value: "ok" }],
+          },
+          { ...bearer(token), channels: [channel.id], retries: 0 }
+        )
+      );
+      const s = scheduler(h);
+      await s.tick();
+      await s.idle();
+      await s.tick();
+      await s.idle();
+      expect(received).toHaveLength(1);
+      const text: string = JSON.parse(received[0] ?? "{}").text;
+      expect(text).toStartWith("API is down: an assertion failed, refused ");
+      expect(text).toContain("Expected: JSON value equals status = ok");
+      const observed = text
+        .split("\n")
+        .find((line) => line.startsWith("Observed: "));
+      expect(observed).toContain("[REDACTED]");
+      expect(observed?.length).toBe("Observed: ".length + 200);
+      expect(text).not.toContain(token);
+      await s.stop();
+    } finally {
+      await echoing.stop(true);
+      await chat.stop(true);
+    }
   });
 
   test("an edit of the credentials is sent from the next tick", async () => {

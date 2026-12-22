@@ -75,36 +75,38 @@ Reminders fall at the outage's start plus whole multiples of the interval. Raaqe
 
 ## What a notification says
 
-Every channel type but the webhook writes the notification as text in its channel language (a text message carries the subject alone): one short sentence, then one label and value per line. A URL, a target or a time always sits on a line of its own, never inside a sentence, so an Arabic message reads right to left and a URL stays whole.
+Every channel type but the webhook writes the notification as text in its channel language (a text message carries the subject alone): a subject that says what happened, to which monitor and why, then one label and value per line. A URL, a target or a time always sits on a line of its own, so an Arabic message reads right to left and a URL stays whole.
 
 A down notification in English, as an email carries it:
 
 ```text
-The monitor is down.
-
-Monitor: Main website
 Target: https://example.com
-Reason: Timed out
+Expected: 2xx
+Observed: 503
 Time: Sep 25, 2026, 18:49 (UTC)
 Link: https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d
 Open an incident: https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d
 ```
 
-Its subject is `Main website is down`. The lines each event carries:
+Its subject is `Main website is down: status 503`. The lines each event carries:
 
-| Notification | Subject | Lines after Monitor and Target |
+| Notification | Subject | Lines after Target |
 | --- | --- | --- |
-| Down | `{monitor} is down` | Reason, Time, Link, Open an incident |
-| Reminder | `{monitor} is still down` | Reason, Down for, Time, Link |
+| Down | `{monitor} is down: {reason}` | Expected, Observed, Time, Link, Open an incident |
+| Reminder | `{monitor} is still down: {reason}` | Expected, Observed, Down for, Time, Link |
 | Recovered | `{monitor} is up again` | Downtime, Time, Link |
-| Degraded started | `{monitor} is degraded` | Reason, Time, Link |
+| Degraded started | `{monitor} is degraded: {reason}` | Expected, Observed, Time, Link |
 | Degraded ended | `{monitor} is no longer degraded` | Time, Link |
 | Certificate expiring | `{monitor}: the certificate expires soon` | Time left, Expires, Time, Link |
 | Domain expiring | `{monitor}: the domain registration expires soon` | Domain, Time left, Expires, Time, Link |
 
 - A heartbeat monitor has no target, so its messages have no Target line.
 - A monitor with a description has a Description line, the last before the links. Where a channel limits a message's length, the description is what gets cut.
-- The reason is the [reason](/en/docs/monitors) the check ended with, in words, such as `Timed out` or `Unexpected status code`.
+- The reason is the [reason](/en/docs/monitors) the check ended with, in words, then what it saw: `status 503`, `timed out`, or `an assertion failed, degraded`. A value past 60 characters is cut there and whole on its Observed line, which holds up to 200.
+- For a failed assertion, Expected is the rule as the monitor's form words it: `Body does not contain error`, `Header equals x-cache: HIT`, `JSON number queue.depth < 5`. A value that came back empty, or a header or a path that is not there, is observed as `empty`.
+- Expected and Observed are there only when the reason has them: a timeout or a refused connection has none. A job that reported a failure has its Exit code and Message instead.
+- A credential the monitor sends, such as a token or a password, is replaced with `[REDACTED]` when the target's answer repeats it.
+- A reminder says what the check that opened the outage saw. After a restart it says the reason alone.
 - Times are written in the install's time zone, clock and calendar, with the zone's name.
 - The Link line opens the monitor in the admin area, and the down notification's last line opens a new incident prefilled with the monitor. Both are made from the public address, so they are left out when the install stores none. See [the public address](/en/docs/get-started#onboarding).
 - Slack, Discord, Telegram and the other team chats show the subject as the first line and turn the two link lines into the words **Open the monitor** and **Open an incident**. ntfy turns them into buttons, the on-call tools attach them to the alert, and Teams and Google Chat show the subject as the card's title and the two links as buttons.

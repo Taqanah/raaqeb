@@ -4,6 +4,7 @@
  */
 import { inRanges } from "@/server/boot/proxies.ts";
 import { nestsPast } from "@/server/nesting.ts";
+import { assertionExpected } from "@/shared/domain/assertions.ts";
 import type { Assertion, Comparison } from "@/shared/schemas/monitor.ts";
 import {
   observedMaxLength,
@@ -120,7 +121,7 @@ function judgePattern(
   }
   return found && matches(text)
     ? undefined
-    : failed(assertion, assertion.pattern, text, credentials);
+    : failed(assertion, text, credentials);
 }
 
 /** A failing verdict for one assertion, or nothing when it passes. */
@@ -131,13 +132,8 @@ function evaluate(
   credentials: CredentialPatterns
 ): AssertionVerdict | undefined {
   if ("path" in assertion) {
-    const { expected, observed, passes } = judgeJson(
-      assertion,
-      body.at(assertion.path)
-    );
-    return passes
-      ? undefined
-      : failed(assertion, expected, observed, credentials);
+    const { observed, passes } = judgeJson(assertion, body.at(assertion.path));
+    return passes ? undefined : failed(assertion, observed, credentials);
   }
   switch (assertion.kind) {
     case "status":
@@ -156,17 +152,17 @@ function evaluate(
     case "body_contains":
       return body.contains(assertion.text)
         ? undefined
-        : failed(assertion, assertion.text, body.text, credentials);
+        : failed(assertion, body.text, credentials);
     case "body_not_contains":
       return body.contains(assertion.text)
-        ? failed(assertion, assertion.text, body.text, credentials)
+        ? failed(assertion, body.text, credentials)
         : undefined;
     case "header_equals": {
       // An absent header equals nothing, not even an empty expected value.
       const observed = response.headers.get(assertion.name);
       return observed === assertion.value
         ? undefined
-        : failed(assertion, assertion.value, observed ?? "", credentials);
+        : failed(assertion, observed ?? "", credentials);
     }
     case "resolved_ip": {
       const { ip = "" } = response;
@@ -176,7 +172,7 @@ function evaluate(
       );
       return inRanges(ranges)(ip)
         ? undefined
-        : failed(assertion, assertion.ranges.join(", "), ip, credentials);
+        : failed(assertion, ip, credentials);
     }
     case "response_time_under":
       return response.responseMs < assertion.ms
@@ -201,27 +197,24 @@ type JsonAssertion = Exclude<
   PatternAssertion
 >;
 
-/** What the path read, against a JSON assertion: whether it passes, and what it expected and saw as text. */
+/** What the path read, against a JSON assertion: whether it passes, and what it saw as text. */
 function judgeJson(
   assertion: JsonAssertion,
   { found, text, value }: ReturnType<LazyBody["at"]>
 ): {
-  readonly expected: string;
   readonly observed: string;
   readonly passes: boolean;
 } {
   switch (assertion.kind) {
     case "json_equals":
       return {
-        expected: assertion.value,
         observed: text,
         passes: found && text === assertion.value,
       };
     case "json_exists":
-      return { expected: assertion.path, observed: text, passes: found };
+      return { observed: text, passes: found };
     case "json_one_of":
       return {
-        expected: assertion.values.join(", "),
         observed: text,
         passes: found && assertion.values.includes(text),
       };
@@ -231,7 +224,6 @@ function judgeJson(
           ? String(value.length)
           : text;
       return {
-        expected: `${assertion.comparison} ${assertion.value}`,
         observed,
         passes:
           (assertion.kind === "json_number" || Array.isArray(value)) &&
@@ -245,7 +237,6 @@ function judgeJson(
 
 function failed(
   assertion: Assertion,
-  expected: string,
   observed: string,
   credentials: CredentialPatterns
 ): AssertionVerdict {
@@ -253,7 +244,7 @@ function failed(
     assertion,
     ok: false,
     params: {
-      expected: quote(expected, credentials),
+      expected: quote(assertionExpected(assertion), credentials),
       observed: quote(observed, credentials),
       reason: "assertion_failed",
     },

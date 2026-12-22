@@ -534,6 +534,20 @@ export function formatDuration(locale: Locale, ms: number): string {
   }).format(empty ? { seconds: 0 } : parts);
 }
 
+/** A check's response time in the locale's millisecond unit; under 1 ms reads "< 1 ms", never 0. */
+export function formatResponseTime(locale: Locale, ms: number): string {
+  return ms < 1
+    ? `< ${formatUnit(locale, 1, "millisecond")}`
+    : formatUnit(locale, ms, "millisecond");
+}
+
+/** How long a job ran: a second or more in the units a person reads. */
+export function formatRunTime(locale: Locale, ms: number): string {
+  return ms < 1000
+    ? formatResponseTime(locale, ms)
+    : formatDuration(locale, ms);
+}
+
 /** ISO 8601 with the zone's offset, for machine surfaces: `2026-09-11T09:49:00+03:00`. */
 export function isoTimestamp(ms: number, timeZone: string): string {
   const parts: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};

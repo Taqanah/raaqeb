@@ -28,6 +28,8 @@ import {
   formatDateTimeWithZone,
   formatDuration,
   formatNumber,
+  formatResponseTime,
+  formatRunTime,
   formatSpanTime,
   formatTimeSpan,
   formatUnit,
@@ -93,8 +95,6 @@ import {
   CapturedResponse,
   checkTypeLabels,
   FailureDetail,
-  formatResponseTime,
-  formatRunTime,
   Pair,
   resultWords,
 } from "./check-parts.tsx";

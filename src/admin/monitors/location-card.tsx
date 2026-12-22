@@ -7,6 +7,7 @@
 import type { ReactNode } from "react";
 import {
   formatDateTimeWithZone,
+  formatResponseTime,
   formatWhen,
   type TimeOptions,
 } from "@/shared/i18n/format.ts";
@@ -21,7 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card.tsx";
-import { formatResponseTime, resultWords } from "./check-parts.tsx";
+import { resultWords } from "./check-parts.tsx";
 
 export function LocationsCard({
   clock,

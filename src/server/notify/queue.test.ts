@@ -749,7 +749,7 @@ describe("a queued email", () => {
       queue.run(Date.now());
       await queue.idle();
       const text = bodyText(parse(server.messages[0] ?? ""));
-      expect(text).toContain("The monitor is down.");
+      expect(text).toContain("Time: ");
       expect(text).toContain("(GMT+3)");
     } finally {
       server.stop();

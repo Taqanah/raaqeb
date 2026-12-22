@@ -1,20 +1,18 @@
 /**
- * A notification as text in the channel language: one short
- * sentence, then label-value lines, one machine token per line, so no token
- * sits mid-sentence and no isolate character is needed. Times are the
- * screen form in the install time zone and calendar with the zone label. The admin links
- * come apart, with the words that open each, so a channel that can link
- * shows the words and a plain-text one writes a label-value line.
- * Email and the chat channels use it.
+ * A notification as text in the channel language. The links come apart, since a chat shows the
+ * words that open one and plain text writes its address.
  */
 
 import { loadCatalog } from "@/server/settings/language.ts";
+import { assertionLabels, assertionRule } from "@/shared/domain/assertions.ts";
 import {
   formatDateTimeWithZone,
   formatDuration,
+  formatRunTime,
   formatUnit,
   joinNames,
 } from "@/shared/i18n/format.ts";
+import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
 import { createMessages, type MessageId } from "@/shared/i18n/messages.ts";
 import type { NotificationLink } from "@/shared/schemas/channel.ts";
 import { reasonMessageId } from "@/shared/schemas/reason.ts";
@@ -28,62 +26,138 @@ export interface TextLink extends NotificationLink {
 export interface NotificationText {
   /** The one of the lines that carries the monitor's description, for a channel that shows it as prose. */
   readonly description?: string | undefined;
-  /** The label-value lines after the sentence; the first names the monitor, the probe or the channel. */
+  /** The label-value lines. */
   readonly lines: readonly string[];
   /** After the lines: the monitor's page, then the open-incident link. */
   readonly links: readonly TextLink[];
-  readonly sentence: string;
-  /** A subject line, for the channels that have one. */
+  /** Said before the lines, where the subject leaves something to explain: a test and a probe. */
+  readonly sentence?: string;
+  /** What happened, as a title or a message's first line. */
   readonly subject: string;
 }
 
-type Kind = Exclude<ChannelPayload["notification"]["type"], "channel.test">;
+type Payload = ChannelPayload["notification"];
 
-const wording: Readonly<
-  Record<Kind, { readonly sentence: MessageId; readonly subject: MessageId }>
+const subjects: Readonly<
+  Record<Exclude<Payload["type"], "channel.test">, MessageId>
 > = {
-  "monitor.certificate_expiring": {
-    sentence: "channel_text_certificate_expiring",
-    subject: "channel_subject_certificate_expiring",
-  },
-  "monitor.degraded_ended": {
-    sentence: "channel_text_degraded_ended",
-    subject: "channel_subject_degraded_ended",
-  },
-  "monitor.domain_expiring": {
-    sentence: "channel_text_domain_expiring",
-    subject: "channel_subject_domain_expiring",
-  },
-  "monitor.degraded_started": {
-    sentence: "channel_text_degraded_started",
-    subject: "channel_subject_degraded_started",
-  },
-  "monitor.down": {
-    sentence: "channel_text_down",
-    subject: "channel_subject_down",
-  },
-  "monitor.recovered": {
-    sentence: "channel_text_recovered",
-    subject: "channel_subject_recovered",
-  },
-  "monitor.reminder": {
-    sentence: "channel_text_reminder",
-    subject: "channel_subject_reminder",
-  },
-  "probe.reporting": {
-    sentence: "channel_text_probe_reporting",
-    subject: "channel_subject_probe_reporting",
-  },
-  "probe.silent": {
-    sentence: "channel_text_probe_silent",
-    subject: "channel_subject_probe_silent",
-  },
+  "monitor.certificate_expiring": "channel_subject_certificate_expiring",
+  "monitor.degraded_ended": "channel_subject_degraded_ended",
+  "monitor.degraded_started": "channel_subject_degraded_started",
+  "monitor.domain_expiring": "channel_subject_domain_expiring",
+  "monitor.down": "channel_subject_down",
+  "monitor.recovered": "channel_subject_recovered",
+  "monitor.reminder": "channel_subject_reminder",
+  "probe.reporting": "channel_subject_probe_reporting",
+  "probe.silent": "channel_subject_probe_silent",
 };
 
+/** What would break a line in two or turn its direction: a target's answer is quoted in one. */
+const lineBreaking = /[\p{Cc}\s\u2028-\u202E\u2066-\u2069]+/gu;
+/** The most of an observed value the subject quotes; its line has the whole. */
+const subjectValueMax = 60;
+/** An English reason's first letter, read after a colon; a name keeps its own. */
+const firstLetter = /^(?!Docker)[A-Z](?=[a-z ])/;
+const lowered = (words: string): string =>
+  words.replace(firstLetter, (letter) => letter.toLowerCase());
+
+/** A symbol where a value starts or ends, which an Arabic line would move to its other side. */
+const edgeSymbol = /^[^\p{L}\p{N}]|[^\p{L}\p{N}]$/u;
+
+/** A machine value in a line of plain text, held left to right by the characters Unicode has for it only where its order would break. */
+const inOrder = (value: string, locale: Locale): string =>
+  directionOf(locale) === "rtl" && edgeSymbol.test(value)
+    ? `\u2066${value}\u2069`
+    : value;
+
+/** The text without those characters, for a channel that marks direction itself. */
+export const withoutIsolates = (text: string): string =>
+  text.replaceAll("\u2066", "").replaceAll("\u2069", "");
+
+/** The rules that read a body: what they saw is the page's own markup, so the rule is what says why. */
+const bodyRules: ReadonlySet<string> = new Set([
+  "body_contains",
+  "body_not_contains",
+]);
+
+interface Seen {
+  readonly expected?: string;
+  readonly observed?: string;
+  /** What the first line quotes, before its cut, and the rule's words that stand before it. */
+  readonly said?: { readonly before: string; readonly value: string };
+}
+
+/** What a check expected and saw, in the channel language: an assertion with its kind's words, which may forbid the value, and an empty value by its word. */
+function seenBy(
+  { data }: Payload,
+  locale: Locale,
+  word: (id: MessageId, values?: Record<string, string>) => string
+): Seen {
+  if ("limitMs" in data && data.limitMs !== undefined) {
+    const { limitMs, observedMs, reason } = data;
+    const overran = reason === "heartbeat_overran";
+    const timed = (ms: number) =>
+      overran
+        ? formatRunTime(locale, ms)
+        : formatUnit(locale, ms, "millisecond");
+    const time = observedMs === undefined ? undefined : timed(observedMs);
+    return {
+      expected: word(overran ? "reason_value_at_most" : "reason_value_under", {
+        limit: timed(limitMs),
+      }),
+      ...(time !== undefined && {
+        observed: time,
+        said: { before: "", value: time },
+      }),
+    };
+  }
+  if (!("expected" in data || "observed" in data)) {
+    return {};
+  }
+  const { assertion, expected, observed } = data;
+  const inLine = (value: string) =>
+    value.replace(lineBreaking, " ").trim() || word("reason_value_empty");
+  const label = assertion && word(assertionLabels[assertion.kind]);
+  const wanted = (value: string) => {
+    if (assertion) {
+      return `${label} ${inOrder(inLine(assertionRule(assertion, value)), locale)}`;
+    }
+    return data.reason === "value_too_long"
+      ? word("reason_value_at_most", { limit: value.replace("<= ", "") })
+      : inOrder(inLine(value), locale);
+  };
+  const seen = observed === undefined ? undefined : inLine(observed);
+  const said =
+    assertion && label && bodyRules.has(assertion.kind)
+      ? { before: `${lowered(label)} `, value: inLine(expected ?? "") }
+      : seen !== undefined && { before: "", value: seen };
+  return {
+    ...(expected !== undefined && { expected: wanted(expected) }),
+    ...(seen !== undefined && { observed: inOrder(seen, locale) }),
+    ...(said && { said }),
+  };
+}
+
+const probeSentences = {
+  "probe.reporting": "channel_text_probe_reporting",
+  "probe.silent": "channel_text_probe_silent",
+} as const;
 const outdatedWording = {
   sentence: "channel_text_probe_outdated",
   subject: "channel_subject_probe_outdated",
 } as const;
+
+/** What a probe's notice says: one too old for some monitors asks for an upgrade, and did not go silent. */
+const probeWording = ({
+  data,
+  type,
+}: Extract<Payload, { type: keyof typeof probeSentences }>): {
+  readonly sentence: MessageId;
+  readonly subject: MessageId;
+} =>
+  type === "probe.silent" && data.outdated
+    ? outdatedWording
+    : { sentence: probeSentences[type], subject: subjects[type] };
 
 /** What a job that reported its own failure carried, a line for each part it gave. */
 function failureLines(
@@ -125,11 +199,8 @@ export async function notificationText(
     notification.type === "probe.silent" ||
     notification.type === "probe.reporting"
   ) {
-    const { lastHeardAt, outdated, probe } = notification.data;
-    const { sentence, subject } =
-      outdated && notification.type === "probe.silent"
-        ? outdatedWording
-        : wording[notification.type];
+    const { lastHeardAt, probe } = notification.data;
+    const said = probeWording(notification);
     return {
       lines: [
         line("channel_line_probe", probe.name),
@@ -137,22 +208,25 @@ export async function notificationText(
         line("channel_line_time", when(notification.timestamp)),
       ],
       links: [],
-      sentence: messages._(sentence),
-      subject: messages._(subject, { probe: probe.name }),
+      sentence: messages._(said.sentence),
+      subject: messages._(said.subject, { probe: probe.name }),
     };
   }
   const { monitor } = notification.data;
-  const lines = [line("channel_line_monitor", monitor.name)];
+  const lines: string[] = [];
   if (monitor.target !== null) {
     lines.push(line("channel_line_target", monitor.target));
   }
-  if ("reason" in notification.data) {
-    lines.push(
-      line(
-        "channel_line_reason",
-        messages._(reasonMessageId(notification.data.reason, monitor.checkType))
-      )
-    );
+  const { expected, observed, said } = seenBy(
+    notification,
+    locale,
+    (id, values) => messages._(id, values)
+  );
+  if (expected) {
+    lines.push(line("channel_line_expected", expected));
+  }
+  if (observed) {
+    lines.push(line("channel_line_observed", observed));
   }
   if ("locations" in notification.data && notification.data.locations) {
     const names = notification.data.locations.map(
@@ -223,20 +297,45 @@ export async function notificationText(
       notification.data.incidentUrl
     );
   }
-  const { sentence, subject } = wording[notification.type];
+  /** Why, with the value that says it best: what the check saw, or the job's or the alerting tool's own words. */
+  const why = () => {
+    if (!("reason" in notification.data)) {
+      return "";
+    }
+    const { reason } = notification.data;
+    const words = lowered(
+      messages._(reasonMessageId(reason, monitor.checkType))
+    );
+    const { failure } =
+      "failure" in notification.data
+        ? notification.data
+        : { failure: undefined };
+    const message = failure?.message?.replace(lineBreaking, " ");
+    if (!(said || message)) {
+      return words;
+    }
+    const value = said
+      ? said.before + inOrder(clip(said.value, subjectValueMax), locale)
+      : clip(message ?? "", subjectValueMax);
+    return reason === "unexpected_status"
+      ? messages._("channel_reason_status", { value })
+      : messages._("channel_reason_seen", { reason: words, value });
+  };
   return {
     description,
     lines,
     links,
-    sentence: messages._(sentence),
-    subject: messages._(subject, { monitor: monitor.name }),
+    subject: messages._(subjects[notification.type], {
+      monitor: monitor.name,
+      reason: why(),
+    }),
   };
 }
 
-/** The text as one plain-text body: the sentence, a blank line, the lines, then a label-value line for each link. */
+/** The text as one plain-text body: its sentence and a blank line when it has one, the lines, then a label-value line for each link. */
 export function plainText(text: NotificationText): string {
   const lines = [...text.lines, ...text.links.map((each) => each.line)];
-  return `${text.sentence}\n\n${lines.join("\n")}\n`;
+  return `${text.sentence ? `${text.sentence}\n\n` : ""}${lines.join("\n")}\n`;
 }
 
 /** The chat form of a notification without its links, which each chat channel writes after it in its own markup: the subject as its first line, a blank line, then the plain-text body. */

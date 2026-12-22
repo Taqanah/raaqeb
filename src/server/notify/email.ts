@@ -5,6 +5,7 @@
  * failures: a refused message is a failed attempt, never a silent success.
  * Direct-to-MX is never offered.
  */
+import { assertionRule } from "@/shared/domain/assertions.ts";
 import {
   type ChannelValues,
   emailDeclaration,
@@ -20,7 +21,12 @@ import type {
   Transport,
 } from "./channel.ts";
 import { mailHtml } from "./html.ts";
-import { type NotificationText, notificationText, plainText } from "./text.ts";
+import {
+  type NotificationText,
+  notificationText,
+  plainText,
+  withoutIsolates,
+} from "./text.ts";
 
 /** Sends one message over the channel's SMTP server; auth mail (server/auth/mail.ts) sends its own text through it. */
 export function sendMail(
@@ -49,7 +55,19 @@ export function sendMail(
   );
 }
 
-/** A notification's HTML part: from Raaqeb, a monitor's name as its heading in place of the line that names it, its description as prose, the other lines with the monitor's target left to right, and each link as a button with its words. */
+/** The machine value of the Expected line: an assertion's whole rule, since its value alone would part from its path in an Arabic line. */
+function expectedToken(
+  data: ChannelPayload["notification"]["data"]
+): string | undefined {
+  if (!("expected" in data) || data.expected === undefined) {
+    return;
+  }
+  return data.assertion
+    ? assertionRule(data.assertion, data.expected)
+    : data.expected;
+}
+
+/** A notification's HTML part: its subject as the heading, a monitor's description as prose, the other lines with the machine value of each left to right, and each link as a button with its words. */
 export function notificationHtml(
   payload: ChannelPayload,
   text: NotificationText
@@ -57,17 +75,21 @@ export function notificationHtml(
   const { locale, notification } = payload;
   const monitor =
     "monitor" in notification.data ? notification.data.monitor : undefined;
-  const target = monitor?.target ?? undefined;
+  const { data } = notification;
+  const tokens = [
+    monitor?.target,
+    expectedToken(data),
+    "observed" in data ? data.observed : undefined,
+  ].flatMap((each) => each || []);
   return mailHtml({
     buttons: text.links.map(({ url, words }) => ({ url, words })),
-    heading: monitor?.name,
+    heading: text.subject,
     lines: text.lines
-      .slice(monitor ? 1 : 0)
       .filter((line) => line !== text.description)
+      .map(withoutIsolates)
       .map((line) => ({
         text: line,
-        token:
-          target !== undefined && line.includes(target) ? target : undefined,
+        token: tokens.find((each) => line.endsWith(each)),
       })),
     locale,
     sentence: text.sentence,

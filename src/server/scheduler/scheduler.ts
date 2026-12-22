@@ -849,6 +849,7 @@ export function createScheduler(
     const settlement = {
       check,
       closed,
+      detail,
       failure,
       locations: settled.locations,
       opened,

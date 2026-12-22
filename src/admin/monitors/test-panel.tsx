@@ -11,7 +11,17 @@
  */
 import type { ReactNode } from "react";
 import { RefusalWords } from "@/admin/shell/save-footer.tsx";
-import { formatBytes, formatUnit } from "@/shared/i18n/format.ts";
+import {
+  assertionExpected,
+  assertionLabels,
+  assertionRead,
+  assertionRule,
+} from "@/shared/domain/assertions.ts";
+import {
+  formatBytes,
+  formatResponseTime,
+  formatUnit,
+} from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -36,12 +46,10 @@ import { Token } from "@/shared/ui/token.tsx";
 import {
   CapturedResponse,
   FailureDetail,
-  formatResponseTime,
   Pair,
   resultWords,
 } from "./check-parts.tsx";
 import { type AssertionState, assertionStates } from "./draft.ts";
-import { assertionKindLabel } from "./http-sections.tsx";
 
 export type TestState =
   | { readonly kind: "idle" }
@@ -232,7 +240,7 @@ function AssertionList({
             key={index}
           >
             <span className="flex min-w-0 flex-wrap items-center gap-2">
-              {t(assertionKindLabel(assertion.kind))}
+              {t(assertionLabels[assertion.kind])}
               {assertionValue(locale, assertion)}
             </span>
             <Badge
@@ -255,32 +263,9 @@ function assertionValue(locale: Locale, assertion: Assertion): ReactNode {
     // Its own element, so the row's gap separates it from the label; bare text would join it.
     return <span>{formatUnit(locale, assertion.ms, "millisecond")}</span>;
   }
-  return <Token className="truncate">{assertionText(assertion)}</Token>;
-}
-
-function assertionText(
-  assertion: Exclude<Assertion, { readonly kind: "response_time_under" }>
-): string {
-  switch (assertion.kind) {
-    case "status":
-      return assertion.codes.join(", ");
-    case "body_contains":
-    case "body_not_contains":
-      return assertion.text;
-    case "json_equals":
-      return `${assertion.path} = ${assertion.value}`;
-    case "json_matches":
-      return `${assertion.path} ~ ${assertion.pattern}`;
-    case "json_exists":
-      return assertion.path;
-    case "json_length":
-    case "json_number":
-      return `${assertion.path} ${assertion.comparison} ${assertion.value}`;
-    case "resolved_ip":
-      return assertion.ranges.join(", ");
-    case "json_one_of":
-      return `${assertion.path} = ${assertion.values.join(", ")}`;
-    default:
-      return `${assertion.name}: ${assertion.value}`;
-  }
+  return (
+    <Token className="truncate">
+      {assertionRule(assertionRead(assertion), assertionExpected(assertion))}
+    </Token>
+  );
 }
