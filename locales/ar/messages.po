@@ -3071,6 +3071,34 @@ msgid "monitor_problem_since_or_earlier"
 msgstr "بدأ في {when} أو قبله"
 
 #. js-lingui-explicit-id
+msgid "monitor_telling_counting"
+msgstr "ينتظر التنبيه {needed, plural, zero {# فحص فاشل} one {فحصًا فاشلًا} two {فحصين فاشلين متتاليين} few {# فحوص فاشلة متتالية} many {# فحصًا فاشلًا متتاليًا} other {# فحص فاشل متتالٍ}}{seen, plural, zero {} one {، وفشل حتى الآن فحص واحد} two {، وفشل حتى الآن فحصان} few {، وفشل حتى الآن # فحوص} many {، وفشل حتى الآن # فحصًا} other {، وفشل حتى الآن # فحص}}."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_event_off"
+msgstr "حدث التعطّل غير مفعّل، فلا يصل تنبيه إلى أحد."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_no_record"
+msgstr "لا تنبيه مسجّلًا لهذا الانقطاع."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_not_kept"
+msgstr "لم يعد السجل يبيّن هل أُرسل تنبيه هذا الانقطاع."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_send_not_kept"
+msgstr "لم يعد السجل محفوظًا"
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_parent"
+msgstr "التنبيه متوقف ما دامت مراقبة تعتمد عليها متعطّلة:"
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_window"
+msgstr "التنبيه متوقف حتى {when} لأن المراقبة في وقت صيانة."
+
+#. js-lingui-explicit-id
 msgid "monitor_problem_latest"
 msgstr "نتيجة آخر فحص: {reason}"
 

@@ -68,7 +68,11 @@ import {
   sealingDelayMs,
   spreadWindowMs,
 } from "./schedule.ts";
-import { createScheduler, type SchedulerOptions } from "./scheduler.ts";
+import {
+  createScheduler,
+  type Scheduler,
+  type SchedulerOptions,
+} from "./scheduler.ts";
 
 const byText = (a: string, b: string) => a.localeCompare(b);
 
@@ -4290,6 +4294,86 @@ describe("a monitor that depends on another", () => {
     dead.delete("still-down");
     await after(20_000);
     expect((await sent()).at(-1)).toBe("monitor.recovered still-down");
+  });
+
+  /** What the page of a monitor says of its open outage's notification, asked of the scheduler that decides it. */
+  async function telling(h: Harness, s: Scheduler, id: string) {
+    const read = await readMonitorDetail(h.storage, id, {
+      holdOf: s.holdOf,
+      now: h.io.now(),
+      range: "24h",
+      requestOrigin: undefined,
+    });
+    if (!read.ok) {
+      throw new Error(read.reason);
+    }
+    return read.detail.telling;
+  }
+
+  test("a dependent held behind its parent: its page names the parent, and who was told once it recovers", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const database = await make("database");
+    const site = await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down database"]);
+    expect(await telling(h, s, site)).toEqual({
+      id: database,
+      kind: "parent",
+      name: "database",
+    });
+    dead.delete("database");
+    await after(60_000);
+    await after(1000);
+    expect(await sent()).toContain("monitor.down site");
+    expect(await telling(h, s, site)).toMatchObject({
+      kind: "sends",
+      sends: [{ name: "ops" }],
+    });
+  });
+
+  test("a monitor told after 3 failed checks: its page counts them, and nothing is sent before the third", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const site = await make("site", [], 20_000, { failureThreshold: 3 });
+    await settled();
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual([]);
+    expect(await telling(h, s, site)).toEqual({
+      kind: "counting",
+      needed: 3,
+      seen: 1,
+    });
+    await after(20_000);
+    expect(await sent()).toEqual([]);
+    expect(await telling(h, s, site)).toMatchObject({ seen: 2 });
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+    expect(await telling(h, s, site)).toMatchObject({ kind: "sends" });
+  });
+
+  test("a monitor that goes down inside a window: its page says until when nothing is sent", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, windowOver } =
+      await service(h);
+    const site = await make("site", [], 20_000);
+    await settled();
+    const from = h.io.now() + 20_000;
+    await windowOver([site], from, 120_000);
+    await after(20_000);
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual([]);
+    expect(await telling(h, s, site)).toEqual({
+      kind: "window",
+      until: from + 120_000,
+    });
+    await after(100_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+    expect(await telling(h, s, site)).toMatchObject({ kind: "sends" });
   });
 
   test("a dependent that notified before its parent failed is not announced again when the parent recovers", async () => {

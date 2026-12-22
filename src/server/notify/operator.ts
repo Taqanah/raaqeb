@@ -6,7 +6,13 @@ import type { z } from "zod";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { MonitorEvent, SeenDetail } from "@/server/scheduler/schedule.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { downNeeds, goes, type Held } from "@/shared/domain/announcements.ts";
+import {
+  downNeeds,
+  goes,
+  type Held,
+  type Hold,
+  holdOf,
+} from "@/shared/domain/announcements.ts";
 import { assertionRead } from "@/shared/domain/assertions.ts";
 import { daysLeft } from "@/shared/domain/certificates.ts";
 import { notifies } from "@/shared/domain/events.ts";
@@ -278,6 +284,8 @@ export interface OperatorNotifications {
   acknowledge: (outage: Outage) => void;
   /** Monitors appeared with their history, as an import writes them: the next pass reads the open outages again and takes up the ones it does not know. */
   adopt: () => void;
+  /** What withholds the monitor's notifications now; nothing when they go. */
+  holdOf: (monitorId: string) => Hold | undefined;
   /** Resolves once no reminder pass is under way; tests wait on it, and stop does. */
   idle: () => Promise<void>;
   /** Queues what the event sends when it goes (`shared/domain/announcements.ts`), and starts or ends the outage's reminders. `checkedAt` is when a down event's check began. A down that did not go now, or a warning refused or held, answers false; a warning's pass raises it again. Never throws. */
@@ -824,6 +832,7 @@ export function createOperatorNotifications(
     adopt: () => {
       seeded = false;
     },
+    holdOf: (monitorId) => holdOf(heldOf(monitorId)),
     idle: async () => {
       await pass;
       await Promise.all(underWay.values());

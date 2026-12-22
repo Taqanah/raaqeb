@@ -79,6 +79,8 @@ export interface FinishedNotification {
 }
 
 export interface NotificationsRepository {
+  /** The channels whose finished notifications queued from `since` on may have been pruned to the newest `keep`. */
+  cutSince: (keep: number, since: number) => Promise<ReadonlySet<string>>;
   /** Deletes a notification that will never be sent: its subscription no longer takes it. */
   drop: (id: string) => Promise<void>;
   /** Up to `limit` pending notifications due at `now`, each the oldest pending one of its lane, leaving out the lanes named (channel or subscription ids); the earliest due first. */
@@ -106,6 +108,12 @@ export interface NotificationsRepository {
   ) => Promise<ReadonlyMap<string, SubscriberNotification>>;
   /** Each channel's newest notification, by channel id. */
   latest: () => Promise<ReadonlyMap<string, Notification>>;
+  /** The notifications about the monitor queued for these channels from `from` on, newest first. */
+  naming: (
+    monitorId: string,
+    channelIds: readonly string[],
+    from: number
+  ) => Promise<Notification[]>;
   /** When the earliest notification that may go is due (the oldest pending one of each channel), or nothing when none is pending. */
   nextDueAt: () => Promise<number | undefined>;
   /** Deletes the lane's finished notifications past its newest `keep` finished ones; answers how many went. Pending ones stay. The lane is a channel or a subscription id. */
@@ -218,6 +226,12 @@ export function notificationsRepository(
   };
 
   return {
+    cutSince: async (keep, since) => {
+      const rows = await executor.rows<{ channel_id: string }>(
+        sql`SELECT ${notifications.channelId} AS channel_id FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND ${notifications.status} <> ${"pending"} GROUP BY ${notifications.channelId} HAVING COUNT(*) >= ${keep} AND MIN(${notifications.queuedAt}) >= ${since}`
+      );
+      return new Set(rows.map((row) => row.channel_id));
+    },
     drop: async (id) => {
       await executor.run(
         sql`DELETE FROM ${notifications} WHERE ${notifications.id} = ${id}`
@@ -297,6 +311,15 @@ export function notificationsRepository(
         sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("channel_id")} = ${notifications.channelId} AND (${other("queued_at")} > ${notifications.queuedAt} OR (${other("queued_at")} = ${notifications.queuedAt} AND ${other("id")} > ${notifications.id})))`
       );
       return new Map(rows.map((row) => [row.channelId, row]));
+    },
+    naming: async (monitorId, channelIds, from) => {
+      if (channelIds.length === 0) {
+        return [];
+      }
+      // The id is a UUID of ours, and quotes inside a name or a description are escaped, so the text matches the monitor's own field alone.
+      return await readChannel(
+        sql`SELECT ${columns} FROM ${notifications} WHERE ${inArray(notifications.channelId, [...channelIds])} AND ${notifications.queuedAt} >= ${from} AND ${notifications.payload} LIKE ${`%"id":"${monitorId}"%`} ${newest}`
+      );
     },
     nextDueAt: async () => {
       const [row] = await executor.rows<{ due: number | null }>(

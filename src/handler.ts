@@ -11,6 +11,7 @@ import type { PublicTarget } from "./server/pages/public.ts";
 import type { Liveness } from "./server/scheduler/health.ts";
 import type {
   CheckRequests,
+  HoldRequests,
   LocationRequests,
   OutageRequests,
   SubscriberRequests,
@@ -55,6 +56,7 @@ export interface RequestContext {
   readonly scheduler:
     | (Liveness &
         CheckRequests &
+        HoldRequests &
         LocationRequests &
         OutageRequests &
         SubscriberRequests)

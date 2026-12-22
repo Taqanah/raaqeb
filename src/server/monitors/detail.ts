@@ -4,11 +4,16 @@ import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import type {
   CheckRequests,
+  HoldRequests,
   OutageRequests,
 } from "@/server/scheduler/scheduler.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import { readRetentionDays } from "@/server/settings/retention.ts";
-import { coveredMonitors, coveredSpans } from "@/server/status/maintenance.ts";
+import {
+  coveredMonitors,
+  coveredSpans,
+  coveredUntil,
+} from "@/server/status/maintenance.ts";
 import { CertificateShapeError } from "@/server/storage/certificates.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { MonitorShapeError } from "@/server/storage/monitors.ts";
@@ -52,15 +57,18 @@ import type { Outage } from "@/shared/schemas/outage.ts";
 import type { LocationState } from "@/shared/schemas/probe.ts";
 import { dayView, readMonitorDays } from "./days.ts";
 import { heartbeatView, readReach } from "./monitors.ts";
+import { readTelling } from "./telling.ts";
 
 export type DetailStorage = Pick<
   Storage,
   | "certificates"
+  | "channels"
   | "checks"
   | "components"
   | "heartbeats"
   | "maintenance"
   | "monitors"
+  | "notifications"
   | "outages"
   | "registrations"
   | "settings"
@@ -72,6 +80,8 @@ const unavailable = { ok: false, reason: "unavailable" } as const;
 const longestWindow = uptimeWindowMs["90d"];
 
 export interface DetailOptions {
+  /** What withholds the monitor's notifications now, as the scheduler decides it. */
+  readonly holdOf?: HoldRequests["holdOf"];
   /** Each location's state of a monitor checked from more than one, as the scheduler holds it. */
   readonly locations?: (
     monitorId: string
@@ -113,7 +123,7 @@ export function shapeError(error: unknown): string | undefined {
 export async function readMonitorDetail(
   storage: DetailStorage,
   id: string,
-  { locations, now, range, requestOrigin, span }: DetailOptions
+  { holdOf, locations, now, range, requestOrigin, span }: DetailOptions
 ): Promise<MonitorDetailResult> {
   try {
     const monitor = await storage.monitors.find(id);
@@ -201,6 +211,11 @@ export async function readMonitorDetail(
         })),
         chart,
         failure: await readFailure(storage, outages[0]),
+        telling: await readTelling(storage, monitor, outages[0], {
+          coveredUntil: coveredUntil(windows, components, id),
+          holdOf,
+          // One line of the page: what it cannot read takes nothing else down.
+        }).catch(() => undefined),
         heartbeat: beats,
         locations: locations?.(id),
         monitor,

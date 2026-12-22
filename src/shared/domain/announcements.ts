@@ -16,13 +16,27 @@ export interface Held {
   readonly parentDown: boolean;
 }
 
+/** What withholds a monitor's notifications now, which its page names; a window first, since its end is known. */
+export type Hold = "counting" | "parent" | "window";
+
+/** The hold that withholds them, by the facts; nothing when none does. */
+export function holdOf(held: Held): Hold | undefined {
+  if (held.covered) {
+    return "window";
+  }
+  if (held.parentDown) {
+    return "parent";
+  }
+  return held.counting ? "counting" : undefined;
+}
+
 /** What an open outage's down notification needs now: to be sent, or a check begun after its parents let go, since an older one may only repeat their fault. Nothing when it went already or is held. */
 export function downNeeds(
   announced: boolean,
   held: Held,
   checkedAt: number
 ): "check" | "send" | undefined {
-  if (announced || held.covered || held.parentDown || held.counting) {
+  if (announced || holdOf(held)) {
     return;
   }
   return held.freedAt === undefined || checkedAt >= held.freedAt

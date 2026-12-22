@@ -221,6 +221,21 @@ export interface OutageRequests {
   readonly acknowledge: (outage: Outage) => void;
 }
 
+/** What a monitor's page asks of its notifications. */
+export interface HoldRequests {
+  /** What withholds the monitor's notifications now, with the monitor it depends on that is down; nothing when they go. */
+  readonly holdOf: (monitorId: string) =>
+    | { readonly by: "window" }
+    | { readonly by: "parent"; readonly parentId: string }
+    /** `seen` checks in a row say so of the `needed`; none known after a restart, until the next one. */
+    | {
+        readonly by: "counting";
+        readonly needed: number;
+        readonly seen: number;
+      }
+    | undefined;
+}
+
 /** What a route may ask of the subscriber notifications: an event to announce, a confirmation to send. */
 export interface SubscriberRequests {
   readonly subscribers: Pick<SubscriberNotifications, "announce" | "confirm">;
@@ -251,6 +266,7 @@ export interface LocationRequests {
 export interface Scheduler
   extends Liveness,
     CheckRequests,
+    HoldRequests,
     LocationRequests,
     OutageRequests,
     SubscriberRequests {
@@ -511,10 +527,13 @@ export function createScheduler(
           monitor.updatedAt;
   }
 
-  /** Whether a monitor the monitor depends on is known to be down, which holds its notifications. */
-  function parentDown(monitorId: string): boolean {
-    return parents.get(monitorId)?.some(knownDown) ?? false;
+  /** The first monitor the monitor depends on that is known to be down, which holds its notifications. */
+  function downParent(monitorId: string): string | undefined {
+    return parents.get(monitorId)?.find(knownDown);
   }
+
+  const parentDown = (monitorId: string): boolean =>
+    downParent(monitorId) !== undefined;
 
   /** A parent stopped holding the dependent at `now`. Still down, it is checked now, and only a check begun since can announce it; a heartbeat monitor, whose check cannot be asked for, is judged as it stands. */
   function release(monitorId: string, now: number): void {
@@ -532,12 +551,18 @@ export function createScheduler(
 
   /** Whether fewer checks in a row than the monitor's threshold say what its state is: failing ones while it is down, good ones while it is not. */
   function counting(monitorId: string): boolean {
+    const needed = neededBy(monitorId);
+    return needed > 1 && (runs.get(monitorId) ?? 0) < needed;
+  }
+
+  /** The threshold the monitor's state is held to. */
+  function neededBy(monitorId: string): number {
     const monitor = schedule?.get(monitorId)?.monitor;
-    const needed =
+    return (
       (states.get(monitorId) === "down"
         ? monitor?.failureThreshold
-        : monitor?.successThreshold) ?? 1;
-    return needed > 1 && (runs.get(monitorId) ?? 0) < needed;
+        : monitor?.successThreshold) ?? 1
+    );
   }
 
   /** Counts a settled check in its run. Held here, so checks the disk has no room for count too; the first check after a restart reads what the checks before it said. */
@@ -1442,6 +1467,21 @@ export function createScheduler(
   return {
     acknowledge: (outage) => operator.acknowledge(outage),
     assignmentsOf,
+    holdOf: (monitorId) => {
+      const by = operator.holdOf(monitorId);
+      const parentId = downParent(monitorId);
+      if (by === "parent") {
+        return parentId === undefined ? undefined : { by, parentId };
+      }
+      if (by === "counting") {
+        return {
+          by,
+          needed: neededBy(monitorId),
+          seen: runs.get(monitorId) ?? 0,
+        };
+      }
+      return by && { by };
+    },
     locationStates,
     measuredAt: (monitorId, startedAt) => {
       const latest = measured.get(monitorId);

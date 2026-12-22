@@ -28,6 +28,7 @@ import { CheckIcon } from "@/shared/ui/icons.tsx";
 import { LinkedText } from "@/shared/ui/linked-text.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { detailOf, FailureError } from "./check-parts.tsx";
+import { TellingLine } from "./telling-line.tsx";
 
 interface Problem {
   /** The oldest check read already had it: it began then or earlier. */
@@ -214,6 +215,9 @@ export function ProblemCard({
             ) : null}
           </div>
         </div>
+        {detail.telling ? (
+          <TellingLine clock={clock} now={now} telling={detail.telling} />
+        ) : null}
         {monitor.description ? (
           <p
             className="wrap-anywhere max-h-48 overflow-y-auto whitespace-pre-line"

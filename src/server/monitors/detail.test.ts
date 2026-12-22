@@ -683,6 +683,40 @@ describe("the monitor detail's read", () => {
     expect(read.ok && read.detail.failure).toBeUndefined();
   });
 
+  test("the sends of an open outage cannot be read: the page still opens, without that line", async () => {
+    const store = await storage();
+    const channel = await store.channels.create({
+      appliesToNew: false,
+      config: {},
+      locale: undefined,
+      name: "Ops",
+      type: "webhook",
+    });
+    const monitor = await store.monitors.create({
+      ...site,
+      channels: [channel.id],
+    });
+    const base = monitor.updatedAt + 1000;
+    await store.outages.open(monitor.id, base, reasons.timeout);
+    await store.outages.announce(monitor.id, base, base);
+    const now = options(base + minute);
+    const read = await readMonitorDetail(store, monitor.id, now);
+    expect(read.ok && read.detail.telling).toEqual({ kind: "no_record" });
+    const unread = await readMonitorDetail(
+      {
+        ...store,
+        notifications: {
+          ...store.notifications,
+          naming: () => Promise.reject(new Error("a row of a newer version")),
+        },
+      },
+      monitor.id,
+      now
+    );
+    expect(unread.ok && unread.detail.outages).toHaveLength(1);
+    expect(unread.ok && unread.detail.telling).toBeUndefined();
+  });
+
   test("a monitor checked from probes alone whose latest check is past its bound has no state and says so", async () => {
     const store = await storage();
     const probe = await store.probes.create("Frankfurt", "f".repeat(64));

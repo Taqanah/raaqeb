@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { downNeeds, goes, type Held } from "./announcements.ts";
+import { downNeeds, goes, type Held, holdOf } from "./announcements.ts";
 
 const free: Held = { covered: false, parentDown: false };
 const behind: Held = { covered: false, parentDown: true };
@@ -9,6 +9,11 @@ describe("an open outage's down notification", () => {
   test("a down never announced, behind a down parent or inside a window, needs nothing yet", () => {
     expect(downNeeds(false, behind, 10)).toBeUndefined();
     expect(downNeeds(false, covered, 10)).toBeUndefined();
+  });
+
+  test("a down whose failed checks are still counted needs nothing yet, and the count is named", () => {
+    expect(downNeeds(false, { ...free, counting: true }, 10)).toBeUndefined();
+    expect(holdOf({ ...free, counting: true })).toBe("counting");
   });
 
   test("a down never announced, with nothing holding it and nothing having held it, is sent", () => {

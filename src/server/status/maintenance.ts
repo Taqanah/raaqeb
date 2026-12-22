@@ -42,6 +42,18 @@ export function coveredMonitors(
   );
 }
 
+/** When the last window in progress that covers the monitor ends; nothing when none does. */
+export function coveredUntil(
+  windows: readonly WindowReach[],
+  components: readonly ComponentLinks[],
+  monitorId: string
+): number | undefined {
+  const ends = windows
+    .filter((window) => coveredMonitors([window], components).has(monitorId))
+    .map((window) => window.endsAt);
+  return ends.length === 0 ? undefined : Math.max(...ends);
+}
+
 /** The spans each component spent under maintenance up to `now`, by component id: every started window's, from its start to its end or now. */
 export function maintenanceSpans(
   windows: readonly WindowReach[],

@@ -14,6 +14,7 @@ import type {
 } from "./check.ts";
 import type { HeartbeatView } from "./heartbeat.ts";
 import type { Assertion, GapLimit, Monitor } from "./monitor.ts";
+import type { NotificationStatus, SendFailure } from "./notification.ts";
 import type { Outage } from "./outage.ts";
 import type { OverviewDay } from "./overview.ts";
 import type { LocationState } from "./probe.ts";
@@ -87,6 +88,40 @@ export interface MonitorDay extends OverviewDay {
   readonly outages: readonly Outage[];
 }
 
+/** Who the open outage's notification reached, or why it went to no one. */
+export type Telling =
+  /** What it sent to each channel. */
+  | { readonly kind: "sends"; readonly sends: readonly OutageSend[] }
+  /** A maintenance window withholds it until then. */
+  | { readonly kind: "window"; readonly until: number }
+  /** It goes once the monitor has failed this many checks in a row, of which it has seen some. */
+  | {
+      readonly kind: "counting";
+      readonly needed: number;
+      readonly seen: number;
+    }
+  /** A monitor it depends on is down, which withholds it. */
+  | { readonly kind: "parent"; readonly id: string; readonly name: string }
+  /** The monitor's down event is off, the notification is about to go, it went and no channel has it, or the channels no longer keep what would say. */
+  | {
+      readonly kind: "due" | "event_off" | "no_record" | "not_kept";
+    };
+
+/** How the outage's notification to one channel went. */
+export type OutageSend = {
+  readonly channelId: string;
+  readonly name: string;
+} & (
+  | {
+      /** When it finished, or is tried again after a failure; none for one never tried. */
+      readonly at: number | undefined;
+      readonly failure: SendFailure | undefined;
+      readonly status: NotificationStatus;
+    }
+  /** The channel's newer sends took its place in what a channel keeps. */
+  | { readonly status: "not_kept" }
+);
+
 export interface MonitorDetail {
   readonly certificate: CertificateRecord | undefined;
   /** None for a heartbeat monitor, which has no response time. */
@@ -116,6 +151,8 @@ export interface MonitorDetail {
   readonly spanChecks: SpanChecks;
   /** The latest check's result; none before the first check, or while no location has a recent result. */
   readonly state: CheckResult | undefined;
+  /** What became of the open outage's down notification; nothing while no outage is open, while the import's hold, which every page names, withholds everything, or for a monitor that tells no one, which the state row names. */
+  readonly telling: Telling | undefined;
   /** None of its channels takes Down, so no one is told when it goes down. */
   readonly tellsNoOne: boolean;
   /** Checked from probes alone and its latest check past its bound: no location has a recent result. */

@@ -86,6 +86,7 @@ function detail(captureMode: CaptureMode): MonitorDetail {
       more: false,
     },
     state: "down",
+    telling: undefined,
     uptime: [],
   };
 }

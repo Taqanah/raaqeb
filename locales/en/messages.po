@@ -3071,6 +3071,34 @@ msgid "monitor_problem_since_or_earlier"
 msgstr "Since {when} or earlier"
 
 #. js-lingui-explicit-id
+msgid "monitor_telling_counting"
+msgstr "Waiting for {needed, plural, one {# failed check} other {# failed checks in a row}}{seen, plural, =0 {} one {: # so far} other {: # so far}}."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_event_off"
+msgstr "The Down event is off, so no one is told."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_no_record"
+msgstr "No notification of this outage is on record."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_not_kept"
+msgstr "Whether this outage's notification went is no longer on record."
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_send_not_kept"
+msgstr "Record no longer kept"
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_parent"
+msgstr "Held while a monitor it depends on is down:"
+
+#. js-lingui-explicit-id
+msgid "monitor_telling_window"
+msgstr "Held by a maintenance window until {when}."
+
+#. js-lingui-explicit-id
 msgid "monitor_problem_latest"
 msgstr "Latest check: {reason}"
 

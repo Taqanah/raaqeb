@@ -246,6 +246,7 @@ export const readMonitorDetailFn = createServerFn({ method: "GET" })
   .validator(monitorDetailReadSchema)
   .handler(async ({ context, data }): Promise<MonitorDetailResult> => {
     const result = await readMonitorDetail(context.storage, data.id, {
+      holdOf: context.scheduler?.holdOf,
       locations: context.scheduler?.locationStates,
       now: Date.now(),
       range: data.range,
