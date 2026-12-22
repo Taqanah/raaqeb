@@ -12,7 +12,11 @@ import { inRanges } from "@/server/boot/proxies.ts";
 import { userAgent } from "@/server/release/release.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
-import type { HttpConfig, Monitor } from "@/shared/schemas/monitor.ts";
+import type {
+  HttpConfig,
+  IpVersion,
+  Monitor,
+} from "@/shared/schemas/monitor.ts";
 import { evaluateAssertions } from "./assertions.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
 import { readBody } from "./body.ts";
@@ -21,6 +25,7 @@ import {
   credentialPatterns,
   maskCredentialText,
 } from "./capture.ts";
+import { isIpLiteral } from "./certificate.ts";
 import { certificateDates, datesProblem } from "./client-certificate.ts";
 import { decodedBody } from "./decode.ts";
 import { reasonForError, urlTarget } from "./errors.ts";
@@ -32,9 +37,26 @@ import {
   tokenFor,
 } from "./oauth2.ts";
 
+/** Resolves a host name to its addresses in the order the system prefers them, of the IP version when one is named; an address answers itself. Rejects with `ENOTFOUND` when there is none. */
+export type ResolveAddress = (
+  host: string,
+  ipVersion?: IpVersion
+) => Promise<readonly string[]>;
+
+/** Whether a TCP connection to the address opens within the time; closed at once, before any byte. */
+export type Opens = (
+  ip: string,
+  port: number,
+  withinMs: number
+) => Promise<boolean>;
+
 /** The I/O a check borrows; tests hand in fakes. */
 export interface CheckIo extends AttemptIo {
   readonly fetch: typeof fetch;
+  /** Asked only by a monitor that keeps to an IP version or asserts on the address, of a name with several. */
+  readonly opens?: Opens;
+  /** Asked only by a monitor that keeps to an IP version or asserts on the address. */
+  readonly resolveAddress?: ResolveAddress;
   /** The OAuth 2.0 tokens kept in memory between checks; with none, each attempt asks its token endpoint. */
   readonly tokens?: TokenCache;
 }
@@ -119,7 +141,9 @@ async function attemptOnce(
 ): Promise<Attempt> {
   const { config, timeoutMs } = monitor;
   const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, timeoutMs);
+  // The response time is the request's: choosing an address of the name is not in it.
+  let choosingMs = 0;
+  const elapsed = () => Math.min(io.now() - start - choosingMs, timeoutMs);
   let statusCode: number | undefined;
   const progress = { read: 0 };
   let credentials = credentialPatterns(values);
@@ -134,7 +158,7 @@ async function attemptOnce(
   ) {
     return tlsProxyAttempt();
   }
-  const hop = { carriedCertificate: false, url: new URL(config.url) };
+  const hop: Hop = { carriedCertificate: false, url: new URL(config.url) };
   // Whether the request in flight went through a proxy, judged by its own hop's URL.
   const proxied = () =>
     proxyFor(hop.url, config.proxy, process.env) !== undefined;
@@ -172,7 +196,15 @@ async function attemptOnce(
       new URL(config.url),
       requestInit(config, signal, monitor.credentials, granted?.token),
       config.followRedirects,
-      io.fetch,
+      async (url, init) => {
+        const choosing = io.now();
+        const at = await atAddress(url, init, signal, config, io, {
+          deadline: start + timeoutMs,
+        });
+        choosingMs += io.now() - choosing;
+        hop.ip = at.ip;
+        return io.fetch(at.href, at.init);
+      },
       hop,
       monitor.credentials?.headers.map(({ name }) => name) ?? []
     );
@@ -200,6 +232,7 @@ async function attemptOnce(
     const observed = {
       body,
       headers: response.headers,
+      ip: hop.ip,
       responseMs,
       statusCode,
     };
@@ -441,20 +474,102 @@ const bodyHeaders = [
   "content-type",
 ];
 
+/** The request in flight: whether it carries the client certificate, the address it went to when the check resolved it, and its URL. */
+interface Hop {
+  carriedCertificate: boolean;
+  ip?: string | undefined;
+  url: URL;
+}
+
+/** An address has this long to open, and no more than its share of the time left: enough for one lost packet to be sent again. */
+const openLimitMs = 2000;
+
+/**
+ * One hop's request aimed at one address of its host, still asked for by name, when the monitor keeps
+ * to an IP version or asserts on the address: the first in the system's order that opens a
+ * connection in its limit, or the last, untested. Any other request goes as it was.
+ */
+async function atAddress(
+  url: URL,
+  init: BunFetchRequestInit,
+  signal: AbortSignal,
+  config: HttpConfig,
+  io: CheckIo,
+  { deadline }: { deadline: number }
+): Promise<{ href: string; init: BunFetchRequestInit; ip?: string }> {
+  const wanted =
+    config.ipVersion !== undefined ||
+    config.assertions.some(({ kind }) => kind === "resolved_ip");
+  if (
+    !(wanted && io.resolveAddress) ||
+    proxyFor(url, config.proxy, process.env) !== undefined
+  ) {
+    return { href: url.href, init };
+  }
+  const host = url.hostname.replace(brackets, "");
+  const ips = await untilAborted(
+    io.resolveAddress(host, config.ipVersion),
+    signal
+  );
+  const port = Number(url.port) || (url.protocol === "https:" ? 443 : 80);
+  // Without a way to test a connection, the first address is the one.
+  const opens = io.opens ?? (() => Promise.resolve(true));
+  let ip = ips.at(-1) ?? host;
+  for (const [index, each] of ips.slice(0, -1).entries()) {
+    const share = (deadline - io.now()) / (ips.length - index);
+    const withinMs = Math.min(share, openLimitMs);
+    // biome-ignore lint/performance/noAwaitInLoops: the next address is tried only when this one did not open
+    const open = await untilAborted(opens(each, port, withinMs), signal);
+    if (open) {
+      ip = each;
+      break;
+    }
+  }
+  const target = new URL(url);
+  target.hostname = ip.includes(":") ? `[${ip}]` : ip;
+  const headers = new Headers(init.headers);
+  if (!headers.has("host")) {
+    headers.set("host", url.host);
+  }
+  return {
+    href: target.href,
+    init: {
+      ...init,
+      headers,
+      // The address is not in NO_PROXY as the name is; this request goes direct.
+      proxy: false,
+      tls: { ...init.tls, ...(!isIpLiteral(host) && { serverName: host }) },
+    },
+    ip,
+  };
+}
+
+/** The promise, or the signal's reason once it aborts. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), {
+        once: true,
+      });
+    }),
+  ]);
+}
+
 /** Sends the request; with redirects on, follows each one as fetch would, up to the cap, every hop under the attempt's one signal. */
 async function send(
   url: URL,
   init: BunFetchRequestInit,
   followRedirects: boolean,
-  fetchHop: typeof fetch,
-  hop: { carriedCertificate: boolean; url: URL },
+  fetchHop: (url: URL, init: BunFetchRequestInit) => Promise<Response>,
+  hop: Hop,
   sealed: readonly string[],
   redirects = 0
 ): Promise<Response> {
   // Whether the request in flight presents the client certificate, and where it goes, for the reading of how it failed.
   hop.carriedCertificate = init.tls?.cert !== undefined;
   hop.url = url;
-  const response = await fetchHop(url.href, init);
+  const response = await fetchHop(url, init);
   const location = response.headers.get("location");
   if (
     !(

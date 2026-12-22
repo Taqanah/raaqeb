@@ -5,6 +5,7 @@
  * failing response-time assertion is "slow", every other kind is
  * "assertion failed" with what it expected and saw.
  */
+import { inRanges } from "@/server/boot/proxies.ts";
 import type { Assertion, Comparison } from "@/shared/schemas/monitor.ts";
 import {
   observedMaxLength,
@@ -19,6 +20,8 @@ export interface ObservedResponse {
   /** The body read up to the cap. */
   readonly body: Uint8Array;
   readonly headers: Headers;
+  /** The address the answering request went to; nothing when a proxy picked it. */
+  readonly ip?: string | undefined;
   readonly responseMs: number;
   readonly statusCode: number;
 }
@@ -115,6 +118,16 @@ function evaluate(
       return observed === assertion.value
         ? undefined
         : failed(assertion, assertion.value, observed ?? "", credentials);
+    }
+    case "resolved_ip": {
+      const { ip = "" } = response;
+      // A range of one IP version holds no address of the other, though ::/0 spans both as the parser reads them.
+      const ranges = assertion.ranges.filter(
+        (range) => range.includes(":") === ip.includes(":")
+      );
+      return inRanges(ranges)(ip)
+        ? undefined
+        : failed(assertion, assertion.ranges.join(", "), ip, credentials);
     }
     case "response_time_under":
       return response.responseMs < assertion.ms

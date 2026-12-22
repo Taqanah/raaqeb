@@ -1611,6 +1611,10 @@ msgid "monitor_error_json_path"
 msgstr "هذا المسار غير صالح: مفاتيح تفصل بينها نقاط، والفهارس بين أقواس مربعة، مثل ⁦data.items[0].status⁩."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_ip_range"
+msgstr "أدخل عناوين IP أو نطاقات CIDR."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_resolver"
 msgstr "أدخل عنوان IP، ويمكن إضافة المنفذ."
 
@@ -1837,6 +1841,18 @@ msgstr "الطريقة"
 #. js-lingui-explicit-id
 msgid "monitor_field_url"
 msgstr "عنوان الرابط"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_ip_version"
+msgstr "إصدار IP"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_ip_version_auto"
+msgstr "تلقائي"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_ip_version_hint"
+msgstr "عند المرور بوكيل، يختار الوكيل العنوان."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_message"
@@ -2133,6 +2149,14 @@ msgstr "قيمة JSON ضمن"
 #. js-lingui-explicit-id
 msgid "monitor_assertion_header_equals"
 msgstr "الترويسة تساوي"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_resolved_ip"
+msgstr "عنوان IP ضمن"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_ip_ranges"
+msgstr "عناوين IP أو نطاقات CIDR، تفصل بينها فواصل"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_response_time_under"

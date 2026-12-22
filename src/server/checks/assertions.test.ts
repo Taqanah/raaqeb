@@ -327,6 +327,16 @@ describe("the success rules", () => {
     expect(verdict("{}")).toMatchObject({ ok: false });
   });
 
+  test("an address is in a range of its own IP version only: ::/0 holds no IPv4 address", () => {
+    const verdict = (ip: string, ...ranges: string[]) =>
+      evaluateAssertions([{ kind: "resolved_ip", ranges }], response({ ip }))
+        .ok;
+    expect(verdict("2001:db8::1", "::/0")).toBe(true);
+    expect(verdict("192.0.2.1", "::/0")).toBe(false);
+    expect(verdict("192.0.2.1", "::/0", "192.0.2.0/24")).toBe(true);
+    expect(verdict("192.0.2.1", "0.0.0.0/0")).toBe(true);
+  });
+
   test("an invalid pattern fails the assertion rather than the process", () => {
     expect(
       evaluateAssertions(

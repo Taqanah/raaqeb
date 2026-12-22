@@ -274,6 +274,8 @@ function assertionText(
     case "json_length":
     case "json_number":
       return `${assertion.path} ${assertion.comparison} ${assertion.value}`;
+    case "resolved_ip":
+      return assertion.ranges.join(", ");
     case "json_one_of":
       return `${assertion.path} = ${assertion.values.join(", ")}`;
     default:

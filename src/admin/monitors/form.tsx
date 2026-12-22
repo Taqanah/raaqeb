@@ -61,6 +61,7 @@ import {
   type FieldErrors,
   inputOf,
   intervalChoicesMs,
+  ipVersionChoices,
   type MonitorDraft,
   newAssertion,
   registrationHostOf,
@@ -512,6 +513,9 @@ function BasicsSection({
           onFlag={onFlag}
         />
       ) : null}
+      {draft.type === "http" || draft.type === "tcp" ? (
+        <IpVersionField draft={draft} onField={onField} />
+      ) : null}
       {draft.type === "http" || draft.type === "tcp" || draft.type === "dns" ? (
         <DomainExpiryField draft={draft} onFlag={onFlag} />
       ) : null}
@@ -556,6 +560,41 @@ function DomainExpiryField({
       name="domainExpiry"
       onFlag={onFlag}
     />
+  );
+}
+
+/** The IP version the check keeps to when the target is a name. */
+function IpVersionField({
+  draft,
+  onField,
+}: Pick<SectionProps, "draft" | "onField">): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Field>
+      <FieldLabel htmlFor="ipVersion">
+        {t("monitor_field_ip_version")}
+      </FieldLabel>
+      <NativeSelect
+        className="w-full sm:w-56"
+        id="ipVersion"
+        name="ipVersion"
+        onChange={onField}
+        value={draft.ipVersion}
+      >
+        {ipVersionChoices.map((version) => (
+          <NativeSelectOption key={version} value={version}>
+            {version === "auto"
+              ? t("monitor_field_ip_version_auto")
+              : `IPv${version}`}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      {draft.type === "http" && draft.ipVersion !== "auto" ? (
+        <FieldDescription>
+          {t("monitor_field_ip_version_hint")}
+        </FieldDescription>
+      ) : null}
+    </Field>
   );
 }
 

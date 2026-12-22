@@ -1382,6 +1382,13 @@ const breaches: Breaches = {
     0,
     "path"
   ),
+  ip_range: httpWith(
+    { assertions: [{ kind: "resolved_ip", ranges: ["10.0.0.0/40"] }] },
+    "assertions",
+    0,
+    "ranges",
+    0
+  ),
   cron_expression: cron("0 0 * *"),
   schedule_never_fires: cron("0 0 30 2 *"),
   header_name: credentialsWith(

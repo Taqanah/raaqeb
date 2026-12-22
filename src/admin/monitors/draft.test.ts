@@ -51,6 +51,7 @@ const httpFields: MonitorFields = {
       { comparison: ">=", kind: "json_length", path: "items", value: 1 },
       { comparison: "<", kind: "json_number", path: "data.lag", value: 0.5 },
       { kind: "json_one_of", path: "data.mode", values: ["primary", "1"] },
+      { kind: "resolved_ip", ranges: ["192.0.2.0/24", "2001:db8::1"] },
       { kind: "header_equals", name: "content-type", value: "text/html" },
       { kind: "response_time_under", ms: 800 },
     ],
@@ -58,6 +59,7 @@ const httpFields: MonitorFields = {
     captureMode: "on_failure",
     followRedirects: false,
     ignoreTlsErrors: true,
+    ipVersion: 6,
     method: "POST",
     tlsExpiryDays: 21,
     type: "http",
@@ -997,6 +999,23 @@ describe("a refused field is named with its catalog message", () => {
       "monitor_error_required",
       "monitor_error_required",
     ]);
+  });
+
+  test("a resolved IP that is no address or range is refused on the value the row types it in", () => {
+    const errors = errorsOf(
+      typed({
+        assertions: [
+          { ...newAssertion("resolved_ip", "a"), value: "10.0.0.1, web" },
+          { ...newAssertion("resolved_ip", "b"), value: "" },
+        ],
+      })
+    );
+    expect(errors["config.assertions.0.value"]?.id).toBe(
+      "monitor_error_ip_range"
+    );
+    expect(errors["config.assertions.1.value"]?.id).toBe(
+      "monitor_error_required"
+    );
   });
 
   test("a JSON path the check cannot read is refused beside an empty field elsewhere, not after it is filled", () => {

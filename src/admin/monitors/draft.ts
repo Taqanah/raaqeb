@@ -38,6 +38,8 @@ import {
   type HeartbeatConfig,
   type HttpConfig,
   httpMethods,
+  type IpVersion,
+  ipVersions,
   isCalled,
   isDatabaseCheckType,
   isDatabaseConfig,
@@ -128,6 +130,12 @@ export type DurationUnit = (typeof durationUnits)[number];
 /** A heartbeat monitor's schedule: "every N" or a cron expression. */
 export const scheduleKinds = ["every", "cron"] as const;
 export type ScheduleKind = (typeof scheduleKinds)[number];
+
+/** The IP versions the form offers. */
+export const ipVersionChoices = [
+  "auto",
+  ...ipVersions.map((version) => `${version}` as const),
+] as const;
 
 /** The alerting tools whose webhook body the form knows, and "other" for any other. */
 export const webhookTools = [
@@ -226,6 +234,8 @@ export interface MonitorDraft {
   readonly host: string;
   readonly ignoreTlsErrors: boolean;
   readonly intervalMs: number;
+  /** The IP version an HTTP or TCP monitor keeps to; `auto` takes whichever the system prefers. */
+  readonly ipVersion: "auto" | `${IpVersion}`;
   /** A webhook monitor's path of the key that tells alerts apart; empty reads every call as one alert. */
   readonly keyPath: string;
   /** Where it is checked from, `main` and probe ids; kept while a check type no probe runs is chosen. */
@@ -376,6 +386,10 @@ export function draftOf(
     ...dockerDraft(config?.type === "docker" ? config : undefined),
     ...credentialsDraft(credentials),
     ...heartbeatDraft(config?.type === "heartbeat" ? config : undefined),
+    ipVersion:
+      config && "ipVersion" in config && config.ipVersion
+        ? `${config.ipVersion}`
+        : "auto",
     ...webhookDraft(config?.type === "webhook" ? config : undefined),
     // Stored only when off (shared/schemas/monitor.ts), so a monitor saved before the option has it on.
     domainExpiry: !(
@@ -694,6 +708,8 @@ function assertionDraft(assertion: Assertion, key: string): AssertionDraft {
       };
     case "header_equals":
       return { ...row, name: assertion.name, value: assertion.value };
+    case "resolved_ip":
+      return { ...row, value: assertion.ranges.join(", ") };
     default:
       return { ...row, ms: String(assertion.ms) };
   }
@@ -941,6 +957,13 @@ function domainExpiryOf(draft: MonitorDraft) {
   return draft.domainExpiry ? {} : { domainExpiry: false };
 }
 
+/** The IP version as posted: automatic posts nothing. */
+function ipVersionOf(draft: MonitorDraft) {
+  return draft.ipVersion === "auto"
+    ? {}
+    : { ipVersion: Number(draft.ipVersion) };
+}
+
 /** Whether the address is https, the only kind with a certificate to warn about. */
 export function isHttps(url: string): boolean {
   return url.trim().toLowerCase().startsWith("https://");
@@ -1019,6 +1042,7 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         ...(draft.tls && { tls: true }),
         type: "tcp",
         ...domainExpiryOf(draft),
+        ...ipVersionOf(draft),
       };
     case "grpc":
       return {
@@ -1083,6 +1107,7 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
         ...(draft.proxy.trim() !== "" && { proxy: draft.proxy.trim() }),
         type: "http",
         ...domainExpiryOf(draft),
+        ...ipVersionOf(draft),
         url: refusals.required("config.url", draft.url),
         // Off posts no day count at all (absent means off); only an https address has a certificate to read.
         ...(draft.tlsExpiry &&
@@ -1130,6 +1155,8 @@ function assertionOf(
       return { kind, path: row.path.trim(), values: listOf(row.value) };
     case "header_equals":
       return { kind, name: row.name.trim(), value: row.value };
+    case "resolved_ip":
+      return { kind, ranges: listOf(row.value) };
     default:
       return { kind, ms: refusals.number(`${path}.ms`, row.ms, true) };
   }
@@ -1249,6 +1276,28 @@ function proxyAuthOf(
   return { password: kept ? undefined : draft.proxyPassword, user };
 }
 
+/** A list of values or of addresses is typed in the row's one value field, so its refusal is put there. */
+function listRefusal(
+  segments: readonly string[],
+  issue: z.core.$ZodIssue
+): [string, FieldError] | undefined {
+  const list = segments.findIndex(
+    (each) => each === "values" || each === "ranges"
+  );
+  if (segments[0] !== "config" || list < 0) {
+    return;
+  }
+  return [
+    [...segments.slice(0, list), "value"].join("."),
+    {
+      id:
+        issue.code === "too_small"
+          ? "monitor_error_required"
+          : "monitor_error_ip_range",
+    },
+  ];
+}
+
 const webhookLists = ["downValues", "messagePaths", "upValues"] as const;
 
 /** The field a schema issue belongs to and the message that words it. */
@@ -1265,12 +1314,9 @@ function refusalOf(
       { id: "monitor_error_status_codes" },
     ];
   }
-  // The values of a list are typed in the row's one value field, and only an empty list is refused.
-  if (segments[0] === "config" && segments.at(-1) === "values") {
-    return [
-      [...segments.slice(0, -1), "value"].join("."),
-      { id: "monitor_error_required" },
-    ];
+  const listed = listRefusal(segments, issue);
+  if (listed) {
+    return listed;
   }
   if (segments[0] === "tags" && segments.length > 1) {
     return ["tags", wordingOf(issue, "tags")];
@@ -1662,6 +1708,8 @@ function withChoice(
       return set("reminderMs", wholeNumber(value) || undefined);
     case "confirmations":
       return set("confirmations", wholeNumber(value) || 1);
+    case "ipVersion":
+      return set("ipVersion", oneOf(ipVersionChoices, value));
     case "method":
       return set("method", oneOf(httpMethods, value));
     case "recordType":

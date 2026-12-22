@@ -8,8 +8,11 @@
  */
 // biome-ignore lint/style/noRestrictedImports: Bun.dns resolves addresses only, with no MX, TXT, NS or CNAME query, no per-resolver server and no timeout; node:dns/promises has all three
 import { Resolver } from "node:dns/promises";
+// biome-ignore lint/style/noRestrictedImports: Bun.connect cannot end an attempt that has not opened
+import { connect as connectSocket } from "node:net";
 import {
   type DnsRecordType,
+  type IpVersion,
   tcpExchangeMaxBytes,
 } from "@/shared/schemas/monitor.ts";
 import {
@@ -29,7 +32,7 @@ import {
 import type { RequestDocker } from "./docker.ts";
 import { requestDocker } from "./docker-io.ts";
 import type { CallGrpc, GrpcCall, GrpcReply } from "./grpc.ts";
-import type { CheckIo } from "./http.ts";
+import type { CheckIo, Opens, ResolveAddress } from "./http.ts";
 import { createTokenCache } from "./oauth2.ts";
 import {
   type RegistrationIo,
@@ -48,10 +51,13 @@ export interface LiveIo extends CheckIo {
   readonly callGrpc: CallGrpc;
   readonly connect: Connect;
   readonly handshakeTls: HandshakeTls;
+  /** Required here, so the bundle cannot leave the HTTP check without them. */
+  readonly opens: Opens;
   readonly queryDatabase: QueryDatabase;
   readonly readTls: ReadTls;
   readonly requestDocker: RequestDocker;
   readonly resolve: Resolve;
+  readonly resolveAddress: ResolveAddress;
   readonly whois: RegistrationIo["whois"];
 }
 
@@ -139,12 +145,55 @@ function withinTimeout<T>(
   });
 }
 
+/** The system's resolver through Bun, which answers an address of the other version when asked for one of an address, so those are left out. */
+export const resolveAddress: ResolveAddress = async (host, ipVersion) => {
+  const answers = await Bun.dns
+    .lookup(host, { family: ipVersion ?? 0 })
+    .catch(() => []);
+  const found = answers
+    .filter(({ family }) => ipVersion === undefined || family === ipVersion)
+    .map(({ address }) => address);
+  if (found.length === 0) {
+    throw Object.assign(
+      new Error(
+        `no ${ipVersion === undefined ? "IP" : `IPv${ipVersion}`} address found for ${host}`
+      ),
+      { code: "ENOTFOUND" }
+    );
+  }
+  return found;
+};
+
+/** A connection that opens is closed at once; one that has not opened in time is ended, so none is left pending. */
+export const opens: Opens = (ip, port, withinMs) =>
+  new Promise((done) => {
+    const socket = connectSocket({ host: ip, port });
+    const settle = (open: boolean) => {
+      clearTimeout(timer);
+      socket.destroy();
+      done(open);
+    };
+    const timer = setTimeout(() => settle(false), withinMs);
+    socket.once("connect", () => settle(true));
+    // Kept on: an error with no listener would end the process.
+    socket.on("error", () => settle(false));
+  });
+
+/** The address of the version the system prefers first. */
+async function firstAddress(
+  host: string,
+  ipVersion: IpVersion
+): Promise<string> {
+  const [address = host] = await resolveAddress(host, ipVersion);
+  return address;
+}
+
 /** Connects, over TLS when asked, sends what the target names and answers the address reached. With a text to find, it waits for the reply's first KB to hold it; a reply without it is a `ReplyError`. */
 export function openConnection(
   target: ConnectTarget,
   connect: SocketOpener
 ): Promise<string> {
-  const { replyContains } = target;
+  const { ipVersion, replyContains } = target;
   const chunks: Uint8Array[] = [];
   let connected = false;
   const heard = () =>
@@ -206,8 +255,7 @@ export function openConnection(
           }
         },
       };
-      return connect({
-        hostname: target.host,
+      const options = {
         port: target.port,
         socket,
         // Verification is asked for by name: with an empty option Bun 1.4.5 closes an untrusted peer without saying why.
@@ -217,7 +265,12 @@ export function openConnection(
             ...(!isIpLiteral(target.host) && { serverName: target.host }),
           },
         }),
-      });
+      };
+      return ipVersion === undefined
+        ? connect({ ...options, hostname: target.host })
+        : firstAddress(target.host, ipVersion).then((hostname) =>
+            connect({ ...options, hostname })
+          );
     },
     () => (chunks.length > 0 ? new ReplyError(reply()) : timeoutError())
   );
@@ -258,9 +311,16 @@ export function handshakeTls(
       rejectUnauthorized: false,
       ...(target.serverName ? { serverName: target.serverName } : {}),
     };
-    const to = { hostname: target.host, port: target.port };
+    const to = { port: target.port };
+    // The record is of the address the check goes to: one of the version the monitor keeps to.
+    const host =
+      target.ipVersion === undefined
+        ? Promise.resolve(target.host)
+        : firstAddress(target.host, target.ipVersion);
     if (target.startTls === undefined) {
-      return connect({ ...to, socket: secure, tls });
+      return host.then((hostname) =>
+        connect({ ...to, hostname, socket: secure, tls })
+      );
     }
     const dialogue = startTlsDialogue(target.startTls);
     let upgraded = false;
@@ -295,7 +355,7 @@ export function handshakeTls(
         }
       },
     };
-    return connect({ ...to, socket: plain });
+    return host.then((hostname) => connect({ ...to, hostname, socket: plain }));
   });
 }
 
@@ -629,6 +689,8 @@ export function liveIo(): LiveIo {
     readTls: (target) => readPeerCertificate(target, Bun.connect),
     requestDocker,
     resolve: (query) => resolveRecords(query, nodeResolver),
+    opens,
+    resolveAddress,
     sleep: Bun.sleep,
     whois: (server, query) => askWhois(server, query, Bun.connect),
   };

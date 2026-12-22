@@ -190,6 +190,15 @@ export const assertionSchema = z.discriminatedUnion("kind", [
     name: z.string().min(1),
     value: z.string(),
   }),
+  /** The address the request went to, once the name was resolved. */
+  z.object({
+    kind: z.literal("resolved_ip"),
+    ranges: z
+      .array(
+        z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()], rule("ip_range"))
+      )
+      .min(1),
+  }),
   z.object({
     kind: z.literal("response_time_under"),
     ms: z.int().positive().max(timeoutMaxMs),
@@ -213,6 +222,11 @@ const httpProtocol = /^https?$/;
 function hasCredentials(url: URL): boolean {
   return url.username !== "" || url.password !== "";
 }
+
+/** The IP version a check that resolves a name keeps to; absent takes whichever the system prefers. */
+export const ipVersions = [4, 6] as const;
+export type IpVersion = (typeof ipVersions)[number];
+const ipVersionSchema = z.literal(ipVersions).optional();
 
 /** Stored only when off, so a monitor saved before the option has it on. */
 const domainExpirySchema = z.literal(false).optional();
@@ -258,6 +272,7 @@ export const httpConfigSchema = z.object({
   domainExpiry: domainExpirySchema,
   followRedirects: z.boolean().default(true),
   ignoreTlsErrors: z.boolean().default(false),
+  ipVersion: ipVersionSchema,
   method: z.enum(httpMethods).default("GET"),
   /** The monitor's own proxy, http or https, which overrides the install's environment (CONTEXT.md "Outbound proxy"); its user name and password are sealed in the credentials, never in this URL. */
   proxy: z
@@ -316,6 +331,7 @@ export const tcpConfigSchema = z
     domainExpiry: domainExpirySchema,
     /** A host name, an IPv4 address or an IPv6 address without brackets, as the socket takes it. */
     host: z.union([z.hostname(), ipv6], rule("host")),
+    ipVersion: ipVersionSchema,
     port: z.int().min(1).max(65_535),
     /** A text the first KB of the reply must hold, read with the escapes of `send`; absent, an open connection is enough. */
     replyContains: z.string().min(1).max(tcpExchangeMaxBytes).optional(),

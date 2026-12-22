@@ -68,6 +68,12 @@ describe("where a monitor's certificate is read", () => {
     ).toMatchObject({ port: 8443 });
   });
 
+  test("a monitor kept to an IP version has its certificate read over that version", () => {
+    expect(
+      certificateTarget(withUrl("https://example.test/", { ipVersion: 6 }))
+    ).toMatchObject({ host: "example.test", ipVersion: 6 });
+  });
+
   test("an IP literal has no server name, and an IPv6 literal loses its brackets", () => {
     expect(certificateTarget(withUrl("https://192.0.2.1/"))).toMatchObject({
       host: "192.0.2.1",

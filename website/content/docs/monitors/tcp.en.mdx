@@ -13,6 +13,7 @@ Select **Add monitor** and choose **TCP** as the **Check type**. The fields ever
 |---|---|---|
 | **Host** | The host name, IPv4 address or IPv6 address to connect to. | Required. Write an IPv6 address without square brackets, as `2001:db8::1`. |
 | **Port** | The TCP port. | Required. 1 to 65535. |
+| **IP version** | Connects to an IPv4 or an IPv6 address of the host. Kept to one version, the monitor uses its first address only, where an HTTP monitor moves on from one it cannot reach. A name with none of that version fails as "DNS lookup failed". | **Automatic**, which takes whichever the system prefers. |
 | **Connect over TLS** | Completes a TLS handshake first, and refuses a certificate the system does not trust or one for another host. It judges what the service says over TLS; for a certificate's expiry, or STARTTLS, use a [TLS certificate monitor](/en/docs/monitors/tls). | Off. |
 | **Text to send** | What is sent once connected, with nothing added. `\r`, `\n`, `\t`, `\0` and `\\` stand for one byte each, and `\xHH` for the byte in hex. | Empty, which sends nothing. At most 1024 characters. Stored in clear, so no password. Needs **Reply contains**. |
 | **Reply contains** | A text the first KB of the reply must hold, case included. The escapes of **Text to send** work here too, so `250 ok\r\n` looks for a whole line. | Empty, which reads nothing. At most 1024 characters. |

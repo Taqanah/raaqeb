@@ -48,6 +48,7 @@ export const ruleMessages = {
   status_codes: "rule_status_codes",
   regular_expression: "monitor_error_pattern",
   json_path: "monitor_error_json_path",
+  ip_range: "monitor_error_ip_range",
   cron_expression: "monitor_error_cron",
   schedule_never_fires: "rule_schedule_never_fires",
   header_name: "monitor_error_header_name",

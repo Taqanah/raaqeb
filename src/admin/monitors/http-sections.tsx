@@ -98,6 +98,7 @@ const kindLabels: Readonly<Record<AssertionDraft["kind"], MessageId>> = {
   json_matches: "monitor_assertion_json_matches",
   json_number: "monitor_assertion_json_number",
   json_one_of: "monitor_assertion_json_one_of",
+  resolved_ip: "monitor_assertion_resolved_ip",
   response_time_under: "monitor_assertion_response_time_under",
   status: "monitor_assertion_status",
 };
@@ -296,6 +297,14 @@ function AssertionInputs(props: RowProps): ReactNode {
             label="monitor_assertion_value"
           />
         </>
+      );
+    case "resolved_ip":
+      return (
+        <AssertionInput
+          {...props}
+          field="value"
+          label="monitor_assertion_ip_ranges"
+        />
       );
     case "json_one_of":
       return (

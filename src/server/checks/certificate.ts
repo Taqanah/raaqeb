@@ -10,6 +10,7 @@
  */
 import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
 import type {
+  IpVersion,
   Monitor,
   StartTlsProtocol,
   TlsConfig,
@@ -18,6 +19,8 @@ import type {
 /** A connection target for the TLS read; `serverName` is the SNI, absent for an IP literal, and `startTls` the protocol asked to upgrade a plain connection first. */
 export interface TlsTarget {
   readonly host: string;
+  /** The IP version the monitor keeps to, whose address is read. */
+  readonly ipVersion?: IpVersion | undefined;
   readonly port: number;
   readonly serverName: string | undefined;
   readonly startTls?: StartTlsProtocol | undefined;
@@ -88,6 +91,7 @@ export function certificateTarget(
   const host = url.hostname.replace(bracketed, "$1");
   return {
     host,
+    ipVersion: config.ipVersion,
     port: url.port ? Number(url.port) : 443,
     serverName: isIpLiteral(host) ? undefined : host,
     timeoutMs: certificateReadTimeoutMs,

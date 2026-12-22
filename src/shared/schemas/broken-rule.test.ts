@@ -52,6 +52,7 @@ const released = [
   "status_codes",
   "regular_expression",
   "json_path",
+  "ip_range",
   "cron_expression",
   "schedule_never_fires",
   "header_name",
@@ -339,6 +340,7 @@ describe("the inputs of the management API", () => {
     ).toEqual([
       "createMonitor.config.assertions.*.codes.*: status_codes",
       "createMonitor.config.assertions.*.pattern: regular_expression",
+      "createMonitor.config.assertions.*.ranges.*: ip_range",
       "createMonitor.config.caCertificates: pem_certificate",
       "createMonitor.config.clientCertificate: pem_certificate",
       "createMonitor.config.proxy: http_url",

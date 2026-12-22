@@ -53,8 +53,16 @@ function io() {
         status: 404,
       });
     },
+    opens: () => {
+      used.push("opens");
+      return Promise.resolve(true);
+    },
     resolve: () => {
       used.push("resolve");
+      return Promise.resolve(["192.0.2.1"]);
+    },
+    resolveAddress: () => {
+      used.push("resolveAddress");
       return Promise.resolve(["192.0.2.1"]);
     },
     sleep: () => Promise.resolve(),

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { monitorConfigSchema } from "@/shared/schemas/monitor.ts";
+import {
+  type IpVersion,
+  monitorConfigSchema,
+} from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import type { PeerCertificate } from "./certificate.ts";
 import type { DnsQuery } from "./dns.ts";
@@ -229,6 +232,32 @@ describe("opening a TCP connection", () => {
   });
 });
 
+describe("the IP version of a TCP connection", () => {
+  test("an IP version: the name connects at that version, and an address of the other is not found", async () => {
+    const listener = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { data: () => undefined },
+    });
+    const connect = (host: string, ipVersion: IpVersion) =>
+      openConnection(
+        { host, ipVersion, port: listener.port, timeoutMs: 1000 },
+        Bun.connect
+      );
+    try {
+      expect(await connect("localhost", 4)).toBe("127.0.0.1");
+      await expect(connect("127.0.0.1", 6)).rejects.toMatchObject({
+        code: "ENOTFOUND",
+      });
+      await expect(connect("::1", 4)).rejects.toMatchObject({
+        code: "ENOTFOUND",
+      });
+    } finally {
+      listener.stop(true);
+    }
+  });
+});
+
 describe("a TCP check that looks for a reply", () => {
   /** Runs a TCP check through the live I/O against a loopback server that says `greeting` on connecting and answers what it is sent. */
   async function check(
@@ -430,6 +459,24 @@ describe("reading a peer certificate", () => {
       tls: { rejectUnauthorized: false, serverName: "example.test" },
     });
     expect(ended).toEqual([true]);
+  });
+
+  test("a certificate kept to an IP version: read at that version's address, asked for by name", async () => {
+    const { connect, seen } = opener({ opens: true, peer });
+    await readPeerCertificate(
+      {
+        host: "localhost",
+        ipVersion: 4,
+        port: 443,
+        serverName: "localhost",
+        timeoutMs: 1000,
+      },
+      connect
+    );
+    expect(seen[0]).toMatchObject({
+      hostname: "127.0.0.1",
+      tls: { serverName: "localhost" },
+    });
   });
 
   test("an IP literal target sends no server name", async () => {

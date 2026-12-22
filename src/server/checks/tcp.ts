@@ -4,7 +4,11 @@
  * never throws, every runtime error is a reason.
  */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
-import type { Monitor, TcpConfig } from "@/shared/schemas/monitor.ts";
+import type {
+  IpVersion,
+  Monitor,
+  TcpConfig,
+} from "@/shared/schemas/monitor.ts";
 import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
 import { reasonForError } from "./errors.ts";
@@ -12,6 +16,7 @@ import { reasonForError } from "./errors.ts";
 /** What a connection attempt needs; `timeoutMs` bounds the attempt and is reported as a timeout. */
 export interface ConnectTarget {
   readonly host: string;
+  readonly ipVersion?: IpVersion | undefined;
   readonly port: number;
   /** A text the reply's first KB must hold before the connection resolves. */
   readonly replyContains?: Uint8Array | undefined;
@@ -80,9 +85,10 @@ export function sentBytes(typed: string): Uint8Array {
 
 /** One connection opened and closed, or the error it met. */
 async function attemptOnce(monitor: TcpMonitor, io: TcpIo): Promise<Attempt> {
-  const { host, port, replyContains, send, tls } = monitor.config;
+  const { host, ipVersion, port, replyContains, send, tls } = monitor.config;
   const target = {
     host,
+    ipVersion,
     port,
     // The text looked for reads the same escapes as the bytes sent, and is looked for as bytes.
     replyContains:

@@ -1611,6 +1611,10 @@ msgid "monitor_error_json_path"
 msgstr "This path is not valid: keys separated by dots, with indexes in square brackets, such as data.items[0].status."
 
 #. js-lingui-explicit-id
+msgid "monitor_error_ip_range"
+msgstr "Enter IP addresses or CIDR ranges."
+
+#. js-lingui-explicit-id
 msgid "monitor_error_resolver"
 msgstr "Enter an IP address, with an optional port."
 
@@ -1837,6 +1841,18 @@ msgstr "Method"
 #. js-lingui-explicit-id
 msgid "monitor_field_url"
 msgstr "URL"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_ip_version"
+msgstr "IP version"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_ip_version_auto"
+msgstr "Automatic"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_ip_version_hint"
+msgstr "Through a proxy, the proxy picks the address."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_message"
@@ -2133,6 +2149,14 @@ msgstr "JSON value in"
 #. js-lingui-explicit-id
 msgid "monitor_assertion_header_equals"
 msgstr "Header equals"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_resolved_ip"
+msgstr "Resolved IP in"
+
+#. js-lingui-explicit-id
+msgid "monitor_assertion_ip_ranges"
+msgstr "IP addresses or CIDR ranges, separated by commas"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_response_time_under"
