@@ -23,13 +23,7 @@ import {
 } from "@/shared/schemas/page.ts";
 import type { StatusLevel } from "@/shared/schemas/status.ts";
 import { Button } from "@/shared/ui/button.tsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
 import { FieldError } from "@/shared/ui/field.tsx";
 import {
   ChevronDownIcon,
@@ -116,12 +110,7 @@ export function LayoutCard({
     <Card data-section="page-components">
       <CardHeader divided>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <CardTitle>{t("page_section_components")}</CardTitle>
-            <CardDescription>
-              {t("page_section_components_hint")}
-            </CardDescription>
-          </div>
+          <CardTitle>{t("page_section_components")}</CardTitle>
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground text-xs">
               {t("page_level_now")}

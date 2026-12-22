@@ -35,6 +35,10 @@ msgid "app_optional"
 msgstr "Optional"
 
 #. js-lingui-explicit-id
+msgid "app_content_add"
+msgstr "Add {language, select, ar {Arabic} other {English}}"
+
+#. js-lingui-explicit-id
 msgid "app_required"
 msgstr "Required"
 
@@ -909,6 +913,10 @@ msgstr "Esc"
 #. js-lingui-explicit-id
 msgid "app_unsaved"
 msgstr "Unsaved changes"
+
+#. js-lingui-explicit-id
+msgid "app_advanced"
+msgstr "Advanced"
 
 #. js-lingui-explicit-id
 msgid "app_no_changes"
@@ -3836,10 +3844,6 @@ msgid "page_field_title"
 msgstr "Title"
 
 #. js-lingui-explicit-id
-msgid "page_field_title_hint"
-msgstr "Shown at the top of the page and in the browser tab."
-
-#. js-lingui-explicit-id
 msgid "page_field_slug"
 msgstr "Slug"
 
@@ -3857,15 +3861,11 @@ msgstr "Page language"
 
 #. js-lingui-explicit-id
 msgid "page_field_locale_hint"
-msgstr "The page's interface language at its plain address; the other language has an address with its prefix. The page's own text needs this language; each language's address shows the text written in it, or this language's when there is none."
+msgstr "Served at the page's own address; the other language is under a prefix."
 
 #. js-lingui-explicit-id
 msgid "page_field_published"
 msgstr "Published"
-
-#. js-lingui-explicit-id
-msgid "page_field_published_hint"
-msgstr "Visitors find nothing at an unpublished page; you see it while signed in."
 
 #. js-lingui-explicit-id
 msgid "page_create"
@@ -3885,7 +3885,7 @@ msgstr "Default page"
 
 #. js-lingui-explicit-id
 msgid "page_field_default_hint"
-msgstr "Served at the public address itself, with no path. Only one page is the default."
+msgstr "Takes the public address itself from the current default page."
 
 #. js-lingui-explicit-id
 msgid "page_field_domain"
@@ -3893,15 +3893,11 @@ msgstr "Custom domain"
 
 #. js-lingui-explicit-id
 msgid "page_field_domain_hint"
-msgstr "Point this name at your reverse proxy and Raaqeb serves the page on it. Optional."
+msgstr "Point the domain at your reverse proxy first."
 
 #. js-lingui-explicit-id
 msgid "page_section_components"
 msgstr "Components"
-
-#. js-lingui-explicit-id
-msgid "page_section_components_hint"
-msgstr "What visitors see, in order, in groups one level deep."
 
 #. js-lingui-explicit-id
 msgid "page_components_empty"
@@ -4032,16 +4028,8 @@ msgid "page_field_theme"
 msgstr "Default theme"
 
 #. js-lingui-explicit-id
-msgid "page_field_theme_hint"
-msgstr "For a visitor whose browser holds no choice of its own."
-
-#. js-lingui-explicit-id
 msgid "page_field_brand"
 msgstr "Brand colour"
-
-#. js-lingui-explicit-id
-msgid "page_field_brand_hint"
-msgstr "For links and buttons on the page."
 
 #. js-lingui-explicit-id
 msgid "page_colour_reset"
@@ -4060,14 +4048,6 @@ msgid "page_field_labels"
 msgstr "Status names"
 
 #. js-lingui-explicit-id
-msgid "page_field_labels_hint"
-msgstr "Changes only what visitors read; the machine values stay the same. Leave one empty for its default name."
-
-#. js-lingui-explicit-id
-msgid "page_field_labels_language_hint"
-msgstr "Each language shows the names written in it; a language left empty shows the default names."
-
-#. js-lingui-explicit-id
 msgid "page_section_content"
 msgstr "Content"
 
@@ -4076,16 +4056,8 @@ msgid "page_field_description"
 msgstr "Description"
 
 #. js-lingui-explicit-id
-msgid "page_field_description_hint"
-msgstr "Shown under the title, in search results and when the link is shared. Optional."
-
-#. js-lingui-explicit-id
 msgid "page_field_bars"
 msgstr "Day bar"
-
-#. js-lingui-explicit-id
-msgid "page_field_bars_hint"
-msgstr "One cell a day, coloured by the component's uptime that day."
 
 #. js-lingui-explicit-id
 msgid "page_field_bar_days"
@@ -4129,7 +4101,7 @@ msgstr "Contact link"
 
 #. js-lingui-explicit-id
 msgid "page_field_contact_hint"
-msgstr "An https, http or mailto link. Optional."
+msgstr "An https, http or mailto link."
 
 #. js-lingui-explicit-id
 msgid "page_field_noindex"
@@ -4142,10 +4114,6 @@ msgstr "Show \"Powered by Raaqeb\""
 #. js-lingui-explicit-id
 msgid "page_section_css"
 msgstr "Custom CSS"
-
-#. js-lingui-explicit-id
-msgid "page_field_css_hint"
-msgstr "Added after the public page's own styles, up to 64 KB. Optional."
 
 #. js-lingui-explicit-id
 msgid "page_refused_title"
@@ -7339,10 +7307,6 @@ msgid "monitor_check_now_unknown"
 msgstr "No location has a recent result for this monitor, so no check is written until one answers."
 
 #. js-lingui-explicit-id
-msgid "page_section_access"
-msgstr "Access"
-
-#. js-lingui-explicit-id
 msgid "page_access_label"
 msgstr "Who sees the page"
 
@@ -7351,36 +7315,16 @@ msgid "page_access_public"
 msgstr "Public"
 
 #. js-lingui-explicit-id
-msgid "page_access_public_note"
-msgstr "Anyone with its address sees it."
-
-#. js-lingui-explicit-id
 msgid "page_access_password"
 msgstr "Password"
-
-#. js-lingui-explicit-id
-msgid "page_access_password_note"
-msgstr "Visitors enter the page password to see it."
 
 #. js-lingui-explicit-id
 msgid "page_access_signed_in"
 msgstr "Signed in"
 
 #. js-lingui-explicit-id
-msgid "page_access_signed_in_note"
-msgstr "Only those signed in to this install see it."
-
-#. js-lingui-explicit-id
 msgid "page_access_addresses"
 msgstr "Allowed addresses"
-
-#. js-lingui-explicit-id
-msgid "page_access_addresses_note"
-msgstr "Only visitors from the addresses you list see it."
-
-#. js-lingui-explicit-id
-msgid "page_access_private_note"
-msgstr "Anyone signed in always sees the page. Search engines never index it. Its subscribers keep their subscriptions and notifications, but their links lead through its access."
 
 #. js-lingui-explicit-id
 msgid "page_field_page_password"
@@ -7388,11 +7332,11 @@ msgstr "Page password"
 
 #. js-lingui-explicit-id
 msgid "page_field_page_password_hint"
-msgstr "At least 8 characters. Share it with those who should see the page."
+msgstr "At least 8 characters."
 
 #. js-lingui-explicit-id
 msgid "page_field_page_password_set_hint"
-msgstr "A password is set. Type a new one to replace it, and everyone who entered the old one is asked for the new one."
+msgstr "Leave it empty to keep the stored one; a new one asks every visitor again."
 
 #. js-lingui-explicit-id
 msgid "page_field_allowed_addresses"
@@ -7401,14 +7345,6 @@ msgstr "Allowed addresses"
 #. js-lingui-explicit-id
 msgid "page_field_skip_addresses"
 msgstr "Addresses that need no password"
-
-#. js-lingui-explicit-id
-msgid "page_field_allowed_addresses_hint"
-msgstr "IP addresses or CIDR ranges, separated by commas or lines, matched against the visitor's address as read behind the trusted proxies."
-
-#. js-lingui-explicit-id
-msgid "page_field_skip_addresses_hint"
-msgstr "Optional. Visitors from these addresses see the page without the password: IP addresses or CIDR ranges, separated by commas or lines."
 
 #. js-lingui-explicit-id
 msgid "page_refused_access_password"
@@ -7785,7 +7721,7 @@ msgstr "Alerting tool"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_webhook_hint"
-msgstr "The tool posts to this monitor's URL when an alert opens and when it closes. The monitor is down while an alert is open."
+msgstr "Have the tool post when an alert opens and when it closes."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_webhook_tool"
@@ -7821,7 +7757,7 @@ msgstr "Values that mean closed"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_state_values_hint"
-msgstr "Separate values with commas. Letter case is ignored."
+msgstr "Separate values with commas; letter case is ignored."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_message_paths"

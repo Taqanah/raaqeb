@@ -10,7 +10,7 @@ import {
   operatorEmail,
   operatorPassword,
 } from "./support/servers.ts";
-import { afterRefresh } from "./support/status-page.ts";
+import { afterRefresh, openAdvanced } from "./support/status-page.ts";
 
 test.describe.configure({ mode: "serial" });
 
@@ -193,6 +193,7 @@ test("a new page is unpublished: a visitor finds nothing at its addresses and it
     page.locator(`[data-page="${draftId}"] [data-slot=page-unpublished]`)
   ).toBeVisible();
   await page.goto(`${englishOrigin}/admin/pages/${draftId}`);
+  await openAdvanced(page);
   await page.fill("input[name=customDomain]", domain);
   await page.click("[data-slot=save-page]");
   await expect(

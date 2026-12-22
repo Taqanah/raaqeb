@@ -11,6 +11,7 @@ import {
   afterRefresh,
   handComponent,
   idOf,
+  openAdvanced,
   publishedPage,
   runId,
   savePage,
@@ -45,6 +46,7 @@ test("every customization the operator saves shows on the public page", async ({
   );
   await publishedPage(page, slug, [componentId]);
 
+  await openAdvanced(page);
   await page.click("[data-name=theme] [role=radio][data-value=dark]");
   await page.fill("input[name=brandColour]", "#0055aa");
   await page.fill("input[name=colour-degraded_performance]", "#123456");
@@ -66,6 +68,9 @@ test("every customization the operator saves shows on the public page", async ({
     "[data-slot=page-title]{letter-spacing:3px}"
   );
   await savePage(page);
+  // What a page holds is never hidden: the section is open on the next load.
+  await page.reload();
+  await expect(page.locator("textarea[name=customCss]")).toBeVisible();
 
   const visitor = await visitorOf(browser);
   await visitor.goto(`${englishOrigin}/status/${slug}`);
@@ -250,6 +255,7 @@ test("a favicon and a cover reach the public page's head, and a removed logo lea
   const slug = `images-${run}`;
   await signIn(page);
   const pageId = await publishedPage(page, slug, []);
+  await openAdvanced(page);
   for (const kind of ["logo", "favicon", "cover"]) {
     // biome-ignore lint/performance/noAwaitInLoops: one upload at a time, as an operator picks files
     await page.setInputFiles(`input[name=image-${kind}]`, {
@@ -316,6 +322,7 @@ test("a bad slug, a script contact link and a footer link that is not web or mai
   await expect(page.locator("[data-slot=save-page]")).toBeVisible();
 
   await page.fill("input[name=slug]", "Bad Slug!");
+  await openAdvanced(page);
   await page.fill("input[name=contactUrl]", "javascript:alert(1)");
   await page.click("[data-slot=add-footer-link]");
   await page.fill("input[name=footer-0-label-en]", "Files");
@@ -350,12 +357,67 @@ test("a bad slug, a script contact link and a footer link that is not web or mai
   await expect(page.locator("[data-slot=subscriber]")).toHaveCount(0);
 });
 
+test("a refusal under a closed Advanced section opens it on the field", async ({
+  page,
+}) => {
+  const run = runId();
+  await signIn(page);
+  await publishedPage(page, `closed-${run}`, []);
+  await page.reload();
+  const section = page.locator("[data-slot=advanced]");
+  const domain = page.locator("input[name=customDomain]");
+  await openAdvanced(page);
+  await domain.fill("https://not-a-domain");
+  await section.locator("> summary").click();
+  await expect(domain).toBeHidden();
+
+  await page.click("[data-slot=save-page]");
+  await expect(domain).toBeFocused();
+  await expect(domain).toBeInViewport();
+  await expect(page.locator("[data-error-for=customDomain]")).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(domain).toHaveAttribute("aria-invalid", "true");
+  // Fixed and emptied, the field stays in reach until the operator closes the section.
+  await domain.fill("");
+  await expect(domain).toBeVisible();
+});
+
+test("the title's other language is added beside it, saves, and shows on the next load", async ({
+  page,
+}) => {
+  const run = runId();
+  await signIn(page);
+  await publishedPage(page, `languages-${run}`, []);
+  await page.reload();
+  const arabic = page.locator("input[name=title-ar]");
+  await expect(page.locator("input[name=title-en]")).toBeVisible();
+  await expect(arabic).toHaveCount(0);
+
+  await page
+    .locator("fieldset", { has: page.locator("input[name=title-en]") })
+    .locator("[data-slot=add-locale][data-locale=ar]")
+    .click();
+  await expect(arabic).toBeFocused();
+  await arabic.fill(`حالة ${run}`);
+  // Emptied again it stays, so a retyped text has its field.
+  await arabic.fill("");
+  await expect(arabic).toBeVisible();
+  await arabic.fill(`حالة ${run}`);
+  await savePage(page);
+
+  await page.reload();
+  await expect(arabic).toHaveValue(`حالة ${run}`);
+  await expect(page.locator("input[name=title-en]")).toBeVisible();
+});
+
 test("an image over the request size limit is refused as too large, not as a server that cannot answer", async ({
   page,
 }) => {
   const run = runId();
   await signIn(page);
   await publishedPage(page, `big-${run}`, []);
+  await openAdvanced(page);
   await page.setInputFiles("input[name=image-cover]", {
     buffer: Buffer.alloc(9 * 1024 * 1024),
     mimeType: "image/png",
@@ -372,6 +434,7 @@ test("a cover at its full size uploads, the largest body the admin sends", async
   const run = runId();
   await signIn(page);
   await publishedPage(page, `full-${run}`, []);
+  await openAdvanced(page);
   const cover = Buffer.alloc(1_048_576);
   png.copy(cover);
   await page.setInputFiles("input[name=image-cover]", {

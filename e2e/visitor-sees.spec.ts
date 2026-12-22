@@ -12,6 +12,7 @@ import {
   fillTime,
   handComponent,
   idOf,
+  openAdvanced,
   publishedPage,
   runId,
   savePage,
@@ -272,6 +273,7 @@ async function fitsAPhone(
   const otherId = await handComponent(page, `Mobile web ${run}`);
   await publishedPage(page, slug, [componentId, otherId]);
   // Without its figures, a component's row ends in its status word, which is hidden on a phone.
+  await openAdvanced(page);
   await page.click("label[for=percentages]");
   await savePage(page);
   const incidentId = await publishIncident(

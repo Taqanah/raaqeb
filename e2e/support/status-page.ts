@@ -67,6 +67,14 @@ export async function publishedPage(
   return id;
 }
 
+/** Opens the form's Advanced section, which is closed while its options are at their defaults. */
+export async function openAdvanced(page: Page): Promise<void> {
+  const section = page.locator("[data-slot=advanced]");
+  await expect(section).not.toHaveAttribute("open");
+  await section.locator("> summary").click();
+  await expect(section).toHaveAttribute("open");
+}
+
 /** Saves the page editor and waits for the saved outcome. */
 export async function savePage(page: Page): Promise<void> {
   await page.click("[data-slot=save-page]");

@@ -25,8 +25,9 @@ function FieldGroup({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
+// The scroll margin clears the page's pinned header row when a refusal brings the field into view.
 const fieldVariants = cva(
-  "group/field flex w-full gap-2 data-[invalid=true]:text-status-down",
+  "group/field flex w-full scroll-my-18 gap-2 data-[invalid=true]:text-status-down",
   {
     defaultVariants: {
       orientation: "vertical",

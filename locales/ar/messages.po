@@ -35,6 +35,10 @@ msgid "app_optional"
 msgstr "اختياري"
 
 #. js-lingui-explicit-id
+msgid "app_content_add"
+msgstr "إضافة {language, select, ar {العربية} other {الإنجليزية}}"
+
+#. js-lingui-explicit-id
 msgid "app_required"
 msgstr "مطلوب"
 
@@ -909,6 +913,10 @@ msgstr "هروب"
 #. js-lingui-explicit-id
 msgid "app_unsaved"
 msgstr "تغييرات غير محفوظة"
+
+#. js-lingui-explicit-id
+msgid "app_advanced"
+msgstr "خيارات متقدمة"
 
 #. js-lingui-explicit-id
 msgid "app_no_changes"
@@ -3836,10 +3844,6 @@ msgid "page_field_title"
 msgstr "عنوان الصفحة"
 
 #. js-lingui-explicit-id
-msgid "page_field_title_hint"
-msgstr "يظهر في رأس الصفحة وفي نافذة المتصفح."
-
-#. js-lingui-explicit-id
 msgid "page_field_slug"
 msgstr "مسار الصفحة"
 
@@ -3857,15 +3861,11 @@ msgstr "لغة الصفحة"
 
 #. js-lingui-explicit-id
 msgid "page_field_locale_hint"
-msgstr "لغة واجهة الصفحة على عنوانها الأصلي، واللغة الأخرى على عنوان ببادئتها. نصوص الصفحة مطلوبة بهذه اللغة، ويعرض عنوان كل لغة النص المكتوب بها، أو نص هذه اللغة إن لم يُكتب."
+msgstr "تُعرض بها الصفحة على عنوانها، وللغة الأخرى عنوان ببادئة."
 
 #. js-lingui-explicit-id
 msgid "page_field_published"
 msgstr "منشورة"
-
-#. js-lingui-explicit-id
-msgid "page_field_published_hint"
-msgstr "لا يجد الزوار شيئًا في صفحة غير منشورة، وتراها أنت ما دمت مسجّل الدخول."
 
 #. js-lingui-explicit-id
 msgid "page_create"
@@ -3885,7 +3885,7 @@ msgstr "الصفحة الافتراضية"
 
 #. js-lingui-explicit-id
 msgid "page_field_default_hint"
-msgstr "تُعرض على العنوان العام نفسه، بلا مسار. ولا تكون الافتراضية إلا صفحة واحدة."
+msgstr "تُعرض على العنوان العام نفسه بدل الافتراضية الحالية."
 
 #. js-lingui-explicit-id
 msgid "page_field_domain"
@@ -3893,15 +3893,11 @@ msgstr "نطاق مخصص"
 
 #. js-lingui-explicit-id
 msgid "page_field_domain_hint"
-msgstr "وجّه هذا الاسم إلى الوكيل العكسي لديك، فيعرض راقب الصفحة عليه. اختياري."
+msgstr "وجّه النطاق أولًا إلى وكيلك العكسي."
 
 #. js-lingui-explicit-id
 msgid "page_section_components"
 msgstr "المكوّنات"
-
-#. js-lingui-explicit-id
-msgid "page_section_components_hint"
-msgstr "ما يراه الزائر بالترتيب، في مجموعات من مستوى واحد."
 
 #. js-lingui-explicit-id
 msgid "page_components_empty"
@@ -4032,16 +4028,8 @@ msgid "page_field_theme"
 msgstr "النسق الافتراضي"
 
 #. js-lingui-explicit-id
-msgid "page_field_theme_hint"
-msgstr "لزائر لم يختر نسقًا في متصفحه."
-
-#. js-lingui-explicit-id
 msgid "page_field_brand"
 msgstr "لون الهوية"
-
-#. js-lingui-explicit-id
-msgid "page_field_brand_hint"
-msgstr "للروابط والأزرار على الصفحة."
 
 #. js-lingui-explicit-id
 msgid "page_colour_reset"
@@ -4060,14 +4048,6 @@ msgid "page_field_labels"
 msgstr "أسماء الحالات"
 
 #. js-lingui-explicit-id
-msgid "page_field_labels_hint"
-msgstr "تغيّر ما يقرؤه الزائر فقط، وتبقى القيم الآلية كما هي. اتركها فارغة للاسم الافتراضي."
-
-#. js-lingui-explicit-id
-msgid "page_field_labels_language_hint"
-msgstr "تعرض كل لغة الأسماء المكتوبة بها، وتعرض اللغة المتروكة فارغة الأسماء الافتراضية."
-
-#. js-lingui-explicit-id
 msgid "page_section_content"
 msgstr "المحتوى"
 
@@ -4076,16 +4056,8 @@ msgid "page_field_description"
 msgstr "الوصف"
 
 #. js-lingui-explicit-id
-msgid "page_field_description_hint"
-msgstr "يظهر تحت العنوان وفي نتائج البحث وحين يُشارك الرابط. اختياري."
-
-#. js-lingui-explicit-id
 msgid "page_field_bars"
 msgstr "شريط الأيام"
-
-#. js-lingui-explicit-id
-msgid "page_field_bars_hint"
-msgstr "خلية لكل يوم، تُلوَّن بنسبة توفّر المكوّن في ذلك اليوم."
 
 #. js-lingui-explicit-id
 msgid "page_field_bar_days"
@@ -4129,7 +4101,7 @@ msgstr "رابط التواصل"
 
 #. js-lingui-explicit-id
 msgid "page_field_contact_hint"
-msgstr "رابط https أو http أو mailto. اختياري."
+msgstr "رابط https أو http أو mailto."
 
 #. js-lingui-explicit-id
 msgid "page_field_noindex"
@@ -4142,10 +4114,6 @@ msgstr "عرض «يعمل بواسطة راقب»"
 #. js-lingui-explicit-id
 msgid "page_section_css"
 msgstr "CSS مخصص"
-
-#. js-lingui-explicit-id
-msgid "page_field_css_hint"
-msgstr "يُضاف بعد أنماط تنسيق الصفحة العامة، حتى 64 كيلوبايت. اختياري."
 
 #. js-lingui-explicit-id
 msgid "page_refused_title"
@@ -7339,10 +7307,6 @@ msgid "monitor_check_now_unknown"
 msgstr "لا نتيجة حديثة من أي موقع لهذه المراقبة، فلا فحص يُكتب حتى يجيب موقع."
 
 #. js-lingui-explicit-id
-msgid "page_section_access"
-msgstr "الوصول"
-
-#. js-lingui-explicit-id
 msgid "page_access_label"
 msgstr "من يرى الصفحة"
 
@@ -7351,36 +7315,16 @@ msgid "page_access_public"
 msgstr "عامة"
 
 #. js-lingui-explicit-id
-msgid "page_access_public_note"
-msgstr "يراها كل من لديه عنوانها."
-
-#. js-lingui-explicit-id
 msgid "page_access_password"
 msgstr "بكلمة مرور"
-
-#. js-lingui-explicit-id
-msgid "page_access_password_note"
-msgstr "يُدخل الزائر كلمة مرور الصفحة ليراها."
 
 #. js-lingui-explicit-id
 msgid "page_access_signed_in"
 msgstr "لمن سجّل الدخول"
 
 #. js-lingui-explicit-id
-msgid "page_access_signed_in_note"
-msgstr "لا يراها إلا من سجّل الدخول إلى هذا التثبيت."
-
-#. js-lingui-explicit-id
 msgid "page_access_addresses"
 msgstr "عناوين مسموح بها"
-
-#. js-lingui-explicit-id
-msgid "page_access_addresses_note"
-msgstr "لا يراها إلا الزوار من العناوين التي تذكرها."
-
-#. js-lingui-explicit-id
-msgid "page_access_private_note"
-msgstr "يرى من سجّل الدخول الصفحة دائمًا، ولا تُفهرسها محركات البحث، ويبقى مشتركوها على اشتراكهم وتصلهم إشعاراتهم، لكن روابطها تمر بالوصول."
 
 #. js-lingui-explicit-id
 msgid "page_field_page_password"
@@ -7388,11 +7332,11 @@ msgstr "كلمة مرور الصفحة"
 
 #. js-lingui-explicit-id
 msgid "page_field_page_password_hint"
-msgstr "8 أحرف على الأقل. شاركها مع من تريد أن يرى الصفحة."
+msgstr "8 أحرف على الأقل."
 
 #. js-lingui-explicit-id
 msgid "page_field_page_password_set_hint"
-msgstr "كلمة المرور محفوظة. اكتب كلمة جديدة لتحل محلها، فيُطلب ممن أدخل القديمة إدخال الجديدة."
+msgstr "اتركها فارغة للإبقاء على المحفوظة، فالجديدة تُطلب من كل زائر."
 
 #. js-lingui-explicit-id
 msgid "page_field_allowed_addresses"
@@ -7401,14 +7345,6 @@ msgstr "العناوين المسموح بها"
 #. js-lingui-explicit-id
 msgid "page_field_skip_addresses"
 msgstr "عناوين لا تحتاج إلى كلمة المرور"
-
-#. js-lingui-explicit-id
-msgid "page_field_allowed_addresses_hint"
-msgstr "عناوين IP أو نطاقات عناوين CIDR، تفصل بينها فواصل أو أسطر، كما يُقرأ عنوان الزائر خلف الوكلاء الموثوقين."
-
-#. js-lingui-explicit-id
-msgid "page_field_skip_addresses_hint"
-msgstr "اختياري. يرى الزوار من هذه العناوين الصفحة دون كلمة المرور: عناوين IP أو نطاقات عناوين CIDR، تفصل بينها فواصل أو أسطر."
 
 #. js-lingui-explicit-id
 msgid "page_refused_access_password"
@@ -7785,7 +7721,7 @@ msgstr "أداة التنبيه"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_webhook_hint"
-msgstr "ترسل الأداة طلبًا إلى رابط هذه المراقبة حين يُفتح تنبيه وحين يُغلق. تبقى المراقبة متعطّلة ما دام فيها تنبيه مفتوح."
+msgstr "اضبط الأداة لترسل حين يُفتح التنبيه وحين يُغلق."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_webhook_tool"
@@ -7821,7 +7757,7 @@ msgstr "القيم التي تعني أن التنبيه مغلق"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_state_values_hint"
-msgstr "افصل بين القيم بفواصل. لا فرق بين الأحرف الكبيرة والصغيرة."
+msgstr "افصل بين القيم بفواصل، ولا فرق بين الأحرف الكبيرة والصغيرة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_message_paths"

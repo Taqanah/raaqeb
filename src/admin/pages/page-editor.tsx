@@ -1,14 +1,7 @@
 /**
- * The status page editor: one form of cards with one save,
- * as the monitor form is. The page: title, slug, page
- * language, the default switch and the custom domain. The components: the
- * ordered list with its groups (layout-card.tsx). The appearance: logo,
- * favicon and cover, which save on their own; the default theme, the brand
- * colour, the five status colours and the five status names. The content:
- * the description, the day bar and its length, percentages, the
- * subscription channels shown, the footer links, the contact link, noindex
- * and "powered by". Custom CSS last. No live preview: the public page is
- * rendered by its own route and a preview here would be a second renderer of it.
+ * The status page editor: one form with one save, but for its images, which save on their own.
+ * No live preview: the public page is rendered by its own route, and a preview here would be a
+ * second renderer of it.
  */
 import { Link } from "@tanstack/react-router";
 import {
@@ -20,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import {
   ContentField,
   ContentInputs,
@@ -43,12 +37,12 @@ import {
   type PageAccessMode,
   type PageDeleteResult,
   type PageEditor as PageEditorRead,
+  type PageImageKind,
   type PageInput,
   type PageRefusal,
   type PageSaveResult,
   pageAccessModes,
   pageDescriptionMaxLength,
-  pageImageKinds,
   pageTitleMaxLength,
   type StatusPage,
   type SubscriptionChannel,
@@ -67,13 +61,7 @@ import {
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog.tsx";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card.tsx";
+import { Card, CardContent } from "@/shared/ui/card.tsx";
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import {
@@ -97,11 +85,7 @@ import {
 } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
-import {
-  OptionCard,
-  OptionCardBody,
-  OptionCards,
-} from "@/shared/ui/option-card.tsx";
+import { OptionCard, OptionCards } from "@/shared/ui/option-card.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
@@ -112,6 +96,7 @@ import { LayoutCard } from "./layout-card.tsx";
 import {
   type DraftItem,
   type FooterLinkDraft,
+  holdsAdvanced,
   type PageDraft,
   type PageFieldErrors,
   pageDraftOf,
@@ -166,25 +151,11 @@ const accessIcons: Readonly<Record<PageAccessMode, typeof GlobeIcon>> = {
   signed_in: UsersIcon,
 };
 
-const accessWords: Readonly<
-  Record<
-    PageAccessMode,
-    { readonly note: MessageId; readonly title: MessageId }
-  >
-> = {
-  addresses: {
-    note: "page_access_addresses_note",
-    title: "page_access_addresses",
-  },
-  password: {
-    note: "page_access_password_note",
-    title: "page_access_password",
-  },
-  public: { note: "page_access_public_note", title: "page_access_public" },
-  signed_in: {
-    note: "page_access_signed_in_note",
-    title: "page_access_signed_in",
-  },
+const accessWords: Readonly<Record<PageAccessMode, MessageId>> = {
+  addresses: "page_access_addresses",
+  password: "page_access_password",
+  public: "page_access_public",
+  signed_in: "page_access_signed_in",
 };
 
 const themeIcons = { dark: MoonIcon, light: SunIcon, system: MonitorIcon };
@@ -325,6 +296,15 @@ export function PageEditor({
   );
 
   const { page } = editor;
+  const imageOf = (kind: PageImageKind) => (
+    <ImageField
+      actions={images}
+      image={editor.images.find((each) => each.kind === kind)}
+      kind={kind}
+      onChanged={onImagesChanged}
+      pageId={page.id}
+    />
+  );
   const action = (
     <>
       {/* The live page, which a signed-in operator sees even unpublished; every page answers at /status/<slug>. */}
@@ -363,20 +343,24 @@ export function PageEditor({
         onSubmit={onSubmit}
         ref={form}
       >
-        <PageCard
-          draft={draft}
-          errors={errors}
-          onChoose={onChoose}
-          onFlag={onFlag}
-          onPart={onPart}
-          onText={onText}
-        />
-        <AccessCard
-          draft={draft}
-          errors={errors}
-          onChoose={onChoose}
-          onText={onText}
-        />
+        <Card data-section="page-page">
+          <CardContent className="flex flex-col gap-5">
+            <PageFields
+              draft={draft}
+              errors={errors}
+              logo={imageOf("logo")}
+              onFlag={onFlag}
+              onPart={onPart}
+              onText={onText}
+            />
+            <AccessFields
+              draft={draft}
+              errors={errors}
+              onChoose={onChoose}
+              onText={onText}
+            />
+          </CardContent>
+        </Card>
         <LayoutCard
           components={editor.components}
           errors={errors}
@@ -384,21 +368,37 @@ export function PageEditor({
           locale={draft.locale}
           onLayout={onLayout}
         />
-        <Card data-section="page-appearance">
-          <CardHeader divided>
-            <CardTitle>{t("page_section_appearance")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-6">
-            {pageImageKinds.map((kind) => (
-              <ImageField
-                actions={images}
-                image={editor.images.find((each) => each.kind === kind)}
-                key={kind}
-                kind={kind}
-                onChanged={onImagesChanged}
-                pageId={page.id}
-              />
-            ))}
+        <Advanced
+          footer={
+            <SaveFooter
+              pendingLabel={t("page_saving")}
+              refusals={pageRefusalWords}
+              saved="page_saved"
+              slot="save-page"
+              view={saving}
+            >
+              <Link
+                className={buttonVariants({ variant: "outline" })}
+                to="/admin/pages"
+              >
+                {t("app_cancel")}
+              </Link>
+            </SaveFooter>
+          }
+          holds={holdsAdvanced(editor)}
+        >
+          <AdvancedGroup>
+            <AddressFields
+              draft={draft}
+              errors={errors}
+              onChoose={onChoose}
+              onFlag={onFlag}
+              onText={onText}
+            />
+          </AdvancedGroup>
+          <AdvancedGroup title={t("page_section_appearance")}>
+            {imageOf("favicon")}
+            {imageOf("cover")}
             <Field>
               <FieldLabel id="theme-label">{t("page_field_theme")}</FieldLabel>
               <Segmented
@@ -418,7 +418,6 @@ export function PageEditor({
                   );
                 })}
               </Segmented>
-              <FieldDescription>{t("page_field_theme_hint")}</FieldDescription>
             </Field>
             <BrandColour draft={draft} onPart={onPart} />
             <StatusColours draft={draft} onPart={onPart} />
@@ -428,22 +427,18 @@ export function PageEditor({
               names={editor.statusNames}
               onPart={onPart}
             />
-          </CardContent>
-        </Card>
-        <ContentCard
-          draft={draft}
-          errors={errors}
-          onChoose={onChoose}
-          onFlag={onFlag}
-          onPart={onPart}
-          onText={onText}
-        />
-        <Card data-section="page-css">
-          <CardHeader divided>
-            <CardTitle>{t("page_section_css")}</CardTitle>
-            <CardDescription>{t("page_field_css_hint")}</CardDescription>
-          </CardHeader>
-          <CardContent>
+          </AdvancedGroup>
+          <AdvancedGroup title={t("page_section_content")}>
+            <ContentFields
+              draft={draft}
+              errors={errors}
+              onChoose={onChoose}
+              onFlag={onFlag}
+              onPart={onPart}
+              onText={onText}
+            />
+          </AdvancedGroup>
+          <AdvancedGroup title={t("page_section_css")}>
             <Field>
               <Textarea
                 aria-invalid={
@@ -460,22 +455,8 @@ export function PageEditor({
               />
               <Refusal errors={errors} path="customization.customCss" />
             </Field>
-          </CardContent>
-          <SaveFooter
-            pendingLabel={t("page_saving")}
-            refusals={pageRefusalWords}
-            saved="page_saved"
-            slot="save-page"
-            view={saving}
-          >
-            <Link
-              className={buttonVariants({ variant: "outline" })}
-              to="/admin/pages"
-            >
-              {t("app_cancel")}
-            </Link>
-          </SaveFooter>
-        </Card>
+          </AdvancedGroup>
+        </Advanced>
       </form>
       <DeletePage onRemoved={onRemoved} remove={remove} />
     </Page>
@@ -532,7 +513,7 @@ function FlagRow({
 }
 
 /** Who sees the page once it is published: a card per mode, then the page password and the allowed addresses where the mode reads them. */
-function AccessCard({
+function AccessFields({
   draft,
   errors,
   onChoose,
@@ -548,109 +529,97 @@ function AccessCard({
   const { t } = useMessages();
   const mode = draft.accessMode;
   return (
-    <Card data-section="page-access">
-      <CardHeader divided>
-        <CardTitle>{t("page_section_access")}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+    <>
+      <Field>
+        <FieldLabel id="access-label">{t("page_access_label")}</FieldLabel>
+        <OptionCards
+          aria-labelledby="access-label"
+          className="grid-cols-2 sm:grid-cols-4"
+          data-name="accessMode"
+          name="accessMode"
+          onValueChange={onChoose.accessMode}
+          value={mode}
+        >
+          {pageAccessModes.map((each) => {
+            const Icon = accessIcons[each];
+            return (
+              <OptionCard
+                className="items-center gap-2 pe-8 font-medium text-sm [&>svg]:size-icon [&>svg]:shrink-0"
+                key={each}
+                value={each}
+              >
+                <Icon />
+                {t(accessWords[each])}
+              </OptionCard>
+            );
+          })}
+        </OptionCards>
+      </Field>
+      {mode === "password" ? (
         <Field>
-          <FieldLabel id="access-label">{t("page_access_label")}</FieldLabel>
-          <OptionCards
-            aria-labelledby="access-label"
-            className="sm:grid-cols-2"
-            data-name="accessMode"
-            name="accessMode"
-            onValueChange={onChoose.accessMode}
-            value={mode}
-          >
-            {pageAccessModes.map((each) => {
-              const Icon = accessIcons[each];
-              return (
-                <OptionCard className="gap-3 pe-8" key={each} value={each}>
-                  <OptionCardBody
-                    description={t(accessWords[each].note)}
-                    icon={<Icon />}
-                    title={t(accessWords[each].title)}
-                  />
-                </OptionCard>
-              );
-            })}
-          </OptionCards>
-          {mode === "public" ? null : (
-            <FieldDescription>{t("page_access_private_note")}</FieldDescription>
-          )}
+          <FieldLabel htmlFor="accessPassword">
+            {t("page_field_page_password")}
+          </FieldLabel>
+          <Input
+            aria-invalid={errors["access.password"] ? true : undefined}
+            autoComplete="new-password"
+            id="accessPassword"
+            name="accessPassword"
+            onChange={onText}
+            type="password"
+            value={draft.accessPassword}
+          />
+          <FieldDescription>
+            {t(
+              draft.passwordSet
+                ? "page_field_page_password_set_hint"
+                : "page_field_page_password_hint"
+            )}
+          </FieldDescription>
+          <Refusal errors={errors} path="access.password" />
         </Field>
-        {mode === "password" ? (
-          <Field>
-            <FieldLabel htmlFor="accessPassword">
-              {t("page_field_page_password")}
-            </FieldLabel>
-            <Input
-              aria-invalid={errors["access.password"] ? true : undefined}
-              autoComplete="new-password"
-              id="accessPassword"
-              name="accessPassword"
-              onChange={onText}
-              type="password"
-              value={draft.accessPassword}
-            />
-            <FieldDescription>
-              {t(
-                draft.passwordSet
-                  ? "page_field_page_password_set_hint"
-                  : "page_field_page_password_hint"
-              )}
-            </FieldDescription>
-            <Refusal errors={errors} path="access.password" />
-          </Field>
-        ) : null}
-        {mode === "password" || mode === "addresses" ? (
-          <Field>
-            <FieldLabel htmlFor="accessAddresses">
-              {t(
-                mode === "password"
-                  ? "page_field_skip_addresses"
-                  : "page_field_allowed_addresses"
-              )}
-            </FieldLabel>
-            <Textarea
-              aria-invalid={errors["access.addresses"] ? true : undefined}
-              className="font-mono"
-              dir="ltr"
-              id="accessAddresses"
-              name="accessAddresses"
-              onChange={onText}
-              rows={3}
-              spellCheck={false}
-              value={draft.accessAddresses}
-            />
-            <FieldDescription>
-              {t(
-                mode === "password"
-                  ? "page_field_skip_addresses_hint"
-                  : "page_field_allowed_addresses_hint"
-              )}
-            </FieldDescription>
-            <Refusal errors={errors} path="access.addresses" />
-          </Field>
-        ) : null}
-      </CardContent>
-    </Card>
+      ) : null}
+      {mode === "password" || mode === "addresses" ? (
+        <Field>
+          <FieldLabel htmlFor="accessAddresses">
+            {t(
+              mode === "password"
+                ? "page_field_skip_addresses"
+                : "page_field_allowed_addresses"
+            )}
+          </FieldLabel>
+          <Textarea
+            aria-invalid={errors["access.addresses"] ? true : undefined}
+            className="font-mono"
+            dir="ltr"
+            id="accessAddresses"
+            name="accessAddresses"
+            onChange={onText}
+            placeholder="192.0.2.10, 198.51.100.0/24"
+            rows={3}
+            spellCheck={false}
+            value={draft.accessAddresses}
+          />
+          <Refusal errors={errors} path="access.addresses" />
+        </Field>
+      ) : null}
+    </>
   );
 }
 
-function PageCard({
+/** What every page has: its title, its slug with the addresses it is served at, whether visitors find it, and its logo. */
+function PageFields({
   draft,
   errors,
+  logo,
   onFlag,
-  onChoose,
   onPart,
   onText,
 }: {
   readonly draft: PageDraft;
   readonly errors: PageFieldErrors;
+  readonly logo: ReactNode;
   readonly onFlag: (field: FlagField, on: boolean) => void;
-  readonly onChoose: Choose;
   readonly onPart: PartChange;
   readonly onText: (event: ChangeEvent<HTMLInputElement>) => void;
 }): ReactNode {
@@ -661,22 +630,19 @@ function PageCard({
     [onPart]
   );
   return (
-    <Card data-section="page-page">
-      <CardHeader divided>
-        <CardTitle>{t("page_section_page")}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        <ContentField
-          description={t("page_field_title_hint")}
-          error={errors.title && t(errors.title)}
-          id="title"
-          label={t("page_field_title")}
-          max={pageTitleMaxLength}
-          onChange={onTitle}
-          required={draft.locale}
-          value={draft.title}
-        />
-        <div className="grid gap-5 sm:grid-cols-2">
+    <>
+      <ContentField
+        error={errors.title && t(errors.title)}
+        folds
+        id="title"
+        label={t("page_field_title")}
+        max={pageTitleMaxLength}
+        onChange={onTitle}
+        required={draft.locale}
+        value={draft.title}
+      />
+      <div className="grid gap-x-3 gap-y-5 sm:grid-cols-2">
+        <div className="flex flex-col gap-5">
           <Field>
             <FieldLabel htmlFor="slug">{t("page_field_slug")}</FieldLabel>
             <Input
@@ -691,61 +657,87 @@ function PageCard({
             {slug === "" ? null : (
               <FieldDescription>
                 {t("page_served_at")} <Token>{`/status/${slug}`}</Token>
+                {/* The default page answers at the bare address too, which the closed section's switch would leave unsaid. */}
+                {draft.isDefault ? (
+                  <>
+                    {" "}
+                    <Token>/</Token>
+                  </>
+                ) : null}
               </FieldDescription>
             )}
             <Refusal errors={errors} path="slug" />
           </Field>
-          <Field>
-            <FieldLabel id="locale-label">{t("page_field_locale")}</FieldLabel>
-            <Segmented
-              aria-labelledby="locale-label"
-              data-name="locale"
-              name="locale"
-              onValueChange={onChoose.locale}
-              value={draft.locale}
-            >
-              {locales.map((each) => (
-                <SegmentedItem key={each} lang={each} value={each}>
-                  {localeNames[each]}
-                </SegmentedItem>
-              ))}
-            </Segmented>
-          </Field>
-        </div>
-        <FieldDescription>{t("page_field_locale_hint")}</FieldDescription>
-        <FlagRow
-          checked={draft.published}
-          field="published"
-          hint={t("page_field_published_hint")}
-          label={t("page_field_published")}
-          onFlag={onFlag}
-        />
-        <FlagRow
-          checked={draft.isDefault}
-          field="isDefault"
-          hint={t("page_field_default_hint")}
-          label={t("page_field_default")}
-          onFlag={onFlag}
-        />
-        <Field>
-          <FieldLabel htmlFor="customDomain">
-            {t("page_field_domain")}
-          </FieldLabel>
-          <Input
-            aria-invalid={errors.customDomain ? true : undefined}
-            autoComplete="off"
-            id="customDomain"
-            name="customDomain"
-            onChange={onText}
-            placeholder="status.raaqeb.dev"
-            value={draft.customDomain}
-            variant="token"
+          <FlagRow
+            checked={draft.published}
+            field="published"
+            label={t("page_field_published")}
+            onFlag={onFlag}
           />
-          <FieldDescription>{t("page_field_domain_hint")}</FieldDescription>
-          <Refusal errors={errors} path="customDomain" />
-        </Field>
-      </CardContent>
-    </Card>
+        </div>
+        {logo}
+      </div>
+    </>
+  );
+}
+
+/** Where the page is served and in which language, beyond its slug. */
+function AddressFields({
+  draft,
+  errors,
+  onChoose,
+  onFlag,
+  onText,
+}: {
+  readonly draft: PageDraft;
+  readonly errors: PageFieldErrors;
+  readonly onChoose: Choose;
+  readonly onFlag: (field: FlagField, on: boolean) => void;
+  readonly onText: (event: ChangeEvent<HTMLInputElement>) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <>
+      <Field>
+        <FieldLabel id="locale-label">{t("page_field_locale")}</FieldLabel>
+        <Segmented
+          aria-labelledby="locale-label"
+          data-name="locale"
+          name="locale"
+          onValueChange={onChoose.locale}
+          value={draft.locale}
+        >
+          {locales.map((each) => (
+            <SegmentedItem key={each} lang={each} value={each}>
+              {localeNames[each]}
+            </SegmentedItem>
+          ))}
+        </Segmented>
+        <FieldDescription>{t("page_field_locale_hint")}</FieldDescription>
+      </Field>
+      <FlagRow
+        checked={draft.isDefault}
+        field="isDefault"
+        hint={t("page_field_default_hint")}
+        label={t("page_field_default")}
+        onFlag={onFlag}
+      />
+      <Field>
+        <FieldLabel htmlFor="customDomain">{t("page_field_domain")}</FieldLabel>
+        <Input
+          aria-invalid={errors.customDomain ? true : undefined}
+          autoComplete="off"
+          id="customDomain"
+          name="customDomain"
+          onChange={onText}
+          placeholder="status.raaqeb.dev"
+          value={draft.customDomain}
+          variant="token"
+        />
+        <FieldDescription>{t("page_field_domain_hint")}</FieldDescription>
+        <Refusal errors={errors} path="customDomain" />
+      </Field>
+    </>
   );
 }
 
@@ -767,14 +759,12 @@ type PartChange = (
 /** A colour picked with the platform's picker, or the default until one is. */
 function ColourField({
   fallback,
-  hint,
   label,
   name,
   onColour,
   value,
 }: {
   readonly fallback: string;
-  readonly hint?: string;
   readonly label: ReactNode;
   readonly name: string;
   readonly onColour: (value: string) => void;
@@ -812,7 +802,6 @@ function ColourField({
           </>
         )}
       </div>
-      {hint ? <FieldDescription>{hint}</FieldDescription> : null}
     </Field>
   );
 }
@@ -846,7 +835,6 @@ function BrandColour({
   return (
     <ColourField
       fallback={defaultBrand}
-      hint={t("page_field_brand_hint")}
       label={t("page_field_brand")}
       name="brandColour"
       onColour={onColour}
@@ -917,15 +905,7 @@ function StatusNames({
   const { t } = useMessages();
   return (
     <div className="flex flex-col gap-3" data-slot="status-names">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-medium text-sm">{t("page_field_labels")}</span>
-        <span className="text-muted-foreground text-xs">
-          {t("page_field_labels_hint")}
-        </span>
-        <span className="text-muted-foreground text-xs">
-          {t("page_field_labels_language_hint")}
-        </span>
-      </div>
+      <span className="font-medium text-sm">{t("page_field_labels")}</span>
       <div className="grid gap-4 sm:grid-cols-2">
         {shownLevels.map((level) => (
           <StatusName
@@ -967,6 +947,7 @@ function StatusName({
   return (
     <ContentField
       error={error && t(error)}
+      folds
       id={`label-${level}`}
       independent
       label={<StatusLevelBadge level={level} />}
@@ -983,7 +964,8 @@ function StatusName({
   );
 }
 
-function ContentCard({
+/** What the page shows around its components, and to whom beyond its visitors. */
+function ContentFields({
   draft,
   errors,
   onFlag,
@@ -1006,99 +988,89 @@ function ContentCard({
     [onPart]
   );
   return (
-    <Card data-section="page-content">
-      <CardHeader divided>
-        <CardTitle>{t("page_section_content")}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        <ContentField
-          description={t("page_field_description_hint")}
-          error={
-            errors["customization.description"] &&
-            t(errors["customization.description"])
-          }
-          id="description"
-          label={t("page_field_description")}
-          max={pageDescriptionMaxLength}
-          multiline={2}
-          onChange={onDescription}
-          optional
-          required={draft.locale}
-          value={draft.description}
-        />
-        <FlagRow
-          checked={draft.bars}
-          field="bars"
-          hint={t("page_field_bars_hint")}
-          label={t("page_field_bars")}
-          onFlag={onFlag}
-        />
-        {draft.bars ? (
-          <Field>
-            <FieldLabel id="barDays-label">
-              {t("page_field_bar_days")}
-            </FieldLabel>
-            <Segmented
-              aria-labelledby="barDays-label"
-              data-name="barDays"
-              name="barDays"
-              onValueChange={onChoose.barDays}
-              value={String(draft.barDays)}
-            >
-              {barLengths.map((days) => (
-                <SegmentedItem key={days} value={String(days)}>
-                  {formatUnit(locale, days, "day", "long")}
-                </SegmentedItem>
-              ))}
-            </Segmented>
-          </Field>
-        ) : null}
-        <FlagRow
-          checked={draft.percentages}
-          field="percentages"
-          label={t("page_field_percentages")}
-          onFlag={onFlag}
-        />
-        <Subscriptions draft={draft} onPart={onPart} />
-        <FooterLinks draft={draft} errors={errors} onPart={onPart} />
+    <>
+      <ContentField
+        error={
+          errors["customization.description"] &&
+          t(errors["customization.description"])
+        }
+        folds
+        id="description"
+        label={t("page_field_description")}
+        max={pageDescriptionMaxLength}
+        multiline={2}
+        onChange={onDescription}
+        optional
+        required={draft.locale}
+        value={draft.description}
+      />
+      <FlagRow
+        checked={draft.bars}
+        field="bars"
+        label={t("page_field_bars")}
+        onFlag={onFlag}
+      />
+      {draft.bars ? (
         <Field>
-          <FieldLabel htmlFor="contactUrl">
-            {t("page_field_contact")}
-          </FieldLabel>
-          <Input
-            aria-invalid={errors["customization.contactUrl"] ? true : undefined}
-            autoComplete="off"
-            id="contactUrl"
-            name="contactUrl"
-            onChange={onText}
-            placeholder="mailto:support@raaqeb.dev"
-            value={draft.contactUrl}
-            variant="token"
-          />
-          <FieldDescription>{t("page_field_contact_hint")}</FieldDescription>
-          <Refusal errors={errors} path="customization.contactUrl" />
+          <FieldLabel id="barDays-label">{t("page_field_bar_days")}</FieldLabel>
+          <Segmented
+            aria-labelledby="barDays-label"
+            data-name="barDays"
+            name="barDays"
+            onValueChange={onChoose.barDays}
+            value={String(draft.barDays)}
+          >
+            {barLengths.map((days) => (
+              <SegmentedItem key={days} value={String(days)}>
+                {formatUnit(locale, days, "day", "long")}
+              </SegmentedItem>
+            ))}
+          </Segmented>
         </Field>
-        {/* A private page is never indexed, so its switch shows on and says why it cannot change. */}
-        <FlagRow
-          checked={draft.noindex || draft.accessMode !== "public"}
-          disabled={draft.accessMode !== "public"}
-          field="noindex"
-          hint={
-            draft.accessMode === "public"
-              ? undefined
-              : t("page_field_noindex_private")
-          }
-          label={t("page_field_noindex")}
-          onFlag={onFlag}
+      ) : null}
+      <FlagRow
+        checked={draft.percentages}
+        field="percentages"
+        label={t("page_field_percentages")}
+        onFlag={onFlag}
+      />
+      <Subscriptions draft={draft} onPart={onPart} />
+      <FooterLinks draft={draft} errors={errors} onPart={onPart} />
+      <Field>
+        <FieldLabel htmlFor="contactUrl">{t("page_field_contact")}</FieldLabel>
+        <Input
+          aria-invalid={errors["customization.contactUrl"] ? true : undefined}
+          autoComplete="off"
+          id="contactUrl"
+          name="contactUrl"
+          onChange={onText}
+          placeholder="mailto:support@raaqeb.dev"
+          value={draft.contactUrl}
+          variant="token"
         />
-        <FlagRow
-          checked={draft.poweredBy}
-          field="poweredBy"
-          label={t("page_field_powered_by")}
-          onFlag={onFlag}
-        />
-      </CardContent>
-    </Card>
+        <FieldDescription>{t("page_field_contact_hint")}</FieldDescription>
+        <Refusal errors={errors} path="customization.contactUrl" />
+      </Field>
+      {/* A private page is never indexed, so its switch shows on and says why it cannot change. */}
+      <FlagRow
+        checked={draft.noindex || draft.accessMode !== "public"}
+        disabled={draft.accessMode !== "public"}
+        field="noindex"
+        hint={
+          draft.accessMode === "public"
+            ? undefined
+            : t("page_field_noindex_private")
+        }
+        label={t("page_field_noindex")}
+        onFlag={onFlag}
+      />
+      <FlagRow
+        checked={draft.poweredBy}
+        field="poweredBy"
+        label={t("page_field_powered_by")}
+        onFlag={onFlag}
+      />
+    </>
   );
 }
 

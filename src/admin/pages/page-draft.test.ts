@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   defaultCustomization,
+  type PageCustomization,
   type PageEditor,
   publicAccess,
 } from "@/shared/schemas/page.ts";
@@ -9,6 +10,7 @@ import {
   addGroup,
   type DraftItem,
   groupOf,
+  holdsAdvanced,
   moveComponentTo,
   moveEntry,
   newPageInputOf,
@@ -85,6 +87,73 @@ const none = { ar: "", en: "" };
 
 /** Text typed in Arabic alone. */
 const arabic = (text: string) => ({ ar: text, en: "" });
+
+describe("the options under Advanced", () => {
+  const image = { contentType: "image/png", hash: "h" };
+  /** A page with everything of the default screen set and nothing under Advanced. */
+  const plain: PageEditor = {
+    ...editor,
+    images: [{ ...image, kind: "logo" }],
+    page: {
+      ...editor.page,
+      access: {
+        addresses: ["192.0.2.0/24"],
+        mode: "password",
+        passwordDigest: "digest",
+      },
+      customDomain: undefined,
+      customization: defaultCustomization,
+      locale: "en",
+      title: { ar: "حالة الخدمات", en: "Status" },
+    },
+  };
+  /** Each customization away from its default; a key added later is a type error here until it has one. */
+  const changed: Readonly<Required<PageCustomization>> = {
+    barDays: 30,
+    bars: false,
+    brandColour: "#0f766e",
+    contactUrl: "mailto:help@example.test",
+    customCss: "a{}",
+    description: { en: "About" },
+    footerLinks: [{ label: { en: "Help" }, url: "https://example.test" }],
+    labels: { operational: { en: "Fine" } },
+    noindex: true,
+    percentages: false,
+    poweredBy: false,
+    statusColours: { major_outage: "#b91c1c" },
+    subscriptions: ["email"],
+    theme: "dark",
+  };
+
+  test("hold nothing on a page set up on the default screen alone, the install's default page included", () => {
+    expect(holdsAdvanced(plain)).toBe(false);
+  });
+
+  test.each(Object.entries(changed))(
+    "hold a %s of the page's own",
+    (key, value) => {
+      expect(
+        holdsAdvanced({
+          ...plain,
+          page: {
+            ...plain.page,
+            customization: { ...defaultCustomization, [key]: value },
+          },
+        })
+      ).toBe(true);
+    }
+  );
+
+  test("hold a custom domain, a favicon and a cover", () => {
+    const page = { ...plain.page, customDomain: "status.example.test" };
+    expect(holdsAdvanced({ ...plain, page })).toBe(true);
+    for (const kind of ["cover", "favicon"] as const) {
+      expect(holdsAdvanced({ ...plain, images: [{ ...image, kind }] })).toBe(
+        true
+      );
+    }
+  });
+});
 
 describe("the page editor's draft", () => {
   test("the draft carries every field as typed, each piece of content in each locale, empty where the page has nothing", () => {

@@ -14,6 +14,8 @@ const optional = i18n._("app_optional");
 const noop = () => undefined;
 const describedBy = /aria-describedby="([^"]*)"/g;
 const hintId = /id="([^"]+)"[^>]*>Visitors read it\.</;
+const buttonTag = /<button[^>]*>/;
+const ownId = / id="([^"]+)"/;
 const refusalId = /id="([^"]+)"[^>]*>Type a title\.</;
 
 function field(error?: string): string {
@@ -120,12 +122,104 @@ describe("a content field's marks on its inputs", () => {
         max={100}
         onChange={noop}
         required="en"
-        value={{ ar: "", en: "" }}
+        value={{ ar: "مساعدة", en: "" }}
       />
     );
     expect(html).toContain(`aria-label="Name · English · ${required}"`);
     expect(html).toContain(`placeholder="Name · English · ${required}"`);
     expect(html).toContain(`aria-label="Name · العربية · ${optional}"`);
+  });
+});
+
+/** The names of the inputs a field shows, and the locales it offers to add. */
+function shown(html: string): { add: string[]; inputs: string[] } {
+  const all = (pattern: RegExp) =>
+    [...html.matchAll(pattern)].map((match) => match[1] ?? "");
+  return {
+    add: all(/data-locale="(\w+)"/g),
+    inputs: all(/ name="([\w-]+)"/g),
+  };
+}
+
+describe("a content field that folds", () => {
+  const title = (value: { ar: string; en: string }, i = i18n) =>
+    shown(
+      renderToStaticMarkup(
+        <MessagesProvider i18n={i}>
+          <ContentField
+            folds
+            id="title"
+            label="Title"
+            max={100}
+            onChange={noop}
+            required="en"
+            value={value}
+          />
+        </MessagesProvider>
+      )
+    );
+
+  test("shows the required locale's input and offers the other, whatever the operator reads", () => {
+    const one = { add: ["ar"], inputs: ["title-en"] };
+    expect(title({ ar: "", en: "" })).toEqual(one);
+    expect(title({ ar: "", en: "Status" }, arabic)).toEqual(one);
+  });
+
+  test("shows both inputs once the other locale holds text, the required one still missing or not", () => {
+    const both = { add: [], inputs: ["title-en", "title-ar"] };
+    expect(title({ ar: "الحالة", en: "Status" })).toEqual(both);
+    expect(title({ ar: "الحالة", en: "" })).toEqual(both);
+  });
+
+  test("the button that adds a locale is named with its field, and comes after the field's input", () => {
+    const html = render(
+      <>
+        <ContentField
+          folds
+          id="title"
+          label="Title"
+          max={100}
+          onChange={noop}
+          required="en"
+          value={{ ar: "", en: "" }}
+        />
+        <ContentInputs
+          id="group"
+          invalid={false}
+          label="Group name"
+          max={100}
+          onChange={noop}
+          required="en"
+          value={{ ar: "", en: "Platform" }}
+        />
+      </>
+    );
+    const [button = ""] = html.match(buttonTag) ?? [];
+    const own = ownId.exec(button)?.[1];
+    expect(own).toBeDefined();
+    expect(button).toContain(`aria-labelledby="${own} title-label"`);
+    expect(html).toContain('id="title-label">Title<');
+    expect(html).toContain('aria-label="Add Arabic · Group name · Platform"');
+    expect(html.indexOf('name="title-en"')).toBeLessThan(html.indexOf(button));
+  });
+
+  test("a compact row folds the same way", () => {
+    const row = (other: string) =>
+      shown(
+        render(
+          <ContentInputs
+            id="row"
+            invalid={false}
+            label="Name"
+            max={100}
+            onChange={noop}
+            required="en"
+            value={{ ar: other, en: "Help" }}
+          />
+        )
+      );
+    expect(row("")).toEqual({ add: ["ar"], inputs: ["row-en"] });
+    expect(row("مساعدة")).toEqual({ add: [], inputs: ["row-en", "row-ar"] });
   });
 });
 

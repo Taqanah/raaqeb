@@ -141,7 +141,6 @@ export function NewPageForm({
                 onChange={onField}
                 value={draft.title}
               />
-              <FieldDescription>{t("page_field_title_hint")}</FieldDescription>
               {errors.title ? <FieldError>{t(errors.title)}</FieldError> : null}
             </Field>
             <Field>

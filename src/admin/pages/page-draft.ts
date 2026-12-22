@@ -9,6 +9,7 @@
  * inside its group or the top level, and "move to" changes where it sits.
  * Pure: the editor holds one draft in state and calls these.
  */
+import { sameDraft } from "@/admin/shell/save-flow.ts";
 import { isLocale, type Locale, locales } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import type { Theme } from "@/shared/schemas/appearance.ts";
@@ -17,6 +18,7 @@ import {
   addressEntries,
   type BarLength,
   componentsOf,
+  defaultCustomization,
   type PageAccessMode,
   type PageCreateInput,
   type PageEditor,
@@ -144,6 +146,20 @@ export function pageDraftOf(editor: PageEditor): PageDraft {
     theme: custom.theme,
     title: contentDraftOf(page.title),
   };
+}
+
+/** Whether the page holds a value of the editor's Advanced section other than a new page's. Its language and being the default page do not count: a new page may start with either, and the default screen shows both. */
+export function holdsAdvanced(editor: PageEditor): boolean {
+  const { page } = editor;
+  const plain = {
+    ...page,
+    customDomain: undefined,
+    customization: defaultCustomization,
+  };
+  return (
+    editor.images.some((image) => image.kind !== "logo") ||
+    !sameDraft(pageDraftOf(editor), pageDraftOf({ ...editor, page: plain }))
+  );
 }
 
 /** A typed text, or absent when it is only white space. */

@@ -29,14 +29,16 @@ A new page starts unpublished, with every other setting at its default. A new pa
 
 The editor is one form with one **Save**, except the images, which save as soon as you choose them. **View page** opens the page, and **Subscribers** lists its [subscribers](/en/docs/status-pages/subscriptions#manage-subscribers).
 
+It opens on what every page needs. The rest is under **Advanced**, which is closed until the page holds something there other than a new page's settings. A release without **Advanced** shows every field at once, in the same groups.
+
 | Section | Fields |
 | --- | --- |
-| **Page** | **Title**, **Slug**, **Page language**, **Published**, **Default page**, **Custom domain**. |
-| **Access** | Who sees the page: **Public**, **Password**, **Signed in** or **Allowed addresses**. See [Private pages](/en/docs/status-pages/private-pages). |
+| The first card | **Title**, **Slug**, **Published**, **Logo**, and **Who sees the page**: **Public**, **Password**, **Signed in** or **Allowed addresses**. See [Private pages](/en/docs/status-pages/private-pages). |
 | **Components** | The components the page shows, in order, in groups one level deep. **Page status now** shows the level the page would have. See [Components](/en/docs/status-pages/components#put-components-on-a-page). |
-| **Appearance** | **Logo**, **Favicon**, **Cover image** (shown when the page's link is shared), **Default theme**, **Brand colour**, **Status colours**, **Status names**. |
-| **Content** | **Description**, **Day bar**, **Bar length**, **Show percentages**, **Subscription channels**, **Footer links**, **Contact link**, **Hide from search engines**, **Show "Powered by Raaqeb"**. |
-| **Custom CSS** | Added after the page's own styles, up to 64 KB. It cannot contain `</`. It may load fonts, images and stylesheets over https or as data URLs; the browser refuses plain http. |
+| **Advanced** | **Page language**, **Default page**, **Custom domain**. |
+| **Advanced**, under **Appearance** | **Favicon**, **Cover image** (shown when the page's link is shared), **Default theme**, **Brand colour**, **Status colours**, **Status names**. |
+| **Advanced**, under **Content** | **Description**, **Day bar**, **Bar length**, **Show percentages**, **Subscription channels**, **Footer links**, **Contact link**, **Hide from search engines**, **Show "Powered by Raaqeb"**. |
+| **Advanced**, under **Custom CSS** | Added after the page's own styles, up to 64 KB. It cannot contain `</`. It may load fonts, images and stylesheets over https or as data URLs; the browser refuses plain http. |
 
 Some limits and defaults:
 
@@ -138,7 +140,7 @@ A component group's status and the page's status level are the worst status amon
 
 A status page has a page language, which is the language at its plain address; the other language has its own address under its prefix. The button at the top of every view moves between them.
 
-The words of the interface come from Raaqeb's message catalog for each language. Your own text, such as the title, component names and incident updates, is written per language. A view shows the text written in its language, else the page language's text, else whichever language it is written in. The page's title, description, footer link labels and group names need the page language's text; component names, incident titles and updates, and maintenance window titles and descriptions need the install language's.
+The words of the interface come from Raaqeb's message catalog for each language. Your own text, such as the title, component names and incident updates, is written per language. A view shows the text written in its language, else the page language's text, else whichever language it is written in. The page's title, description, footer link labels and group names need the page language's text; component names, incident titles and updates, and maintenance window titles and descriptions need the install language's. The page's editor shows the field of the language a text needs; **Add Arabic** or **Add English** beside it brings the other, which stays once it holds text.
 
 Dates follow the install's calendar setting, and times first render on the install's clock and time zone. Once the page has loaded, times switch to the visitor's own time zone. Digits are Western in both languages.
 
