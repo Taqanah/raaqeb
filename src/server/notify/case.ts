@@ -1,7 +1,7 @@
 /**
  * The case a notification is about (CONTEXT.md "Case"): a trigger opens it, a resolve closes it, and
  * its key is the monitor and the kind of problem. A warning's case stays open until someone resolves
- * it; a down notification also resolves the degraded case, since none says the degraded state ended.
+ * it; what tells of a down also resolves the degraded case, since none says the degraded state ended.
  */
 import type {
   ChannelDeclaration,
@@ -199,7 +199,11 @@ export function caseChannel(
       };
       await post(update);
       // The trigger goes first, so the page is never held behind the resolve; a failed resolve retries both, which the key makes harmless.
-      if (keepsCases && notification.type === "monitor.down") {
+      const speaksOfDown =
+        notification.type === "monitor.down" ||
+        (notification.type === "monitor.recovered" &&
+          notification.data.down !== undefined);
+      if (keepsCases && speaksOfDown) {
         await post({
           ...update,
           action: "resolve",

@@ -138,6 +138,19 @@ describe("the notification queue's table", () => {
     );
   });
 
+  test("a channel deleted meanwhile is left out, and the others still get theirs", async () => {
+    const { channels, notifications } = await repositories();
+    const { a: gone, b: kept } = await twoChannels({ channels });
+    await channels.remove(gone);
+    const queued = await notifications.enqueue(
+      [gone, kept],
+      "operator",
+      down,
+      t0
+    );
+    expect(queued.map(({ channelId }) => channelId)).toEqual([kept]);
+  });
+
   test("nothing is due before its time, and an empty queue has no next due time", async () => {
     const repos = await repositories();
     expect(await repos.notifications.nextDueAt()).toBeUndefined();

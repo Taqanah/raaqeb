@@ -153,6 +153,28 @@ describe("the PagerDuty channel", () => {
     expect(body.payload.summary).toBe("API is up again");
   });
 
+  test("a recovery that speaks for an untaken down notification: the degraded alert is resolved too", async () => {
+    const both: NotificationPayload = {
+      data: {
+        down: { reason: "timeout" },
+        downtimeMs: 754_000,
+        monitor: sampleMonitor,
+      },
+      timestamp,
+      type: "monitor.recovered",
+    };
+    expect(
+      (await postedAll(both)).map(({ body }) => [
+        body.event_action,
+        body.dedup_key,
+      ])
+    ).toEqual([
+      ["resolve", "raaqeb:0199:down"],
+      ["resolve", "raaqeb:0199:degraded"],
+    ]);
+    expect(await postedAll(recovered)).toHaveLength(1);
+  });
+
   test("a probe gone silent is a warning under the probe's own dedup key, and reporting again resolves it", async () => {
     const silent: NotificationPayload = {
       data: {

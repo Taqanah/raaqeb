@@ -37,6 +37,11 @@ export interface NotificationText {
 }
 
 type Payload = ChannelPayload["notification"];
+type Told =
+  | Payload["data"]
+  | NonNullable<
+      Extract<Payload, { type: "monitor.recovered" }>["data"]["down"]
+    >;
 
 const subjects: Readonly<
   Record<Exclude<Payload["type"], "channel.test">, MessageId>
@@ -94,7 +99,7 @@ interface Seen {
 
 /** What a check expected and saw, in the channel language: an assertion with its kind's words, which may forbid the value, and an empty value by its word. */
 function seenBy(
-  { data }: Payload,
+  data: Told,
   locale: Locale,
   word: (id: MessageId, values?: Record<string, string>) => string
 ): Seen {
@@ -190,6 +195,17 @@ function failureLines(
   }
   return lines;
 }
+
+/** What says why: a recovery whose channel heard nothing of the outage carries what the down notification would have said. */
+const toldOf = ({ data }: Payload): Told =>
+  ("down" in data && data.down) || data;
+
+const subjectOf = (
+  notification: Exclude<Payload, { type: "channel.test" }>
+): MessageId =>
+  toldOf(notification) === notification.data
+    ? subjects[notification.type]
+    : "channel_subject_was_down";
 
 /** What the install says of itself, about no monitor and no probe. */
 type InstallNotification = Extract<
@@ -292,10 +308,9 @@ export async function notificationText(
   if (monitor.target !== null) {
     lines.push(line("channel_line_target", monitor.target));
   }
-  const { expected, observed, said } = seenBy(
-    notification,
-    locale,
-    (id, values) => messages._(id, values)
+  const told = toldOf(notification);
+  const { expected, observed, said } = seenBy(told, locale, (id, values) =>
+    messages._(id, values)
   );
   if (expected) {
     lines.push(line("channel_line_expected", expected));
@@ -359,12 +374,17 @@ export async function notificationText(
   }
   /** Why, with the value that says it best: what the check saw, or the job's or the alerting tool's own words. */
   const why = () => {
-    if (!("reason" in notification.data)) {
+    if (!("reason" in told)) {
       return "";
     }
-    const { reason } = notification.data;
+    const { reason } = told;
     const words = lowered(
-      messages._(reasonMessageId(reason, notification.data.monitor.checkType))
+      messages._(
+        reasonMessageId(
+          reason,
+          "checkType" in monitor ? monitor.checkType : undefined
+        )
+      )
     );
     const { failure } =
       "failure" in notification.data
@@ -387,7 +407,7 @@ export async function notificationText(
     lines,
     links,
     ...(sentence && { sentence: messages._(sentence) }),
-    subject: messages._(subjects[notification.type], {
+    subject: messages._(subjectOf(notification), {
       monitor: monitor.name,
       reason: why(),
     }),

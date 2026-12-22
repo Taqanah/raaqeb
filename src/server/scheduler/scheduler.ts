@@ -104,6 +104,7 @@ import {
   failedWhileUp,
   type MonitorEvent,
   movesCounter,
+  type OutageEvent,
   reconcileSchedule,
   refreshPeriodMs,
   type Schedule,
@@ -653,16 +654,17 @@ export function createScheduler(
     );
   }
 
-  /** Counts a settled check in its run. Held here, so checks the disk has no room for count too; the first check after a restart reads what the checks before it said. */
+  /** Counts a settled check in its run; one that opens an outage starts the count again. Held here, so checks the disk has no room for count too; the first check after a restart reads what the checks before it said. */
   async function countRun(
     { failureThreshold = 1, id, successThreshold = 1 }: Monitor,
-    { check, opened, previous }: Settlement
+    check: Check,
+    previous: CheckResult | undefined
   ): Promise<void> {
     const same = (check.result === "down") === (previous === "down");
     const most = Math.max(failureThreshold, successThreshold) - 1;
     runs.set(
       id,
-      opened || !same ? 1 : (runs.get(id) ?? (await storedRun(check, most))) + 1
+      same ? (runs.get(id) ?? (await storedRun(check, most))) + 1 : 1
     );
   }
 
@@ -853,6 +855,7 @@ export function createScheduler(
     covers: (monitorId) => maintenance.covers(monitorId),
     isStopped,
     parents: (monitorId) => ({
+      any: parents.has(monitorId),
       freedAt: freedAt.get(monitorId),
       parentDown: parentDown(monitorId),
     }),
@@ -962,6 +965,11 @@ export function createScheduler(
       downWent ||= event.kind === "down" && went;
     }
     if (states.get(monitor.id) === "down") {
+      if (!opened && previous !== "down") {
+        // Its open outage was taken for ended: with the clock set back before a restart, the latest
+        // check by its time is not the last one made.
+        operator.adopt();
+      }
       await operator.stillDown(monitor, began, now, downOf(settlement));
     } else {
       await operator.stillUp(monitor, check.startedAt, now);
@@ -1022,13 +1030,6 @@ export function createScheduler(
       // Before anything is awaited, so a dependent settling beside it is already released or still held, never between.
       releaseDependents(monitor.id, clock());
     }
-    const opened =
-      check.result === "down" &&
-      (await storage.outages.open(monitor.id, check.startedAt, check.reason));
-    const closed =
-      check.result === "down"
-        ? undefined
-        : await storage.outages.close(monitor.id, check.startedAt);
     const { detail } = outcome;
     // What the failing heartbeat behind a heartbeat_failed check carried, or the alert's own words, for the notification.
     let failure: HeartbeatFailure | undefined;
@@ -1037,17 +1038,45 @@ export function createScheduler(
     } else if (detail?.params.reason === "alert_open") {
       failure = { exitCode: undefined, message: detail.error };
     }
-    const settlement = {
+    const began = beganAt(monitor, settled);
+    const seen = {
       check,
-      closed,
       detail,
       failure,
       locations: settled.locations,
-      opened,
       previous,
     };
-    await countRun(monitor, settlement);
-    const began = beganAt(monitor, settled);
+    /** What the outage's change owes the channels, by the event it raises. */
+    const owes = async (change: Pick<Settlement, "closed" | "opened">) => {
+      const event = eventsOf({ ...seen, ...change }).find(
+        (each): each is OutageEvent =>
+          each.kind === "down" || each.kind === "recovered"
+      );
+      return event && (await operator.owed(event, monitor, now, began));
+    };
+    // Before the outage opens or closes, since what that owes depends on the count.
+    await countRun(monitor, check, previous);
+    const isDown = check.result === "down";
+    let announcedAt: number | undefined;
+    const opened =
+      isDown &&
+      (await storage.outages.open(
+        monitor.id,
+        check.startedAt,
+        check.reason,
+        async () => {
+          runs.set(monitor.id, 1);
+          const owed = await owes({ closed: undefined, opened: true });
+          announcedAt = owed?.at;
+          return owed;
+        }
+      ));
+    const closed = isDown
+      ? undefined
+      : await storage.outages.close(monitor.id, check.startedAt, (outage) =>
+          owes({ closed: outage, opened: false })
+        );
+    const settlement = { ...seen, announcedAt, closed, opened };
     const raised = raiseEvents(monitor, settlement, began, now);
     track(raised);
     // A dependent's announcement may wait for a parent's check: its own next checks do not, so its history stays true.
@@ -1434,6 +1463,9 @@ export function createScheduler(
         logError(
           `the check of the monitor ${monitor.id} could not be recorded: ${reasonOf(error)}`
         );
+        // Its outage may be stored all the same with what it owes, the answer lost.
+        operator.adopt();
+        queue.wake(io.now());
       })
       .finally(() => {
         inFlight.delete(monitor.id);

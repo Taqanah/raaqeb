@@ -745,7 +745,11 @@ describe("the monitor detail's read", () => {
     });
     const base = monitor.updatedAt + 1000;
     await store.outages.open(monitor.id, base, reasons.timeout);
-    await store.outages.announce(monitor.id, base, base);
+    await store.outages.announce(monitor.id, base, {
+      at: base,
+      channelIds: [],
+      payload: undefined,
+    });
     const now = options(base + minute);
     const read = await readMonitorDetail(store, monitor.id, now);
     expect(read.ok && read.detail.telling).toEqual({ kind: "no_record" });

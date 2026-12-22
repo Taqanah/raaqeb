@@ -153,8 +153,9 @@ Its subject is `Test message from Raaqeb`.
 
 Every notification is stored in the database before it is sent.
 
-- **Retries.** A failed attempt is tried again 30 seconds, 2 minutes and 10 minutes after each failure: four attempts over about 12.5 minutes. After the fourth failure the notification is marked failed and not tried again. A rate limit (an answer of `429`) retries on the same schedule; Raaqeb does not read `Retry-After`.
+- **Retries.** A failed attempt is tried again 30 seconds, 2 minutes and 10 minutes after each failure: four attempts over about 12.5 minutes. After the fourth failure the notification is marked failed and not tried again, except a down notification: while the monitor stays down it goes again an hour later as a new notification, and every hour after that, until the channel takes it. It stops when the monitor no longer uses the channel, is paused, or the channel has taken a later one. A rate limit (an answer of `429`) retries on the same schedule; Raaqeb does not read `Retry-After`.
 - **Order.** Each channel sends its notifications one at a time, in the order they were queued. A notification waiting for a retry holds back the newer ones on the same channel until it is sent or fails for good.
+- **A monitor that recovers first.** If the monitor is up again before a channel has taken the down notification, that channel gets one notification that says both: the monitor was down, why and for how long, and is up again. The late down notification is not sent.
 - **Concurrency.** At most four sends run at once across the install, each on a different channel or subscription.
 - **At least once.** A send still on the network when Raaqeb stops is sent again at the next boot. A webhook receiver sees the same `webhook-id` on every attempt of one notification, and an email keeps the same `Message-ID`, so a receiver can drop a duplicate.
 - **Timeouts.** One attempt gives up after 10 seconds, or 30 seconds for email.
@@ -164,7 +165,7 @@ Every notification is stored in the database before it is sent.
 | Status | Meaning |
 | --- | --- |
 | **Waiting to send** | Queued, not tried yet. |
-| **Waiting to retry** | An attempt failed; another is due. |
+| **Waiting to retry** | An attempt failed; another is due. After the fourth failure of a down notification, the one that goes an hour later. |
 | **Sent** | The receiver accepted it. |
 | **Failed** | The fourth attempt failed, or a **Send test** attempt failed. |
 

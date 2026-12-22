@@ -92,10 +92,13 @@ async function wentOut(
 const downTakers = (storage: TellingStorage, monitor: Monitor) =>
   storage.notifications.takenBy(monitor.channels, "monitor.down");
 
-/** How one channel's sends went, newest first: the first that arrived, else the first try that failed, else the one that waits longest. */
+/** How one channel's sends went, newest first: the first that arrived, else the one tried again, as a lost down is within the hour, else the first that failed, else the one that waits longest. */
 function sendOf(own: readonly Notification[]) {
   const send =
     own.findLast(({ status }) => status === "sent") ??
+    own.findLast(
+      ({ failure, status }) => status === "pending" && failure !== undefined
+    ) ??
     own.findLast(({ failure }) => failure !== undefined) ??
     own.at(-1);
   return {

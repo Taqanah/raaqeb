@@ -140,7 +140,8 @@ export function SendRow({
         <span className="text-muted-foreground">
           {formatDateTimeWithZone(
             locale,
-            send.finishedAt ?? send.queuedAt,
+            // Not when it was queued: a down notification to go again is queued ahead of now.
+            send.finishedAt ?? Date.parse(send.payload.timestamp),
             clock
           )}
         </span>

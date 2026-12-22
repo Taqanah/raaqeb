@@ -184,6 +184,41 @@ export async function runSql(
   }
 }
 
+/** Makes the database refuse every insert into the table and every update of it, or take them again. */
+export async function refuseWrites(
+  location: DatabaseLocation,
+  table: string,
+  refused: boolean
+): Promise<void> {
+  for (const write of ["INSERT", "UPDATE"]) {
+    const name = `refuse_${table}_${write}`.toLowerCase();
+    const drop =
+      location.backend === "sqlite"
+        ? `DROP TRIGGER IF EXISTS ${name}`
+        : `DROP TRIGGER IF EXISTS ${name} ON ${table}`;
+    // biome-ignore lint/performance/noAwaitInLoops: one statement after another
+    await runSql(location, drop);
+    if (!refused) {
+      continue;
+    }
+    if (location.backend === "sqlite") {
+      await runSql(
+        location,
+        `CREATE TRIGGER ${name} BEFORE ${write} ON ${table} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+      );
+    } else {
+      await runSql(
+        location,
+        "CREATE OR REPLACE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''refused''; END'"
+      );
+      await runSql(
+        location,
+        `CREATE TRIGGER ${name} BEFORE ${write} ON ${table} FOR EACH ROW EXECUTE FUNCTION refuse()`
+      );
+    }
+  }
+}
+
 /** A raw connection to a scratch location, for tests that prepare tables by hand. */
 export async function connectTo(
   location: DatabaseLocation

@@ -944,7 +944,7 @@ function webhook(
       responses: {
         "2XX": {
           description:
-            "Received. Any other answer, a redirect included, is a failed attempt, tried again 30 seconds, 2 minutes and 10 minutes later.",
+            "Received. Any other answer, a redirect included, is a failed attempt, tried again 30 seconds, 2 minutes and 10 minutes later. A `monitor.down` that fails all four goes again every hour while the monitor stays down, with a new `webhook-id`.",
         },
       },
       summary: capitalized(words.join(" ")),
@@ -967,7 +967,7 @@ const sentWhen: Readonly<Record<NotificationType, string>> = {
   "monitor.down":
     "Sent when an outage opens: the first check that confirms the monitor is down. A late heartbeat is down for a heartbeat monitor.",
   "monitor.recovered":
-    "Sent when the outage closes: the first check that is no longer down.",
+    "Sent when the outage closes: the first check that is no longer down. A receiver that had not taken the outage's `monitor.down` by then gets this one with `down` in its data, and no `monitor.down` after it.",
   "monitor.reminder":
     "Sent every so many minutes, as the monitor's reminder sets, while it stays down and its outage is not acknowledged.",
   "monitor.readable":

@@ -84,7 +84,11 @@ test("an outage and those near it say nothing of when the down notification went
   for (const id of [site, shop]) {
     // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
     await wentDown(storage, id);
-    await storage.outages.announce(id, start, start + 1);
+    await storage.outages.announce(id, start, {
+      at: start + 1,
+      channelIds: [],
+      payload: undefined,
+    });
   }
   const outage = await read(storage, site);
   expect(outage.others.total).toBe(1);

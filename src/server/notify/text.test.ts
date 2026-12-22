@@ -357,6 +357,37 @@ describe("a notification as text", () => {
     });
   });
 
+  test("the recovery of an untold outage: it says the monitor was down, what the check saw and for how long", async () => {
+    const recovery = (locale: "ar" | "en") =>
+      notificationText(
+        sent(
+          {
+            data: {
+              down: {
+                expected: "2xx",
+                observed: "503",
+                reason: "unexpected_status",
+              },
+              downtimeMs: 754_000,
+              monitor,
+            },
+            timestamp,
+            type: "monitor.recovered",
+          },
+          locale,
+          utc
+        )
+      );
+    const text = await recovery("en");
+    expect(text.subject).toBe("API was down and is up again: status 503");
+    expect(text.lines).toContain("Expected: 2xx");
+    expect(text.lines).toContain("Observed: 503");
+    expect(text.lines).toContain("Downtime: 12 min, 34 sec");
+    expect((await recovery("ar")).subject).toBe(
+      "تعطّل ثم تعافٍ: API، رمز الحالة 503"
+    );
+  });
+
   test("a heartbeat monitor has no target line, and an install with no public address has no link line", async () => {
     const text = await notificationText(
       sent({

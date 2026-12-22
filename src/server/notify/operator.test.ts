@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { MonitorEvent } from "@/server/scheduler/schedule.ts";
+import type { Owed } from "@/server/storage/notifications.ts";
 import { type Monitor, monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
@@ -483,22 +484,43 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
   }[] = [];
   const outageReads = { count: 0 };
   let failQueue = false;
+  /** The starts of the outages that ended, which are announced no more. */
+  const ended = new Set<number>();
   /** What a test runs inside the open outages' read or a queue write, to land something while either is under way. */
   const hooks: {
     announce?: (at: number, again?: boolean) => Promise<boolean>;
     duringEnqueue?: (payload: NotificationPayload) => void;
     duringOngoing?: () => Promise<void>;
   } = {};
+  /** What the storage does with what an outage's change owes. */
+  const store = ({ at, channelIds, payload }: Owed) => {
+    if (payload && channelIds.length > 0) {
+      queued.push({ channelIds, now: at, payload });
+    }
+  };
   const notifications = createOperatorNotifications(
     {
       outages: {
         acknowledge: () => Promise.resolve(undefined),
-        announce: (_id, _startedAt, at, again) =>
-          hooks.announce?.(at, again) ?? Promise.resolve(true),
+        announce: async (_monitorId, startedAt, owed, again) => {
+          if (failQueue) {
+            throw new Error("the database did not answer");
+          }
+          const stored =
+            !ended.has(startedAt) &&
+            ((await hooks.announce?.(owed.at, again)) ?? true);
+          if (stored) {
+            store(owed);
+          }
+          return stored;
+        },
         matching: () => Promise.resolve({ outages: [], total: 0 }),
+        withdraw: () => Promise.resolve(new Set<string>()),
         close: () => Promise.resolve(undefined),
         list: () => Promise.resolve([]),
         since: () => Promise.resolve(new Map()),
+        recover: () => Promise.resolve(),
+        recovered: () => Promise.resolve(false),
         ongoing: async () => {
           outageReads.count += 1;
           await hooks.duringOngoing?.();
@@ -517,6 +539,8 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
         hooks.duringEnqueue?.(payload);
         return Promise.resolve();
       },
+      held: () => Promise.resolve(false),
+      wake: () => undefined,
     },
     {
       context: () => address,
@@ -529,7 +553,25 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
       failQueue = true;
     },
     hooks,
-    notifications,
+    notifications: {
+      ...notifications,
+      raise: async (
+        event: MonitorEvent,
+        of: Monitor,
+        now: number,
+        checkedAt?: number
+      ) => {
+        if (event.kind === "recovered") {
+          // The scheduler has the outage's end store what it owes.
+          ended.add(event.outage?.startedAt ?? 0);
+          const owed = await notifications.owed(event, of, now);
+          if (owed) {
+            store(owed);
+          }
+        }
+        return await notifications.raise(event, of, now, checkedAt);
+      },
+    },
     queueWorks: () => {
       failQueue = false;
     },
@@ -748,9 +790,12 @@ describe("edges of the reminders", () => {
           acknowledge: () => Promise.resolve(undefined),
           announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
+          withdraw: () => Promise.resolve(new Set<string>()),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
+          recover: () => Promise.resolve(),
+          recovered: () => Promise.resolve(false),
           ongoing: () => Promise.resolve([opened]),
           open: () => Promise.resolve(false),
           pullBack: () => Promise.resolve(0),
@@ -761,6 +806,8 @@ describe("edges of the reminders", () => {
           queued.push(payload);
           return Promise.resolve();
         },
+        held: () => Promise.resolve(false),
+        wake: () => undefined,
       },
       { context: () => address, isStopped: () => stopped }
     );
@@ -780,9 +827,12 @@ describe("edges of the reminders", () => {
           acknowledge: () => Promise.resolve(undefined),
           announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
+          withdraw: () => Promise.resolve(new Set<string>()),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
+          recover: () => Promise.resolve(),
+          recovered: () => Promise.resolve(false),
           ongoing: () => {
             reads += 1;
             return reads === 1
@@ -793,7 +843,11 @@ describe("edges of the reminders", () => {
           pullBack: () => Promise.resolve(0),
         },
       },
-      { enqueue: () => Promise.resolve() },
+      {
+        enqueue: () => Promise.resolve(),
+        held: () => Promise.resolve(false),
+        wake: () => undefined,
+      },
       { context: () => address, isStopped: () => false }
     );
     const stderr = spyOn(process.stderr, "write").mockImplementation(
@@ -853,16 +907,28 @@ describe("a notification the queue refuses", () => {
     await remindAt(w, t0, [reminding]);
     w.failQueue();
     await quietly(async () => {
-      await w.notifications.raise(down, reminding, t0);
-      await w.notifications.raise(recovered, reminding, t0 + 30 * minute);
+      for (const kind of ["degraded_started", "degraded_ended"] as const) {
+        // biome-ignore lint/performance/noAwaitInLoops: one event after the other
+        await w.notifications.raise(
+          { at: t0, kind, monitorId: "0199", reason: reasons.slow },
+          reminding,
+          t0
+        );
+      }
     });
     expect(w.queued).toEqual([]);
     w.queueWorks();
+    await w.notifications.raise(
+      { at: t0, kind: "degraded_started", monitorId: "0199", reason: 0 },
+      reminding,
+      t0 + 1000
+    );
     await w.notifications.raise(down, reminding, t0 + hour);
     await remindAt(w, t0 + 3 * hour, [reminding]);
     expect(w.types()).toEqual([
-      "monitor.down",
-      "monitor.recovered",
+      "monitor.degraded_started",
+      "monitor.degraded_ended",
+      "monitor.degraded_started",
       "monitor.down",
       "monitor.reminder",
     ]);
@@ -1267,11 +1333,17 @@ describe("a window's end whose open outages cannot be read yet", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
-          announce: () => Promise.resolve(true),
+          announce: (_monitorId, _startedAt, { payload }) => {
+            queued.push(...(payload ? [payload] : []));
+            return Promise.resolve(true);
+          },
           matching: () => Promise.resolve({ outages: [], total: 0 }),
+          withdraw: () => Promise.resolve(new Set<string>()),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
+          recover: () => Promise.resolve(),
+          recovered: () => Promise.resolve(false),
           ongoing: () => {
             reads += 1;
             return reads === 1
@@ -1287,6 +1359,8 @@ describe("a window's end whose open outages cannot be read yet", () => {
           queued.push(payload);
           return Promise.resolve();
         },
+        held: () => Promise.resolve(false),
+        wake: () => undefined,
       },
       { context: () => address, isStopped: () => false }
     );

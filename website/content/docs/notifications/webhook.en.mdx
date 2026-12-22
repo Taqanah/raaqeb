@@ -70,7 +70,7 @@ The types and what they add to `data`:
 | --- | --- |
 | `monitor.down` | `reason`; `expected` and `observed`, what the check expected and saw, as text, absent when the reason has none; `assertion`, the rule that failed, when one did: its `kind`, and the header `name` or the JSON `path` it reads; `observedMs` and `limitMs` in their place when a response-time rule failed or a job ran too long, the time it took, absent while the job still runs, and the limit; `incidentUrl`, the admin page that opens an incident for this monitor, absent without a public address. |
 | `monitor.reminder` | `reason`, the one the outage opened with; the values the check expected and saw, as in the down notification; `downForMs`, how long ago the monitor went down. |
-| `monitor.recovered` | `downtimeMs`, how long the outage lasted. With [thresholds](/en/docs/monitors) above 1, this and `downForMs` count from the first outage the down notification spoke for. |
+| `monitor.recovered` | `downtimeMs`, how long the outage lasted; `down`, only when your receiver had not taken the outage's `monitor.down` before the monitor recovered, with its `reason` and the values the check expected and saw, and no `monitor.down` follows. With [thresholds](/en/docs/monitors) above 1, this and `downForMs` count from the first outage the down notification spoke for. |
 | `monitor.degraded_started` | `reason`, always `slow`; `observedMs`, the response time, and `limitMs`, the degraded threshold. |
 | `monitor.degraded_ended` | Nothing. |
 | `monitor.certificate_expiring` | `certificate`: `daysLeft`, whole days left rounded down, and `notAfter`, the expiry instant. |

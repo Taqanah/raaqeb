@@ -357,8 +357,13 @@ export type MonitorEvent =
       readonly monitorId: string;
     };
 
+/** An event of an outage opening or closing. */
+export type OutageEvent = Extract<MonitorEvent, { kind: "down" | "recovered" }>;
+
 /** What a recorded check changed: whether it opened an outage, the outage it closed, and the state before it. */
 export interface Settlement {
+  /** When the outage it opened was announced; nothing for one that opened held. */
+  readonly announcedAt?: number | undefined;
   readonly check: Check;
   readonly closed: Outage | undefined;
   /** What the check saw, when it kept a failure detail. */
@@ -373,19 +378,20 @@ export interface Settlement {
 
 /** What a down check says: its outage when it opened one, and what it saw. */
 export function downOf({
+  announcedAt,
   check,
   detail,
   failure,
   locations,
   opened,
-}: Settlement): Extract<MonitorEvent, { kind: "down" | "recovered" }> {
+}: Settlement): OutageEvent {
   const { monitorId, reason, startedAt } = check;
   return {
     at: startedAt,
     kind: "down",
     monitorId,
     outage: opened
-      ? { endedAt: undefined, monitorId, reason, startedAt }
+      ? { announcedAt, endedAt: undefined, monitorId, reason, startedAt }
       : undefined,
     reason,
     ...(locations && { locations }),

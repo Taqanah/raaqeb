@@ -1,7 +1,7 @@
 /**
  * Delivery is at least once: an attempt still out when the scheduler stops is sent again at the next
- * boot under the same `webhook-id`. One whose settlement the database refuses is not sent again in
- * this run: only the settlement is tried again.
+ * boot under the same `webhook-id`; one whose settlement the database refuses has only that tried again.
+ * A lane, a channel or a subscription, sends in queue order, so a down to go again is dated ahead.
  */
 
 import type { InstallKey } from "@/server/boot/installkey.ts";
@@ -29,6 +29,9 @@ import { sendToSubscriber } from "./subscribers.ts";
 /** How long after each failed attempt the next one runs; one entry per retry. */
 export const retryDelaysMs: readonly number[] = [30_000, 120_000, 600_000];
 
+/** A down notification whose attempts are spent goes again this long after the last. */
+export const downAgainMs = 3_600_000;
+
 /** Deliveries in flight at once. */
 export const deliveriesInFlight = 4;
 
@@ -38,7 +41,7 @@ export const sendsKept = 50;
 /** Each subscription keeps this many: the admin reads the newest, and the one before stays for debugging. */
 export const subscriberSendsKept = 2;
 
-/** A read of the queue that failed is tried again this long after, so a database outage or a row this version cannot read logs once a minute, not once a tick. */
+/** A read of the queue that failed is tried again this long after, so a database outage or a row this version cannot read logs once a minute, not once a tick; and a delivery the database did not settle is sent again once a minute, not without end. */
 export const readRetryMs = 60_000;
 
 /** When a notification is tried again after its `attempts`th failed attempt, or nothing once the retries are spent. */
@@ -52,7 +55,12 @@ export function nextAttemptAt(
 
 export type QueueStorage = Pick<
   Storage,
-  "channels" | "notifications" | "pages" | "settings" | "subscriptions"
+  | "channels"
+  | "monitors"
+  | "notifications"
+  | "pages"
+  | "settings"
+  | "subscriptions"
 >;
 
 export interface QueueOptions {
@@ -79,6 +87,8 @@ export interface NotificationQueue {
   ) => Promise<void>;
   /** Waits for a settlement under way; once the scheduler stops, the last thing the queue does to storage. Never waits for an attempt on the network. */
   flush: () => Promise<void>;
+  /** Whether a notification hold keeps operator notifications from being queued. */
+  held: () => Promise<boolean>;
   /** Resolves once no delivery is in flight and no read is under way; tests wait on it. */
   idle: () => Promise<void>;
   /** On the tick: starts what is due, up to the cap. Never waits for it and never throws; a failure is logged. */
@@ -89,6 +99,8 @@ export interface NotificationQueue {
     id: string,
     payload: NotificationPayload
   ) => Promise<boolean>;
+  /** Notifications due at `now` were queued with an outage's change: they go at once, not at the next tick. */
+  wake: (now: number) => void;
 }
 
 export function createNotificationQueue(
@@ -167,19 +179,19 @@ export function createNotificationQueue(
       unsettled.get(id) ??
       (notification.kind === "subscriber"
         ? await sendToSubscriber(storage, options.installKey, io, notification)
-        : await send(notification));
+        : await sendOwed(notification));
     if (options.isStopped()) {
       return;
     }
     unsettled.set(id, outcome);
     if (outcome === "dropped") {
-      // Its subscription no longer takes it: nothing to retry and nothing to show.
+      // Its subscription no longer takes it, or it is no longer owed: nothing to retry and nothing to show.
       await track(storage.notifications.drop(id));
       unsettled.delete(id);
       return;
     }
     const at = io.now();
-    const settlement = settlementOf(outcome, notification.attempts + 1, at);
+    const settlement = settlementOf(notification, outcome, at);
     if (!outcome.ok) {
       logFailure(notification, outcome.failure, settlement, at);
     }
@@ -191,6 +203,32 @@ export function createNotificationQueue(
         notification.kind === "subscriber" ? subscriberSendsKept : sendsKept;
       await track(storage.notifications.prune(laneOf(notification), kept));
     }
+  }
+
+  async function sendOwed(
+    notification: Notification
+  ): Promise<SendOutcome | "dropped"> {
+    return (await stillOwed(notification)) ? send(notification) : "dropped";
+  }
+
+  /** Whether what tells a channel of an outage is still true at its turn: the monitor uses the channel, and the channel took no later down or reminder of it. Whether the trouble goes on is not asked: what ends one withdraws what waits, in the same write. */
+  async function stillOwed(notification: Notification): Promise<boolean> {
+    const { payload } = notification;
+    const tells =
+      payload.type === "monitor.down" || payload.type === "monitor.reminder";
+    if (
+      !(tells || (payload.type === "monitor.recovered" && payload.data.down))
+    ) {
+      return true;
+    }
+    const { channelId } = notification;
+    const { id } = payload.data.monitor;
+    const monitor = await storage.monitors.find(id);
+    if (!(monitor?.channels.includes(channelId) && tells)) {
+      return monitor?.channels.includes(channelId) ?? false;
+    }
+    const told = await storage.notifications.lastTold(channelId, id);
+    return told === undefined || told <= Date.parse(payload.timestamp);
   }
 
   /** The attempt's outcome; a channel that cannot be read fails the attempt, which then waits like any other. */
@@ -270,20 +308,15 @@ export function createNotificationQueue(
       });
   }
 
-  /** Whether a notification hold drops what would be queued now: everything but a subscription's confirmation, which a person on this install asked for. */
-  async function held(payload: { readonly type: string }): Promise<boolean> {
-    return (
-      payload.type !== "subscription.confirmation" &&
-      (await readNotificationHold(storage)) !== undefined
-    );
-  }
+  const held = async () => (await readNotificationHold(storage)) !== undefined;
 
   return {
     clockSet: async (now) => {
       readAgainAt = undefined;
       await storage.notifications.pullBack(
         now,
-        now + Math.max(...retryDelaysMs)
+        now + Math.max(...retryDelaysMs),
+        now + downAgainMs
       );
       if (reading !== undefined) {
         movedDuringRead = true;
@@ -291,7 +324,7 @@ export function createNotificationQueue(
       known = false;
     },
     enqueue: async (channelIds, payload, now) => {
-      if (await held(payload)) {
+      if (await held()) {
         return;
       }
       const queued = await storage.notifications.enqueue(
@@ -305,7 +338,8 @@ export function createNotificationQueue(
       }
     },
     enqueueSubscribers: async (subscriptionIds, payload, now) => {
-      if (await held(payload)) {
+      // A person on this install asked for a confirmation, so a hold lets it go.
+      if (payload.type !== "subscription.confirmation" && (await held())) {
         return;
       }
       const queued = await storage.notifications.enqueueSubscribers(
@@ -317,6 +351,7 @@ export function createNotificationQueue(
         lowered(now);
       }
     },
+    held,
     flush: async () => {
       // A settlement that fails is logged; flush only waits for it.
       await Promise.all(
@@ -332,7 +367,7 @@ export function createNotificationQueue(
     run,
     sendNow: async (channelId, id, payload) => {
       try {
-        if (await held(payload)) {
+        if (await held()) {
           return true;
         }
       } catch {
@@ -347,21 +382,32 @@ export function createNotificationQueue(
       }
       return outcome.ok;
     },
+    wake: (now) => {
+      lowered(now);
+      run(now);
+    },
   };
 }
 
-/** What an attempt's outcome leaves on its notification: sent, a retry at its backoff, or failed for good. */
+/** What an attempt's outcome leaves on its notification: sent, a retry at its backoff, or failed for good, a down one to go again as a new one. */
 function settlementOf(
+  { attempts: before, payload }: QueuedNotification,
   outcome: SendOutcome,
-  attempts: number,
   at: number
 ): NotificationSettlement {
+  const attempts = before + 1;
   if (outcome.ok) {
     return { at, attempts, status: "sent" };
   }
   const next = nextAttemptAt(attempts, at);
   return next === undefined
-    ? { at, attempts, failure: outcome.failure, status: "failed" }
+    ? {
+        ...(payload.type === "monitor.down" && { againAt: at + downAgainMs }),
+        at,
+        attempts,
+        failure: outcome.failure,
+        status: "failed",
+      }
     : {
         attempts,
         failure: outcome.failure,
@@ -381,10 +427,13 @@ function logFailure(
     notification.kind === "subscriber"
       ? `the subscription ${notification.subscriptionId}`
       : `the channel ${notification.channelId}`;
-  const retry =
+  const next =
     settlement.status === "pending"
-      ? `; tried again in ${Math.round((settlement.nextAttemptAt - at) / 1000)} s`
-      : "; no retry is left";
+      ? settlement.nextAttemptAt
+      : settlement.status === "failed" && settlement.againAt;
+  const retry = next
+    ? `; tried again in ${Math.round((next - at) / 1000)} s`
+    : "; no retry is left";
   logError(
     `the notification ${notification.id} to ${to} failed (${failure.reason})${retry}`
   );

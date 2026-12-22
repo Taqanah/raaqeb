@@ -1983,7 +1983,11 @@ describe("the outages the management API lists", () => {
     const id = await createdId(store, site);
     const startedAt = Date.now() + 1000;
     await store.outages.open(id, startedAt, reasons.timeout);
-    await store.outages.announce(id, startedAt, startedAt + 1);
+    await store.outages.announce(id, startedAt, {
+      at: startedAt + 1,
+      channelIds: [],
+      payload: undefined,
+    });
     const listed = await listOutages(store, { limit: 10, offset: 0 });
     expect(listed.ok && listed.page.items).toMatchObject([
       { monitorId: id, monitorName: site.name, reason: "timeout", startedAt },

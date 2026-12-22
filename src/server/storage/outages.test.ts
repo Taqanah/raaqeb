@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
+import { type ChannelsRepository, channelsRepository } from "./channels.ts";
 import { type Connection, closeConnection, executor } from "./connection.ts";
-import { connectTo, runSql, scratchDatabase } from "./fixture.ts";
+import { connectTo, refuseWrites, runSql, scratchDatabase } from "./fixture.ts";
 import { migrateDatabase } from "./migrate.ts";
 import { type MonitorsRepository, monitorsRepository } from "./monitors.ts";
+import {
+  type NotificationsRepository,
+  notificationsRepository,
+} from "./notifications.ts";
 import {
   OutageShapeError,
   type OutagesRepository,
@@ -41,8 +47,10 @@ const site: MonitorInput = {
 };
 
 async function repositories(): Promise<{
+  channels: ChannelsRepository;
   location: DatabaseLocation;
   monitors: MonitorsRepository;
+  notifications: NotificationsRepository;
   outages: OutagesRepository;
 }> {
   const scratch = await scratchDatabase();
@@ -52,6 +60,7 @@ async function repositories(): Promise<{
   const run = executor(connection);
   let nextId = 0;
   return {
+    channels: channelsRepository(run, () => t0),
     location: scratch.location,
     monitors: monitorsRepository(
       run,
@@ -61,6 +70,7 @@ async function repositories(): Promise<{
         return `id-${String(nextId).padStart(3, "0")}`;
       }
     ),
+    notifications: notificationsRepository(run),
     outages: outagesRepository(run),
   };
 }
@@ -74,6 +84,9 @@ afterEach(async () => {
 });
 
 const t0 = 1_700_000_000_000;
+
+/** An announcement at this time that sends nothing. */
+const silentAt = (at: number) => ({ at, channelIds: [], payload: undefined });
 
 describe("the outages repository", () => {
   test("the first confirmed down check opens an outage; while it is open, another down check opens none", async () => {
@@ -364,7 +377,7 @@ describe("an outage's down notification, once let through", () => {
     const { id } = await monitors.create(site);
     await outages.open(id, t0, reasons.timeout);
     expect((await outages.ongoing())[0]?.announcedAt).toBeUndefined();
-    expect(await outages.announce(id, t0, t0 + 1000)).toBe(true);
+    expect(await outages.announce(id, t0, silentAt(t0 + 1000))).toBe(true);
     expect((await outages.ongoing())[0]?.announcedAt).toBe(t0 + 1000);
     expect((await outages.close(id, t0 + 2000))?.announcedAt).toBe(t0 + 1000);
     await outages.open(id, t0 + 3000, reasons.timeout);
@@ -375,13 +388,15 @@ describe("an outage's down notification, once let through", () => {
     const { monitors, outages } = await repositories();
     const { id } = await monitors.create(site);
     await outages.open(id, t0, reasons.timeout);
-    await outages.announce(id, t0, t0 + 1000);
-    expect(await outages.announce(id, t0, t0 + 2000)).toBe(false);
+    await outages.announce(id, t0, silentAt(t0 + 1000));
+    expect(await outages.announce(id, t0, silentAt(t0 + 2000))).toBe(false);
     expect((await outages.ongoing())[0]?.announcedAt).toBe(t0 + 1000);
     await outages.close(id, t0 + 3000);
     await outages.open(id, t0 + 4000, reasons.timeout);
     await outages.close(id, t0 + 5000);
-    expect(await outages.announce(id, t0 + 4000, t0 + 6000)).toBe(false);
+    expect(await outages.announce(id, t0 + 4000, silentAt(t0 + 6000))).toBe(
+      false
+    );
     expect((await outages.list(id))[0]?.announcedAt).toBeUndefined();
   });
 });
@@ -391,12 +406,196 @@ describe("an announcement written again after its answer was lost", () => {
     const { monitors, outages } = await repositories();
     const { id } = await monitors.create(site);
     await outages.open(id, t0, reasons.timeout);
-    await outages.announce(id, t0, t0 + 1000);
+    await outages.announce(id, t0, silentAt(t0 + 1000));
     // Only a retry may take a time already written for its own: two announcements in one millisecond send once.
-    expect(await outages.announce(id, t0, t0 + 1000)).toBe(false);
-    expect(await outages.announce(id, t0, t0 + 1000, true)).toBe(true);
-    expect(await outages.announce(id, t0, t0 + 2000, true)).toBe(false);
+    expect(await outages.announce(id, t0, silentAt(t0 + 1000))).toBe(false);
+    expect(await outages.announce(id, t0, silentAt(t0 + 1000), true)).toBe(
+      true
+    );
+    expect(await outages.announce(id, t0, silentAt(t0 + 2000), true)).toBe(
+      false
+    );
     expect((await outages.ongoing())[0]?.announcedAt).toBe(t0 + 1000);
+  });
+});
+
+describe("what an outage's change owes the channels", () => {
+  const monitorOf = (id: string, name = "Site") => ({
+    checkType: "http" as const,
+    id,
+    name,
+    target: "https://example.test/",
+  });
+  const downOf = (id: string, name?: string): NotificationPayload => ({
+    data: { monitor: monitorOf(id, name), reason: "timeout" },
+    timestamp: new Date(t0).toISOString(),
+    type: "monitor.down",
+  });
+  const recoveredOf = (
+    id: string,
+    down?: { reason: "timeout" }
+  ): NotificationPayload => ({
+    data: { downtimeMs: 60_000, monitor: monitorOf(id), ...(down && { down }) },
+    timestamp: new Date(t0 + 60_000).toISOString(),
+    type: "monitor.recovered",
+  });
+  const channel = async (channels: ChannelsRepository, name: string) =>
+    (
+      await channels.create(
+        {
+          appliesToNew: false,
+          config: {},
+          locale: undefined,
+          name,
+          type: "webhook",
+        },
+        undefined
+      )
+    ).id;
+  /** The channel's notifications, oldest first, as their type and status. */
+  const sends = async (notifications: NotificationsRepository, id: string) =>
+    (await notifications.recent(id, 10))
+      .toReversed()
+      .map(({ payload, status }) => `${payload.type} ${status}`);
+
+  test("a refused notification: the opening, the announcement and the close are refused with it", async () => {
+    const { channels, location, monitors, notifications, outages } =
+      await repositories();
+    const { id } = await monitors.create(site);
+    const ops = await channel(channels, "ops");
+    const owed = { at: t0, channelIds: [ops], payload: downOf(id) };
+    const recovery = {
+      at: t0 + 60_000,
+      channelIds: [ops],
+      payload: recoveredOf(id),
+    };
+    const refused = async (change: () => Promise<unknown>) => {
+      await refuseWrites(location, "notifications", true);
+      expect(
+        await change().then(
+          () => "stored",
+          () => "refused"
+        )
+      ).toBe("refused");
+      await refuseWrites(location, "notifications", false);
+    };
+    const start = () =>
+      outages.open(id, t0, reasons.timeout, () => Promise.resolve(owed));
+    await refused(start);
+    expect(await outages.ongoing()).toEqual([]);
+    expect(await start()).toBe(true);
+    expect((await outages.ongoing())[0]?.announcedAt).toBe(t0);
+    await refused(() =>
+      outages.close(id, t0 + 60_000, () => Promise.resolve(recovery))
+    );
+    expect(await outages.ongoing()).toHaveLength(1);
+    await outages.close(id, t0 + 60_000, () => Promise.resolve(recovery));
+
+    await outages.open(id, t0 + 120_000, reasons.timeout);
+    const announce = () => outages.announce(id, t0 + 120_000, owed);
+    await refused(announce);
+    expect((await outages.ongoing())[0]?.announcedAt).toBeUndefined();
+    expect(await announce()).toBe(true);
+    expect(await sends(notifications, ops)).toEqual([
+      "monitor.down pending",
+      "monitor.recovered pending",
+    ]);
+  });
+
+  test("a change that does not happen: nothing is queued", async () => {
+    const { channels, monitors, notifications, outages } = await repositories();
+    const { id } = await monitors.create(site);
+    const ops = await channel(channels, "ops");
+    const owes = () =>
+      Promise.resolve({ at: t0, channelIds: [ops], payload: downOf(id) });
+    await monitors.pause([id]);
+    expect(await outages.open(id, t0, reasons.timeout, owes)).toBe(false);
+    expect(await outages.close(id, t0, owes)).toBeUndefined();
+    expect(await sends(notifications, ops)).toEqual([]);
+  });
+
+  test("a close before one channel took the down: it gets one that says both, the other the recovered", async () => {
+    const { channels, monitors, notifications, outages } = await repositories();
+    const { id } = await monitors.create(site);
+    const other = await monitors.create(site);
+    const told = await channel(channels, "told");
+    const untold = await channel(channels, "untold");
+    await outages.open(id, t0, reasons.timeout, () =>
+      Promise.resolve({
+        at: t0,
+        channelIds: [told, untold],
+        payload: downOf(id),
+      })
+    );
+    const [sent] = await notifications.recent(told, 1);
+    await notifications.settle(sent?.id ?? "", {
+      at: t0 + 1,
+      attempts: 1,
+      status: "sent",
+    });
+    // A reminder that never left would come after the recovery; it goes from the channel that was told too.
+    await notifications.enqueue(
+      [told, untold],
+      "operator",
+      {
+        data: { downForMs: 1, monitor: monitorOf(id), reason: "timeout" },
+        timestamp: new Date(t0 + 1).toISOString(),
+        type: "monitor.reminder",
+      },
+      t0 + 1
+    );
+    // Another monitor's, named as a payload is written: it stays.
+    const named = `"type":"monitor.down" "id":"${id}"`;
+    await notifications.enqueue(
+      [untold],
+      "operator",
+      downOf(other.id, named),
+      t0 + 2
+    );
+    await outages.close(id, t0 + 60_000, () =>
+      Promise.resolve({
+        at: t0 + 60_000,
+        channelIds: [told, untold],
+        inPlaceOfDown: recoveredOf(id, { reason: "timeout" }),
+        payload: recoveredOf(id),
+      })
+    );
+    expect(await sends(notifications, told)).toEqual([
+      "monitor.down sent",
+      "monitor.recovered pending",
+    ]);
+    expect(
+      (await notifications.recent(untold, 10)).map(({ payload }) => payload)
+    ).toEqual([
+      recoveredOf(id, { reason: "timeout" }),
+      downOf(other.id, named),
+    ]);
+    expect((await notifications.recent(told, 1))[0]?.payload).toEqual(
+      recoveredOf(id)
+    );
+  });
+
+  test("a close that an announcement overtakes: what it owes is asked again, and queued once", async () => {
+    const { channels, monitors, notifications, outages } = await repositories();
+    const { id } = await monitors.create(site);
+    const ops = await channel(channels, "ops");
+    await outages.open(id, t0, reasons.timeout);
+    const asked: (number | undefined)[] = [];
+    const closed = await outages.close(id, t0 + 60_000, async (outage) => {
+      asked.push(outage.announcedAt);
+      if (asked.length === 1) {
+        await outages.announce(id, t0, silentAt(t0 + 1000));
+      }
+      return { at: t0 + 60_000, channelIds: [ops], payload: recoveredOf(id) };
+    });
+    expect(await sends(notifications, ops)).toEqual([
+      "monitor.recovered pending",
+    ]);
+    expect(asked).toStrictEqual([undefined, t0 + 1000]);
+    expect(closed).toMatchObject({
+      announcedAt: t0 + 1000,
+      endedAt: t0 + 60_000,
+    });
   });
 });
 

@@ -40,6 +40,8 @@ export type NotificationSettlement =
   | { readonly status: "sent"; readonly attempts: number; readonly at: number }
   | {
       readonly status: "failed";
+      /** When the same payload goes again as a notification of its own. */
+      readonly againAt?: number | undefined;
       readonly attempts: number;
       readonly at: number;
       readonly failure: SendFailure;
@@ -56,6 +58,19 @@ const rowsPerInsert = 500;
 
 /** A notification the queue holds: for a channel or for a subscription. */
 export type QueuedNotification = Notification | SubscriberNotification;
+
+/** What an outage's change owes the monitor's channels, queued in the transaction that writes the change. */
+export interface Owed {
+  readonly at: number;
+  /** The channels the payload goes to. */
+  readonly channelIds: readonly string[];
+  /** As the outage ends: what a channel gets in place of a down notification it has not taken, which is withdrawn, as a reminder is. */
+  readonly inPlaceOfDown?: NotificationPayload;
+  /** Nothing when the monitor does not send the event. */
+  readonly payload: NotificationPayload | undefined;
+  /** The channels whose waiting down notification was withdrawn before, as the outage ended in a maintenance window. */
+  readonly untold?: ReadonlySet<string> | undefined;
+}
 
 /** The lane a notification waits in: its channel, or its subscription. */
 export function laneOf(notification: QueuedNotification): string {
@@ -119,6 +134,11 @@ export interface NotificationsRepository {
   lastSends: (
     subscriptionIds: readonly string[]
   ) => Promise<ReadonlyMap<string, SubscriberNotification>>;
+  /** When the latest thing the channel was told of the monitor's outages happened, by a down notification or a reminder it took: never later than it took it, which a clock set back would say. */
+  lastTold: (
+    channelId: string,
+    monitorId: string
+  ) => Promise<number | undefined>;
   /** Each channel's newest notification, by channel id. */
   latest: () => Promise<ReadonlyMap<string, Notification>>;
   /** The notifications about the monitor queued for these channels from `from` on, newest first. */
@@ -131,13 +151,13 @@ export interface NotificationsRepository {
   nextDueAt: () => Promise<number | undefined>;
   /** Deletes the lane's finished notifications past its newest `keep` finished ones; answers how many went. Pending ones stay. The lane is a channel or a subscription id. */
   prune: (laneId: string, keep: number) => Promise<number>;
-  /** Brings back each pending notification queued later than `now`, or due later than `latest`, one never tried than `now`: a clock set back would hold it until the clock caught up, and send what is queued next before it. */
-  pullBack: (now: number, latest: number) => Promise<void>;
+  /** Brings back what a clock set back left dated ahead, which would hold a lane until the clock caught up: a pending one to `now`, a retry to `latest`, one to go again within the hour to `again`, and when one finished to `now`. */
+  pullBack: (now: number, latest: number, again: number) => Promise<void>;
   /** The channel's newest notifications, pending ones included, newest first. */
   recent: (channelId: string, limit: number) => Promise<Notification[]>;
   /** Stores a finished notification; answers it with its id. */
   record: (finished: FinishedNotification) => Promise<Notification>;
-  /** Stores what an attempt left; answers whether the notification still existed (its channel may have been deleted meanwhile). */
+  /** Stores what an attempt left, and with it the notification that sends the same again later; answers whether the notification still existed (its channel may have been deleted meanwhile). */
   settle: (id: string, settlement: NotificationSettlement) => Promise<boolean>;
   /** Which of the channels take a notification of the type: those that still exist and chose its event. */
   takenBy: (
@@ -325,6 +345,16 @@ export function notificationsRepository(
       await insertAll(queued);
       return queued;
     },
+    lastTold: async (channelId, monitorId) => {
+      const rows = await readChannel(
+        sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.channelId} = ${channelId} AND ${notifications.status} = ${"sent"} AND ${tellsOutageOf(notifications.payload, monitorId)}`
+      );
+      const times = rows.map(({ finishedAt, payload }) => {
+        const at = Date.parse(payload.timestamp);
+        return Math.min(at, finishedAt ?? at);
+      });
+      return times.length === 0 ? undefined : Math.max(...times);
+    },
     lastSends: async (subscriptionIds) => {
       const last = new Map<string, SubscriberNotification>();
       if (subscriptionIds.length > 0) {
@@ -369,11 +399,19 @@ export function notificationsRepository(
         sql`DELETE FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} AND ${notifications.id} NOT IN (SELECT ${sql.identifier("id")} FROM (SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} ${newest} LIMIT ${keep}) AS ${sql.identifier("kept")})`
       );
     },
-    pullBack: async (now, latest) => {
+    pullBack: async (now, latest, again) => {
       const atMost = (at: SQLWrapper, most: number) =>
         sql`CASE WHEN ${at} > ${most} THEN ${most} ELSE ${at} END`;
+      // One to go again within the hour is dated ahead on purpose: not tried yet, with the failure of the one before it.
+      const goesAgain = sql`(${notifications.attempts} = 0 AND ${notifications.reason} IS NOT NULL)`;
       await executor.run(
-        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${atMost(notifications.queuedAt, now)}, ${column("next_attempt_at")} = CASE WHEN ${notifications.attempts} = 0 THEN ${atMost(notifications.nextAttemptAt, now)} ELSE ${atMost(notifications.nextAttemptAt, latest)} END WHERE ${notifications.status} = ${"pending"} AND (${notifications.queuedAt} > ${now} OR ${notifications.nextAttemptAt} > ${latest})`
+        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${atMost(notifications.queuedAt, now)}, ${column("next_attempt_at")} = CASE WHEN ${notifications.attempts} = 0 THEN ${atMost(notifications.nextAttemptAt, now)} ELSE ${atMost(notifications.nextAttemptAt, latest)} END WHERE ${notifications.status} = ${"pending"} AND NOT ${goesAgain} AND (${notifications.queuedAt} > ${now} OR ${notifications.nextAttemptAt} > ${latest})`
+      );
+      await executor.run(
+        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${again}, ${column("next_attempt_at")} = ${again} WHERE ${notifications.status} = ${"pending"} AND ${goesAgain} AND ${notifications.queuedAt} > ${again}`
+      );
+      await executor.run(
+        sql`UPDATE ${notifications} SET ${column("finished_at")} = ${now} WHERE ${notifications.finishedAt} > ${now}`
       );
     },
     recent: (channelId, limit) =>
@@ -399,19 +437,97 @@ export function notificationsRepository(
       );
       return recorded;
     },
-    settle: async (id, settlement) => {
+    settle: (id, settlement) => {
       const failure =
         settlement.status === "sent" ? undefined : settlement.failure;
       const finishedAt = settlement.status === "pending" ? null : settlement.at;
       const nextAttemptAt =
         settlement.status === "pending" ? settlement.nextAttemptAt : null;
-      const changed = await executor.run(
-        sql`UPDATE ${notifications} SET ${column("status")} = ${settlement.status}, ${column("attempts")} = ${settlement.attempts}, ${column("next_attempt_at")} = ${nextAttemptAt}, ${column("finished_at")} = ${finishedAt}, ${column("reason")} = ${failure ? reasons[failure.reason] : null}, ${column("failure")} = ${failureText(failure)} WHERE ${notifications.id} = ${id}`
-      );
-      return changed > 0;
+      const write = async (run: Executor) => {
+        const changed = await run.run(
+          sql`UPDATE ${notifications} SET ${column("status")} = ${settlement.status}, ${column("attempts")} = ${settlement.attempts}, ${column("next_attempt_at")} = ${nextAttemptAt}, ${column("finished_at")} = ${finishedAt}, ${column("reason")} = ${failure ? reasons[failure.reason] : null}, ${column("failure")} = ${failureText(failure)} WHERE ${notifications.id} = ${id}`
+        );
+        return changed > 0;
+      };
+      const { againAt } = { againAt: undefined, ...settlement };
+      if (againAt === undefined) {
+        return write(executor);
+      }
+      return executor.transaction(async (tx) => {
+        const stored = await write(tx);
+        if (stored) {
+          // Queued in the future, so everything queued until then goes before it.
+          await tx.run(
+            sql`INSERT INTO ${notifications} ${insertColumns} SELECT ${newId()}, ${notifications.channelId}, ${notifications.subscriptionId}, ${notifications.kind}, ${notifications.payload}, ${"pending"}, 0, ${againAt}, ${againAt}, NULL, ${notifications.reason}, ${notifications.failure} FROM ${notifications} WHERE ${notifications.id} = ${id}`
+          );
+        }
+        return stored;
+      });
     },
     takenBy,
   };
+}
+
+// The payload is JSON, which escapes a quote inside a name, so no pattern matches an operator's own words.
+const typed = (type: string) => `%"type":"monitor.${type}"%`;
+
+/** Whether the payload is a down notification or a reminder of the monitor. */
+const tellsOutageOf = (payload: SQLWrapper, monitorId: string) =>
+  sql`${payload} LIKE ${`%"id":"${monitorId}"%`} AND (${payload} LIKE ${typed("down")} OR ${payload} LIKE ${typed("reminder")})`;
+
+/** Takes back what still waits to tell of the monitor's outages, inside the transaction that ends them; answers the channels that had not taken a down notification. */
+export async function withdraw(
+  tx: Executor,
+  monitorId: string
+): Promise<ReadonlySet<string>> {
+  const { notifications } = tx.tables;
+  const rows = await tx.rows<{ channel_id: string; is_down: number }>(
+    sql`DELETE FROM ${notifications} WHERE ${notifications.status} = ${"pending"} AND ${notifications.channelId} IS NOT NULL AND ${tellsOutageOf(notifications.payload, monitorId)} RETURNING ${notifications.channelId} AS channel_id, CASE WHEN ${notifications.payload} LIKE ${typed("down")} THEN 1 ELSE 0 END AS is_down`
+  );
+  return new Set(
+    rows.filter((row) => row.is_down === 1).map((row) => row.channel_id)
+  );
+}
+
+/** Whether a recovered notification of the monitor was queued at `since` or later. One taken before that is an earlier one the clock was set back past, unless `since` is itself still to come. */
+export async function toldRecovered(
+  tx: Executor,
+  monitorId: string,
+  since: number,
+  now: number
+): Promise<boolean> {
+  const { notifications } = tx.tables;
+  const taken =
+    since > now
+      ? sql``
+      : sql` AND (${notifications.finishedAt} IS NULL OR ${notifications.finishedAt} >= ${since})`;
+  const rows = await tx.rows<{ id: string }>(
+    sql`SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${notifications.queuedAt} >= ${since}${taken} AND ${notifications.payload} LIKE ${`%"id":"${monitorId}"%`} AND ${notifications.payload} LIKE ${typed("recovered")} LIMIT 1`
+  );
+  return rows.length > 0;
+}
+
+/** Queues what an outage's change owes, inside the change's own transaction; a new down notification takes the place of one still waiting. */
+export async function queueOwed(
+  tx: Executor,
+  monitorId: string,
+  { at, channelIds, inPlaceOfDown, payload, untold = new Set() }: Owed
+): Promise<void> {
+  const { enqueue } = notificationsRepository(tx);
+  const withdrawn =
+    inPlaceOfDown || payload?.type === "monitor.down"
+      ? await withdraw(tx, monitorId)
+      : new Set<string>();
+  const missed = new Set([...untold, ...withdrawn]);
+  if (inPlaceOfDown) {
+    await enqueue([...missed], "operator", inPlaceOfDown, at);
+  }
+  if (payload) {
+    const told = inPlaceOfDown
+      ? channelIds.filter((id) => !missed.has(id))
+      : channelIds;
+    await enqueue(told, "operator", payload, at);
+  }
 }
 
 function failureText(failure: SendFailure | undefined): string | null {

@@ -203,6 +203,15 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
       ),
   }),
   event("monitor.recovered", {
+    down: z
+      .object({
+        reason: reasonNameSchema.describe("Why the outage opened."),
+        ...seen,
+      })
+      .optional()
+      .describe(
+        "What the outage's down notification said, when this channel had not taken it before the monitor recovered: this notification then speaks for both, and no `monitor.down` follows. Absent otherwise."
+      ),
     downtimeMs: z
       .int()
       .min(0)

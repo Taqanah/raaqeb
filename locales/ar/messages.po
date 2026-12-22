@@ -3359,6 +3359,10 @@ msgid "channel_subject_recovered"
 msgstr "تعافٍ: {monitor}"
 
 #. js-lingui-explicit-id
+msgid "channel_subject_was_down"
+msgstr "تعطّل ثم تعافٍ: {monitor}، {reason}"
+
+#. js-lingui-explicit-id
 msgid "channel_subject_degraded_started"
 msgstr "تعثّر: {monitor}، {reason}"
 

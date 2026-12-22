@@ -70,7 +70,12 @@ async function down(changes: Partial<MonitorInput> = {}) {
   await storage.outages.open(monitor.id, startedAt, reasons.timeout);
   const [ops = "", sms = ""] = channels;
   return {
-    announce: () => storage.outages.announce(monitor.id, startedAt, startedAt),
+    announce: () =>
+      storage.outages.announce(monitor.id, startedAt, {
+        at: startedAt,
+        channelIds: [],
+        payload: undefined,
+      }),
     /** Queues a down notification of a monitor on a channel and settles it. */
     send: async (
       channelId: string,

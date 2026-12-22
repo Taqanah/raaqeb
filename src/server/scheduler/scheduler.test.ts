@@ -117,6 +117,8 @@ interface Harness {
   location: DatabaseLocation;
   monotonic: () => number;
   port: number;
+  /** Whether the channel's receiver refuses. */
+  refuseHook: (refuses: boolean) => void;
   /** Lets the held requests answer, those still on their way included, so the check in flight settles. */
   release: () => void;
   /** The request headers the local target got, in order. */
@@ -152,6 +154,7 @@ async function harness(
     throw new Error(opened.message);
   }
   let mode: Mode = "ok";
+  let hookRefuses = false;
   let slow = 0;
   const hold = Promise.withResolvers<undefined>();
   const seen: Headers[] = [];
@@ -164,7 +167,11 @@ async function harness(
       if (mode === "held") {
         await hold.promise;
       }
-      const failing = mode === "error";
+      // The channel's receiver answers while the monitors' target fails.
+      const failing =
+        new URL(request.url).pathname === "/hook"
+          ? hookRefuses
+          : mode === "error";
       return new Response(failing ? "error" : "hello", {
         status: failing ? 500 : 200,
       });
@@ -198,6 +205,9 @@ async function harness(
     port,
     release: () => hold.resolve(undefined),
     seen,
+    refuseHook: (refuses) => {
+      hookRefuses = refuses;
+    },
     setMode: (next, slowMs = 10) => {
       mode = next;
       slow = slowMs;
@@ -3291,9 +3301,11 @@ async function webhookChannel(h: Harness): Promise<string> {
   return channel.id;
 }
 
-/** What the scheduler queued for the channel, oldest first. */
+/** What the scheduler queued for the channel, oldest first: by its ids, since a clock step moves the times. */
 async function queuedFor(h: Harness, channelId: string) {
-  return (await h.storage.notifications.recent(channelId, 50)).toReversed();
+  return (await h.storage.notifications.recent(channelId, 50)).toSorted(
+    (a, b) => (a.id < b.id ? -1 : 1)
+  );
 }
 
 describe("with thresholds above 1 a monitor may be told later, never not at all, and never a recovered without a down", () => {
@@ -3315,6 +3327,11 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     await pauseMonitors(at.h.storage, [at.id]);
     await tick(at, 1000);
     at.h.advance(14 * 86_400_000);
+    await resumeMonitors(at.h.storage, [at.id]);
+  };
+  const shortPause = async (at: Play) => {
+    await pauseMonitors(at.h.storage, [at.id]);
+    await tick(at, 1000);
     await resumeMonitors(at.h.storage, [at.id]);
   };
   const restart = async (at: Play) => {
@@ -3371,6 +3388,23 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     lost.mockImplementation(announce);
     return Promise.resolve();
   };
+  /** The end of the next trouble is written, or not, and its answer lost. */
+  const loseRecovery =
+    (lands: boolean) =>
+    ({ h }: Play) => {
+      const { outages } = h.storage;
+      const { recover } = outages;
+      const lost = spyOn(outages, "recover").mockImplementationOnce(
+        async (...args) => {
+          if (lands) {
+            await recover(...args);
+          }
+          throw new Error("connection lost");
+        }
+      );
+      lost.mockImplementation(recover);
+      return Promise.resolve();
+    };
   const hourMs = 3_600_000;
   const move =
     (ms: number) =>
@@ -3489,9 +3523,21 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "xx xDx..R80",
     ],
     [
+      "a recovery, the clock set back, a second outage: its recovered goes as well",
+      ["xxx..", move(-600_000), "xxx.."],
+      "xDxx.R60. xDxx.R60.",
+      "xxxD..R60 xxxD..R60",
+    ],
+    [
+      "the same inside a window at the second recovery: its recovered goes when the window ends",
+      ["xxx..", move(-600_000), "xxx", cover(4), "....."],
+      "xDxx.R60. xDxx .....R60",
+      "xxxD..R60 xxxD .....R60",
+    ],
+    [
       "a trouble over a clock set back: told once, and its reminders go on",
       ["xxx.", move(-hourMs), "xxxxxx"],
-      "xDxx.rR60 xDxxxrxx",
+      "xDxx.R60 xDxxxrxx",
       "xxxD. xxrxxxrx",
       threeTwo,
       60_000,
@@ -3661,6 +3707,36 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       " xxxDx..R80",
     ],
     [
+      "a recovered at the next good check when its first write is lost",
+      ["xxx.", loseRecovery(false), ".."],
+      "xDxx.R60 ..",
+      "xxxD. ..R60",
+    ],
+    [
+      "a recovered after a restart when its write was lost with the process",
+      ["xxx.", loseRecovery(false), ".", restart, ".."],
+      "xDxx.R60 . ..",
+      "xxxD. . .R60.",
+    ],
+    [
+      "a new down after a restart right after the recovered",
+      ["xxx..", restart, "xxx.."],
+      "xDxx.R60. xDxx.R60.",
+      "xxxD..R60 xxxD..R60",
+    ],
+    [
+      "a new down after a restart, a short outage since the recovered",
+      ["xxx..x.", restart, "xxx"],
+      "xDxx.R60.xD.R20 xDxx",
+      "xxxD..R60x. xxxD",
+    ],
+    [
+      "one recovered when it was written and only the answer was lost",
+      ["xxx.", loseRecovery(true), ".."],
+      "xDxx.R60 ..",
+      "xxxD. .R60.",
+    ],
+    [
       "a down when the disk has no room for the checks",
       [refuseChecks, "xxxx.."],
       " xDxxx.R80.",
@@ -3690,6 +3766,220 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     });
   }
 
+  const receiverDies = ({ h }: Play) => Promise.resolve(h.refuseHook(true));
+  const receiverIsBack = ({ h }: Play) => Promise.resolve(h.refuseHook(false));
+  const quarterHour = ({ h }: Play) => Promise.resolve(h.advance(900_000));
+  /** What the channel took, in order: as `play` writes it, and B for the one that says a down and its recovery. */
+  const heard: [title: string, steps: Step[], took: string][] = [
+    [
+      "a dead channel back while the trouble goes on: the down, then the recovered",
+      [receiverDies, "xxx.xxxx", receiverIsBack, quarterHour, "x", ".."],
+      "DR",
+    ],
+    [
+      "a dead channel back while good checks are counted: the down, then the recovered",
+      [receiverDies, "xxx.", receiverIsBack, (at) => tick(at, 10_000), "."],
+      "DR",
+    ],
+    [
+      "a dead channel back after the trouble: one message for both",
+      [receiverDies, "xxx.xxxx..", receiverIsBack, quarterHour, "."],
+      "B",
+    ],
+    [
+      "a dead channel and a restart in the trouble: one message for both",
+      [
+        receiverDies,
+        "xxx.x",
+        restart,
+        ".",
+        restart,
+        ".",
+        receiverIsBack,
+        quarterHour,
+        ".",
+      ],
+      "B",
+    ],
+    [
+      "a recovery inside a window, a dead channel back after it: one message for both",
+      [
+        receiverDies,
+        "xxx",
+        cover(4),
+        ".....",
+        receiverIsBack,
+        quarterHour,
+        ".",
+      ],
+      "B",
+    ],
+    [
+      "no thresholds, a recovery inside a window, a dead channel back after it: one message for both",
+      [
+        set(1, 1),
+        receiverDies,
+        "x",
+        cover(4),
+        ".....",
+        receiverIsBack,
+        quarterHour,
+        ".",
+      ],
+      "B",
+    ],
+    [
+      "a recovery inside a window, a dead channel back, a restart before it ends: no down of what is over",
+      [
+        receiverDies,
+        "xxx",
+        cover(14),
+        "...",
+        restart,
+        receiverIsBack,
+        "...........",
+        quarterHour,
+        ".",
+      ],
+      "",
+    ],
+    [
+      "a recovery inside a window, a dead channel back before it ends: one message for both",
+      [
+        receiverDies,
+        "xxx",
+        cover(14),
+        "..",
+        receiverIsBack,
+        "............",
+        quarterHour,
+        ".",
+      ],
+      "B",
+    ],
+    [
+      "no thresholds, an outage a dead channel missed, another open: one that says both, one down",
+      [set(1, 1), receiverDies, "x.x", receiverIsBack, quarterHour, "x"],
+      "BD",
+    ],
+    [
+      "thresholds removed as a trouble goes on, its down due before the next check: the down",
+      [receiverDies, "xxx.", set(1, 1), "x", receiverIsBack, quarterHour, "x"],
+      "D",
+    ],
+    [
+      "thresholds removed between two outages, a dead channel back: one down, not one for each",
+      [
+        receiverDies,
+        "xxx.",
+        (at) => tick(at, 1000),
+        set(1, 1),
+        "x",
+        receiverIsBack,
+        quarterHour,
+        "x",
+      ],
+      "D",
+    ],
+    [
+      "thresholds removed in the second outage of a trouble, a dead channel back: the down",
+      [
+        receiverDies,
+        "xxx.xx",
+        set(1, 1),
+        "xx",
+        receiverIsBack,
+        quarterHour,
+        "xx",
+      ],
+      "D",
+    ],
+    [
+      "one good check made enough in a trouble, a dead channel back: the down, then the recovered",
+      [receiverDies, "xxx.xx", set(3, 1), receiverIsBack, quarterHour, "xx."],
+      "DR",
+    ],
+    [
+      "a down the channel took, a short pause while it recovers: the recovered still goes",
+      ["xxx.", shortPause, "x.xx..."],
+      "DR",
+    ],
+    [
+      "a dead channel and a pause while it recovers: nothing of the trouble before it",
+      [receiverDies, "xxx.", pause, receiverIsBack, quarterHour, "x."],
+      "",
+    ],
+  ];
+  for (const [title, steps, took] of heard) {
+    test(title, async () => {
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      let at: Play | undefined;
+      const keep = (played: Play) => {
+        at = played;
+        return Promise.resolve();
+      };
+      try {
+        await play([keep, ...steps], threeTwo);
+      } finally {
+        quiet.mockRestore();
+      }
+      const sent = at
+        ? (await queuedFor(at.h, at.channel)).filter(
+            ({ status }) => status === "sent"
+          )
+        : [];
+      expect(
+        sent
+          .map(({ payload }) =>
+            payload.type === "monitor.recovered" && payload.data.down
+              ? "B"
+              : letters[payload.type]
+          )
+          .join("")
+      ).toBe(took);
+    });
+  }
+
+  test.each([
+    ["at once", 1, 1],
+    ["after more good checks", 3, 2],
+  ])(
+    "a recovery that speaks for its down, %s: it says what the failed check saw",
+    async (_, failureThreshold, successThreshold) => {
+      const h = await harness();
+      const channel = await webhookChannel(h);
+      const { id } = await h.storage.monitors.create(
+        input("Site", http(h.port), {
+          channels: [channel],
+          failureThreshold,
+          retries: 0,
+          successThreshold,
+        })
+      );
+      const now = { channel, h, id, s: scheduler(h) };
+      h.refuseHook(true);
+      h.setMode("error");
+      for (const ms of [0, 20_000, 20_000]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one check after another
+        await tick(now, ms);
+      }
+      h.setMode("ok");
+      await tick(now, 20_000);
+      await tick(now, 20_000);
+      expect(
+        (await queuedFor(h, channel)).map(({ payload }) => payload)
+      ).toMatchObject([
+        {
+          data: { down: { observed: "500", reason: "unexpected_status" } },
+          type: "monitor.recovered",
+        },
+      ]);
+      await now.s.stop();
+    }
+  );
+
   test("a recovered a window held: carries when the monitor recovered, not when the window ended", async () => {
     const h = await harness();
     const channel = await webhookChannel(h);
@@ -3716,6 +4006,66 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ]);
     await now.s.stop();
   });
+  test("the same, with one channel that never took the down: it gets the one message for both", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id: deaf } = await h.storage.channels.create(
+      {
+        appliesToNew: false,
+        config: {},
+        locale: undefined,
+        name: "deaf",
+        type: "webhook",
+      },
+      await encrypt(
+        key,
+        JSON.stringify({
+          secret: newSigningSecret(),
+          url: "http://127.0.0.1:1/hook",
+        })
+      )
+    );
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel, deaf], retries: 0 })
+    );
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      h.setMode("error");
+      await tick(now, 0);
+      await cover(4)(now);
+      h.setMode("ok");
+      await tick(now, 20_000);
+      const recoveredAt = h.io.now();
+      await unreadable(h, id);
+      await h.storage.bump();
+      await tick(now, 20_000);
+      await tick(now, 60_000);
+      await tick(now, 20_000);
+      const told = async (to: string) =>
+        (await queuedFor(h, to))
+          .map(({ payload }) => payload)
+          .filter(({ type }) => type !== "monitor.unreadable");
+      expect((await told(channel)).map(({ type }) => type)).toEqual([
+        "monitor.down",
+        "monitor.recovered",
+      ]);
+      expect(await told(deaf)).toMatchObject([
+        {
+          data: {
+            down: { observed: "500", reason: "unexpected_status" },
+            monitor: { checkType: "http", id },
+          },
+          timestamp: new Date(recoveredAt).toISOString(),
+          type: "monitor.recovered",
+        },
+      ]);
+    } finally {
+      quiet.mockRestore();
+      await now.s.stop();
+    }
+  });
+
   test("a recovered a window held, its monitor unreadable since: sent once, when the window ends", async () => {
     const h = await harness();
     const channel = await webhookChannel(h);
@@ -4762,6 +5112,115 @@ describe("a monitor that depends on another", () => {
     expect(await telling(h, s, site)).toMatchObject({ kind: "sends" });
   });
 
+  test("a down that failed and goes again within the hour: its page says when, not that it failed", async () => {
+    const h = await harness();
+    const { after, dead, make, s, settled } = await service(h);
+    const site = await make("site", [], 60_000);
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    for (const wait of [30_000, 120_000, 600_000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await after(wait);
+    }
+    expect(await telling(h, s, site)).toMatchObject({
+      kind: "sends",
+      sends: [
+        {
+          at: h.io.now() + 3_600_000,
+          failure: { reason: "unexpected_status" },
+          status: "pending",
+        },
+      ],
+    });
+  });
+
+  test("a waiting down withdrawn by a pause: the next outage's page speaks of its own alone", async () => {
+    const h = await harness();
+    const { after, dead, make, s, settled } = await service(h);
+    const site = await make("site", [], 60_000);
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    await pauseMonitors(h.storage, [site]);
+    await after(1000);
+    expect(await telling(h, s, site)).toBeUndefined();
+    await resumeMonitors(h.storage, [site]);
+    dead.delete("hook");
+    await after(60_000);
+    const said = await telling(h, s, site);
+    expect(said?.kind === "sends" && said.sends).toMatchObject([
+      { failure: undefined, status: "sent" },
+    ]);
+  });
+
+  test("a waiting down dropped as its channel left the monitor: its page says none is on record", async () => {
+    const h = await harness();
+    const { after, dead, make, s, settled } = await service(h);
+    const site = await make("site", [], 60_000);
+    const other = await webhookChannel(h);
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    const monitor = await h.storage.monitors.find(site);
+    if (!(monitor && isReadable(monitor))) {
+      throw new Error("no monitor");
+    }
+    await h.storage.monitors.update(site, { ...monitor, channels: [other] });
+    await h.storage.bump();
+    await after(60_000);
+    expect(await telling(h, s, site)).toEqual({ kind: "no_record" });
+  });
+
+  test("a message that says both, still waiting: the next outage's page speaks of its own down alone", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, s, settled } = await service(h);
+    const site = await make("site", [], 60_000);
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    dead.delete("site");
+    await after(60_000);
+    dead.add("site");
+    await after(60_000);
+    expect(
+      (await queuedFor(h, channel)).map(({ payload, status }) => [
+        payload.type,
+        status,
+      ])
+    ).toEqual([
+      ["monitor.recovered", "pending"],
+      ["monitor.down", "pending"],
+    ]);
+    expect(await telling(h, s, site)).toMatchObject({
+      kind: "sends",
+      sends: [{ at: undefined, failure: undefined, status: "pending" }],
+    });
+  });
+
+  test("an outage inside a trouble already told: its page says who was told, and counts no checks", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const site = await make("site", [], 20_000, {
+      failureThreshold: 3,
+      successThreshold: 2,
+    });
+    await settled();
+    dead.add("site");
+    await after(20_000);
+    await after(20_000);
+    await after(20_000);
+    dead.delete("site");
+    await after(20_000);
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+    expect(await telling(h, s, site)).toMatchObject({
+      kind: "sends",
+      sends: [{ name: "ops", status: "sent" }],
+    });
+  });
+
   test("a monitor that goes down inside a window: its page says until when nothing is sent", async () => {
     const h = await harness();
     const { after, dead, make, s, sent, settled, windowOver } =
@@ -5438,7 +5897,7 @@ describe("a monitor that depends on another", () => {
   test("an announcement that could not be recorded is tried again at the next tick", async () => {
     const h = await harness();
     const { after, dead, make, sent, settled } = await service(h);
-    await make("site", [], 3_600_000);
+    await make("site", [await make("database")], 3_600_000);
     await settled();
     const announce = h.storage.outages.announce.bind(h.storage.outages);
     const database: { answers: boolean } = { answers: false };
@@ -5485,9 +5944,104 @@ describe("a monitor that depends on another", () => {
     expect(await sent()).toEqual(["monitor.down site"]);
   });
 
-  test("a stop between an outage's opening and its notification still sends it, and its recovery", async () => {
+  test("a dead channel its monitor no longer uses: nothing of the outage goes to it", async () => {
     const h = await harness();
-    const { again, dead, make, s, sent, settled } = await service(h);
+    const { after, channel, dead, make, sent, settled } = await service(h);
+    const { id: other } = await h.storage.channels.create(
+      {
+        appliesToNew: false,
+        config: {
+          secret: newSigningSecret(),
+          url: `http://127.0.0.1:${h.port}/other`,
+        },
+        locale: undefined,
+        name: "other",
+        type: "webhook",
+      },
+      undefined
+    );
+    const site = await make("site");
+    await make("api");
+    const moved = await make("shop");
+    await settled();
+    dead.add("hook").add("site").add("shop");
+    // Long enough for both to be lost, and to be due again within the hour.
+    for (let minutes = 0; minutes < 30; minutes += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(60_000);
+    }
+    for (const id of [site, moved]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one edit after another
+      const monitor = await h.storage.monitors.find(id);
+      if (!(monitor && isReadable(monitor))) {
+        throw new Error("the monitor is gone");
+      }
+      await h.storage.monitors.update(id, { ...monitor, channels: [other] });
+    }
+    await h.storage.bump();
+    dead.delete("hook");
+    dead.add("api");
+    await after(60_000);
+    // One recovers before its down is due again, the other after.
+    dead.delete("shop");
+    for (let minutes = 0; minutes < 70; minutes += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(60_000);
+    }
+    dead.delete("site");
+    await after(60_000);
+    const taken = (await queuedFor(h, channel)).filter(
+      ({ status }) => status !== "failed"
+    );
+    expect(taken.map(({ payload }) => payload.type)).toEqual(["monitor.down"]);
+    expect((await sent()).at(-1)).toBe("monitor.down api");
+  });
+
+  test("a monitor paused while its down waits behind another's: the down never goes", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    await make("site");
+    const api = await make("api");
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    dead.add("api");
+    await after(60_000);
+    await pauseMonitors(h.storage, [api]);
+    dead.delete("hook");
+    await after(60_000);
+    await after(600_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a channel that took a reminder: the down it had lost does not follow", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, sent, settled } = await service(h);
+    await make("site", [], 60_000, { reminderMs: 900_000 });
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    for (const wait of [30_000, 120_000, 600_000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await after(wait);
+    }
+    dead.delete("hook");
+    for (let minutes = 0; minutes < 70; minutes += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(60_000);
+    }
+    expect(await sent()).toContain("monitor.reminder site");
+    expect(
+      (await queuedFor(h, channel)).filter(
+        ({ payload, status }) =>
+          payload.type === "monitor.down" && status !== "failed"
+      )
+    ).toEqual([]);
+  });
+
+  test("a stop as an outage opens: its notification is kept, and a recovery before it left says both", async () => {
+    const h = await harness();
+    const { again, channel, dead, make, s, sent, settled } = await service(h);
     await make("site", [], 20_000);
     await settled();
     dead.add("site");
@@ -5504,14 +6058,22 @@ describe("a monitor that depends on another", () => {
     await s.tick();
     await stopping.promise;
     expect(await sent()).toEqual(["monitor.down site"]);
+    // The channel answers only after the recovery, so the down notification cannot leave as the check runs.
     dead.delete("site");
+    dead.add("hook");
     const next = again();
     await next.after(1000);
+    dead.delete("hook");
     await next.after(30_000);
-    expect(await sent()).toEqual([
-      "monitor.down site",
-      "monitor.recovered site",
-    ]);
+    const [both, ...others] = await queuedFor(h, channel);
+    expect(others).toEqual([]);
+    expect(both?.payload).toMatchObject({
+      data: {
+        down: { reason: "unexpected_status" },
+        monitor: { name: "site" },
+      },
+      type: "monitor.recovered",
+    });
     await next.s.stop();
   });
 
@@ -5770,7 +6332,7 @@ describe("a monitor that depends on another", () => {
   test("an announcement written whose answer was lost is still sent, and its recovery too", async () => {
     const h = await harness();
     const { after, dead, make, sent, settled } = await service(h);
-    await make("site", [], 20_000);
+    await make("site", [await make("database")], 20_000);
     await settled();
     const announce = h.storage.outages.announce.bind(h.storage.outages);
     const connection: { drops: boolean } = { drops: true };
@@ -5801,6 +6363,43 @@ describe("a monitor that depends on another", () => {
       "monitor.down site",
       "monitor.recovered site",
     ]);
+  });
+
+  test("an outage opened with the answer lost: it is told at once, reminded, and announced when released", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, sent, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    await make("site", [], 20_000, { reminderMs: 60_000 });
+    await make("held", [database], 20_000);
+    await settled();
+    const opening = h.storage.outages.open.bind(h.storage.outages);
+    const lost = new Set<string>();
+    Object.assign(h.storage.outages, {
+      open: async (...args: Parameters<typeof opening>) => {
+        const opened = await opening(...args);
+        if (!lost.has(args[0])) {
+          lost.add(args[0]);
+          throw new Error("connection closed");
+        }
+        return opened;
+      },
+    });
+    dead.add("site").add("held");
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await after(20_000);
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(await sent()).toEqual(["monitor.down site"]);
+    expect((await queuedFor(h, channel))[0]?.status).toBe("sent");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down site", "monitor.down held"]);
+    await after(20_000);
+    await after(20_000);
+    expect((await sent()).at(-1)).toBe("monitor.reminder site");
   });
 
   test("a held heartbeat dependent notifies when the last of its parents recovers", async () => {
@@ -6102,6 +6701,78 @@ describe("an expiry warning no selected channel takes", () => {
 });
 
 describe("a monitor row unreadable at boot, then repaired", () => {
+  test.each([
+    [
+      "its channel back before the repair: the down goes, then the recovered",
+      true,
+      ["monitor.down", "monitor.unreadable"],
+      ["monitor.readable", "monitor.recovered"],
+    ],
+    [
+      "its channel dead until after the repair: one message for both",
+      false,
+      [],
+      ["monitor.unreadable", "monitor.readable", "monitor.recovered down"],
+    ],
+  ])(
+    "a waiting down, its monitor unreadable since, %s",
+    async (_, before, first, then) => {
+      const h = await harness();
+      const channel = await webhookChannel(h);
+      const site = input("Site", http(h.port), {
+        channels: [channel],
+        retries: 0,
+      });
+      const { id } = await h.storage.monitors.create(site);
+      const s = scheduler(h);
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      const pass = async (ms: number) => {
+        for (let gone = 0; gone < ms; gone += 10_000) {
+          h.advance(10_000);
+          // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+          await s.tick();
+          await s.idle();
+        }
+      };
+      const took = async () =>
+        (await queuedFor(h, channel))
+          .filter(({ status }) => status === "sent")
+          .map(({ payload }) =>
+            payload.type === "monitor.recovered" && payload.data.down
+              ? `${payload.type} down`
+              : payload.type
+          );
+      try {
+        h.refuseHook(true);
+        h.setMode("error");
+        await pass(10_000);
+        await unreadable(h, id);
+        await h.storage.bump();
+        await pass(60_000);
+        if (before) {
+          h.refuseHook(false);
+        }
+        await pass(15 * 60_000);
+        expect((await took()).toSorted()).toEqual(first);
+        expect(await h.storage.outages.ongoing()).toHaveLength(1);
+
+        h.setMode("ok");
+        await h.storage.monitors.update(id, site);
+        await h.storage.bump();
+        await pass(60_000);
+        expect(await h.storage.outages.ongoing()).toEqual([]);
+        h.refuseHook(false);
+        await pass(15 * 60_000);
+        expect((await took()).slice(first.length)).toEqual(then);
+      } finally {
+        quiet.mockRestore();
+        await s.stop();
+      }
+    }
+  );
+
   test("a monitor down, then unreadable, then repaired still down: reminded again", async () => {
     const h = await harness();
     const channel = await webhookChannel(h);
@@ -9231,6 +9902,179 @@ describe("the install's own network gone", () => {
     net.cut(false);
     await net.pass(2 * minute);
     expect(await downs(net.h)).toBe(0);
+  });
+
+  type Online = Awaited<ReturnType<typeof online>>;
+  const hook = "hooks.example.test";
+  const shop = "a.example.test";
+  /** A maintenance window over the monitor from a second on, for this long. */
+  const windowOver = async (net: Online, id: string, ms: number) => {
+    const { id: component } = await net.h.storage.components.create({
+      description: undefined,
+      monitorIds: [id],
+      name: { ar: "Web" },
+      status: "operational",
+    });
+    const now = net.h.io.now();
+    const made = await createWindow(
+      net.h.storage,
+      {
+        componentIds: [component],
+        endsAt: now + ms,
+        message: { ar: "ترقية" },
+        startsAt: now + 1000,
+        title: { ar: "ترقية" },
+      },
+      now
+    );
+    expect(made.ok).toBe(true);
+  };
+  /** What each monitor's channel took, D a down, R a recovered, B the one that says both, N the network's return; from two minutes up until all is well for long. */
+  const cuts: readonly [
+    title: string,
+    play: (net: Online, id: string, told: number) => Promise<void>,
+    took: string,
+    /** Where the order depends on when the thresholds are met. */
+    held?: string,
+  ][] = [
+    [
+      "a down its dead channel is owed, and a recovery in the cut: one message for both",
+      async (net, _, told) => {
+        net.down.add(hook).add(shop);
+        await net.pass(told);
+        net.cut(true);
+        await net.pass(5 * minute);
+        net.down.clear();
+        net.cut(false);
+      },
+      "B",
+    ],
+    [
+      "a down its dead channel is owed, still down after the cut: the down, then the recovered",
+      async (net, _, told) => {
+        net.down.add(hook).add(shop);
+        await net.pass(told);
+        net.cut(true);
+        await net.pass(5 * minute);
+        net.down.delete(hook);
+        net.cut(false);
+        await net.pass(15 * minute);
+        net.down.clear();
+      },
+      "DR",
+    ],
+    [
+      "an outage the cut itself opened after its ten minutes: one message for both",
+      async (net) => {
+        net.cut(true);
+        await net.pass(16 * minute);
+        net.cut(false);
+      },
+      "BN",
+    ],
+    [
+      "a site that fails for real as the network returns: the down, then the recovered",
+      async (net) => {
+        net.cut(true);
+        await net.pass(5 * minute);
+        net.down.add(shop);
+        net.cut(false);
+        await net.pass(5 * minute);
+        net.down.clear();
+      },
+      "DNR",
+      "NDR",
+    ],
+    [
+      "a recovery as the cut ends inside a window: its recovered when the window ends",
+      async (net, id, told) => {
+        net.down.add(shop);
+        await net.pass(told);
+        await windowOver(net, id, 12 * minute);
+        await net.pass(minute);
+        net.cut(true);
+        await net.pass(4 * minute);
+        net.down.clear();
+        net.cut(false);
+        await net.pass(4 * minute);
+        expect(net.types()).toEqual(["monitor.down"]);
+      },
+      "DR",
+    ],
+    [
+      "a window that ends inside the cut: its second down is not told of what is over",
+      async (net, id, told) => {
+        net.down.add(shop);
+        await net.pass(told);
+        await windowOver(net, id, 6 * minute);
+        await net.pass(2 * minute);
+        net.cut(true);
+        await net.pass(8 * minute);
+        net.down.clear();
+        net.cut(false);
+      },
+      "DB",
+    ],
+    [
+      "an outage the cut opened and closed inside a window: nothing of the monitor",
+      async (net, id) => {
+        await windowOver(net, id, 20 * minute);
+        await net.pass(minute);
+        net.cut(true);
+        await net.pass(15 * minute);
+        net.cut(false);
+      },
+      "N",
+    ],
+  ];
+  const letterOf = ({ data, type }: Online["posts"][number]) => {
+    if (type === "monitor.recovered") {
+      return data.down ? "B" : "R";
+    }
+    return type === "monitor.down" ? "D" : "N";
+  };
+  for (const [title, play, took, held = took] of cuts) {
+    test.each<[string, Partial<MonitorInput>, string]>([
+      ["no thresholds", {}, took],
+      [
+        "thresholds 3 and 2",
+        { failureThreshold: 3, successThreshold: 2 },
+        held,
+      ],
+    ])(`${title}, with %s`, async (_, thresholds, expected) => {
+      const net = await online();
+      const id = await net.site(shop, thresholds);
+      await net.pass(2 * minute);
+      const { failureThreshold = 1 } = thresholds;
+      await play(net, id, (failureThreshold + 1) * minute);
+      await net.pass(15 * minute);
+      expect(net.posts.map(letterOf).join("")).toBe(expected);
+    });
+  }
+
+  test("thresholds in a cut: held checks count for nothing, then the page counts the ones judged", async () => {
+    const net = await online();
+    const id = await net.site(shop, { failureThreshold: 3 });
+    const telling = async () => {
+      const read = await readMonitorDetail(net.h.storage, id, {
+        holdOf: net.scheduler().holdOf,
+        now: net.h.io.now(),
+        range: "24h",
+        requestOrigin: undefined,
+      });
+      return read.ok ? read.detail.telling : undefined;
+    };
+    await net.pass(2 * minute);
+    net.cut(true);
+    await net.pass(9 * minute);
+    expect(await telling()).toBeUndefined();
+    await net.pass(2 * minute);
+    expect(await telling()).toEqual({ kind: "counting", needed: 3, seen: 1 });
+    await net.pass(2 * minute);
+    expect(await telling()).toMatchObject({
+      kind: "sends",
+      sends: [{ status: "pending" }],
+    });
   });
 
   test("references taken away during a cut: every check is judged again", async () => {

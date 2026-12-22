@@ -34,6 +34,7 @@ import {
 import { alertsRepository } from "./alerts.ts";
 import { certificatesRepository } from "./certificates.ts";
 import type { Executor } from "./connection.ts";
+import { withdraw } from "./notifications.ts";
 import { endedFrom } from "./outages.ts";
 import { registrationsRepository } from "./registrations.ts";
 import { tellsNoOne } from "./told.ts";
@@ -670,6 +671,10 @@ export function monitorsRepository(
       await tx.run(
         sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedFrom(outages.startedAt, time)} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
       );
+      for (const id of changed) {
+        // biome-ignore lint/performance/noAwaitInLoops: one small write after another in the transaction
+        await withdraw(tx, id);
+      }
       return changed.length;
     });
 
