@@ -4,25 +4,25 @@ import { createMessages } from "@/shared/i18n/messages.ts";
 import { MessagesProvider } from "@/shared/i18n/react.tsx";
 import { noCredentials } from "@/shared/schemas/credentials.ts";
 import { messages as ar } from "../../../locales/ar/messages.ts";
-import { DockerTarget } from "./docker-parts.tsx";
+import { DockerOptions, DockerTarget } from "./docker-parts.tsx";
 import { draftOf } from "./draft.ts";
 
 const noop = () => undefined;
 const listNothing = () => Promise.resolve(undefined);
 
 function arabic(): string {
+  const props = {
+    draft: { ...draftOf(undefined, noCredentials), type: "docker" },
+    errors: {
+      "config.container": { id: "monitor_error_container" },
+      "config.endpoint": { id: "monitor_error_docker_endpoint" },
+    },
+    onField: noop,
+  } as const;
   return renderToString(
     <MessagesProvider i18n={createMessages("ar", ar)}>
-      <DockerTarget
-        draft={{ ...draftOf(undefined, noCredentials), type: "docker" }}
-        errors={{
-          "config.container": { id: "monitor_error_container" },
-          "config.endpoint": { id: "monitor_error_docker_endpoint" },
-        }}
-        listContainers={listNothing}
-        onChoice={noop}
-        onField={noop}
-      />
+      <DockerTarget {...props} listContainers={listNothing} onChoice={noop} />
+      <DockerOptions {...props} />
     </MessagesProvider>
   );
 }

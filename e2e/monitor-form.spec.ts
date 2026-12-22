@@ -7,6 +7,7 @@ import {
   type MonitorInput,
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
+import { reasons } from "@/shared/schemas/reason.ts";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { chooseCheckType } from "./support/monitors.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
@@ -43,6 +44,7 @@ const ids = {
   onCall: "",
   database: "",
   probe: "",
+  queue: "",
   rules: "",
   signedIn: "",
 };
@@ -75,6 +77,38 @@ async function records(storage: Storage): Promise<void> {
     "sealed"
   );
   ids.signedIn = signedIn.id;
+  const queue = await storage.monitors.create(
+    input("Queue", http([{ codes: ["2xx"], kind: "status" }]))
+  );
+  ids.queue = queue.id;
+  await storage.monitors.pause([queue.id]);
+  const now = Date.now();
+  for (const [index, path] of [
+    "queue.size",
+    "services.checkout.queues.size",
+  ].entries()) {
+    // biome-ignore lint/performance/noAwaitInLoops: one write a check, as the scheduler makes them
+    await storage.checks.record({
+      capture: undefined,
+      check: {
+        attempts: 1,
+        bytes: 10,
+        monitorId: queue.id,
+        reason: reasons.assertion_failed,
+        responseMs: 20,
+        result: "down",
+        startedAt: now - (index + 1) * 60_000,
+        statusCode: 200,
+      },
+      detail: {
+        assertion: { comparison: "<=", kind: "json_number", path, value: 3 },
+        error: undefined,
+        monitorId: queue.id,
+        params: { expected: "<= 3", observed: "7", reason: "assertion_failed" },
+        startedAt: now - (index + 1) * 60_000,
+      },
+    });
+  }
   const database = await storage.monitors.create(
     input("Orders", { type: "postgres" }),
     "sealed"
@@ -291,4 +325,43 @@ test("a Save the server did not answer, then a Test it refuses: the certificate 
     page.locator("[data-error-for='config.caCertificates']")
   ).toBeVisible();
   await expect(field).toBeFocused();
+});
+
+test("a JSON rule on a monitor's page at 360 px: it breaks for want of room alone, never at its sign", async ({
+  page,
+}) => {
+  await open(page, `/admin/monitors/${ids.queue}`);
+  await page.setViewportSize({ height: 800, width: 360 });
+  for (const button of await page.locator("[data-slot=check-details]").all()) {
+    // biome-ignore lint/performance/noAwaitInLoops: one check after the other on the same page
+    await button.click();
+  }
+  const rules = page.locator("[data-slot=check-record] dd", { hasText: "<=" });
+  await expect(rules).toHaveCount(2);
+  /** On how many lines the text from `start` to the rule's end stands. */
+  const lines = (rule: Locator, start: string) =>
+    rule.locator("[data-slot=token]").evaluate((token, text) => {
+      const walker = document.createTreeWalker(token, NodeFilter.SHOW_TEXT);
+      const tops = new Set<number>();
+      let within = false;
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const at = node.textContent?.indexOf(text) ?? -1;
+        if (!(within || at >= 0)) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        if (!within) {
+          range.setStart(node, at);
+        }
+        within = true;
+        for (const { top } of range.getClientRects()) {
+          tops.add(Math.round(top));
+        }
+      }
+      return tops.size;
+    }, start);
+  expect(await lines(rules.nth(0), "queue.size")).toBe(1);
+  expect(await lines(rules.nth(1), "<=")).toBe(1);
 });

@@ -1,8 +1,4 @@
-/**
- * A UDP monitor's target in the form: the host and port, the payload the
- * check sends, whether it is written as text or as hex bytes, and the
- * value the reply must contain.
- */
+/** A UDP monitor's fields: the host, the port and the payload, and under Advanced how it is written and what the reply must contain. */
 import type { ReactNode } from "react";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { ChoiceField, type SectionProps, TextField } from "./form-parts.tsx";
@@ -10,9 +6,8 @@ import { ChoiceField, type SectionProps, TextField } from "./form-parts.tsx";
 export function UdpTarget({
   draft,
   errors,
-  onChoice,
   onField,
-}: Pick<SectionProps, "draft" | "errors" | "onChoice" | "onField">): ReactNode {
+}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
   const { t } = useMessages();
   const common = { errors, onField, variant: "token" } as const;
   return (
@@ -35,16 +30,6 @@ export function UdpTarget({
           value={draft.port}
         />
       </div>
-      <ChoiceField
-        choices={[
-          { label: t("monitor_field_udp_encoding_text"), value: "text" },
-          { label: t("monitor_field_udp_encoding_hex"), value: "hex" },
-        ]}
-        label={t("monitor_field_udp_encoding")}
-        name="udpEncoding"
-        onChoice={onChoice}
-        value={draft.udpEncoding}
-      />
       <TextField
         {...common}
         hint={
@@ -61,23 +46,36 @@ export function UdpTarget({
   );
 }
 
-/** What the reply must contain; without it, any reply will do. */
+/** How the payload and the expected value are written, and what the reply must contain; without it, any reply will do. */
 export function UdpOptions({
   draft,
   errors,
+  onChoice,
   onField,
-}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
+}: Pick<SectionProps, "draft" | "errors" | "onChoice" | "onField">): ReactNode {
   const { t } = useMessages();
   return (
-    <TextField
-      errors={errors}
-      hint={t("monitor_field_expected_hint")}
-      label={t("monitor_field_expected")}
-      name="udpExpected"
-      onField={onField}
-      path="config.expected"
-      value={draft.udpExpected}
-      variant="token"
-    />
+    <>
+      <ChoiceField
+        choices={[
+          { label: t("monitor_field_udp_encoding_text"), value: "text" },
+          { label: t("monitor_field_udp_encoding_hex"), value: "hex" },
+        ]}
+        label={t("monitor_field_udp_encoding")}
+        name="udpEncoding"
+        onChoice={onChoice}
+        value={draft.udpEncoding}
+      />
+      <TextField
+        errors={errors}
+        hint={t("monitor_field_expected_hint")}
+        label={t("monitor_field_expected")}
+        name="udpExpected"
+        onField={onField}
+        path="config.expected"
+        value={draft.udpExpected}
+        variant="token"
+      />
+    </>
   );
 }

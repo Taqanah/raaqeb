@@ -1,8 +1,7 @@
 /**
- * A Docker monitor's target in the form: the daemon's endpoint, the
- * container's name, and the daemon's containers to choose it from. The
- * list is read on request from the endpoint the form holds; when it cannot
- * be read, the reason says why and the name is typed by hand.
+ * A Docker monitor's container in the form, typed or chosen from the
+ * daemon's list, and under Advanced the daemon's endpoint. The list is read
+ * on request; when it cannot be read, the reason says why.
  */
 import { type MouseEvent, type ReactNode, useCallback, useState } from "react";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -72,18 +71,6 @@ export function DockerTarget({
       <TextField
         dir="ltr"
         errors={errors}
-        hint={t("monitor_field_docker_endpoint_hint")}
-        label={t("monitor_field_docker_endpoint")}
-        name="dockerEndpoint"
-        onField={onField}
-        path="config.endpoint"
-        placeholder={dockerSocketPath}
-        value={dockerEndpoint}
-        variant="token"
-      />
-      <TextField
-        dir="ltr"
-        errors={errors}
         hint={t("monitor_field_container_hint")}
         label={t("monitor_field_container")}
         name="container"
@@ -119,6 +106,29 @@ export function DockerTarget({
         />
       </div>
     </>
+  );
+}
+
+/** The daemon the container runs on, the install's own unless told otherwise. */
+export function DockerOptions({
+  draft,
+  errors,
+  onField,
+}: Pick<SectionProps, "draft" | "errors" | "onField">): ReactNode {
+  const { t } = useMessages();
+  return (
+    <TextField
+      dir="ltr"
+      errors={errors}
+      hint={t("monitor_field_docker_endpoint_hint")}
+      label={t("monitor_field_docker_endpoint")}
+      name="dockerEndpoint"
+      onField={onField}
+      path="config.endpoint"
+      placeholder={dockerSocketPath}
+      value={draft.dockerEndpoint}
+      variant="token"
+    />
   );
 }
 
@@ -163,6 +173,11 @@ function Listed({
         role="alert"
       >
         <p className="text-destructive">{t("monitor_containers_failed")}</p>
+        {/* The field waits under Advanced, so the daemon asked is said here. */}
+        <p>
+          {t("monitor_field_docker_endpoint")}:{" "}
+          <Token>{listing.endpoint}</Token>
+        </p>
         <p>{t(reasonMessageId(result.reason))}</p>
         <FailureDetail failure={result} />
       </div>

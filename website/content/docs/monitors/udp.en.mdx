@@ -13,9 +13,9 @@ Select **Add monitor** and choose **UDP** as the **Check type**. The fields ever
 |---|---|---|
 | **Host** | The host name, IPv4 address or IPv6 address to send to. | Required. Write an IPv6 address without square brackets, as `2001:db8::1`. |
 | **Port** | The UDP port. | Required. 1 to 65535. |
-| **Written as** | How the payload and the expected value are written: **Text**, sent as UTF-8, or **Hex bytes** for a binary protocol. | Text. |
+| **Written as** | How the payload and the expected value are written: **Text**, sent as UTF-8, or **Hex bytes** for a binary protocol. Under **Advanced**. | Text. |
 | **Payload** | The datagram to send, exactly as typed. | Required, up to 2048 characters. As hex: pairs of hex digits, with or without spaces. |
-| **Expected value** | What the reply must contain, written the same way as the payload. | Optional, up to 200 characters. |
+| **Expected value** | What the reply must contain, written the same way as the payload. Under **Advanced**. | Optional, up to 200 characters. |
 
 The check judges the first datagram that comes back from the host and port:
 
@@ -50,7 +50,7 @@ A datagram can be lost on a healthy network, so keep **Retries before down** abo
 
 ## Example
 
-To watch an NTP server, set **Host** to `time.example.com`, **Port** to `123`, **Written as** to **Hex bytes** and **Payload** to `1b` followed by 47 pairs of `00`, 96 digits in all: a client request of version 3. Any reply passes; to require a server's answer, set **Expected value** to `1c`, the first byte of a version 3 server reply that is in sync.
+To watch an NTP server, set **Host** to `time.example.com`, **Port** to `123`, **Written as**, under **Advanced**, to **Hex bytes** and **Payload** to `1b` followed by 47 pairs of `00`, 96 digits in all: a client request of version 3. Any reply passes; to require a server's answer, set **Expected value** to `1c`, the first byte of a version 3 server reply that is in sync.
 
 ## Related pages
 

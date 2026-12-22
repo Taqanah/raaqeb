@@ -175,8 +175,8 @@ export function detailOf(
           assertion && params?.reason === "assertion_failed" ? (
             <>
               {t(assertionLabels[assertion.kind])}{" "}
-              <Token>
-                {assertionRule(assertionRead(assertion), params.expected)}
+              <Token className="inline-block max-w-full">
+                <Rule assertion={assertion} expected={params.expected} />
               </Token>
             </>
           ) : (
@@ -186,6 +186,26 @@ export function detailOf(
       };
     }
   }
+}
+
+/** A failed assertion's rule. A path may be longer than its line; a comparison's sign never parts from its number. */
+function Rule({
+  assertion,
+  expected,
+}: {
+  readonly assertion: Assertion;
+  readonly expected: string;
+}): ReactNode {
+  const rule = assertionRule(assertionRead(assertion), expected);
+  return assertion.kind === "json_length" ||
+    assertion.kind === "json_number" ? (
+    <>
+      {rule.slice(0, -expected.length)}
+      <span className="whitespace-nowrap">{expected}</span>
+    </>
+  ) : (
+    rule
+  );
 }
 
 /** A capture's body as the view shows it: each control character but tab, newline and carriage return as U+FFFD, so a binary body stays readable. The stored bytes are untouched. */

@@ -13,7 +13,7 @@ Select **Add monitor** and choose **Docker** as the **Check type**. The fields e
 
 | Field | What it means | Default and limits |
 |---|---|---|
-| **Docker endpoint** | A Unix socket's absolute path, or the `http` or `https` URL of a Docker Engine API, such as a socket proxy's. | `/var/run/docker.sock`. Up to 2048 characters. A URL with a user name, password, query or fragment is refused. |
+| **Docker endpoint** | A Unix socket's absolute path, or the `http` or `https` URL of a Docker Engine API, such as a socket proxy's. Under **Advanced**. | `/var/run/docker.sock`. Up to 2048 characters. A URL with a user name, password, query or fragment is refused. |
 | **Container name** | The container to check. | Required, up to 255 characters, written as Docker writes names: a letter or digit, then letters, digits, `_`, `.` or `-`, with no leading slash. |
 
 Select **List the daemon's containers** to read every container the endpoint knows, stopped ones included, with its state and image, and choose one to fill in the name. If the list fails, the form shows the reason a check would give; type the name instead.
@@ -46,7 +46,7 @@ The reasons a failed check reports:
 
 ## Example
 
-A Compose project runs a container named `web` with a `HEALTHCHECK`, and a socket proxy as in [Container monitors](/en/docs/operate/container-monitors). Set **Docker endpoint** to `http://socket-proxy:2375` and **Container name** to `web`.
+A Compose project runs a container named `web` with a `HEALTHCHECK`, and a socket proxy as in [Container monitors](/en/docs/operate/container-monitors). Set **Container name** to `web` and, under **Advanced**, **Docker endpoint** to `http://socket-proxy:2375`.
 
 - While `web` starts, its health check reads starting, and the check is up.
 - When the health check fails its retries, the check is down with "The container's health check reports it unhealthy", and the error text holds the health check's last output.

@@ -980,6 +980,37 @@ test("a job that reports failure takes its heartbeat monitor down at once with i
   await expect(last).toContainText("Succeeded");
 });
 
+test("an option with a working default: it waits under Advanced, whose closed line names it once changed", async ({
+  page,
+}) => {
+  await signIn(page, "/admin/monitors/new");
+  const summary = page.locator("[data-slot=advanced] > summary");
+  const changed = page.locator("[data-slot=advanced-changed]");
+  const endpoint = page.locator("input[name=dockerEndpoint]");
+  await chooseCheckType(page, "docker");
+  await expect(page.locator("input[name=container]")).toBeVisible();
+  await expect(endpoint).toBeHidden();
+  await summary.click();
+  await endpoint.fill("/tmp/raaqeb-e2e-no-daemon.sock");
+  await summary.click();
+  await expect(changed).toHaveText("Changed: Docker");
+  // A list that fails says which daemon it asked, since the field is not in sight.
+  await page.click("[data-slot=list-containers]");
+  await expect(page.locator("[data-slot=containers-failed]")).toContainText(
+    "Docker endpoint: /tmp/raaqeb-e2e-no-daemon.sock"
+  );
+
+  const hex = page.locator("[data-name=udpEncoding] [data-value=hex]");
+  await chooseCheckType(page, "udp");
+  await expect(changed).toHaveCount(0);
+  await expect(page.locator("input[name=udpPayload]")).toBeVisible();
+  await expect(hex).toBeHidden();
+  await summary.click();
+  await hex.click();
+  await summary.click();
+  await expect(changed).toHaveText("Changed: UDP");
+});
+
 test("a Docker monitor's form lists the daemon's containers until the endpoint changes, one click names the container and test now reaches it; with no session the list goes to sign-in", async ({
   context,
   page,
@@ -1004,6 +1035,7 @@ test("a Docker monitor's form lists the daemon's containers until the endpoint c
     await signIn(page, "/admin/monitors/new");
     await page.fill("input[name=name]", "API container");
     await chooseCheckType(page, "docker");
+    await openAdvanced(page);
     await expect(page.locator("input[name=dockerEndpoint]")).toHaveValue(
       "/var/run/docker.sock"
     );

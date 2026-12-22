@@ -650,14 +650,7 @@ function Target({
         />
       );
     case "udp":
-      return (
-        <UdpTarget
-          draft={draft}
-          errors={errors}
-          onChoice={onChoice}
-          onField={onField}
-        />
-      );
+      return <UdpTarget draft={draft} errors={errors} onField={onField} />;
     case "tls":
       return <TlsTarget draft={draft} errors={errors} onField={onField} />;
     case "websocket":

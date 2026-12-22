@@ -13,6 +13,7 @@ import {
 } from "@/shared/ui/native-select.tsx";
 import { Textarea } from "@/shared/ui/textarea.tsx";
 import { checkTypeLabels } from "./check-parts.tsx";
+import { DockerOptions } from "./docker-parts.tsx";
 import { responseCodeChoices } from "./draft.ts";
 import {
   FlagField,
@@ -28,11 +29,11 @@ import { TlsOptions } from "./tls-parts.tsx";
 import { UdpOptions } from "./udp-parts.tsx";
 import { RequiredHeaders } from "./webhook-parts.tsx";
 
-/** The type's own group; none for HTTP, whose options fill groups of their own, and for a type with nothing more to ask. */
+/** The type's own group; none for HTTP, whose options fill groups of their own. */
 export function CheckOptions(props: SectionProps & RowActions): ReactNode {
   const { t } = useMessages();
   const { type } = props.draft;
-  if (type === "http" || type === "docker") {
+  if (type === "http") {
     return null;
   }
   return (
@@ -45,6 +46,8 @@ export function CheckOptions(props: SectionProps & RowActions): ReactNode {
 function OptionsOf(props: SectionProps & RowActions): ReactNode {
   const { draft, onFlag } = props;
   switch (draft.type) {
+    case "docker":
+      return <DockerOptions {...props} />;
     case "heartbeat":
       return <HeartbeatLimits {...props} />;
     case "webhook":
