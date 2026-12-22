@@ -8629,6 +8629,7 @@ describe("the heartbeat Raaqeb sends out", () => {
       // biome-ignore lint/performance/noAwaitInLoops: until the check beside the held call is recorded
       while ((await h.count(id)) < index + 2) {
         await Bun.sleep(1);
+        await s.tick();
       }
     }
     expect(service.calls).toHaveLength(1);
