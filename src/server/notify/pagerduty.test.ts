@@ -93,7 +93,7 @@ describe("the PagerDuty channel", () => {
         payload: {
           custom_details: {
             details:
-              "المراقبة متعطّلة.\n\nالمراقبة: API\nالهدف: https://api.example.test/health\nالعلة: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
+              "المراقبة متعطّلة.\n\nالمراقبة: API\nالهدف: https://api.example.test/health\nالسبب: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
           },
           severity: "critical",
           source: "https://api.example.test/health",

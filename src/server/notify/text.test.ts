@@ -41,7 +41,7 @@ describe("a notification as text", () => {
       lines: [
         "المراقبة: API",
         "الهدف: https://api.example.test/health",
-        "العلة: انتهت مهلة الانتظار",
+        "السبب: انتهت مهلة الانتظار",
         "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
       ],
       links: [
@@ -425,7 +425,7 @@ describe("a notification as text", () => {
       lines: [
         "المراقبة: API",
         "الهدف: https://api.example.test/health",
-        "العلة: انتهت مهلة الانتظار",
+        "السبب: انتهت مهلة الانتظار",
         "مدة التعطّل حتى الآن: 2 س",
         "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
       ],
@@ -481,12 +481,12 @@ describe("a notification as a plain-text body", () => {
   test("the sentence, a blank line, then one line each", () => {
     expect(
       plainText({
-        lines: ["المراقبة: API", "العلة: انتهت مهلة الانتظار"],
+        lines: ["المراقبة: API", "السبب: انتهت مهلة الانتظار"],
         links: [],
         sentence: "المراقبة متعطّلة.",
         subject: "API: متعطّل",
       })
-    ).toBe("المراقبة متعطّلة.\n\nالمراقبة: API\nالعلة: انتهت مهلة الانتظار\n");
+    ).toBe("المراقبة متعطّلة.\n\nالمراقبة: API\nالسبب: انتهت مهلة الانتظار\n");
   });
 
   test("each link is its label-value line after the lines, since plain text cannot hold words that open a URL", () => {
@@ -512,13 +512,13 @@ describe("a notification as a plain-text body", () => {
 describe("a notification as a chat message", () => {
   test("the subject, a blank line, then the plain-text body with no trailing line break", () => {
     const text = {
-      lines: ["المراقبة: API", "العلة: انتهت مهلة الانتظار"],
+      lines: ["المراقبة: API", "السبب: انتهت مهلة الانتظار"],
       links: [],
       sentence: "المراقبة متعطّلة.",
       subject: "API: متعطّل",
     };
     expect(chatText(text)).toBe(
-      "API: متعطّل\n\nالمراقبة متعطّلة.\n\nالمراقبة: API\nالعلة: انتهت مهلة الانتظار"
+      "API: متعطّل\n\nالمراقبة متعطّلة.\n\nالمراقبة: API\nالسبب: انتهت مهلة الانتظار"
     );
   });
 

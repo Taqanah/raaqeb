@@ -81,7 +81,7 @@ describe("the docs' search marks what it found", () => {
 
   test("a ha marks a ta marbuta, and a ya an alef maqsura", () => {
     expect(marked("حاله", "صفحة الحالة")).toEqual(["حالة"]);
-    expect(marked("الي", "إلى الخادوم")).toEqual(["إلى"]);
+    expect(marked("الي", "إلى الخادم")).toEqual(["إلى"]);
   });
 
   test("a tatweel in the content is passed over", () => {

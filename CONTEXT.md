@@ -19,7 +19,7 @@ One record of who did what to what, from which address and when: a change an ope
 _Avoid_: activity feed, history (that is a monitor's checks), event (that is a monitor's change of state), log (alone: that is the server's output)
 
 **Authenticator app**:
-Arabic: تطبيق الاستيثاق
+Arabic: تطبيق المصادقة
 An app on an operator's phone that shows a new six-digit code every 30 seconds from a secret it shares with the install.
 _Avoid_: TOTP in UI copy, authenticator (alone), token generator, 2FA app
 
@@ -89,7 +89,7 @@ What an operator account may do, one of five, each allowing everything the next 
 _Avoid_: permission level, access level, group, admin (alone, for the area)
 
 **Second step**:
-Arabic: استيثاق ثنائي for the setting (الاستيثاق الثنائي مفعّل); الخطوة الثانية for the sign-in screen after the password
+Arabic: مصادقة ثنائية for the setting (المصادقة الثنائية مفعّلة); الخطوة الثانية for the sign-in screen after the password
 A code asked for after the password at sign-in: from the authenticator app, a backup code, or an emailed one-time code. Each operator switches it on for their own account and an owner may require it of everyone; a sign-in through the identity provider is held to the provider's own steps instead.
 _Avoid_: 2FA, MFA (say the mechanism), verification (that word is for the address)
 
@@ -271,7 +271,7 @@ The bearer token a probe sends with every request, shown once and stored only as
 _Avoid_: API key, password, secret (the install key's word)
 
 **Reason**:
-Arabic: علة for why a check failed (the notification line); سبب for why any check ended as it did (the checks table, passes included)
+Arabic: سبب, in the notification line and the checks table alike
 Why a check ended as it did: one code from a fixed list (timeout, connection refused, assertion failed, heartbeat late, and so on) with the values it saw, rendered in the reader's locale, never free text (ADR-0004).
 _Avoid_: error message (that is the raw text kept beside a failed check), status message, cause
 
@@ -517,7 +517,7 @@ How an HTTP monitor authenticates with the OAuth 2.0 client credentials grant: i
 _Avoid_: OAuth login, API key, token auth (that is the bearer token field)
 
 **Credentials**:
-Arabic: بيانات الاستيثاق
+Arabic: بيانات المصادقة
 What Raaqeb stores encrypted with the install key and never shows again, so that it can sign in somewhere for the operator: a monitor's authentication, request headers, proxy sign-in, client certificate key and connection URL, a channel's credentials, the SMTP password, the Postgres URL. An HTTP check never carries a monitor's authentication or request headers to another origin: a redirect leaves them behind, and a hop back to the first origin does not bring them back; only the check's own `User-Agent` goes on.
 _Avoid_: secrets (the install key is the one secret, and it encrypts the credentials), sensitive headers (every request header of a monitor is a credential)
 

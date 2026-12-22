@@ -51,7 +51,7 @@ export const sampleDown: NotificationPayload = sampleDownOf({});
 
 /** The down notification's chat text in Arabic, as every chat channel's sample carries it before the monitor's link, which each writes in its own markup. */
 export const sampleDownText =
-  "API: متعطّل\n\nالمراقبة متعطّلة.\n\nالمراقبة: API\nالهدف: https://api.example.test/health\nالعلة: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)";
+  "API: متعطّل\n\nالمراقبة متعطّلة.\n\nالمراقبة: API\nالهدف: https://api.example.test/health\nالسبب: انتهت مهلة الانتظار\nالوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)";
 
 /** The open-incident link a down notification may carry. */
 export const sampleIncidentUrl =

@@ -47,7 +47,7 @@ const arabic: MailContent = {
   heading: "واجهة الدفع",
   lines: [
     { text: `الهدف: ${target}`, token: target },
-    { text: "العلة: انتهت مهلة الانتظار" },
+    { text: "السبب: انتهت مهلة الانتظار" },
   ],
   locale: "ar",
   sentence: "المراقبة متعطّلة.",
@@ -124,7 +124,7 @@ describe("an email's HTML part", () => {
       "نتحرّى فشل الدفع منذ 9:40 ص.",
       "Apple Pay works again.",
       `الهدف: ${target}`,
-      "العلة: انتهت مهلة الانتظار",
+      "السبب: انتهت مهلة الانتظار",
     ].map((each) => shown.lastIndexOf(each));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual(order.toSorted((a, b) => a - b));
@@ -169,12 +169,12 @@ describe("an email's HTML part", () => {
   test("a line whose machine value is not in it is written whole, with no isolate", async () => {
     const html = mailHtml({
       ...arabic,
-      lines: [{ text: "العلة: انتهت مهلة الانتظار", token: target }],
+      lines: [{ text: "السبب: انتهت مهلة الانتظار", token: target }],
     });
     expect(
       (await elementsOf(html)).filter((each) => each.tag === "span")
     ).toEqual([]);
-    expect(htmlText(html).split("\n")).toContain("العلة: انتهت مهلة الانتظار");
+    expect(htmlText(html).split("\n")).toContain("السبب: انتهت مهلة الانتظار");
   });
 
   test("a single break inside an update's paragraph stays a break", () => {

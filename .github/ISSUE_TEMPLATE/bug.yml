@@ -47,6 +47,6 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: "سجل الخادوم | Server log"
+      label: "سجل الخادم | Server log"
       description: "الأسطر التي تخص المشكلة. احذف أي سر منها | The lines about the problem. Remove any secret from them"
       render: shell

@@ -48,7 +48,7 @@ describe("the Google Chat channel", () => {
                   widgets: [
                     {
                       textParagraph: {
-                        text: "المراقبة متعطّلة.<br><br>المراقبة: API<br>الهدف: https://api.example.test/health<br>العلة: انتهت مهلة الانتظار<br>الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
+                        text: "المراقبة متعطّلة.<br><br>المراقبة: API<br>الهدف: https://api.example.test/health<br>السبب: انتهت مهلة الانتظار<br>الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
                       },
                     },
                     {

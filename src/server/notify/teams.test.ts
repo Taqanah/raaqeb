@@ -72,7 +72,7 @@ describe("the Teams channel", () => {
                 ...[
                   "المراقبة: API",
                   "الهدف: https://api.example.test/health",
-                  "العلة: انتهت مهلة الانتظار",
+                  "السبب: انتهت مهلة الانتظار",
                   "الوقت: 25 سبتمبر 2026، 9:49 م (غرينتش+3)",
                 ].map((text) => ({
                   spacing: "None",

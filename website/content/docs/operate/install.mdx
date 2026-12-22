@@ -10,7 +10,7 @@ description: ثبّت راقب بالمُثبِّت على Linux أو macOS أو
 - `raaqeb-darwin-arm64`: لنظام macOS 13 أو أحدث على معالجات Apple Silicon (لا ملف تنفيذي لأجهزة Mac بمعالجات Intel)؛
 - `raaqeb-windows-x64.exe`، `raaqeb-windows-arm64.exe`: لنظام Windows 10 الإصدار 1809 أو أحدث، وWindows 11، وWindows Server 2019 أو أحدث.
 
-هذه أدنى الإصدارات التي يدعمها Bun، أي macOS 13 وWindows 10 الإصدار 1809 (`docs/installation.mdx` في توثيق Bun)؛ وWindows Server 2019 هو إصدار الخواديم من 1809.
+هذه أدنى الإصدارات التي يدعمها Bun، أي macOS 13 وWindows 10 الإصدار 1809 (`docs/installation.mdx` في توثيق Bun)؛ وWindows Server 2019 هو إصدار الخوادم من 1809.
 
 ولتفك ضغط ملف بنفسك: `zstd -d raaqeb-linux-x64.zst` أو `gunzip raaqeb-linux-x64.gz`، وعلى Windows يفتح 7-Zip ملف `.exe.gz`.
 
@@ -22,7 +22,7 @@ description: ثبّت راقب بالمُثبِّت على Linux أو macOS أو
 
 ## المُثبِّت
 
-على خادوم Linux يعمل بـ systemd أو OpenRC، أو على جهاز Mac بمعالج Apple Silicon (القسم التالي)، يُجري المُثبِّت التثبيت كله بحساب root:
+على خادم Linux يعمل بـ systemd أو OpenRC، أو على جهاز Mac بمعالج Apple Silicon (القسم التالي)، يُجري المُثبِّت التثبيت كله بحساب root:
 
 ```sh
 curl -fsSL https://raaqeb.dev/install.sh | sudo sh
@@ -31,7 +31,7 @@ curl -fsSL https://raaqeb.dev/install.sh | sudo sh
 يثبّت البرنامج النصي أحدث إصدار مستقر. يسأل العنوان `https://github.com/Taqanah/raaqeb/releases/latest` عن الإصدار الذي يحوّله إليه، ولا يستعمل واجهة GitHub البرمجية، فلا ينطبق عليه حدّ للطلبات، وينزّل الملف التنفيذي و`SHA256SUMS` من ذلك الإصدار وحده. ويغيّر ذلك متغيّران:
 
 - `RAAQEB_VERSION` يسمّي الإصدار المراد تثبيته، ومنه الإصدار المبدئي الذي لا يكون أحدث إصدار أبدًا: `curl -fsSL https://raaqeb.dev/install.sh | sudo RAAQEB_VERSION=0.3.0-beta.1 sh`. وبه أيضًا تثبّت إصدارًا أقدم. ويتوقف البرنامج النصي إن لم يوجد إصدار بهذا الرقم.
-- `RAAQEB_DOWNLOAD_URL` هو المجلد الذي يحوي الملفات التنفيذية، مضغوطة أو غير مضغوطة، و`SHA256SUMS` و`install.sh`، مرآةً كان أو مجلدًا على الخادوم، وله الأولوية على ما سواه. وللخادوم الذي لا طريق له إلى GitHub، انسخ إليه `dist/bin` و`deploy/install.sh` وشغّل `sudo RAAQEB_DOWNLOAD_URL=file:///root/bin sh install.sh` (يحتاج العنوان `file://` إلى curl).
+- `RAAQEB_DOWNLOAD_URL` هو المجلد الذي يحوي الملفات التنفيذية، مضغوطة أو غير مضغوطة، و`SHA256SUMS` و`install.sh`، مرآةً كان أو مجلدًا على الخادم، وله الأولوية على ما سواه. وللخادم الذي لا طريق له إلى GitHub، انسخ إليه `dist/bin` و`deploy/install.sh` وشغّل `sudo RAAQEB_DOWNLOAD_URL=file:///root/bin sh install.sh` (يحتاج العنوان `file://` إلى curl).
 
 يتوقف البرنامج النصي برسالة حين تنقطع الشبكة، وحين لا يكون في المستودع إصدار بعد، وحين لا يسمّي `RAAQEB_VERSION` إصدارًا موجودًا. ويحتاج العثور على أحدث إصدار إلى curl.
 
@@ -46,9 +46,9 @@ curl -fsSL https://raaqeb.dev/install.sh | sudo sh
 7. يكتب الخدمة ويشغّلها: وحدة systemd مُحصَّنة في `/etc/systemd/system/raaqeb.service`، أو برنامجًا نصيًا لـ OpenRC في `/etc/init.d/raaqeb` يديره `supervise-daemon`؛
 8. ينتظر حتى خمس دقائق أن يجيب `/health` (لأن الترقية ترحّل قاعدة البيانات أولًا)، ثم يطبع الخطوة التالية.
 
-يستمع راقب بعدها على `127.0.0.1:3000`، أي على هذا الخادوم وحده. فإما أن تضع أمامه وكيلًا عكسيًا ([الوكيل العكسي وTLS](/docs/operate/reverse-proxy))، وإما أن تضبط `RAAQEB_HOST=0.0.0.0` في `/etc/raaqeb/raaqeb.env` وتعيد تشغيل الخدمة. ولتجتاز مرحلة الإعداد قبل أن يوجد الوكيل، صِل إليه عبر SSH من جهازك بالأمر `ssh -L 3000:127.0.0.1:3000 <server>` وافتح `http://127.0.0.1:3000`. تملأ مرحلة الإعداد حينها خانة العنوان العام بذلك العنوان، فاكتب مكانه العنوان الذي ستبقي عليه وأكّده.
+يستمع راقب بعدها على `127.0.0.1:3000`، أي على هذا الخادم وحده. فإما أن تضع أمامه وكيلًا عكسيًا ([الوكيل العكسي وTLS](/docs/operate/reverse-proxy))، وإما أن تضبط `RAAQEB_HOST=0.0.0.0` في `/etc/raaqeb/raaqeb.env` وتعيد تشغيل الخدمة. ولتجتاز مرحلة الإعداد قبل أن يوجد الوكيل، صِل إليه عبر SSH من جهازك بالأمر `ssh -L 3000:127.0.0.1:3000 <server>` وافتح `http://127.0.0.1:3000`. تملأ مرحلة الإعداد حينها خانة العنوان العام بذلك العنوان، فاكتب مكانه العنوان الذي ستبقي عليه وأكّده.
 
-أما الخادوم الذي لا يعمل بـ systemd ولا OpenRC، فيحصل على الملف التنفيذي والمستخدم والمجلد، ويطبع البرنامج النصي طريقة تشغيل راقب يدويًا.
+أما الخادم الذي لا يعمل بـ systemd ولا OpenRC، فيحصل على الملف التنفيذي والمستخدم والمجلد، ويطبع البرنامج النصي طريقة تشغيل راقب يدويًا.
 
 تشغّل وحدة systemd راقب بالمستخدم `raaqeb` مع `Restart=on-failure` وداخل مَعزِل: لا يكتسب امتيازات جديدة ولا يملك أي امتياز، ونظام الملفات كله للقراءة فقط عدا `/var/lib/raaqeb`، وله `/tmp` خاص، ولا يصل إلى الأجهزة ولا إلى ضبط نواة النظام ولا وحداتها ولا سجلاتها، ولا يفتح إلا مقابس IPv4 وIPv6 وUnix، ولا يستعمل إلا نداءات النظام التي تحتاجها خدمة عادية. يعرض `systemctl cat raaqeb` الوحدة كلها. وتبقى مسموحة الذاكرة التي تُكتب ثم تُنفَّذ، لأن مترجم JIT في Bun يحتاجها.
 
@@ -70,7 +70,7 @@ curl -fsSL https://raaqeb.dev/install.sh | sudo sh
 6. يكتب `/Library/LaunchDaemons/raaqeb.plist` ويشغّله بالأمر `launchctl bootstrap system`: يعمل راقب بالمستخدم `_raaqeb` منذ تشغيل الجهاز، قبل أن يسجّل أحد دخوله، ويعيد launchd تشغيله في غضون ثوانٍ إذا خرج بخطأ أو أُنهي قسرًا؛
 7. ينتظر أن يجيب `/health` ثم يطبع الخطوة التالية.
 
-يستمع راقب على `127.0.0.1:3000`. ويكتب هذا التثبيت سجل الخادوم في `/usr/local/var/log/raaqeb/raaqeb.log`. ولإعادة تشغيله بعد تعديل ملف البيئة: `sudo launchctl kickstart -k system/raaqeb`.
+يستمع راقب على `127.0.0.1:3000`. ويكتب هذا التثبيت سجل الخادم في `/usr/local/var/log/raaqeb/raaqeb.log`. ولإعادة تشغيله بعد تعديل ملف البيئة: `sudo launchctl kickstart -k system/raaqeb`.
 
 **Gatekeeper.** لا يحمل الملف الذي ينزّله curl علامة الحجر، لذا يعمل المُثبِّت، والملف التنفيذي الذي تجلبه بالأمر `curl -fLO https://github.com/Taqanah/raaqeb/releases/latest/download/raaqeb-darwin-arm64.gz` وتفك ضغطه بالأمر `gunzip raaqeb-darwin-arm64.gz`، دون أي سؤال. أما الملف التنفيذي الذي تنزّله بالمتصفح فيحمل العلامة، ويرفض macOS فتحه لأنه من مطوّر غير معروف. أزل العلامة قبل التشغيل الأول:
 
@@ -105,7 +105,7 @@ Disable-ScheduledTask Raaqeb; Stop-ScheduledTask Raaqeb      # stop
 Enable-ScheduledTask Raaqeb; Start-ScheduledTask Raaqeb      # start
 ```
 
-لا يحفظ راقب سجل الخادوم على Windows: لا تعطي جدولة المهام المهمةَ وحدة تحكم ولا ملفًا، فيضيع خرجها ولا تُحفظ الأسطر السابقة. لقراءة السجل، أوقف المهمة وشغّل راقب يدويًا في وحدة تحكم داخل ذلك المجلد: `cd C:\ProgramData\Raaqeb; & 'C:\Program Files\Raaqeb\raaqeb.exe' serve`، ثم Ctrl+C.
+لا يحفظ راقب سجل الخادم على Windows: لا تعطي جدولة المهام المهمةَ وحدة تحكم ولا ملفًا، فيضيع خرجها ولا تُحفظ الأسطر السابقة. لقراءة السجل، أوقف المهمة وشغّل راقب يدويًا في وحدة تحكم داخل ذلك المجلد: `cd C:\ProgramData\Raaqeb; & 'C:\Program Files\Raaqeb\raaqeb.exe' serve`، ثم Ctrl+C.
 
 **SmartScreen.** لا يحمل الملف الذي ينزّله `irm` أو `Invoke-WebRequest` علامة Mark of the Web، لذا يعمل المُثبِّت وملفه التنفيذي دون أي سؤال. أما الملف التنفيذي الذي تنزّله بالمتصفح فيحمل العلامة، ويوقف SmartScreen أول تشغيل له برسالة «Windows protected your PC»: اضغط **More info**، ثم **Run anyway**. أو أزل العلامة أولًا: `Unblock-File .\raaqeb-windows-x64.exe`.
 
@@ -125,9 +125,9 @@ docker run -d --name raaqeb --restart unless-stopped \
 يشغّل `deploy/compose.yaml` راقب مع `restart: unless-stopped` على SQLite في وحدة تخزين مسمّاة. ويضيف كل ملف تعريف من ملفي التعريف خدمة:
 
 - يضيف `--profile postgres` قاعدة Postgres 18. اضبط `POSTGRES_PASSWORD` في ملف `.env` بجانب `compose.yaml`، ثم اختر Postgres في شاشة قاعدة البيانات في مرحلة الإعداد، برابط الاتصال `postgres://raaqeb:<POSTGRES_PASSWORD>@postgres:5432/raaqeb`.
-- يضيف `--profile caddy` خادوم Caddy أمام راقب، مع HTTPS تلقائي للنطاق `DOMAIN` المضبوط في ملف `.env` نفسه، وشهادات عند الطلب للنطاقات المخصصة ([النطاقات المخصصة](/docs/operate/custom-domains)). ومع Caddy في الأمام، احذف سطر `ports` من خدمة `raaqeb`، ليكون Caddy المدخل الوحيد.
+- يضيف `--profile caddy` خادم Caddy أمام راقب، مع HTTPS تلقائي للنطاق `DOMAIN` المضبوط في ملف `.env` نفسه، وشهادات عند الطلب للنطاقات المخصصة ([النطاقات المخصصة](/docs/operate/custom-domains)). ومع Caddy في الأمام، احذف سطر `ports` من خدمة `raaqeb`، ليكون Caddy المدخل الوحيد.
 
-لشبكة compose شبكة فرعية ثابتة، `172.31.253.0/29`، ليكون عنوان Caddy، `172.31.253.2`، معروفًا ويذكره `RAAQEB_TRUSTED_PROXIES`. وإذا تداخلت مع شبكة على الخادوم، فغيّر الشبكة الفرعية و`ip_range` فيها، وغيّر عنوان Caddy في الموضعين اللذين يرد فيهما: `ipv4_address` في خدمة `caddy`، و`RAAQEB_TRUSTED_PROXIES`. ويحتاج ضمّ مجلد مكان وحدة التخزين المسمّاة إلى `user: "<uid>:<gid>"` في خدمة `raaqeb`.
+لشبكة compose شبكة فرعية ثابتة، `172.31.253.0/29`، ليكون عنوان Caddy، `172.31.253.2`، معروفًا ويذكره `RAAQEB_TRUSTED_PROXIES`. وإذا تداخلت مع شبكة على الخادم، فغيّر الشبكة الفرعية و`ip_range` فيها، وغيّر عنوان Caddy في الموضعين اللذين يرد فيهما: `ipv4_address` في خدمة `caddy`، و`RAAQEB_TRUSTED_PROXIES`. ويحتاج ضمّ مجلد مكان وحدة التخزين المسمّاة إلى `user: "<uid>:<gid>"` في خدمة `raaqeb`.
 
 ```sh
 docker compose --profile caddy up -d

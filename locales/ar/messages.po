@@ -180,7 +180,7 @@ msgstr "محاولات أكثر من الحد. انتظر قليلًا ثم حا
 
 #. js-lingui-explicit-id
 msgid "auth_unavailable"
-msgstr "تعذّر الوصول إلى الخادوم. حاول مرة أخرى."
+msgstr "تعذّر الوصول إلى الخادم. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "auth_sign_out"
@@ -204,7 +204,7 @@ msgstr "هذا العنوان ليس العنوان العام للتثبيت. �
 
 #. js-lingui-explicit-id
 msgid "auth_origin_set_address"
-msgstr "إذا كان راقب سيُفتح من هذا العنوان، فشغّل هذا الأمر على الخادوم ليصبح عنوانه العام:"
+msgstr "إذا كان راقب سيُفتح من هذا العنوان، فشغّل هذا الأمر على الخادم ليصبح عنوانه العام:"
 
 #. js-lingui-explicit-id
 msgid "onboarding_language_title"
@@ -232,7 +232,7 @@ msgstr "المكان الذي يحفظ فيه راقب بياناته، ويُخ
 
 #. js-lingui-explicit-id
 msgid "onboarding_database_sqlite"
-msgstr "SQLite على هذا الخادوم"
+msgstr "SQLite على هذا الخادم"
 
 #. js-lingui-explicit-id
 msgid "onboarding_database_sqlite_note"
@@ -240,11 +240,11 @@ msgstr "الخيار الافتراضي: ملف واحد في مجلد البي�
 
 #. js-lingui-explicit-id
 msgid "onboarding_database_postgres"
-msgstr "خادوم Postgres"
+msgstr "خادم Postgres"
 
 #. js-lingui-explicit-id
 msgid "onboarding_database_postgres_note"
-msgstr "خادوم تشغّله أنت، أو Neon أو Supabase. يحتاج إلى رابط اتصال."
+msgstr "خادم تشغّله أنت، أو Neon أو Supabase. يحتاج إلى رابط اتصال."
 
 #. js-lingui-explicit-id
 msgid "onboarding_database_url"
@@ -292,7 +292,7 @@ msgstr "فيها سجل ترحيل لتطبيق آخر، فلا تُقبل. لا
 
 #. js-lingui-explicit-id
 msgid "onboarding_unreachable_refused"
-msgstr "تعذّر الاتصال: رفض الخادوم الاتصال."
+msgstr "تعذّر الاتصال: رفض الخادم الاتصال."
 
 #. js-lingui-explicit-id
 msgid "onboarding_unreachable_unresolved"
@@ -328,7 +328,7 @@ msgstr "لم تُقبل قاعدة البيانات. انظر نتيجة الا�
 
 #. js-lingui-explicit-id
 msgid "onboarding_choose_open_failed"
-msgstr "فُتحت قاعدة البيانات، لكن فشل ترحيلها أو كتابة config.json. راجع سجل الخادوم."
+msgstr "فُتحت قاعدة البيانات، لكن فشل ترحيلها أو كتابة config.json. راجع سجل الخادم."
 
 #. js-lingui-explicit-id
 msgid "onboarding_choose_already_chosen"
@@ -340,7 +340,7 @@ msgstr "الرابط لا يبدأ بـ ⁦postgres://⁩."
 
 #. js-lingui-explicit-id
 msgid "onboarding_unavailable"
-msgstr "لم يُجب الخادوم. حاول مرة أخرى."
+msgstr "لم يُجب الخادم. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "onboarding_account_title"
@@ -436,7 +436,7 @@ msgstr "إخفاء خطوات البدء"
 
 #. js-lingui-explicit-id
 msgid "app_nav_monitoring"
-msgstr "المراقبة"
+msgstr "الرصد"
 
 #. js-lingui-explicit-id
 msgid "app_nav_status"
@@ -512,7 +512,7 @@ msgstr "عنوان الرابط"
 
 #. js-lingui-explicit-id
 msgid "channel_field_url_hint"
-msgstr "يستقبل طلب POST بمحتوى JSON موقّع. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "يستقبل طلب POST بمحتوى JSON موقّع. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_field_signing_secret"
@@ -960,7 +960,7 @@ msgstr "المنطقة الزمنية"
 
 #. js-lingui-explicit-id
 msgid "setting_time_zone_host"
-msgstr "منطقة الخادوم:"
+msgstr "منطقة الخادم:"
 
 #. js-lingui-explicit-id
 msgid "setting_zone_search"
@@ -1044,7 +1044,7 @@ msgstr "التحقق اليومي من الإصدارات"
 
 #. js-lingui-explicit-id
 msgid "setting_release_check_hint"
-msgstr "يسأل الخادوم GitHub مرة يوميًا عن إصدار أحدث، ويعرض لافتة في الإدارة، ولا يرقّي نفسه أبدًا."
+msgstr "يسأل الخادم GitHub مرة يوميًا عن إصدار أحدث، ويعرض لافتة في الإدارة، ولا يرقّي نفسه أبدًا."
 
 #. js-lingui-explicit-id
 msgid "setting_request_log"
@@ -1052,7 +1052,7 @@ msgstr "سجل الطلبات"
 
 #. js-lingui-explicit-id
 msgid "setting_request_log_hint"
-msgstr "يكتب الخادوم في سجله سطرًا لكل طلب صفحة أو طلب للواجهة البرمجية، فيه رمز الحالة ومدة الاستجابة وعنوان الزائر ومتصفحه."
+msgstr "يكتب الخادم في سجله سطرًا لكل طلب صفحة أو طلب للواجهة البرمجية، فيه رمز الحالة ومدة الاستجابة وعنوان الزائر ومتصفحه."
 
 #. js-lingui-explicit-id
 msgid "setting_database"
@@ -1060,7 +1060,7 @@ msgstr "نوع قاعدة البيانات"
 
 #. js-lingui-explicit-id
 msgid "setting_database_sqlite"
-msgstr "SQLite على هذا الخادوم"
+msgstr "SQLite على هذا الخادم"
 
 #. js-lingui-explicit-id
 msgid "setting_database_postgres"
@@ -1256,7 +1256,7 @@ msgstr "نسخة من {name}"
 
 #. js-lingui-explicit-id
 msgid "monitor_copy_credentials"
-msgstr "لم يُنسخ الاستيثاق ولا ترويسات الطلب، فاكتبها من جديد."
+msgstr "لم تُنسخ المصادقة ولا ترويسات الطلب، فاكتبها من جديد."
 
 #. js-lingui-explicit-id
 msgid "monitor_copy_connection_url"
@@ -1436,11 +1436,11 @@ msgstr "لم تطابق إجابة DNS القيمة المتوقعة"
 
 #. js-lingui-explicit-id
 msgid "reason_auth_failed"
-msgstr "رفض الخادوم تسجيل الدخول"
+msgstr "رفض الخادم تسجيل الدخول"
 
 #. js-lingui-explicit-id
 msgid "reason_query_failed"
-msgstr "رفض الخادوم الاستعلام"
+msgstr "رفض الخادم الاستعلام"
 
 #. js-lingui-explicit-id
 msgid "reason_container_not_found"
@@ -1468,19 +1468,19 @@ msgstr "يقول Docker إنّ الحاوية معتلّة"
 
 #. js-lingui-explicit-id
 msgid "reason_tls_required"
-msgstr "طلب الخادوم اتصالًا معمّى ليتحقق من كلمة المرور، فأضف ⁦?sslmode=require⁩ إلى رابط الاتصال"
+msgstr "طلب الخادم اتصالًا مشفّرًا ليتحقق من كلمة المرور، فأضف ⁦?sslmode=require⁩ إلى رابط الاتصال"
 
 #. js-lingui-explicit-id
 msgid "reason_tls_required_mongodb"
-msgstr "لا يقبل الخادوم إلا اتصالًا معمّى، فأضف ⁦?tls=true⁩ إلى رابط الاتصال"
+msgstr "لا يقبل الخادم إلا اتصالًا مشفّرًا، فأضف ⁦?tls=true⁩ إلى رابط الاتصال"
 
 #. js-lingui-explicit-id
 msgid "reason_smtp_no_greeting"
-msgstr "لم يرسل خادوم SMTP تحيته خلال المهلة"
+msgstr "لم يرسل خادم SMTP تحيته خلال المهلة"
 
 #. js-lingui-explicit-id
 msgid "reason_smtp_stalled"
-msgstr "توقف خادوم SMTP عن الإجابة أثناء الإرسال"
+msgstr "توقف خادم SMTP عن الإجابة أثناء الإرسال"
 
 #. js-lingui-explicit-id
 msgid "reason_heartbeat_failed"
@@ -1492,11 +1492,11 @@ msgstr "انتهت صلاحية شهادة العميل أو لم تبدأ بع�
 
 #. js-lingui-explicit-id
 msgid "reason_client_certificate_refused"
-msgstr "أغلق الخادوم الاتصال، وربما رفض شهادة العميل"
+msgstr "أغلق الخادم الاتصال، وربما رفض شهادة العميل"
 
 #. js-lingui-explicit-id
 msgid "reason_oauth2_token_failed"
-msgstr "لم يعطِ خادوم OAuth 2.0 رمز الوصول"
+msgstr "لم يعطِ خادم OAuth 2.0 رمز الوصول"
 
 #. js-lingui-explicit-id
 msgid "reason_tls_proxy_unsupported"
@@ -1548,7 +1548,7 @@ msgstr "أدخل عنوانًا كاملًا يبدأ بـ http أو https."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_url_credentials"
-msgstr "ضع اسم المستخدم وكلمة المرور في قسم الاستيثاق، لا في العنوان."
+msgstr "ضع اسم المستخدم وكلمة المرور في قسم المصادقة، لا في العنوان."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_websocket_url"
@@ -1708,11 +1708,11 @@ msgstr "الرسالة المرسلة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_message_hint"
-msgstr "اختيارية. بعد إرسالها ينتظر الفحص أول رسالة من الخادوم."
+msgstr "اختيارية. بعد إرسالها ينتظر الفحص أول رسالة من الخادم."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_websocket_expected_hint"
-msgstr "اختيارية. يجب أن تتضمن أول رسالة يرسلها الخادوم هذا النص."
+msgstr "اختيارية. يجب أن تتضمن أول رسالة يرسلها الخادم هذا النص."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_database_type"
@@ -1724,11 +1724,11 @@ msgstr "رابط الاتصال"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_connection_url_hint"
-msgstr "يضم كلمة المرور، فيحفظه راقب معمّى ولا يعرضه مرة أخرى."
+msgstr "يضم كلمة المرور، فيحفظه راقب مشفّرًا ولا يعرضه مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_connection_url_mysql_hint"
-msgstr "قد يرفض MySQL 8 الاتصال غير المعمّى بحسب تذكّره كلمة المرور من تسجيل دخول سابق معمّى، فأضف ⁦?sslmode=require⁩ إلى الرابط."
+msgstr "قد يرفض MySQL 8 الاتصال غير المشفّر بحسب تذكّره كلمة المرور من تسجيل دخول سابق مشفّر، فأضف ⁦?sslmode=require⁩ إلى الرابط."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_query"
@@ -1864,7 +1864,7 @@ msgstr "اتصل عبر TLS"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_grpc_tls_hint"
-msgstr "يتحقق من شهادة الخادوم. اتركه معطّلًا لـ HTTP/2 غير المعمّى."
+msgstr "يتحقق من شهادة الخادم. اتركه معطّلًا لـ HTTP/2 غير المشفّر."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_grpc_service"
@@ -1872,7 +1872,7 @@ msgstr "الخدمة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_grpc_service_hint"
-msgstr "اختيارية. اتركها فارغة للسؤال عن الخادوم كله."
+msgstr "اختيارية. اتركها فارغة للسؤال عن الخادم كله."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_dns_name"
@@ -1892,11 +1892,11 @@ msgstr "اتركها فارغة لتُقبل أي إجابة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_resolver"
-msgstr "خادوم DNS"
+msgstr "خادم DNS"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_resolver_hint"
-msgstr "اتركه فارغًا لاستخدام خادوم DNS الخاص بالنظام."
+msgstr "اتركه فارغًا لاستخدام خادم DNS الخاص بالنظام."
 
 #. js-lingui-explicit-id
 msgid "monitor_section_schedule"
@@ -2048,7 +2048,7 @@ msgstr "الشهادات"
 
 #. js-lingui-explicit-id
 msgid "monitor_section_tls_hint"
-msgstr "لخادوم يشترط أن يقدّم العميل شهادة، أو وقّعت شهادته سلطة خاصة."
+msgstr "لخادم يشترط أن يقدّم العميل شهادة، أو وقّعت شهادته سلطة خاصة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_body"
@@ -2076,7 +2076,7 @@ msgstr "شهادة العميل"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_client_certificate_hint"
-msgstr "نص PEM للشهادة وشهاداتها الوسيطة إن وجدت، لخادوم يشترط أن يقدّم العميل شهادة (TLS المتبادل). تحتاج عنوان https."
+msgstr "نص PEM للشهادة وشهاداتها الوسيطة إن وجدت، لخادم يشترط أن يقدّم العميل شهادة (TLS المتبادل). تحتاج عنوان https."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_client_key"
@@ -2100,15 +2100,15 @@ msgstr "شهادات سلطات الشهادات الموثوقة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_ca_certificates_hint"
-msgstr "نص PEM لسلطة شهادات أو أكثر يثق بها الفحص بدلًا من السلطات المعروفة، لخادوم وقّعت شهادته سلطة خاصة."
+msgstr "نص PEM لسلطة شهادات أو أكثر يثق بها الفحص بدلًا من السلطات المعروفة، لخادم وقّعت شهادته سلطة خاصة."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_auth"
-msgstr "الاستيثاق"
+msgstr "المصادقة"
 
 #. js-lingui-explicit-id
 msgid "monitor_auth_none"
-msgstr "بلا استيثاق"
+msgstr "بلا مصادقة"
 
 #. js-lingui-explicit-id
 msgid "monitor_auth_basic"
@@ -2140,7 +2140,7 @@ msgstr "عنوان رمز الوصول"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_token_url_hint"
-msgstr "عنوان نقطة رمز الوصول في خادوم التفويض. يطلب منها راقب رمزًا ويعيد استخدامه حتى قرب انتهائه."
+msgstr "عنوان نقطة رمز الوصول في خادم التفويض. يطلب منها راقب رمزًا ويعيد استخدامه حتى قرب انتهائه."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_client_id"
@@ -2164,15 +2164,15 @@ msgstr "الجمهور (اختياري)"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_audience_hint"
-msgstr "لخادوم تفويض يطلبه، مثل Auth0."
+msgstr "لخادم تفويض يطلبه، مثل Auth0."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_oauth_method"
-msgstr "استيثاق العميل"
+msgstr "مصادقة العميل"
 
 #. js-lingui-explicit-id
 msgid "monitor_oauth_method_basic"
-msgstr "الاستيثاق الأساسي"
+msgstr "المصادقة الأساسية"
 
 #. js-lingui-explicit-id
 msgid "monitor_oauth_method_body"
@@ -2200,7 +2200,7 @@ msgstr "ترويسات الطلب"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_headers_hint"
-msgstr "تُحفظ مع بيانات الاستيثاق معمّاة، ولا تظهر قيمها بعد الحفظ."
+msgstr "تُحفظ مع بيانات المصادقة مشفّرة، ولا تظهر قيمها بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "monitor_add_header"
@@ -2252,7 +2252,7 @@ msgstr "حفظ الاستجابة"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_capture_mode_hint"
-msgstr "ترويسات الاستجابة وأول 4 كيلوبايت من المحتوى، دون بيانات الاستيثاق أبدًا."
+msgstr "ترويسات الاستجابة وأول 4 كيلوبايت من المحتوى، دون بيانات المصادقة أبدًا."
 
 #. js-lingui-explicit-id
 msgid "monitor_capture_off"
@@ -2424,7 +2424,7 @@ msgstr "جارٍ الفحص…"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_unavailable"
-msgstr "تعذّر الفحص لأن الخادوم لم يُجب."
+msgstr "تعذّر الفحص لأن الخادم لم يُجب."
 
 #. js-lingui-explicit-id
 msgid "monitor_test_response_time"
@@ -2784,7 +2784,7 @@ msgstr "اكتب من عنوان إلى 10 عناوين بريد صحيحة تف
 
 #. js-lingui-explicit-id
 msgid "channel_field_host"
-msgstr "خادوم SMTP"
+msgstr "خادم SMTP"
 
 #. js-lingui-explicit-id
 msgid "channel_refused_host"
@@ -2800,7 +2800,7 @@ msgstr "STARTTLS"
 
 #. js-lingui-explicit-id
 msgid "channel_security_starttls_hint"
-msgstr "يبدأ الاتصال غير معمّى ثم ينتقل إلى TLS قبل أن يُرسَل أي اسم مستخدم أو كلمة مرور."
+msgstr "يبدأ الاتصال غير مشفّر ثم ينتقل إلى TLS قبل أن يُرسَل أي اسم مستخدم أو كلمة مرور."
 
 #. js-lingui-explicit-id
 msgid "channel_security_tls"
@@ -2808,7 +2808,7 @@ msgstr "TLS"
 
 #. js-lingui-explicit-id
 msgid "channel_security_tls_hint"
-msgstr "الاتصال معمّى من أول بايت."
+msgstr "الاتصال مشفّر من أول بايت."
 
 #. js-lingui-explicit-id
 msgid "channel_security_none"
@@ -2816,7 +2816,7 @@ msgstr "بلا أمان"
 
 #. js-lingui-explicit-id
 msgid "channel_security_none_hint"
-msgstr "بلا أمان لا يُرسَل اسم مستخدم ولا كلمة مرور، فهو لخادوم بريد على الجهاز نفسه أو في الشبكة نفسها."
+msgstr "بلا أمان لا يُرسَل اسم مستخدم ولا كلمة مرور، فهو لخادم بريد على الجهاز نفسه أو في الشبكة نفسها."
 
 #. js-lingui-explicit-id
 msgid "channel_field_port"
@@ -2836,7 +2836,7 @@ msgstr "اسم المستخدم"
 
 #. js-lingui-explicit-id
 msgid "channel_field_username_hint"
-msgstr "اتركه فارغًا إن كان الخادوم لا يطلب تسجيل الدخول."
+msgstr "اتركه فارغًا إن كان الخادم لا يطلب تسجيل الدخول."
 
 #. js-lingui-explicit-id
 msgid "channel_field_password"
@@ -2912,7 +2912,7 @@ msgstr "النطاق: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_reason"
-msgstr "العلة: {value}"
+msgstr "السبب: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_exit_code"
@@ -3012,7 +3012,7 @@ msgstr "يرسل JSON موقّعًا إلى عنوان تحدده."
 
 #. js-lingui-explicit-id
 msgid "channel_type_email_lead"
-msgstr "يرسل بريدًا عبر خادوم SMTP تحدده."
+msgstr "يرسل بريدًا عبر خادم SMTP تحدده."
 
 #. js-lingui-explicit-id
 msgid "channel_type_slack_lead"
@@ -3044,7 +3044,7 @@ msgstr "Gotify"
 
 #. js-lingui-explicit-id
 msgid "channel_type_gotify_lead"
-msgstr "إشعار على الهاتف عبر خادوم لديك."
+msgstr "إشعار على الهاتف عبر خادم لديك."
 
 #. js-lingui-explicit-id
 msgid "channel_type_twilio"
@@ -3180,7 +3180,7 @@ msgstr "رابط التكامل من النوع Slack-compatible webhook."
 
 #. js-lingui-explicit-id
 msgid "channel_field_homeserver_hint"
-msgstr "عنوان الخادوم الذي فيه الحساب، مثل ⁦https://matrix.org⁩، لا عنوان التطبيق."
+msgstr "عنوان الخادم الذي فيه الحساب، مثل ⁦https://matrix.org⁩، لا عنوان التطبيق."
 
 #. js-lingui-explicit-id
 msgid "channel_field_room_id"
@@ -3192,11 +3192,11 @@ msgstr "اكتب معرّف الغرفة الذي يبدأ بـ ⁦!⁩، لا �
 
 #. js-lingui-explicit-id
 msgid "channel_field_slack_url_hint"
-msgstr "رابط Incoming Webhook من Slack، ويبدأ عادة بـ ⁦https://hooks.slack.com⁩. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "رابط Incoming Webhook من Slack، ويبدأ عادة بـ ⁦https://hooks.slack.com⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_field_discord_url_hint"
-msgstr "رابط Webhook من إعدادات القناة في Discord، ويبدأ عادة بـ ⁦https://discord.com/api/webhooks⁩. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "رابط Webhook من إعدادات القناة في Discord، ويبدأ عادة بـ ⁦https://discord.com/api/webhooks⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_field_bot_token"
@@ -3204,7 +3204,7 @@ msgstr "رمز البوت"
 
 #. js-lingui-explicit-id
 msgid "channel_field_bot_token_hint"
-msgstr "يعطيك إياه ⁦@BotFather⁩ عند إنشاء البوت. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "يعطيك إياه ⁦@BotFather⁩ عند إنشاء البوت. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_bot_token"
@@ -3228,11 +3228,11 @@ msgstr "اكتب رقمًا، أو اسم قناة يبدأ بـ ⁦@⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_server"
-msgstr "الخادوم"
+msgstr "الخادم"
 
 #. js-lingui-explicit-id
 msgid "channel_field_server_hint"
-msgstr "عنوان خادوم ntfy. الخادوم العام هو ⁦https://ntfy.sh⁩."
+msgstr "عنوان خادم ntfy. الخادم العام هو ⁦https://ntfy.sh⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_field_topic"
@@ -3240,7 +3240,7 @@ msgstr "الموضوع"
 
 #. js-lingui-explicit-id
 msgid "channel_field_topic_hint"
-msgstr "اسم الموضوع الذي تشترك فيه تطبيقاتك. على الخادوم العام يقرؤه كل من يعرفه، فاختر اسمًا يصعب تخمينه. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "اسم الموضوع الذي تشترك فيه تطبيقاتك. على الخادم العام يقرؤه كل من يعرفه، فاختر اسمًا يصعب تخمينه. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_topic"
@@ -3252,15 +3252,15 @@ msgstr "رمز الوصول"
 
 #. js-lingui-explicit-id
 msgid "channel_field_access_token_hint"
-msgstr "اختياري، لخادوم يطلب تسجيل الدخول. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "اختياري، لخادم يطلب تسجيل الدخول. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_server"
-msgstr "اكتب عنوان الخادوم وحده دون اسم الموضوع، مثل ⁦https://ntfy.sh⁩."
+msgstr "اكتب عنوان الخادم وحده دون اسم الموضوع، مثل ⁦https://ntfy.sh⁩."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_access_token"
-msgstr "اكتب الرمز كما أعطاك إياه الخادوم، دون مسافات."
+msgstr "اكتب الرمز كما أعطاك إياه الخادم، دون مسافات."
 
 #. js-lingui-explicit-id
 msgid "channel_field_routing_key"
@@ -3268,7 +3268,7 @@ msgstr "مفتاح التكامل"
 
 #. js-lingui-explicit-id
 msgid "channel_field_routing_key_hint"
-msgstr "مفتاح تكامل Events API v2 من خدمتك في PagerDuty، ومن 32 حرفًا. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "مفتاح تكامل Events API v2 من خدمتك في PagerDuty، ومن 32 حرفًا. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_refused_routing_key"
@@ -3276,11 +3276,11 @@ msgstr "اكتب المفتاح كما يعرضه PagerDuty: 32 حرفًا من 
 
 #. js-lingui-explicit-id
 msgid "channel_field_teams_url_hint"
-msgstr "رابط Webhook من سير عمل في تطبيق Workflows في Teams، يُنشأ من القالب ⁦Send webhook alerts to a channel⁩. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "رابط Webhook من سير عمل في تطبيق Workflows في Teams، يُنشأ من القالب ⁦Send webhook alerts to a channel⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_field_googlechat_url_hint"
-msgstr "رابط Webhook من إعدادات المساحة في Google Chat، ويبدأ عادة بـ ⁦https://chat.googleapis.com⁩. يُحفظ معمّى ولا يُعرض بعد الحفظ."
+msgstr "رابط Webhook من إعدادات المساحة في Google Chat، ويبدأ عادة بـ ⁦https://chat.googleapis.com⁩. يُحفظ مشفّرًا ولا يُعرض بعد الحفظ."
 
 #. js-lingui-explicit-id
 msgid "channel_type_incidentio"
@@ -3432,7 +3432,7 @@ msgstr "لا بريد في هذا التثبيت"
 
 #. js-lingui-explicit-id
 msgid "auth_no_email_intro"
-msgstr "لا توجد قناة بريد، فلا يمكن إرسال رابط إعادة التعيين. شغّل هذا الأمر على الخادوم:"
+msgstr "لا توجد قناة بريد، فلا يمكن إرسال رابط إعادة التعيين. شغّل هذا الأمر على الخادم:"
 
 #. js-lingui-explicit-id
 msgid "auth_no_email_prints"
@@ -3536,7 +3536,7 @@ msgstr "راقب: تغيّر بريد حسابك"
 
 #. js-lingui-explicit-id
 msgid "auth_mail_email_changed_sentence"
-msgstr "صار البريد الإلكتروني لحسابك في راقب هو العنوان أدناه. إن لم تغيّره أنت، فشغّل أمر إعادة تعيين كلمة المرور على الخادوم، ثم سجّل الدخول بهذا العنوان."
+msgstr "صار البريد الإلكتروني لحسابك في راقب هو العنوان أدناه. إن لم تغيّره أنت، فشغّل أمر إعادة تعيين كلمة المرور على الخادم، ثم سجّل الدخول بهذا العنوان."
 
 #. js-lingui-explicit-id
 msgid "setting_sign_in"
@@ -3573,31 +3573,31 @@ msgstr "قبلت القناة الرسالة. تفقّد بريدك."
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_title"
-msgstr "الاستيثاق الثنائي"
+msgstr "المصادقة الثنائية"
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_intro"
-msgstr "بعد كلمة المرور، يطلب تسجيل الدخول رمزًا من تطبيق الاستيثاق أو رمزًا مؤقتًا يُرسل بالبريد. يمكن تفعيله بالرموز البريدية بعد وصول رسالة تجريبية، حتى لا تُقفل خارج حسابك."
+msgstr "بعد كلمة المرور، يطلب تسجيل الدخول رمزًا من تطبيق المصادقة أو رمزًا مؤقتًا يُرسل بالبريد. يمكن تفعيلها بالرموز البريدية بعد وصول رسالة تجريبية، حتى لا تُقفل خارج حسابك."
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_on"
-msgstr "الاستيثاق الثنائي مفعّل."
+msgstr "المصادقة الثنائية مفعّلة."
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_off"
-msgstr "الاستيثاق الثنائي معطّل."
+msgstr "المصادقة الثنائية معطّلة."
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_needs_test"
-msgstr "يُتاح بعد وصول رسالة تجريبية عبر قناة بريد تسجيل الدخول أعلاه، أو أعدّ تطبيق استيثاق أدناه."
+msgstr "تُتاح بعد وصول رسالة تجريبية عبر قناة بريد تسجيل الدخول أعلاه، أو أعدّ تطبيق مصادقة أدناه."
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_enable"
-msgstr "فعّله بالرموز البريدية"
+msgstr "فعّلها بالرموز البريدية"
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_disable"
-msgstr "عطّل الاستيثاق الثنائي"
+msgstr "عطّل المصادقة الثنائية"
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_not_tested"
@@ -5246,7 +5246,7 @@ msgstr "تهيئة راقب"
 
 #. js-lingui-explicit-id
 msgid "setting_setup_intro"
-msgstr "يقارن هذا القسم ما يراه الخادوم بما ضُبط عليه التثبيت، ويقول ما الخطأ وكيف يُصلح. لا يغيّر شيئًا ولا يتصل بأي جهة."
+msgstr "يقارن هذا القسم ما يراه الخادم بما ضُبط عليه التثبيت، ويقول ما الخطأ وكيف يُصلح. لا يغيّر شيئًا ولا يتصل بأي جهة."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_passed"
@@ -5310,11 +5310,11 @@ msgstr "قناة البريد الإلكتروني"
 
 #. js-lingui-explicit-id
 msgid "setting_setup_email_present"
-msgstr "توجد قناة بريد إلكتروني ترسل روابط إعادة تعيين كلمة المرور ورموز الاستيثاق الثنائي."
+msgstr "توجد قناة بريد إلكتروني ترسل روابط إعادة تعيين كلمة المرور ورموز المصادقة الثنائية."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_email_missing"
-msgstr "لا توجد قناة بريد إلكتروني، فلا يمكن إرسال رابط لإعادة تعيين كلمة المرور ولا تفعيل الاستيثاق الثنائي."
+msgstr "لا توجد قناة بريد إلكتروني، فلا يمكن إرسال رابط لإعادة تعيين كلمة المرور ولا تفعيل المصادقة الثنائية."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_email_fix"
@@ -5330,11 +5330,11 @@ msgstr "لا يفتح مجلد البيانات إلا مالكه:"
 
 #. js-lingui-explicit-id
 msgid "setting_setup_mode_open_empty"
-msgstr "يستطيع مستخدمون آخرون على هذا الخادوم فتح مجلد البيانات، لكن لا بيانات سرية فيه بعد:"
+msgstr "يستطيع مستخدمون آخرون على هذا الخادم فتح مجلد البيانات، لكن لا بيانات سرية فيه بعد:"
 
 #. js-lingui-explicit-id
 msgid "setting_setup_mode_open_secret"
-msgstr "يستطيع مستخدمون آخرون على هذا الخادوم فتح مجلد البيانات، وفيه بيانات سرية:"
+msgstr "يستطيع مستخدمون آخرون على هذا الخادم فتح مجلد البيانات، وفيه بيانات سرية:"
 
 #. js-lingui-explicit-id
 msgid "setting_setup_secret_config"
@@ -5346,7 +5346,7 @@ msgstr "قاعدة البيانات: بيانات الدخول، والجلسا�
 
 #. js-lingui-explicit-id
 msgid "setting_setup_mode_fix"
-msgstr "اجعل مالكه وحده يفتحه، على الخادوم أو على وحدة التخزين التي خلفه، مثلًا بهذا الأمر:"
+msgstr "اجعل مالكه وحده يفتحه، على الخادم أو على وحدة التخزين التي خلفه، مثلًا بهذا الأمر:"
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume"
@@ -5358,7 +5358,7 @@ msgstr "مجلد البيانات على وحدة تخزين مضمومة خاص
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume_lost"
-msgstr "مجلد البيانات على نظام ملفات الحاوية نفسها لا على وحدة تخزين. فحين تُنشأ الحاوية من جديد، عند الترقية أو عند كل إعادة تشغيل لدى بعض مزودي الاستضافة، يضيع مفتاح راقب ومعه كل بيانات الاستيثاق المعمّاة به، وتضيع قاعدة بيانات SQLite إن كانت فيه."
+msgstr "مجلد البيانات على نظام ملفات الحاوية نفسها لا على وحدة تخزين. فحين تُنشأ الحاوية من جديد، عند الترقية أو عند كل إعادة تشغيل لدى بعض مزودي الاستضافة، يضيع مفتاح راقب ومعه كل بيانات المصادقة المشفّرة به، وتضيع قاعدة بيانات SQLite إن كانت فيه."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume_fix"
@@ -5366,7 +5366,7 @@ msgstr "ضُمّ وحدة تخزين إلى هذا المسار في الحاو�
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume_memory"
-msgstr "مجلد البيانات في الذاكرة، على tmpfs أو ramfs، فيفرغ عند إعادة تشغيل الخادوم، أو عند إعادة تشغيل الحاوية إن كان مضمومًا فيها: يضيع مفتاح راقب ومعه كل بيانات الاستيثاق المعمّاة به، وتضيع قاعدة بيانات SQLite إن كانت فيه."
+msgstr "مجلد البيانات في الذاكرة، على tmpfs أو ramfs، فيفرغ عند إعادة تشغيل الخادم، أو عند إعادة تشغيل الحاوية إن كان مضمومًا فيها: يضيع مفتاح راقب ومعه كل بيانات المصادقة المشفّرة به، وتضيع قاعدة بيانات SQLite إن كانت فيه."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume_memory_fix"
@@ -5378,11 +5378,11 @@ msgstr "الوكلاء الموثوقون في هذا التثبيت يُحدَ�
 
 #. js-lingui-explicit-id
 msgid "setting_setup_mode_fix_volume"
-msgstr "مجلد البيانات وحدة تخزين مضمومة، فلا يصل إليه chmod على الخادوم. اضبط مالكها وأذوناتها حيث تُنشأ، ليكون المستخدم الذي يعمل به راقب مالكها ولا يفتحها غيره."
+msgstr "مجلد البيانات وحدة تخزين مضمومة، فلا يصل إليه chmod على الخادم. اضبط مالكها وأذوناتها حيث تُنشأ، ليكون المستخدم الذي يعمل به راقب مالكها ولا يفتحها غيره."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume_anonymous"
-msgstr "مجلد البيانات وحدة تخزين أنشأها Docker بلا اسم لصورة راقب. تبقى عند إعادة تشغيل الحاوية، لكن الحاوية الجديدة، كالتي تنشئها الترقية بحذف الحاوية وتشغيلها من جديد، تأخذ وحدة جديدة فارغة: يضيع مفتاح راقب ومعه كل بيانات الاستيثاق المعمّاة به، وتضيع قاعدة بيانات SQLite إن كانت فيه."
+msgstr "مجلد البيانات وحدة تخزين أنشأها Docker بلا اسم لصورة راقب. تبقى عند إعادة تشغيل الحاوية، لكن الحاوية الجديدة، كالتي تنشئها الترقية بحذف الحاوية وتشغيلها من جديد، تأخذ وحدة جديدة فارغة: يضيع مفتاح راقب ومعه كل بيانات المصادقة المشفّرة به، وتضيع قاعدة بيانات SQLite إن كانت فيه."
 
 #. js-lingui-explicit-id
 msgid "setting_setup_volume_anonymous_fix"
@@ -5442,7 +5442,7 @@ msgstr "قاعدة البيانات لا تستجيب. حاول مرة أخرى 
 
 #. js-lingui-explicit-id
 msgid "setting_export_unreadable"
-msgstr "لا يستطيع مفتاح راقب فتح بيانات الاستيثاق المحفوظة لإحدى المراقبات أو القنوات أو الاشتراكات. أعد كتابتها في صفحتها ثم صدّر من جديد. المعرّف:"
+msgstr "لا يستطيع مفتاح راقب فتح بيانات المصادقة المحفوظة لإحدى المراقبات أو القنوات أو الاشتراكات. أعد كتابتها في صفحتها ثم صدّر من جديد. المعرّف:"
 
 #. js-lingui-explicit-id
 msgid "setting_import"
@@ -5582,7 +5582,7 @@ msgstr "إحدى المراقبات المحددة تحمل {max} وسمًا، �
 
 #. js-lingui-explicit-id
 msgid "auth_code_app_intro"
-msgstr "أدخل الرمز ذا الأرقام الستة الذي يعرضه تطبيق الاستيثاق الآن."
+msgstr "أدخل الرمز ذا الأرقام الستة الذي يعرضه تطبيق المصادقة الآن."
 
 #. js-lingui-explicit-id
 msgid "auth_code_app_label"
@@ -5602,7 +5602,7 @@ msgstr "الرمز الاحتياطي غير صحيح أو سبق استخدام
 
 #. js-lingui-explicit-id
 msgid "auth_code_use_app"
-msgstr "استخدم تطبيق الاستيثاق"
+msgstr "استخدم تطبيق المصادقة"
 
 #. js-lingui-explicit-id
 msgid "auth_code_use_backup"
@@ -5626,19 +5626,19 @@ msgstr "رموز خاطئة أكثر من الحد. انتظر 15 دقيقة ث�
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_title"
-msgstr "تطبيق الاستيثاق"
+msgstr "تطبيق المصادقة"
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_intro"
-msgstr "تطبيق على هاتفك يعرض رمزًا جديدًا كل 30 ثانية، ولا يحتاج إلى البريد. إعداده يفعّل الاستيثاق الثنائي."
+msgstr "تطبيق على هاتفك يعرض رمزًا جديدًا كل 30 ثانية، ولا يحتاج إلى البريد. إعداده يفعّل المصادقة الثنائية."
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_off"
-msgstr "لم يُعدّ تطبيق استيثاق بعد."
+msgstr "لم يُعدّ تطبيق مصادقة بعد."
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_on"
-msgstr "تطبيق الاستيثاق مُعدّ."
+msgstr "تطبيق المصادقة مُعدّ."
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_set_up"
@@ -5650,7 +5650,7 @@ msgstr "امسح رمز QR هذا بالتطبيق، أو اكتب فيه الم
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_qr"
-msgstr "رمز QR لتطبيق الاستيثاق"
+msgstr "رمز QR لتطبيق المصادقة"
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_key"
@@ -5698,15 +5698,15 @@ msgstr "المجموعة الجديدة تُبطل كل رموز المجموع�
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_off_note"
-msgstr "تعطيله يزيل أيضًا تطبيق الاستيثاق ورموزه الاحتياطية."
+msgstr "تعطيلها يزيل أيضًا تطبيق المصادقة ورموزه الاحتياطية."
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_off_keeps_email"
-msgstr "تعطيل التطبيق يزيله ويزيل رموزه الاحتياطية، ويبقى الاستيثاق الثنائي مفعّلًا بالرموز البريدية."
+msgstr "تعطيل التطبيق يزيله ويزيل رموزه الاحتياطية، وتبقى المصادقة الثنائية مفعّلة بالرموز البريدية."
 
 #. js-lingui-explicit-id
 msgid "setting_authenticator_off_ends_step"
-msgstr "تعطيل التطبيق يزيله ويزيل رموزه الاحتياطية، ويعطّل الاستيثاق الثنائي لأن الرموز البريدية غير جاهزة."
+msgstr "تعطيل التطبيق يزيله ويزيل رموزه الاحتياطية، ويعطّل المصادقة الثنائية لأن الرموز البريدية غير جاهزة."
 
 #. js-lingui-explicit-id
 msgid "auth_email_invalid"
@@ -6124,11 +6124,11 @@ msgstr "معطّل"
 
 #. js-lingui-explicit-id
 msgid "team_second_step"
-msgstr "الاستيثاق الثنائي"
+msgstr "المصادقة الثنائية"
 
 #. js-lingui-explicit-id
 msgid "team_second_step_app"
-msgstr "تطبيق الاستيثاق"
+msgstr "تطبيق المصادقة"
 
 #. js-lingui-explicit-id
 msgid "team_second_step_email"
@@ -6136,7 +6136,7 @@ msgstr "رمز بالبريد"
 
 #. js-lingui-explicit-id
 msgid "team_second_step_off"
-msgstr "غير مفعّل"
+msgstr "غير مفعّلة"
 
 #. js-lingui-explicit-id
 msgid "team_last_sign_in"
@@ -6336,7 +6336,7 @@ msgstr "محاولات كثيرة. انتظر قليلًا ثم أعد المح�
 
 #. js-lingui-explicit-id
 msgid "team_invitation_unavailable"
-msgstr "لم يُجب الخادوم. حاول بعد قليل."
+msgstr "لم يُجب الخادم. حاول بعد قليل."
 
 #. js-lingui-explicit-id
 msgid "team_name_required"
@@ -6392,11 +6392,11 @@ msgstr "{browser} على {system}"
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step"
-msgstr "الاستيثاق الثنائي لكل المشغّلين"
+msgstr "المصادقة الثنائية لكل المشغّلين"
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step_line"
-msgstr "حين يُفعَّل، لا يصل مشغّل بلا استيثاق ثنائي إلا إلى حسابه حتى يفعّله."
+msgstr "حين يُفعَّل، لا يصل مشغّل بلا مصادقة ثنائية إلا إلى حسابه حتى يفعّلها."
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step_owner"
@@ -6404,7 +6404,7 @@ msgstr "يغيّره مالك وحده."
 
 #. js-lingui-explicit-id
 msgid "setting_second_step_required_notice"
-msgstr "يطلب مالك هذا التثبيت الاستيثاق الثنائي. فعّله أدناه لتصل إلى بقية لوحة الإدارة."
+msgstr "يطلب مالك هذا التثبيت المصادقة الثنائية. فعّلها أدناه لتصل إلى بقية لوحة الإدارة."
 
 #. js-lingui-explicit-id
 msgid "auth_deactivated"
@@ -6416,7 +6416,7 @@ msgstr "دورك ({role}) يقرأ هذه الصفحة ولا يغيّرها."
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step_switch"
-msgstr "اطلبه من كل مشغّل"
+msgstr "اطلبها من كل مشغّل"
 
 #. js-lingui-explicit-id
 msgid "setting_password_too_many"
@@ -6424,7 +6424,7 @@ msgstr "كلمات مرور خاطئة كثيرة. انتظر ربع ساعة ث
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step_needs_own"
-msgstr "فعّل استيثاقك الثنائي أولًا، ثم اطلبه من الجميع."
+msgstr "فعّل مصادقتك الثنائية أولًا، ثم اطلبها من الجميع."
 
 #. js-lingui-explicit-id
 msgid "team_invitation_password_note"
@@ -6920,7 +6920,7 @@ msgstr "مسبار"
 
 #. js-lingui-explicit-id
 msgid "audit_target_second_step"
-msgstr "الاستيثاق الثنائي"
+msgstr "المصادقة الثنائية"
 
 #. js-lingui-explicit-id
 msgid "audit_target_series"
@@ -7180,15 +7180,15 @@ msgstr "عدد مواقعها التي يجب أن ترصد تعطّلها مع�
 
 #. js-lingui-explicit-id
 msgid "monitor_share_credentials"
-msgstr "مشاركة بيانات الاستيثاق مع المسابير"
+msgstr "مشاركة بيانات المصادقة مع المسابير"
 
 #. js-lingui-explicit-id
 msgid "monitor_share_credentials_hint"
-msgstr "تُرسل إلى مسابيرها عبر HTTPS ما يلزم فحصها فقط: لطلب HTTP الاستيثاق (ومنه سر عميل OAuth 2.0) والترويسات والمفتاح الخاص لشهادة العميل وعبارة سره واسم مستخدم الوكيل وكلمة مروره، ولقاعدة البيانات رابط الاتصال. ودونها يرسل المسبار الطلب بلا شيء منها."
+msgstr "تُرسل إلى مسابيرها عبر HTTPS ما يلزم فحصها فقط: لطلب HTTP المصادقة (ومنها سر عميل OAuth 2.0) والترويسات والمفتاح الخاص لشهادة العميل وعبارة سره واسم مستخدم الوكيل وكلمة مروره، ولقاعدة البيانات رابط الاتصال. ودونها يرسل المسبار الطلب بلا شيء منها."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_share_credentials"
-msgstr "لا يفحص المسبار مراقبة قاعدة بيانات إلا برابط الاتصال: شارك بيانات الاستيثاق أو ألغِ اختيار المسابير."
+msgstr "لا يفحص المسبار مراقبة قاعدة بيانات إلا برابط الاتصال: شارك بيانات المصادقة أو ألغِ اختيار المسابير."
 
 #. js-lingui-explicit-id
 msgid "monitor_detail_locations"
@@ -7224,7 +7224,7 @@ msgstr "رفض التثبيت آخر ما أرسله المسبار كله، ف�
 
 #. js-lingui-explicit-id
 msgid "monitor_share_credentials_warning"
-msgstr "لهذه المراقبة بيانات استيثاق لن تصل إلى مسابيرها، فقد يرفض الهدف طلباتها."
+msgstr "لهذه المراقبة بيانات مصادقة لن تصل إلى مسابيرها، فقد يرفض الهدف طلباتها."
 
 #. js-lingui-explicit-id
 msgid "channel_text_probe_silent"
