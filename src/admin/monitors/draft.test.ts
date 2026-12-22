@@ -902,6 +902,24 @@ describe("a refused field is named with its catalog message", () => {
     });
   });
 
+  test("a response code other than NOERROR is posted without the expected value typed before it", () => {
+    const answered = typed({
+      dnsName: "gone.example.test",
+      expected: "192.0.2.1",
+      type: "dns",
+    });
+    expect(postedOf(inputOf(answered)).config).toMatchObject({
+      expected: "192.0.2.1",
+    });
+    const refused = withField(answered, "responseCode", "NXDOMAIN");
+    expect(postedOf(inputOf(refused)).config).toEqual({
+      name: "gone.example.test",
+      recordType: "A",
+      responseCode: "NXDOMAIN",
+      type: "dns",
+    });
+  });
+
   test("a text to send without a reply to look for is refused on the reply, since nothing would judge it", () => {
     const errors = errorsOf(
       typed({

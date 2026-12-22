@@ -40,6 +40,7 @@ export const ruleMessages = {
   host: "monitor_error_host",
   dns_name: "monitor_error_dns_name",
   resolver_address: "monitor_error_resolver",
+  expected_with_response_code: "rule_expected_with_response_code",
   hex_bytes: "monitor_error_hex",
   grpc_service: "monitor_error_grpc_service",
   docker_endpoint: "monitor_error_docker_endpoint",

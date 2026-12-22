@@ -13,7 +13,8 @@ Select **Add monitor** and choose **DNS** as the **Check type**. The fields ever
 |---|---|---|
 | **Domain name** | The name to query. | Required. Any part between dots may hold an underscore, so `_dmarc.example.com` and `selector._domainkey.example.com` work. A part is at most 63 characters, a name at most 253. |
 | **Record type** | The record to ask for. | `A`. Also `AAAA`, `CNAME`, `MX`, `TXT`, `NS`. |
-| **Expected value** | A value one of the answers must equal. | Empty, which accepts any answer. |
+| **Response code** | The response code the resolver must answer. `NOERROR` wants at least one record. | `NOERROR`. Also `NXDOMAIN`, a name that must not exist, and `SERVFAIL`, a name a validating resolver must refuse. |
+| **Expected value** | A value one of the answers must equal. Only with `NOERROR`. | Empty, which accepts any answer. |
 | **DNS resolver** | The resolver to ask: an IP address with an optional port, such as `192.0.2.53`, `192.0.2.53:5353` or `[2001:db8::1]:53`. | Empty, which uses the system's resolver. A host name is refused. |
 | **Warn before the domain's registration expires** | Reads the domain's registration once a day and sends the domain expiring event. See [Domain registration](/en/docs/monitors/domains). | On. For a domain name only. |
 
@@ -29,7 +30,7 @@ The check passes when any one answer equals the expected value; other answers ma
 
 The response time is the query time, capped by the timeout. Each attempt asks the resolver once.
 
-- **Up**: the resolver answered at least one record, and the expected value, if set, is among them.
+- **Up**: the resolver answered at least one record, and the expected value, if set, is among them; or it answered the response code set.
 - **Degraded**: as up, slower than the degraded threshold.
 - **Down**: the query failed, answered nothing, or did not contain the expected value, on the last attempt.
 
@@ -39,7 +40,7 @@ The reasons a failed check reports:
 |---|---|
 | Timed out | The resolver did not answer within the timeout. |
 | DNS lookup failed | The name does not exist, has no record of this type, or the resolver failed or refused the query. Shows the name. |
-| The DNS answer did not match | No answer equals the expected value. Shows the expected value and the answers, up to 200 characters. |
+| The DNS answer did not match | No answer equals the expected value, or the response code is not the one set. Shows what was expected and what was answered, up to 200 characters. |
 | Unknown error | Anything else, such as a resolver address the system cannot use. The raw error text is kept beside it. |
 
 ## Example

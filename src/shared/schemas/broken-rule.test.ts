@@ -44,6 +44,7 @@ const released = [
   "host",
   "dns_name",
   "resolver_address",
+  "expected_with_response_code",
   "hex_bytes",
   "grpc_service",
   "docker_endpoint",

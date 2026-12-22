@@ -1,12 +1,3 @@
-/**
- * The DNS check (CONTEXT.md "Check", "Check type"; DNS):
- * the name resolves to a record of the chosen type, and, when the monitor
- * names an expected value, one of the answers is that value. One call is
- * one check with its retries and the degraded threshold over the query
- * time. It does no I/O beyond the injected `resolve`, takes `now` and
- * `sleep` as parameters, and never throws. A DNS check has no status code,
- * reads no bytes and keeps no capture.
- */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type {
   DnsConfig,
@@ -19,7 +10,7 @@ import {
   type ReasonParams,
 } from "@/shared/schemas/reason.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
-import { reasonForDnsError } from "./errors.ts";
+import { codeOf, reasonForDnsError } from "./errors.ts";
 
 /** One query as the resolver runs it; `resolver` absent means the system's. */
 export interface DnsQuery {
@@ -81,9 +72,17 @@ export function runDnsCheck(
   return runAttempts(monitor, io, () => attemptOnce(monitor, io));
 }
 
-/** One query judged against the expected value, or the error it met. */
+/** The response code behind each code of c-ares; it names a NOERROR answer with no record of the type no data. */
+const responseCodes: Partial<Record<string, string>> = {
+  ENODATA: "NOERROR",
+  ENOTFOUND: "NXDOMAIN",
+  EREFUSED: "REFUSED",
+  ESERVFAIL: "SERVFAIL",
+};
+
+/** One query judged against the expected value or response code, or the error it met. */
 async function attemptOnce(monitor: DnsMonitor, io: DnsIo): Promise<Attempt> {
-  const { expected, name, recordType, resolver } = monitor.config;
+  const { expected, name, recordType, resolver, responseCode } = monitor.config;
   const start = io.now();
   const elapsed = () => Math.min(io.now() - start, monitor.timeoutMs);
   const failed = (
@@ -97,6 +96,19 @@ async function attemptOnce(monitor: DnsMonitor, io: DnsIo): Promise<Attempt> {
     responseMs: elapsed(),
     succeeded: false,
   });
+  const mismatch = (wanted: string, observed: string) =>
+    failed("dns_mismatch", {
+      expected: wanted.slice(0, observedMaxLength),
+      observed: observed.slice(0, observedMaxLength),
+      reason: "dns_mismatch",
+    });
+  const passed = (): Attempt => ({
+    error: undefined,
+    params: { reason: "ok" },
+    reason: "ok",
+    responseMs: elapsed(),
+    succeeded: true,
+  });
   try {
     const records = await io.resolve({
       name,
@@ -104,6 +116,9 @@ async function attemptOnce(monitor: DnsMonitor, io: DnsIo): Promise<Attempt> {
       resolver,
       timeoutMs: monitor.timeoutMs,
     });
+    if (responseCode !== undefined) {
+      return mismatch(responseCode, records.join(", "));
+    }
     if (records.length === 0) {
       return failed("dns_failed", { host: name, reason: "dns_failed" });
     }
@@ -111,20 +126,16 @@ async function attemptOnce(monitor: DnsMonitor, io: DnsIo): Promise<Attempt> {
       expected !== undefined &&
       !records.some((r) => sameRecord(recordType, r, expected))
     ) {
-      return failed("dns_mismatch", {
-        expected: expected.slice(0, observedMaxLength),
-        observed: records.join(", ").slice(0, observedMaxLength),
-        reason: "dns_mismatch",
-      });
+      return mismatch(expected, records.join(", "));
     }
-    return {
-      error: undefined,
-      params: { reason: "ok" },
-      reason: "ok",
-      responseMs: elapsed(),
-      succeeded: true,
-    };
+    return passed();
   } catch (error) {
+    const answered = responseCodes[codeOf(error) ?? ""];
+    if (responseCode !== undefined && answered !== undefined) {
+      return answered === responseCode
+        ? passed()
+        : mismatch(responseCode, answered);
+    }
     const mapped = reasonForDnsError(error, {
       name,
       timeoutMs: monitor.timeoutMs,

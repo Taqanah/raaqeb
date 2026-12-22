@@ -270,6 +270,57 @@ describe("one DNS check", () => {
     });
   });
 
+  test.each([
+    ["NXDOMAIN", "ENOTFOUND"],
+    ["SERVFAIL", "ESERVFAIL"],
+  ] as const)(
+    "a monitor that expects %s is up when the resolver answers it",
+    async (responseCode, code) => {
+      const { io: dnsIo } = io([{ ms: 12, throws: coded(code) }]);
+      const outcome = await runDnsCheck(
+        monitor({ config: { responseCode } }),
+        dnsIo
+      );
+      expect(outcome.check).toMatchObject({
+        attempts: 1,
+        reason: reasons.ok,
+        responseMs: 12,
+        result: "up",
+      });
+      expect(outcome.detail).toBeUndefined();
+    }
+  );
+
+  test("any other answer than the response code expected is a DNS mismatch naming both", async () => {
+    for (const [answer, observed] of [
+      [found(5, "192.0.2.1", "192.0.2.2"), "192.0.2.1, 192.0.2.2"],
+      [{ ms: 5, throws: coded("ESERVFAIL") }, "SERVFAIL"],
+      [{ ms: 5, throws: coded("EREFUSED") }, "REFUSED"],
+    ] as const) {
+      const { io: dnsIo } = io([answer]);
+      // biome-ignore lint/performance/noAwaitInLoops: each case reads its own fake resolver
+      const outcome = await runDnsCheck(
+        monitor({ config: { responseCode: "NXDOMAIN" }, retries: 0 }),
+        dnsIo
+      );
+      expect(outcome.check.result).toBe("down");
+      expect(outcome.detail?.params).toEqual({
+        expected: "NXDOMAIN",
+        observed,
+        reason: "dns_mismatch",
+      });
+    }
+  });
+
+  test("a resolver that does not answer is a timeout whatever response code is expected", async () => {
+    const { io: dnsIo } = io([{ ms: 10_000, throws: coded("ETIMEOUT") }]);
+    const outcome = await runDnsCheck(
+      monitor({ config: { responseCode: "SERVFAIL" }, retries: 0 }),
+      dnsIo
+    );
+    expect(outcome.check.reason).toBe(reasons.timeout);
+  });
+
   test("a resolver that does not answer in time is the reason timeout, capped at the timeout", async () => {
     const { io: dnsIo } = io([
       { ms: 10_200, throws: coded("ETIMEOUT", "queryA ETIMEOUT example.test") },

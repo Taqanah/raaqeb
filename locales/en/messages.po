@@ -1747,6 +1747,10 @@ msgid "rule_key_needs_certificate"
 msgstr "A client key needs its client certificate."
 
 #. js-lingui-explicit-id
+msgid "rule_expected_with_response_code"
+msgstr "An expected value needs the response code NOERROR."
+
+#. js-lingui-explicit-id
 msgid "rule_sign_in_needs_proxy"
 msgstr "A proxy user name and password need the proxy's address."
 
@@ -2033,6 +2037,10 @@ msgstr "Domain name"
 #. js-lingui-explicit-id
 msgid "monitor_field_record_type"
 msgstr "Record type"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_response_code"
+msgstr "Response code"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_expected"

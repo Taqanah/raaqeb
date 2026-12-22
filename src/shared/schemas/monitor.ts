@@ -469,21 +469,33 @@ const dnsName = new RegExp(
   String.raw`^(?=.{1,253}\.?$)${dnsLabel}(?:\.${dnsLabel})*\.?$`
 );
 
-export const dnsConfigSchema = z.object({
-  /** The domain expiry option: absent means on, the default; `false` switches it off. */
-  domainExpiry: domainExpirySchema,
-  expected: z.string().trim().min(1).optional(),
-  name: z.string().regex(dnsName, rule("dns_name")),
-  recordType: z.enum(dnsRecordTypes).default("A"),
-  /** A resolver address as `node:dns` takes it; absent means the system's resolver. */
-  resolver: z
-    .string()
-    .trim()
-    .min(1)
-    .refine(isResolverAddress, rule("resolver_address"))
-    .optional(),
-  type: z.literal("dns"),
-});
+/** The response codes a DNS monitor may expect in place of an answer. */
+export const dnsResponseCodes = ["NXDOMAIN", "SERVFAIL"] as const;
+export type DnsResponseCode = (typeof dnsResponseCodes)[number];
+
+export const dnsConfigSchema = z
+  .object({
+    /** The domain expiry option: absent means on, the default; `false` switches it off. */
+    domainExpiry: domainExpirySchema,
+    expected: z.string().trim().min(1).optional(),
+    name: z.string().regex(dnsName, rule("dns_name")),
+    recordType: z.enum(dnsRecordTypes).default("A"),
+    /** A resolver address as `node:dns` takes it; absent means the system's resolver. */
+    resolver: z
+      .string()
+      .trim()
+      .min(1)
+      .refine(isResolverAddress, rule("resolver_address"))
+      .optional(),
+    /** The response code the resolver must answer, which holds no value to expect; absent wants a record. */
+    responseCode: z.enum(dnsResponseCodes).optional(),
+    type: z.literal("dns"),
+  })
+  .superRefine((config, context) => {
+    if (config.expected && config.responseCode) {
+      refuse(context, "expected_with_response_code", ["expected"]);
+    }
+  });
 export type DnsConfig = z.infer<typeof dnsConfigSchema>;
 
 /** A heartbeat monitor's "every N" runs from the shortest interval to 30 days; a longer schedule is a cron expression. */

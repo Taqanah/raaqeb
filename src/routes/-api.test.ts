@@ -1343,6 +1343,15 @@ const breaches: Breaches = {
     { name: "example.com", resolver: "ns.test", type: "dns" },
     "resolver"
   ),
+  expected_with_response_code: configWith(
+    {
+      expected: "192.0.2.1",
+      name: "example.com",
+      responseCode: "NXDOMAIN",
+      type: "dns",
+    },
+    "expected"
+  ),
   hex_bytes: configWith(
     { encoding: "hex", host: "a.test", payload: "xyz", port: 1, type: "udp" },
     "payload"

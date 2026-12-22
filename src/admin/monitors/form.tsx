@@ -65,6 +65,7 @@ import {
   type MonitorDraft,
   newAssertion,
   registrationHostOf,
+  responseCodeChoices,
   tagsOf,
   typeChoiceOf,
   typeChoices,
@@ -778,14 +779,36 @@ function Target({
               </NativeSelect>
             </Field>
           </div>
-          <TextField
-            {...common}
-            hint={t("monitor_field_expected_hint")}
-            label={t("monitor_field_expected")}
-            name="expected"
-            path="config.expected"
-            value={draft.expected}
-          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="responseCode">
+                {t("monitor_field_response_code")}
+              </FieldLabel>
+              <NativeSelect
+                className="w-full"
+                id="responseCode"
+                name="responseCode"
+                onChange={onField}
+                value={draft.responseCode}
+              >
+                {responseCodeChoices.map((code) => (
+                  <NativeSelectOption key={code} value={code}>
+                    {code}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            {draft.responseCode === "NOERROR" ? (
+              <TextField
+                {...common}
+                hint={t("monitor_field_expected_hint")}
+                label={t("monitor_field_expected")}
+                name="expected"
+                path="config.expected"
+                value={draft.expected}
+              />
+            ) : null}
+          </div>
           <TextField
             {...common}
             hint={t("monitor_field_resolver_hint")}

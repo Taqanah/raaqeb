@@ -550,6 +550,17 @@ describe("the fields the monitor form adds", () => {
     expect("credentials" in monitorFieldsSchema.parse(parsed)).toBe(false);
   });
 
+  test("a DNS response code with an expected value is refused on the value, since such an answer holds none", () => {
+    const refused = (config: object) =>
+      monitorConfigSchema
+        .safeParse({ name: "example.test", type: "dns", ...config })
+        .error?.issues.map((issue) => issue.path.join("."));
+    expect(refused({ responseCode: "NXDOMAIN" })).toBeUndefined();
+    expect(
+      refused({ expected: "192.0.2.1", responseCode: "NXDOMAIN" })
+    ).toEqual(["expected"]);
+  });
+
   test("a JSON pattern that does not compile is refused, so it never fails every check", () => {
     const rule = (pattern: string) =>
       monitorConfigSchema.safeParse({

@@ -738,6 +738,74 @@ describe("the live bundle", () => {
     }
   });
 
+  test.each([
+    ["missing.example.test", "NXDOMAIN", "up", ""],
+    ["empty.example.test", "NXDOMAIN", "down", "NOERROR"],
+    ["broken.example.test", "SERVFAIL", "up", ""],
+    ["broken.example.test", "NXDOMAIN", "down", "SERVFAIL"],
+  ] as const)(
+    "a DNS monitor that expects a response code, asking %s of a real resolver for %s, is %s",
+    async (name, responseCode, result, observed) => {
+      // The resolver answers by the name's first label: a name that does not exist, one with no record of the type, and one it fails on.
+      const codes: Readonly<Record<string, number>> = {
+        broken: 2,
+        empty: 0,
+        missing: 3,
+      };
+      const server = await Bun.udpSocket({
+        hostname: "127.0.0.1",
+        socket: {
+          data(socket, request, port, address) {
+            const { name: asked, question } = readQuestion(request);
+            const answer = Uint8Array.from([
+              request[0] ?? 0,
+              request[1] ?? 0,
+              0x81,
+              0x80 + (codes[asked.split(".")[0] ?? ""] ?? 0),
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              ...question,
+            ]);
+            socket.send(answer, port, address);
+          },
+        },
+      });
+      try {
+        const outcome = await runCheck(
+          {
+            config: monitorConfigSchema.parse({
+              name,
+              resolver: `127.0.0.1:${server.port}`,
+              responseCode,
+              type: "dns",
+            }),
+            degradedMs: undefined,
+            id: "m1",
+            retries: 0,
+            timeoutMs: 2000,
+          },
+          liveIo()
+        );
+        expect(outcome?.check.result).toBe(result);
+        if (result === "down") {
+          expect(outcome?.detail?.params).toEqual({
+            expected: responseCode,
+            observed,
+            reason: "dns_mismatch",
+          });
+        }
+      } finally {
+        server.close();
+      }
+    }
+  );
+
   test(
     "a resolver that never answers: the DNS query waits its whole timeout, past the first 5-second try",
     async () => {

@@ -29,10 +29,12 @@ import {
   type DatabaseCheckType,
   type DnsConfig,
   type DnsRecordType,
+  type DnsResponseCode,
   type DockerConfig,
   databaseCheckTypes,
   defaultAssertions,
   dnsRecordTypes,
+  dnsResponseCodes,
   dockerSocketPath,
   type GrpcConfig,
   type HeartbeatConfig,
@@ -130,6 +132,9 @@ export type DurationUnit = (typeof durationUnits)[number];
 /** A heartbeat monitor's schedule: "every N" or a cron expression. */
 export const scheduleKinds = ["every", "cron"] as const;
 export type ScheduleKind = (typeof scheduleKinds)[number];
+
+/** The response codes the form offers a DNS monitor. */
+export const responseCodeChoices = ["NOERROR", ...dnsResponseCodes] as const;
 
 /** The IP versions the form offers. */
 export const ipVersionChoices = [
@@ -278,6 +283,8 @@ export interface MonitorDraft {
   /** The text a TCP monitor's reply must hold; empty wants an open connection alone. */
   readonly replyContains: string;
   readonly resolver: string;
+  /** The response code a DNS monitor expects: `NOERROR` wants a record, which the expected value may narrow. */
+  readonly responseCode: "NOERROR" | DnsResponseCode;
   /** The days of the monitor's own retention, kept while the install default is chosen. */
   readonly retentionDays: string;
   readonly retries: string;
@@ -605,6 +612,7 @@ function dnsDraft(config: DnsConfig | undefined) {
     expected: config?.expected ?? "",
     recordType: config?.recordType ?? "A",
     resolver: config?.resolver ?? "",
+    responseCode: config?.responseCode ?? ("NOERROR" as const),
   };
 }
 
@@ -1080,7 +1088,9 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
       };
     case "dns":
       return {
-        expected: optionalText(draft.expected),
+        ...(draft.responseCode === "NOERROR"
+          ? { expected: optionalText(draft.expected) }
+          : { responseCode: draft.responseCode }),
         name: refusals.required("config.name", draft.dnsName),
         recordType: draft.recordType,
         resolver: optionalText(draft.resolver),
@@ -1714,6 +1724,8 @@ function withChoice(
       return set("method", oneOf(httpMethods, value));
     case "recordType":
       return set("recordType", oneOf(dnsRecordTypes, value));
+    case "responseCode":
+      return set("responseCode", oneOf(responseCodeChoices, value));
     case "udpEncoding":
       return set("udpEncoding", oneOf(["text", "hex"], value));
     case "startTls":

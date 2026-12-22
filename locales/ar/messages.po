@@ -1747,6 +1747,10 @@ msgid "rule_key_needs_certificate"
 msgstr "يحتاج مفتاح العميل إلى شهادة العميل."
 
 #. js-lingui-explicit-id
+msgid "rule_expected_with_response_code"
+msgstr "لا تُحدَّد قيمة متوقعة إلا مع رمز الاستجابة ⁦NOERROR⁩."
+
+#. js-lingui-explicit-id
 msgid "rule_sign_in_needs_proxy"
 msgstr "يحتاج اسم مستخدم الوكيل وكلمة مروره إلى عنوان الوكيل."
 
@@ -2033,6 +2037,10 @@ msgstr "اسم النطاق"
 #. js-lingui-explicit-id
 msgid "monitor_field_record_type"
 msgstr "نوع السجل"
+
+#. js-lingui-explicit-id
+msgid "monitor_field_response_code"
+msgstr "رمز استجابة DNS"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_expected"
