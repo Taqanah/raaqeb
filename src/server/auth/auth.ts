@@ -27,6 +27,7 @@ import type { BootSettings } from "@/server/boot/settings.ts";
 import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import type { AuthDatabase } from "@/server/storage/auth.ts";
+import { answerLimitMs, withinLimit } from "@/server/storage/deadline.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { claimsOf } from "@/server/team/presented.ts";
 import type { Role } from "@/shared/domain/roles.ts";
@@ -1344,6 +1345,22 @@ const blockedPrefixes = unblockablePaths.map(
   (path) => `/api/auth${path.slice(0, path.indexOf(":"))}`
 );
 
+/** Settles once the last code sent has been judged, or its turn has run out; never rejects. */
+let lastJudged: Promise<unknown> = Promise.resolve();
+
+/**
+ * Better Auth reads an account's lock, judges a code, then counts it, so codes judged side by side
+ * all pass the lock. A turn ends unanswered after a while: its queries have no time limit.
+ */
+function judgeInTurn(judge: () => Promise<Response>): Promise<Response> {
+  const before = lastJudged;
+  const judged = before.then(judge);
+  lastJudged = before
+    .then(() => withinLimit(judged, answerLimitMs))
+    .catch(() => undefined);
+  return judged;
+}
+
 /**
  * Answers a request under /api/auth: Not Found for a route with a parameter
  * (which the disabled-paths list cannot name) but the identity provider's
@@ -1373,6 +1390,9 @@ export async function handleAuth(
   } catch {
     // The settings the instance is built from could not be read or written.
     return new Response(null, { status: 503 });
+  }
+  if (finishingPaths.has(pathname.replace("/api/auth", ""))) {
+    return judgeInTurn(() => auth.handler(request));
   }
   return callback && !withSso.has(auth) ? notFound() : auth.handler(request);
 }

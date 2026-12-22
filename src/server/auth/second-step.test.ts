@@ -4,7 +4,13 @@ import { fakeSmtp } from "@/server/notify/fixture.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { changeOperatorEmail } from "./account.ts";
-import { type Auth, createAuth, mailSettled, operatorName } from "./auth.ts";
+import {
+  type Auth,
+  createAuth,
+  handleAuth,
+  mailSettled,
+  operatorName,
+} from "./auth.ts";
 import {
   accountIdOf,
   appCode,
@@ -724,6 +730,50 @@ describe("signing in with the authenticator app", () => {
       cookie: cookiesOf(await signIn(auth)),
     });
     expect(setsSession(later)).toBe(true);
+  });
+
+  test("fifteen wrong codes sent together, one per sign-in: ten are judged and the account locks", async () => {
+    const { boot, storage } = await scratch();
+    const { auth, sent, uri } = await withApp(storage);
+    const entry = {
+      handler: (request: Request) =>
+        handleAuth(
+          storage,
+          { ...boot, betterAuthSecrets: testSecrets },
+          request
+        ),
+    };
+    const pending = await Promise.all(
+      Array.from({ length: 15 }, () => pendingSignIn(auth, sent))
+    );
+    const app = appCode(uri) === "000000" ? "111111" : "000000";
+    const emailed = sent.some(({ value }) => value === "000000")
+      ? "111111"
+      : "000000";
+    const guesses = [
+      { code: app, path: "/two-factor/verify-totp" },
+      { code: emailed, path: "/two-factor/verify-otp" },
+      { code: "00000-00000", path: "/two-factor/verify-backup-code" },
+    ];
+    const answers = await Promise.all(
+      guesses
+        .flatMap((guess) => new Array(5).fill(guess))
+        .map(async ({ code, path }, index) => {
+          const answer = await call(entry, path, {
+            body: { code },
+            cookie: pending[index]?.cookie,
+          });
+          return (await answer.json()).code;
+        })
+    );
+    expect(
+      answers.filter((code) => code === "ACCOUNT_TEMPORARILY_LOCKED").length
+    ).toBe(5);
+    expect(
+      answers.filter(
+        (code) => code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE"
+      ).length
+    ).toBe(10);
   });
 
   test("a trusted browser skips the app's code too", async () => {

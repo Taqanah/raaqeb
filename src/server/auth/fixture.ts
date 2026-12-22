@@ -134,7 +134,7 @@ export interface CallOptions {
 
 /** A browser-shaped request to one endpoint under /api/auth, from the public address. */
 export function call(
-  auth: Auth,
+  auth: Pick<Auth, "handler">,
   path: string,
   options: CallOptions = {}
 ): Promise<Response> {
@@ -159,7 +159,7 @@ export function call(
 }
 
 export function signIn(
-  auth: Auth,
+  auth: Pick<Auth, "handler">,
   options: CallOptions & { password?: string } = {}
 ): Promise<Response> {
   const { password, ...rest } = options;
