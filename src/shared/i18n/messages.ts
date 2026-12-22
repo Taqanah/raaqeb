@@ -5,6 +5,7 @@
  * imports Lingui directly (biome.jsonc).
  */
 import { type I18n, type Messages, setupI18n } from "@lingui/core";
+import { intlLocale } from "./format.ts";
 import type { Locale } from "./locale.ts";
 
 /** The compiled messages of one locale, as `lingui compile` writes them. */
@@ -48,5 +49,10 @@ export const errorNoticeIds = [
 
 /** A Lingui instance holding one locale's catalog, with that locale active. */
 export function createMessages(locale: Locale, catalog: Catalog): I18n {
-  return setupI18n({ locale, messages: { [locale]: catalog } });
+  return setupI18n({
+    locale,
+    // What a plural's count is written with: WebKit's own digits for a bare "ar" are ٠ to ٩.
+    locales: intlLocale(locale),
+    messages: { [locale]: catalog },
+  });
 }
