@@ -1,9 +1,23 @@
 /**
- * What the checks that run containers share: a free port, a command run with
- * its exit code and output, polling until something holds, and waiting for a
- * browser page to reach a path. Not a check itself.
+ * What the checks that run containers share. An image is tested only when its label names this
+ * checkout's commit: on a machine with several checkouts, a pass on another's image would go unseen.
  */
 import type { Page } from "@playwright/test";
+import {
+  buildName,
+  buildTag,
+  type Checkout,
+  releaseVersion,
+  thisCheckout,
+} from "./package.ts";
+
+export interface Image {
+  readonly id: string;
+  readonly name: string;
+  /** The commit its label names, `-dirty` when it was built from a tree with changes, or empty without a label. */
+  readonly revision: string;
+  readonly version: string;
+}
 
 /** A port nothing listens on, from the kernel. */
 export function freePort(): number {
@@ -54,4 +68,68 @@ export async function expectPath(page: Page, path: string): Promise<void> {
   await until(`the page at ${path}`, () =>
     Promise.resolve(new URL(page.url()).pathname === path)
   );
+}
+
+/** The image Docker holds under a name; one from a registry is pulled first when it holds none. */
+export async function inspectImage(name: string): Promise<Image> {
+  const label = (key: string) =>
+    `{{index .Config.Labels "org.opencontainers.image.${key}"}}`;
+  const inspect = [
+    "docker",
+    "image",
+    "inspect",
+    "--format",
+    `{{.Id}}|${label("version")}|${label("revision")}`,
+    name,
+  ];
+  if ((await run(inspect)).code !== 0) {
+    if (name.startsWith(`${buildName}:`)) {
+      throw new Error(`Docker holds no ${name}: run bun run image`);
+    }
+    await must(["docker", "pull", "--quiet", name]);
+  }
+  const [id = "", version = "", revision = ""] = (await must(inspect)).split(
+    "|"
+  );
+  return { id, name, revision, version };
+}
+
+/** Why an image does not stand for this checkout, or nothing when it does. */
+export function imageRefusal(
+  name: string,
+  revision: string | undefined,
+  checkout: Checkout
+): string | undefined {
+  const rest = `run bun run image, or pass --any-revision to test ${name} as it is`;
+  if (checkout.dirty) {
+    return `this checkout has uncommitted changes, which no image can be shown to hold: commit them and ${rest}`;
+  }
+  if (revision !== checkout.revision) {
+    return `${name} was built from ${revision || "a commit it does not name"}, not from this checkout's ${checkout.revision}: ${rest}`;
+  }
+}
+
+/** The image a check tests: the one its arguments name, else this checkout's own build. */
+export async function imageToTest(
+  named: string | undefined,
+  args: readonly string[]
+): Promise<Image> {
+  const checkout = await thisCheckout();
+  const manifest = Bun.file(`${import.meta.dir}/../package.json`);
+  const name =
+    named ?? buildTag(releaseVersion(await manifest.json()), checkout);
+  if (args.includes("--any-revision")) {
+    return await inspectImage(name);
+  }
+  const image = checkout.dirty ? undefined : await inspectImage(name);
+  const refusal = imageRefusal(name, image?.revision, checkout);
+  if (image === undefined || refusal !== undefined) {
+    throw new Error(refusal);
+  }
+  return image;
+}
+
+/** A check's last line: how it ended, and the commit of the image it tested. */
+export function verdict(check: string, passed: boolean, image: Image): string {
+  return `${check}: ${passed ? "passed" : "failed"} at revision ${image.revision || "unknown"}\n`;
 }

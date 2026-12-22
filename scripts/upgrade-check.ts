@@ -1,33 +1,23 @@
 /**
- * `bun run upgrade:check <from-image> [<to-image>]`: an install that holds
- * data survives the upgrade from one image to the next, on SQLite and on
- * Postgres. The old image starts on an empty volume (and an empty Postgres),
- * a headless browser walks onboarding and sets up the authenticator app, and
- * the seed is restored through the import route: a monitor of every check
- * type and a channel of every kind, with history, outages, sealed days,
- * status pages, an incident, a maintenance window, subscribers and settings.
- * The export the old version writes is kept. The old image stops, the new one
- * starts on the same data, and the operator signs in with the password and
- * the app's code, then with a backup code. The export the new version writes
- * must differ in nothing from the old one as the new version reads it on
- * import (`fromEarlierVersion` and the export schema's defaults), short of the rows
- * of a table the old file does not carry and the audit entries of the
- * sign-ins above; each allowed difference is printed with its reason. A start
- * after it must find nothing to migrate. The to-image is the one `bun run
- * image` loads for this checkout unless given; two names for one image are
- * refused, and each image's version and revision are printed.
- * `--without=docker,ntfy` leaves out the check types and channel kinds the
- * old image does not know; `--seed=<file>` restores an export the old image
- * can read in place of the built-in seed, for a release whose export format
- * the built-in seed does not match. Needs Docker and Playwright's Chromium,
- * so it stays out of the gate. The containers share the host's network.
+ * `bun run upgrade:check <from-image> [<to-image>]`: an install with data goes from one image to the
+ * next on SQLite and Postgres, and the new export must differ from the old one only as the new version
+ * reads it. The usage below lists the flags. Needs Docker and Chromium, so it stays out of the gate.
  */
 import { chromium, type Page } from "@playwright/test";
 import { appCode } from "@/server/auth/fixture.ts";
 import { linesOf } from "@/server/export/fixture.ts";
 import { importAnswerSchema } from "@/shared/schemas/export.ts";
-import { expectPath, freePort, must, run, until } from "./containers.ts";
-import { buildTag, releaseVersion } from "./package.ts";
+import {
+  expectPath,
+  freePort,
+  type Image,
+  imageToTest,
+  inspectImage,
+  must,
+  run,
+  until,
+  verdict,
+} from "./containers.ts";
 import {
   type ExportLine,
   inventory,
@@ -37,7 +27,6 @@ import {
 } from "./upgrade-check-export.ts";
 import { seedFile } from "./upgrade-check-seed.ts";
 
-const repo = `${import.meta.dir}/..`;
 const args = Bun.argv.slice(2);
 const [named, given] = args.filter((arg) => !arg.startsWith("--"));
 /** The value of a `--name=value` flag. */
@@ -48,14 +37,22 @@ const without = flag("without")?.split(",") ?? [];
 const seedPath = flag("seed");
 if (named === undefined) {
   process.stderr.write(
-    "usage: bun run upgrade:check <from-image> [<to-image>] [--without=<type>,...] [--seed=<export file>]\n"
+    `usage: bun run upgrade:check <from-image> [<to-image>] [--without=<type>,...] [--seed=<export file>] [--any-revision]
+
+The to-image is this checkout's own build unless given, and must be of its commit: --any-revision takes another on purpose.
+--without=docker,ntfy leaves out the check types and channel kinds the old image does not know.
+--seed=<file> restores an export the old image can read, where its format is not the built-in seed's.
+`
   );
   process.exit(2);
 }
-const from: string = named;
-const to: string =
-  given ??
-  buildTag(releaseVersion(await Bun.file(`${repo}/package.json`).json()));
+const [from, to] = await Promise.all([
+  inspectImage(named),
+  imageToTest(given, args),
+]).catch((error: unknown) => {
+  process.stderr.write(`upgrade:check refused: ${String(error)}\n`);
+  process.exit(1);
+});
 
 const tag = Date.now().toString(36);
 const email = "operator@example.com";
@@ -84,25 +81,6 @@ function counts(lines: readonly ExportLine[]): string {
   return Object.entries(inventory(lines))
     .map(([table, size]) => `${size} ${table}`)
     .join(", ");
-}
-
-/** The image Docker holds under a name, pulled first when it holds none, and the version and revision it was built from. */
-async function inspectImage(
-  name: string
-): Promise<{ readonly built: string; readonly id: string }> {
-  const inspect = [
-    "docker",
-    "image",
-    "inspect",
-    "--format",
-    '{{.Id}} version {{index .Config.Labels "org.opencontainers.image.version"}}, revision {{index .Config.Labels "org.opencontainers.image.revision"}}',
-    name,
-  ];
-  if ((await run(inspect)).code !== 0) {
-    await must(["docker", "pull", "--quiet", name]);
-  }
-  const [id = "", ...built] = (await must(inspect)).split(" ");
-  return { built: built.join(" "), id };
 }
 
 async function startPostgres(base: string): Promise<string> {
@@ -155,7 +133,7 @@ async function startPostgres(base: string): Promise<string> {
 /** One container of the backend's install; the port stays the same through the upgrade, as the public address the install stored at onboarding names it. */
 async function start(
   base: string,
-  image: string,
+  image: Image,
   role: string,
   port: number
 ): Promise<Running> {
@@ -175,7 +153,7 @@ async function start(
     `RAAQEB_PORT=${port}`,
     "-v",
     `${base}:/data`,
-    image,
+    image.id,
   ]);
   const origin = `http://127.0.0.1:${port}`;
   await until(`${role} to answer /health`, async () => {
@@ -332,7 +310,7 @@ async function checkBackend(
   const port = freePort();
 
   const old = await start(base, from, "from", port);
-  say(backend, `started ${from} on an empty ${backend} install`);
+  say(backend, `started ${from.name} on an empty ${backend} install`);
   const page = await open();
   await onboard(page, old.origin, databaseUrl);
   const { backup, uri } = await setUpAuthenticator(page, old.origin);
@@ -346,7 +324,7 @@ async function checkBackend(
   await stop(old.name);
 
   const upgraded = await start(base, to, "to", port);
-  say(backend, `started ${to} on the same data`);
+  say(backend, `started ${to.name} on the same data`);
   await must(["docker", "exec", upgraded.name, "raaqeb", "health"]);
   const session = await open();
   await signIn(session, upgraded.origin, { uri });
@@ -388,17 +366,13 @@ async function checkBackend(
 const browser = await chromium.launch();
 let failed = false;
 try {
-  const [fromImage, toImage] = await Promise.all([
-    inspectImage(from),
-    inspectImage(to),
-  ]);
-  if (fromImage.id === toImage.id) {
+  if (from.id === to.id) {
     throw new Error(
-      `${from} and ${to} are one image (${fromImage.id}), so the check would compare a build with itself`
+      `${from.name} and ${to.name} are one image (${from.id}), so the check would compare a build with itself`
     );
   }
   process.stdout.write(
-    `upgrade:check: from ${from}: ${fromImage.built}\nupgrade:check: to ${to}: ${toImage.built}\n`
+    `upgrade:check: from ${from.name}: version ${from.version}, revision ${from.revision}\nupgrade:check: to ${to.name}: version ${to.version}, revision ${to.revision}\n`
   );
   const seed =
     seedPath === undefined
@@ -417,7 +391,7 @@ try {
     });
   }
   process.stdout.write(
-    `upgrade:check: ${from} to ${to} passed on sqlite and postgres\n`
+    `upgrade:check: ${from.name} to ${to.name} held on sqlite and postgres\n`
   );
 } catch (error) {
   failed = true;
@@ -435,4 +409,5 @@ try {
     volumes.map((name) => run(["docker", "volume", "rm", name]))
   );
 }
+process.stdout.write(verdict("upgrade:check", !failed, to));
 process.exit(failed ? 1 : 0);

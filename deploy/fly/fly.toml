@@ -7,7 +7,7 @@ primary_region = "<region>"
 [build]
   # The released image Fly pulls; change the tag to upgrade. A build of your own
   # is `bun run image`, deployed with `fly deploy --local-only --ha=false
-  # --image raaqeb-build:<version>`.
+  # --image <the name it prints>`.
   image = "ghcr.io/taqanah/raaqeb:0.3.0"
 
 [env]

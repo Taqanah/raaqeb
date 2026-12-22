@@ -1,23 +1,28 @@
 /**
- * `bun run image:check`: the check of the image `bun run image` loaded. A
- * container on an empty named volume serves the onboarding page; a headless
- * browser walks onboarding to the empty monitors list; `raaqeb health` inside
- * the container then exits 0 and Docker's own health check reads healthy; an
- * email channel's test message leaves the binary over SMTP, a real send;
- * `raaqeb reset-password` beside the server prints a link; the data folder
- * starts at 0700, so the start logs no mode warning; `docker stop` ends
- * it with exit code 0. Needs Docker and Playwright's Chromium, so it stays
- * out of the gate. The container shares the host's network, so it reaches the
- * scripted SMTP server on loopback.
+ * `bun run image:check`: this checkout's image on an empty volume, from onboarding to `docker stop`,
+ * with a test email sent over SMTP. `bun scripts/image-check.ts <image> --any-revision` tests another
+ * one on purpose. Needs Docker and Playwright's Chromium, so it stays out of the gate.
  */
 import { chromium } from "@playwright/test";
 import { fakeSmtp } from "@/server/notify/fixture.ts";
-import { expectPath, freePort, must, run, until } from "./containers.ts";
-import { buildTag, releaseVersion } from "./package.ts";
+import {
+  expectPath,
+  freePort,
+  imageToTest,
+  must,
+  run,
+  until,
+  verdict,
+} from "./containers.ts";
 
-const repo = `${import.meta.dir}/..`;
-const version = releaseVersion(await Bun.file(`${repo}/package.json`).json());
-const image = buildTag(version);
+const args = Bun.argv.slice(2);
+const image = await imageToTest(
+  args.find((arg) => !arg.startsWith("--")),
+  args
+).catch((error: unknown) => {
+  process.stderr.write(`image:check refused: ${String(error)}\n`);
+  process.exit(1);
+});
 const name = `raaqeb-check-${Date.now().toString(36)}`;
 const continueButton = "form button[type=submit]";
 
@@ -46,9 +51,9 @@ try {
     `RAAQEB_PORT=${port}`,
     "-v",
     `${name}:/data`,
-    image,
+    image.id,
   ]);
-  step(`started ${image} on an empty volume`);
+  step(`started ${image.name} on an empty volume`);
 
   const page = await browser.newPage();
   await until("the onboarding page", async () => {
@@ -144,4 +149,5 @@ try {
   await run(["docker", "rm", "-f", name]);
   await run(["docker", "volume", "rm", name]);
 }
+process.stdout.write(verdict("image:check", !failed, image));
 process.exit(failed ? 1 : 0);

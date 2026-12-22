@@ -195,7 +195,8 @@ async function images(
   | { message: string; ok: false }
 > {
   const at = await version();
-  const wanted = flags.image ?? buildTag(at);
+  const wanted =
+    flags.image ?? buildTag(at, { dirty: treeDirty, revision: head });
   let commit = head;
   let dirty = treeDirty;
   if (!flags.standIn) {

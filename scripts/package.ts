@@ -1,11 +1,7 @@
 /**
- * The release artefacts. `bun run binaries`
- * compiles the Vite build into one `raaqeb` binary per target under `dist/bin/`,
- * each embedding the Bun runtime, the client assets and the migrations, writes
- * each compressed beside it, and writes the `SHA256SUMS` of every file. `bun run image` builds the distroless image for
- * amd64 and arm64 from those binaries into an OCI archive under
- * `dist/image/` and loads the host's platform as `raaqeb-build:<version>`. The
- * version is package.json's; publishing belongs to the release workflow.
+ * The release artefacts. `binaries` compiles the Vite build into one binary per target in `dist/bin/`
+ * with their checksums. `image` builds the distroless image from them for amd64 and arm64, and loads
+ * the host's platform into Docker. Publishing (`push`) belongs to the release workflow.
  */
 import { isVersion } from "@/server/release/version.ts";
 import { website } from "@/shared/ui/website.ts";
@@ -104,15 +100,24 @@ export async function releaseFiles(
   ];
 }
 
-/** Where a build came from: the version, the commit, whether the tree held changes, and when. */
-export interface Provenance {
-  readonly created: Date;
+/** The commit a tree is at, and whether it holds changes. */
+export interface Checkout {
   readonly dirty: boolean;
   readonly revision: string;
+}
+
+/** Where a build came from: the version, the commit, whether the tree held changes, and when. */
+export interface Provenance extends Checkout {
+  readonly created: Date;
   readonly version: string;
 }
 
-/** The image's OCI labels. A tree with changes gets `-dirty` on its revision, so an image never claims a commit it does not match. */
+/** The commit a build came from. A tree with changes gets `-dirty`: the commit plus changes nobody can name afterwards. */
+export function sourceRevision(build: Checkout): string {
+  return build.dirty ? `${build.revision}-dirty` : build.revision;
+}
+
+/** The image's OCI labels. */
 export function imageLabels(build: Provenance): Record<string, string> {
   return {
     "org.opencontainers.image.created": build.created.toISOString(),
@@ -120,9 +125,7 @@ export function imageLabels(build: Provenance): Record<string, string> {
       "Self-hosted monitoring and status pages, Arabic first",
     "org.opencontainers.image.documentation": `${website}/docs`,
     "org.opencontainers.image.licenses": "FSL-1.1-ALv2",
-    "org.opencontainers.image.revision": build.dirty
-      ? `${build.revision}-dirty`
-      : build.revision,
+    "org.opencontainers.image.revision": sourceRevision(build),
     "org.opencontainers.image.source": "https://github.com/Taqanah/raaqeb",
     "org.opencontainers.image.title": "raaqeb",
     "org.opencontainers.image.url": website,
@@ -135,9 +138,15 @@ export function imageTag(version: string): string {
   return `ghcr.io/taqanah/raaqeb:${version}`;
 }
 
-/** The name a local build loads under, `raaqeb-build:<version>`: never a release's, which between releases carries the same version and is what `bun run upgrade:check` compares against. */
-export function buildTag(version: string): string {
-  return `raaqeb-build:${version}`;
+export const buildName = "raaqeb-build";
+
+/**
+ * The name a local build loads under. The commit keeps two checkouts on one machine from taking each
+ * other's image, and it is never a release's name, which `bun run upgrade:check` compares against.
+ */
+export function buildTag(version: string, from: Checkout): string {
+  const commit = from.revision.slice(0, 12);
+  return `${buildName}:${version}-${sourceRevision({ ...from, revision: commit })}`;
 }
 
 /** The package's version, refused unless it is SemVer, with or without an alpha, beta or rc pre-release. */
@@ -230,14 +239,17 @@ async function binaries(): Promise<void> {
   }
 }
 
-/** The image's labels as `--label key=value` arguments, for the package's version. */
-async function labelArgs(version: string): Promise<string[]> {
-  const provenance = imageLabels({
-    created: new Date(),
+/** This checkout, as git has it now. */
+export async function thisCheckout(): Promise<Checkout> {
+  return {
     dirty: (await Bun.$`git status --porcelain`.cwd(repo).text()).trim() !== "",
     revision: (await Bun.$`git rev-parse HEAD`.cwd(repo).text()).trim(),
-    version,
-  });
+  };
+}
+
+/** The image's labels as `--label key=value` arguments, for the package's version. */
+function labelArgs(version: string, from: Checkout): string[] {
+  const provenance = imageLabels({ ...from, created: new Date(), version });
   return Object.entries(provenance).flatMap(([key, value]) => [
     "--label",
     `${key}=${value}`,
@@ -249,14 +261,14 @@ const imagePlatforms = targets
   .join(",");
 
 /**
- * Builds the image for both platforms into an OCI archive, then loads the
- * host's platform into Docker as raaqeb-build:<version>. Publishing is the
- * release workflow's (`push`).
+ * Builds the image for both platforms into an OCI archive, then loads the host's platform into
+ * Docker under this checkout's own name. Publishing is the release workflow's (`push`).
  */
 async function image(): Promise<void> {
   const version = releaseVersion(await Bun.file(`${repo}/package.json`).json());
-  const labels = await labelArgs(version);
-  const tag = buildTag(version);
+  const from = await thisCheckout();
+  const labels = labelArgs(version, from);
+  const tag = buildTag(version, from);
   await Bun.$`mkdir -p ${imageDir}`;
   await Bun.$`docker buildx build --platform=${imagePlatforms} ${labels} --tag=${tag} --output=type=oci,dest=${imageDir}/raaqeb-${version}.oci.tar .`.cwd(
     repo
@@ -278,7 +290,7 @@ async function image(): Promise<void> {
  */
 async function push(): Promise<void> {
   const version = releaseVersion(await Bun.file(`${repo}/package.json`).json());
-  const labels = await labelArgs(version);
+  const labels = labelArgs(version, await thisCheckout());
   const tag = imageTag(version);
   await Bun.$`docker buildx build --platform=${imagePlatforms} ${labels} --tag=${tag} --sbom=true --provenance=false --push .`.cwd(
     repo

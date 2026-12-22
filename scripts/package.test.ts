@@ -188,9 +188,11 @@ describe("the image labels", () => {
     expect(imageTag("0.1.0")).toBe("ghcr.io/taqanah/raaqeb:0.1.0");
   });
 
-  test("a local build loads under a name no release has, so it never replaces a pulled release of the same version", () => {
-    expect(buildTag("0.2.0")).toBe("raaqeb-build:0.2.0");
-    expect(buildTag("0.2.0")).not.toStartWith(imageTag(""));
+  test("a local build: its name carries its commit, marked when the tree held changes", () => {
+    expect(buildTag("0.2.0", build)).toBe("raaqeb-build:0.2.0-e7fec3e00000");
+    expect(buildTag("0.2.0", { ...build, dirty: true })).toBe(
+      "raaqeb-build:0.2.0-e7fec3e00000-dirty"
+    );
   });
 
   test("a tree with changes is marked on the revision, so the image never claims a commit it does not match", () => {
