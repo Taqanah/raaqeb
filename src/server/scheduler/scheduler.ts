@@ -808,7 +808,7 @@ export function createScheduler(
     if (states.get(monitor.id) === "down") {
       await operator.stillDown(monitor, began, now, downOf(settlement));
     } else {
-      await operator.stillUp(monitor, check, now);
+      await operator.stillUp(monitor, check.startedAt, now);
     }
     if (previous === "degraded" && opened && !downWent) {
       // Its down notification, which would speak for the degraded period's end, did not go with it: the end is said here.

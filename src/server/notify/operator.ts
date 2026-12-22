@@ -10,7 +10,6 @@ import { downNeeds, goes, type Held } from "@/shared/domain/announcements.ts";
 import { assertionRead } from "@/shared/domain/assertions.ts";
 import { daysLeft } from "@/shared/domain/certificates.ts";
 import { notifies } from "@/shared/domain/events.ts";
-import type { Check } from "@/shared/schemas/check.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
 import type {
   NotificationPayload,
@@ -231,7 +230,10 @@ interface Entry {
 }
 
 /** The last outage of a trouble whose recovered notification waits for more good checks. */
-type Trouble = Pick<Entry, "outage" | "sentAt" | "toldAt">;
+interface Trouble extends Pick<Entry, "outage" | "sentAt" | "toldAt"> {
+  /** When the check that ended it began, while a maintenance window holds the notification. */
+  readonly overAt?: number;
+}
 
 /** Whether the outage's next reminder is due and the monitor sends it. */
 function reminderDue(monitor: Monitor, entry: Entry, now: number): boolean {
@@ -299,12 +301,8 @@ export interface OperatorNotifications {
     seen?: OutageEvent
   ) => Promise<unknown>;
   /** A check found the monitor good: the recovered notification its last outage is still owed goes once enough of them did in a row. Never throws. */
-  stillUp: (
-    monitor: Monitor,
-    check: Pick<Check, "reason" | "startedAt">,
-    now: number
-  ) => Promise<void>;
-  /** Windows completing left these monitors uncovered: each still down, with its outage open and no parent known to be down, gets its down notification now, whether or not one went before the window. Kept and queued again like a check event's when the queue refuses it. Never throws. */
+  stillUp: (monitor: Monitor, checkedAt: number, now: number) => Promise<void>;
+  /** Windows completing left these monitors uncovered: each still down is told now, whether or not it was before the window, and each that recovered inside it gets its recovered notification. Never throws. */
   uncovered: (
     monitorIds: readonly string[],
     now: number,
@@ -460,6 +458,7 @@ export function createOperatorNotifications(
     recovering.delete(monitor.id);
     const goesOn =
       trouble !== undefined &&
+      trouble.overAt === undefined &&
       monitor.updatedAt <= (trouble.outage.endedAt ?? Number.NEGATIVE_INFINITY);
     down.set(monitor.id, {
       acknowledged: isAcknowledged(outage),
@@ -719,26 +718,27 @@ export function createOperatorNotifications(
   /** Sends the recovered notification the monitor's last outage is owed, once enough good checks in a row say so, with the whole trouble as its downtime. */
   async function recover(
     monitor: Monitor,
-    check: Pick<Check, "reason" | "startedAt">,
+    at: number,
     now: number
   ): Promise<void> {
     const { id } = monitor;
-    const entry = await troubleOf(monitor, check.startedAt);
+    const entry = await troubleOf(monitor, at);
     const held = heldOf(id);
     if (!entry || held.counting) {
       return;
     }
-    recovering.delete(id);
     if (!goes("recovered", held, true)) {
+      recovering.set(id, { ...entry, overAt: entry.overAt ?? at });
       return;
     }
+    recovering.delete(id);
     const payload = notificationOf(
       {
-        at: check.startedAt,
+        at: entry.overAt ?? at,
         kind: "recovered",
         monitorId: id,
         outage: await wholeOf(entry),
-        reason: check.reason,
+        reason: entry.outage.reason,
       },
       monitor,
       options.context()
@@ -839,11 +839,7 @@ export function createOperatorNotifications(
       }
       if (event.kind === "recovered") {
         closed(event.outage, monitor);
-        await recover(
-          monitor,
-          { reason: event.reason, startedAt: event.at },
-          now
-        );
+        await recover(monitor, event.at, now);
         return true;
       }
       const warning =
@@ -897,6 +893,17 @@ export function createOperatorNotifications(
       const current = (async () => {
         await previous;
         await downAtEnd(monitorIds, now, monitors, found);
+        const ended = new Set(monitorIds);
+        for (const monitor of monitors) {
+          if (
+            !monitor.paused &&
+            ended.has(monitor.id) &&
+            recovering.get(monitor.id)?.overAt !== undefined
+          ) {
+            // biome-ignore lint/performance/noAwaitInLoops: one queue write per recovery the window held
+            await recover(monitor, now, now);
+          }
+        }
       })();
       pass = current;
       try {

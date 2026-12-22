@@ -3193,6 +3193,31 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "x xxxxD..R100.",
     ],
     [
+      "the recovered of an outage that ended inside a window, when it ends",
+      ["xxx", cover(4), "....."],
+      "xDxx .....R60",
+      "xxxD .....R60",
+    ],
+    [
+      "the recovered whose last good check fell inside a window, when it ends",
+      ["xxxx..", cover(6), "......."],
+      "xDxxx.R80. .......",
+      "xxxDx.. .......R80",
+      { failureThreshold: 3, successThreshold: 5 },
+    ],
+    [
+      "a window's recovered before the down of an outage right after it",
+      ["xxx", cover(3), "...xxx"],
+      "xDxx ...xR60Dxx",
+      "xxxD ...xR60xxD",
+    ],
+    [
+      "one recovered when an outage came and went inside the window",
+      ["xxx", cover(6), "..xx..."],
+      "xDxx ..xx...R60",
+      "xxxD ..xx...R60",
+    ],
+    [
       "a down when the window ended while Raaqeb was stopped",
       [cover(3), "x", stopTwoMinutes, "xxxx"],
       " x xDxxx",
@@ -3270,6 +3295,33 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       }
     });
   }
+
+  test("a recovered a window held: carries when the monitor recovered, not when the window ended", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel], retries: 0 })
+    );
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    h.setMode("error");
+    await tick(now, 0);
+    await cover(4)(now);
+    h.setMode("ok");
+    await tick(now, 20_000);
+    const recoveredAt = h.io.now();
+    await tick(now, 20_000);
+    await tick(now, 60_000);
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => [
+        payload.type,
+        payload.timestamp,
+      ])
+    ).toEqual([
+      ["monitor.down", expect.any(String)],
+      ["monitor.recovered", new Date(recoveredAt).toISOString()],
+    ]);
+    await now.s.stop();
+  });
 
   test("the late down says what the check that let it go saw", async () => {
     const h = await harness();
