@@ -245,6 +245,18 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
     type: z.literal("channel.test").describe("The notification's type."),
   }),
 ]);
+
+/** What a webhook channel posts, by type: the stored payload and its one line of text. */
+export const webhookBodySchemas = notificationPayloadSchema.options.map(
+  (option) =>
+    option.extend({
+      text: z
+        .string()
+        .describe(
+          "What happened in English, such as `Main website is down: status 503`, then on its own line the link to the monitor's page when the install stores a public address."
+        ),
+    })
+);
 export type NotificationPayload = z.infer<typeof notificationPayloadSchema>;
 export type NotificationType = NotificationPayload["type"];
 

@@ -1696,6 +1696,11 @@ const breaches: Breaches = {
     "access",
     "addresses"
   ),
+  header_reserved: async () => ({
+    at: ["headers", 0, "name"],
+    body: { ...channel(), headers: [{ name: "Host", value: "a.test" }] },
+    operation: "createChannel",
+  }),
   channel_value: {
     at: ["values", "server"],
     body: {
@@ -2427,6 +2432,23 @@ test("a channel sent with no events takes every one, and one sent with a choice 
   const body = { ...channel(), events: ["recovered", "down"] };
   await ask(editChannel, { body, params }, "owner");
   expect(await taken()).toEqual(["down", "recovered"]);
+});
+
+test("a webhook's headers are read by name, and that list sent back keeps their values", async () => {
+  const headers = [{ name: "X-Key", value: "k-51c0" }];
+  const channelId = await made("createChannel", { ...channel(), headers });
+  const params = { channelId };
+  const { editChannel, readChannel } = managementOperations;
+  const sealed = () => storage.channels.credentialsOf(channelId);
+  const read = await (await ask(readChannel, { params }, "owner")).json();
+  expect(read.headers).toEqual([{ name: "X-Key" }]);
+  expect(JSON.stringify(read)).not.toContain("k-51c0");
+  const before = await sealed();
+  const body = { ...channel(), headers: read.headers };
+  expect((await ask(editChannel, { body, params }, "owner")).status).toBe(200);
+  expect(await sealed()).not.toBe(before);
+  const again = await (await ask(readChannel, { params }, "owner")).json();
+  expect(again.headers).toEqual([{ name: "X-Key" }]);
 });
 
 test("an update of an incident names the part it lacks", async () => {

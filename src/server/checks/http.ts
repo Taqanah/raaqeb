@@ -23,6 +23,7 @@ import { readBody } from "./body.ts";
 import {
   type CredentialPatterns,
   credentialPatterns,
+  headerSecrets,
   maskCredentialText,
 } from "./capture.ts";
 import { isIpLiteral } from "./certificate.ts";
@@ -747,12 +748,12 @@ function requestValues(credentials: Credentials | undefined): string[] {
   }
   const auth = credentials?.auth;
   if (!auth) {
-    return [...sent.values()];
+    return [...sent].flatMap(([name, value]) => headerSecrets(name, value));
   }
   const credential = sent.get("authorization")?.match(schemeValue)?.[1];
   sent.delete("authorization");
   return [
-    ...sent.values(),
+    ...[...sent].flatMap(([name, value]) => headerSecrets(name, value)),
     ...(credential ? [credential] : []),
     ...(auth.kind === "basic" ? [auth.password] : []),
     // What an OAuth 2.0 grant sends to its token endpoint, masked wherever a check would write text: the client secret, as typed and form-encoded, and the client ID.

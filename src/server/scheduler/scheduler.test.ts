@@ -1156,9 +1156,10 @@ describe("what a message says the check saw", () => {
       await s.stop();
       await receiver.stop(true);
     }
+    // Both bodies have a text, and either may arrive first: only the webhook's has data.
     return {
       data: received.find((body) => body.data)?.data,
-      text: received.find((body) => body.text)?.text,
+      text: received.find((body) => !body.data)?.text,
     };
   }
 

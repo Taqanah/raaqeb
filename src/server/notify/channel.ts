@@ -9,15 +9,23 @@
  * is recorded. Channels are compiled in; there is no plugin loading.
  */
 
+import {
+  type CredentialPatterns,
+  credentialMask,
+  credentialPatterns,
+  headerSecrets,
+  maskCredentialText,
+} from "@/server/checks/capture.ts";
 import { reasonForError } from "@/server/checks/errors.ts";
 import { environmentProxySecrets, proxyFor } from "@/server/checks/http.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
-import type {
-  ChannelDeclaration,
-  ChannelValues,
-  Sender,
-  SmtpSecurity,
+import {
+  type ChannelDeclaration,
+  type ChannelValues,
+  headersIn,
+  type Sender,
+  type SmtpSecurity,
 } from "@/shared/schemas/channel.ts";
 import { errorMaxLength } from "@/shared/schemas/check.ts";
 import type {
@@ -248,8 +256,11 @@ export async function attempt(
     return { ok: true };
   } catch (error) {
     // The proxy's sign-in from the environment rides on every proxied post, so a proxy's answer may repeat it.
-    const all = [...secrets, ...environmentProxySecrets(process.env)];
-    return { failure: failureOf(error, target, all), ok: false };
+    const patterns = credentialPatterns([
+      ...secrets,
+      ...environmentProxySecrets(process.env),
+    ]);
+    return { failure: failureOf(error, target, patterns), ok: false };
   }
 }
 
@@ -273,12 +284,12 @@ function failureOf(
     readonly proxied: boolean;
     readonly timeoutMs: number;
   },
-  secrets: readonly string[]
+  patterns: CredentialPatterns
 ): SendFailure {
   if (error instanceof StatusError) {
-    const whole = withoutSecrets(error.body.text, secrets);
+    const whole = maskCredentialText(error.body.text, patterns);
     const text = (
-      error.body.cut ? withoutSecretStart(whole, secrets) : whole
+      error.body.cut ? withoutSecretStart(whole, patterns) : whole
     ).slice(0, errorMaxLength);
     // Only a proxy asks for its own sign-in; through one, that answer is the proxy's.
     if (error.status === 407 && target.proxied) {
@@ -301,7 +312,10 @@ function failureOf(
   // An SMTP refusal: its reply code in place of a status, its text as the error.
   if (error instanceof SmtpReplyError) {
     return {
-      error: withoutSecrets(error.message, secrets).slice(0, errorMaxLength),
+      error: maskCredentialText(error.message, patterns).slice(
+        0,
+        errorMaxLength
+      ),
       params: {
         expected: ["2xx"],
         observed: error.code,
@@ -315,20 +329,22 @@ function failureOf(
     const reason =
       error.kind === "greeting" ? "smtp_no_greeting" : "smtp_stalled";
     return {
-      error: withoutSecrets(error.message, secrets).slice(0, errorMaxLength),
+      error: maskCredentialText(error.message, patterns).slice(
+        0,
+        errorMaxLength
+      ),
       params: { reason },
       reason,
     };
   }
-  const mapped = reasonForError(error, target, [], {
+  const mapped = reasonForError(error, target, patterns, {
     proxied: target.proxied,
   });
-  const text = withoutSecrets(mapped.error, secrets);
   // A failure is stored and read back through the dictionary; what it cannot hold is unknown, never a row that breaks the reads.
   if (!reasonParamsSchema.safeParse(mapped.params).success) {
-    return { error: text, params: { reason: "unknown" }, reason: "unknown" };
+    return { ...mapped, params: { reason: "unknown" }, reason: "unknown" };
   }
-  return { error: text, params: mapped.params, reason: mapped.reason };
+  return mapped;
 }
 
 /** The host and port a URL reaches, with the scheme's port when it names none. */
@@ -344,7 +360,7 @@ function targetOf(url: string): { host: string; port: number } {
   };
 }
 
-/** Every secret value of the channel, and for a secret URL its path and query too, which a driver's text may repeat alone; the longest first. */
+/** Every secret value of the channel, and for a secret URL its path and query too, which a driver's text may repeat alone. */
 export function secretsOf(
   channel: NotificationChannel,
   config: ChannelValues
@@ -355,10 +371,17 @@ export function secretsOf(
     if (!field.secret || value === undefined || value === "") {
       continue;
     }
+    if (field.kind === "headers") {
+      secrets.push(
+        ...headersIn(config)
+          .flatMap((header) => headerSecrets(header.name, header.value))
+          .filter((part) => part.length > 1)
+      );
+      continue;
+    }
     secrets.push(...urlSecrets(value));
   }
-  // The longest first, so a URL is taken out whole before its path.
-  return secrets.toSorted((a, b) => b.length - a.length);
+  return secrets;
 }
 
 /** A secret value and, when it is a URL, its path with its query and its query alone, which a receiver's text may repeat without the rest. */
@@ -373,23 +396,21 @@ export function urlSecrets(value: string): string[] {
 }
 
 /** A text cut short may end in the start of a secret, which no whole match finds; that tail goes too. */
-function withoutSecretStart(text: string, secrets: readonly string[]): string {
+function withoutSecretStart(
+  text: string,
+  patterns: CredentialPatterns
+): string {
+  const bytes = Buffer.from(text);
   let tail = 0;
-  for (const secret of secrets) {
-    for (let length = secret.length - 1; length > tail; length -= 1) {
-      if (text.endsWith(secret.slice(0, length))) {
+  for (const pattern of patterns) {
+    for (let length = pattern.length - 1; length > tail; length -= 1) {
+      if (bytes.subarray(-length).equals(pattern.subarray(0, length))) {
         tail = length;
         break;
       }
     }
   }
-  return tail === 0 ? text : `${text.slice(0, -tail)}…`;
-}
-
-function withoutSecrets(text: string, secrets: readonly string[]): string {
-  let clean = text;
-  for (const secret of secrets) {
-    clean = clean.replaceAll(secret, "…");
-  }
-  return clean;
+  return tail === 0
+    ? text
+    : `${bytes.subarray(0, -tail).toString()}${credentialMask}`;
 }

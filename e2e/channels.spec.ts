@@ -603,6 +603,48 @@ test("a phone's events: down and recovered at first, one added, and the monitor 
   await expect(missed).toHaveCount(0);
 });
 
+test("a webhook's own header reaches the receiver, and its value never comes back to the form", async ({
+  page,
+}) => {
+  const path = `/ok/headers-${token}`;
+  await signIn(page);
+  await page.goto(`${englishOrigin}/admin/channels/new`);
+  const form = page.locator("[data-slot=channel-form]");
+  const advanced = form.locator("[data-slot=advanced]");
+  const name = form.locator("input[name='headers.0.name']");
+  const value = form.locator("input[name='headers.0.value']");
+  await chooseChannelType(page, "webhook");
+  await form.locator("input[name=name]").fill(`Agent ${run}`);
+  await form.locator("input[name=url]").fill(`${sinkOrigin}${path}`);
+  await advanced.locator("summary").click();
+  await form.locator("[data-slot=add-header]").click();
+  await name.fill("Host");
+  await value.fill("Bearer agent-51c0");
+  // Closed over its refused field, the section opens on it.
+  await advanced.locator("summary").click();
+  await form.locator("button[type=submit]").click();
+  await expect(form.locator("[data-error-for='headers.0.name']")).toBeVisible();
+  await expect(name).toBeFocused();
+  await name.fill("Authorization");
+  await form.locator("button[type=submit]").click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(channelPath);
+  await page.reload();
+  await expect(advanced).toHaveAttribute("open");
+  await expect(name).toHaveValue("Authorization");
+  await expect(value).toHaveValue("");
+  expect(await page.content()).not.toContain("agent-51c0");
+  await page.click("[data-slot=send-test]");
+  await expect(
+    page.locator("[data-slot=test-result][data-status=sent]")
+  ).toBeVisible({ timeout: 15_000 });
+  const [got] = await receivedAt(path);
+  expect(got?.headers.authorization).toBe("Bearer agent-51c0");
+  expect(JSON.parse(got?.body ?? "")).toMatchObject({
+    text: "Test message from Raaqeb",
+    type: "channel.test",
+  });
+});
+
 test("the type picker by keyboard: a search by a common name, Enter and the type's fields", async ({
   page,
 }) => {

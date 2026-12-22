@@ -129,6 +129,7 @@ describe("an export", () => {
     );
     expect(webhook?.credentials).toEqual({
       secret: signingSecret,
+      headers: '[{"name":"Authorization","value":"Bearer a1"}]',
       url: channelUrl,
     });
     const subscriber = configuration.subscriptions?.find(

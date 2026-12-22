@@ -64,6 +64,7 @@ export const ruleMessages = {
   header_name: "monitor_error_header_name",
   header_value: "monitor_error_header_value",
   header_duplicate: "monitor_error_header_duplicate",
+  header_reserved: "channel_error_header_reserved",
   user_name_colon: "monitor_error_user",
   bearer_token: "monitor_error_token",
   headers_in_place_of_auth: "rule_headers_in_place_of_auth",

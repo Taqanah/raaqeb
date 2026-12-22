@@ -3,7 +3,7 @@ title: Webhook
 description: محتوى JSON الذي ترسله قناة Webhook، وكيف يوقّعه راقب وفق Standard Webhooks، وكيف تتحقق من التوقيع في المستقبل.
 ---
 
-ترسل قناة Webhook كل إشعار بصيغة JSON إلى عنوان رابط تختاره، موقّعًا وفق مواصفة [Standard Webhooks](https://www.standardwebhooks.com/). استخدمها لتغذية خدمتك، أو أداة أتمتة، أو أي شيء يقبل طلب HTTP POST. المحتوى قيم آلية فقط ولا يُترجم أبدًا، لذا لا لغة لهذه القناة.
+ترسل قناة Webhook كل إشعار بصيغة JSON إلى عنوان رابط تختاره، موقّعًا وفق مواصفة [Standard Webhooks](https://www.standardwebhooks.com/). استخدمها لتغذية خدمتك، أو أداة أتمتة، أو أي شيء يقبل طلب HTTP POST. المحتوى لا يُترجم أبدًا، لذا لا لغة لهذه القناة.
 
 ## ما تحتاجه أولًا
 
@@ -18,6 +18,7 @@ description: محتوى JSON الذي ترسله قناة Webhook، وكيف ي�
 | **رابط المستقبل** | حيث يرسل راقب. `http` أو `https`، و2048 حرفًا على الأكثر. من البيانات السرية: يُحفظ مشفّرًا ولا يُعرض بعد الحفظ، إذ كثيرًا ما يحمل الرابط رمزًا. | نعم | لا يوجد |
 | **مفتاح التوقيع** | يولّده راقب: `whsec_` يتبعها ترميز base64 لـ 32 بايتًا عشوائيًا. يظهر في صفحة القناة بعد الحفظ. | يولّده راقب | لا يوجد |
 | **مفتاح توقيع جديد عند الحفظ** | يستبدل مفتاح التوقيع حين تحفظ. وبعد الحفظ لا يعود المستقبل قادرًا على التحقق بالمفتاح القديم. | لا | غير مفعّل |
+| **ترويسات الطلب** | ترويسات يحملها كل طلب POST مع ترويسات راقب، مثل `Authorization`. تحت **خيارات متقدمة**. انظر [ترويسات الطلب](#request-headers). | لا | لا يوجد |
 
 ## الطلب
 
@@ -29,9 +30,9 @@ content-type: application/json
 user-agent: Raaqeb
 webhook-id: 0199a3c4-1b2e-7f40-8a6d-3c5e9b2d7a11
 webhook-timestamp: 1790362142
-webhook-signature: v1,ZQq6cK+z7eUi6D9zZWTUyqr1MZ/7a41TG2GEWUF7CAs=
+webhook-signature: v1,8PeWdxmX+fJQRRAbLOThcQlTNI0WDEvi1GLDaXp4kRE=
 
-{"data":{"incidentUrl":"https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d","monitor":{"adminUrl":"https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d","checkType":"http","id":"0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d","name":"Main website","target":"https://example.com"},"reason":"timeout"},"timestamp":"2026-09-25T18:49:00.000Z","type":"monitor.down"}
+{"data":{"incidentUrl":"https://status.example.com/admin/incidents/new?monitor=0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d","monitor":{"adminUrl":"https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d","checkType":"http","id":"0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d","name":"Main website","target":"https://example.com"},"reason":"timeout"},"timestamp":"2026-09-25T18:49:00.000Z","type":"monitor.down","text":"Main website is down: timed out\nLink: https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d"}
 ```
 
 | الترويسة | القيمة |
@@ -42,9 +43,17 @@ webhook-signature: v1,ZQq6cK+z7eUi6D9zZWTUyqr1MZ/7a41TG2GEWUF7CAs=
 
 كل إجابة `2xx` نجاح، ولا يقرأ راقب محتواها. ولا يتتبّع راقب إعادة التوجيه: الإجابة `3xx` محاولة فاشلة، فلا يصل محتوى موقّع إلى عنوان آخر أبدًا.
 
+### ترويسات الطلب [#request-headers]
+
+أضف ترويسة لمستقبل يطلب رمزًا، حتى 20 ترويسة، وقيمة كل منها سطر واحد من 8192 حرفًا لاتينيًا على الأكثر.
+
+- **القيم من البيانات السرية.** تُحفظ مشفّرة مع الرابط، ولا تُعرض بعد الحفظ، وتُحذف من كل نص خطأ مسجّل. يعرض النموذج أسماءها، والقيمة المتروكة فارغة تُبقي المحفوظة.
+- **تذهب إلى خادم واحد.** إذا كتبت رابطًا جديدًا يختلف بروتوكوله أو مضيفه أو منفذه، طُلبت كل القيم من جديد، فلا يصل إلى عنوان جديد رمز كتبته للقديم.
+- **يحتفظ راقب ببعض الأسماء لنفسه:** `Content-Type` و`webhook-id` و`webhook-timestamp` و`webhook-signature`، وترويسات الاتصال: `Host` و`Content-Length` و`Content-Encoding` و`Transfer-Encoding` و`Connection` و`Keep-Alive` و`Proxy-Connection` و`Proxy-Authorization` و`Expect` و`TE` و`Trailer` و`Upgrade`. وإذا أضفت `User-Agent` حلّت قيمتك محل `Raaqeb`.
+
 ## المحتوى
 
-يتبع المحتوى غلاف Standard Webhooks: `type`، و`timestamp` (وقت وقوع الحدث بصيغة ISO 8601 بتوقيت UTC)، و`data`. وفي `data` لكل حدث مراقبة كائن `monitor`:
+يتبع المحتوى غلاف Standard Webhooks: `type`، و`timestamp` (وقت وقوع الحدث بصيغة ISO 8601 بتوقيت UTC)، و`data`. ومعها `text`، وهو ما حدث في حقل واحد لمستقبل لا يقرأ غيره. وفي `data` لكل حدث مراقبة كائن `monitor`:
 
 | الحقل | المعنى |
 | --- | --- |
@@ -82,12 +91,24 @@ webhook-signature: v1,ZQq6cK+z7eUi6D9zZWTUyqr1MZ/7a41TG2GEWUF7CAs=
       "target": "https://example.com"
     }
   },
+  "text": "Main website is up again\nLink: https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d",
   "timestamp": "2026-09-25T19:01:34.000Z",
   "type": "monitor.recovered"
 }
 ```
 
 المحتوى عقد عام: تُضاف إليه أنواع وحقول، ولا يتغيّر ما فيه. والمخطط الكامل، بكل رموز الأسباب، في [مرجع الواجهة البرمجية](/docs/api).
+
+### النص [#the-text]
+
+`text` هو عنوان [الإشعار](/docs/notifications#what-a-notification-says) بالإنجليزية: المراقبة والسبب وما رصده الفحص، ثم في سطر وحده رابط صفحة المراقبة، ولا يوجد الرابط إن لم يحفظ التثبيت عنوانًا عامًا:
+
+```text
+Main website is down: status 503
+Link: https://status.example.com/admin/monitors/0199a3c2-5f1e-7c3a-9b1d-2f6e8a4c1b7d
+```
+
+يكفي مع ترويسة `Authorization` لتشغيل مساعد ذكاء اصطناعي يقبل طلب POST فيه رمز ونص. والمعرّف في آخر الرابط هو الذي تأخذه [الواجهة البرمجية للإدارة](/docs/api/management)، فيقرأ مساعد له مفتاح API خاص به سبب تعطّل المراقبة من `GET /api/v1/monitors/{id}/outage`. والنص ثابت بلا قوالب، ولا يحمل الاستجابة الملتقطة أبدًا. أما القيمة التي رصدها الفحص فتأتي من النظام المراقَب، حتى 60 حرفًا منها، فعلى المساعد أن يقرأها بيانات لا تعليمات.
 
 ## التوقيع
 
@@ -164,4 +185,4 @@ export async function verify(
 | `certificate_invalid` | الشهادة غير صالحة | الشهادة موقّعة ذاتيًا، أو صادرة لاسم آخر، أو يتعذّر التحقق منها. |
 | `unknown` | خطأ غير معروف | أي شيء آخر. يذكر **نص الخطأ** ما حدث. |
 
-يُحذف عنوان الرابط من كل نص خطأ مسجّل. ولا ترويسات مخصّصة للطلب؛ فبالتوقيع يعرف المستقبل أن طلب POST جاء من تثبيتك.
+يُحذف عنوان الرابط وقيم ترويساتك من كل نص خطأ مسجّل. وبالتوقيع يعرف المستقبل أن طلب POST جاء من تثبيتك.

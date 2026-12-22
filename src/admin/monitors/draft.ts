@@ -20,6 +20,7 @@ import { tlsExpiryDefaultDays } from "@/shared/schemas/certificate.ts";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
 import {
   type CredentialsView,
+  type HeaderInput,
   noCredentials,
   type OAuthMethod,
   oauthMethods,
@@ -131,6 +132,40 @@ export interface HeaderDraft {
   readonly name: string;
   readonly storedName: string | undefined;
   readonly value: string;
+}
+
+/** A monitor's draft or a webhook channel's: both send request headers. */
+export interface HeadersDraft {
+  readonly headers: readonly HeaderDraft[];
+}
+
+/** The stored headers' rows, each value empty, which keeps the stored one. */
+export const headerRows = (
+  names: readonly { readonly name: string }[]
+): readonly HeaderDraft[] =>
+  names.map(({ name }, index) => ({
+    key: `h${index}`,
+    name,
+    storedName: name,
+    value: "",
+  }));
+
+/** The draft with one header's name or value typed. */
+export function withHeader<Draft extends HeadersDraft>(
+  draft: Draft,
+  index: number,
+  field: string,
+  value: string
+): Draft {
+  const key = oneOf(headerFields, field);
+  return key
+    ? {
+        ...draft,
+        headers: draft.headers.map((row, at) =>
+          at === index ? { ...row, [key]: value } : row
+        ),
+      }
+    : draft;
 }
 
 /** The units a heartbeat's period and grace period are typed in. */
@@ -684,12 +719,7 @@ function credentialsDraft({
     clientKey: "",
     clientPassphrase: "",
     storedClientKey: clientKey === true,
-    headers: headers.map((header, index) => ({
-      key: `h${index}`,
-      name: header.name,
-      storedName: header.name,
-      value: "",
-    })),
+    headers: headerRows(headers),
     password: "",
     proxyPassword: "",
     proxyUser: proxyUser ?? "",
@@ -1252,10 +1282,13 @@ function storedSecretOf(
   return kept ? undefined : refusals.required(path, typed);
 }
 
-/** The header rows as posted: a stored value left empty is left out, so the server keeps it. */
-function headersOf(draft: MonitorDraft, refusals: Refusals) {
-  const kept = keptIn(draft).headers;
-  return draft.headers.map((header, index) => {
+/** The header rows as posted: a stored value left empty is left out where the server keeps it; `missing` is told of each that has to be typed again. */
+export function postedHeaders(
+  rows: readonly HeaderDraft[],
+  kept: boolean,
+  missing: (index: number) => void
+): HeaderInput[] {
+  return rows.map((header, index) => {
     const name = header.name.trim();
     const stored = header.storedName;
     if (stored === undefined || header.value !== "") {
@@ -1263,13 +1296,18 @@ function headersOf(draft: MonitorDraft, refusals: Refusals) {
     }
     // The kept value belongs to the stored name and address; another needs it typed again.
     if (!kept || name.toLowerCase() !== stored.toLowerCase()) {
-      refusals.add(`credentials.headers.${index}.value`, {
-        id: "monitor_error_required",
-      });
+      missing(index);
     }
     return { name, value: undefined };
   });
 }
+
+const headersOf = (draft: MonitorDraft, refusals: Refusals) =>
+  postedHeaders(draft.headers, keptIn(draft).headers, (index) =>
+    refusals.add(`credentials.headers.${index}.value`, {
+      id: "monitor_error_required",
+    })
+  );
 
 /** The credentials the form posts: a stored secret left empty is left out, so the server keeps it, and a stored credential the form no longer has is a null, which clears it. A key and a proxy's sign-in go with their certificate and address. */
 function credentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
@@ -1751,15 +1789,7 @@ export function withField(
       : draft;
   }
   if (head === "headers" && field !== undefined) {
-    const key = oneOf(headerFields, field);
-    return key
-      ? {
-          ...draft,
-          headers: draft.headers.map((row, at) =>
-            at === index ? { ...row, [key]: value } : row
-          ),
-        }
-      : draft;
+    return withHeader(draft, index, field, value);
   }
   return withChoice(draft, name, value);
 }

@@ -91,6 +91,20 @@ function namedOnce(
   }
 }
 
+/** Request headers as they are stored. */
+export const headersSchema = z
+  .array(z.object({ name: headerName, value: headerValue }))
+  .max(headersMax)
+  .superRefine(namedOnce);
+export type Header = z.infer<typeof headersSchema>[number];
+
+/** Request headers as a save posts them: a value left out keeps the stored one. */
+export const headersInputSchema = z
+  .array(z.object({ name: headerName, value: headerValue.optional() }))
+  .max(headersMax)
+  .superRefine(namedOnce);
+export type HeaderInput = z.infer<typeof headersInputSchema>[number];
+
 /** What the ciphertext holds. */
 export const credentialsSchema = z.object({
   auth: z
@@ -108,11 +122,7 @@ export const credentialsSchema = z.object({
   clientKey: z
     .object({ key: privateKey, passphrase: secret.optional() })
     .optional(),
-  headers: z
-    .array(z.object({ name: headerName, value: headerValue }))
-    .max(headersMax)
-    .superRefine(namedOnce)
-    .default([]),
+  headers: headersSchema.default([]),
   /** The user name and password the HTTP monitor's own proxy asks for; the proxy's address is in the monitor's config. */
   proxyAuth: z.object({ password: secret, user }).optional(),
   /** A database monitor's connection URL, its password inside it; whether it fits the check type is the monitor's rule (monitor.ts). */
@@ -154,11 +164,7 @@ export const credentialsInputSchema = z.object({
     )
     .nullable()
     .optional(),
-  headers: z
-    .array(z.object({ name: headerName, value: headerValue.optional() }))
-    .max(headersMax)
-    .superRefine(namedOnce)
-    .optional(),
+  headers: headersInputSchema.optional(),
   /** The proxy's user name and password; a password left out keeps the stored one. */
   proxyAuth: z
     .object({ password: secret.optional(), user })

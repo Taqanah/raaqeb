@@ -214,7 +214,7 @@ describe("the queue's drain", () => {
     await tickAt(queue, net, t0);
     expect(net.seen).toHaveLength(1);
     expect(net.seen[0]?.url).toBe("https://hooks.example.test/a");
-    expect(JSON.parse(net.seen[0]?.body ?? "")).toEqual(down);
+    expect(JSON.parse(net.seen[0]?.body ?? "")).toMatchObject(down);
     const [sent] = await store.notifications.recent(channel, 10);
     expect(sent).toMatchObject({
       attempts: 1,

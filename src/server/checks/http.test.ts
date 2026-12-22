@@ -639,6 +639,51 @@ describe("a target that echoes the credentials it got", () => {
     );
   });
 
+  test("a custom header's token repeated without its scheme is masked", async () => {
+    const { io: checkIo } = io([ok(10, "no key key-secret")]);
+    const outcome = await runHttpCheck(
+      echoed({
+        auth: undefined,
+        headers: [{ name: "Authorization", value: "Token key-secret" }],
+      }),
+      checkIo
+    );
+    expect(new TextDecoder().decode(outcome.capture?.body)).toBe(
+      `no key ${credentialMask}`
+    );
+  });
+
+  for (const auth of [
+    undefined,
+    { kind: "bearer", token: "tok-secret" },
+  ] as const) {
+    test(`words in a header that names no secret stay readable, ${auth?.kind ?? "no"} auth set`, async () => {
+      const body = '{"region":"eu-west","mode":"json"}';
+      const { io: checkIo } = io([ok(10, body)]);
+      const outcome = await runHttpCheck(
+        monitor({
+          config: {
+            assertions: [
+              { kind: "json_equals", path: "region", value: "us-east" },
+            ],
+            captureMode: "always",
+          },
+          credentials: {
+            auth,
+            headers: [
+              { name: "X-Route", value: "production eu-west" },
+              { name: "Prefer", value: "mode=json" },
+            ],
+          },
+          retries: 0,
+        }),
+        checkIo
+      );
+      expect(quoted(outcome)).toBe("eu-west");
+      expect(new TextDecoder().decode(outcome.capture?.body)).toBe(body);
+    });
+  }
+
   test("a standard request header's value is not masked, any other custom header's value is", async () => {
     const outcome = await runHttpCheck(
       monitor({

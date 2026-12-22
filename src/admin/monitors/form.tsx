@@ -98,10 +98,12 @@ import { GrpcTarget } from "./grpc-parts.tsx";
 import { HeartbeatPanel, HeartbeatSection } from "./heartbeat-parts.tsx";
 import {
   CaptureSection,
+  indexOf,
   RequestSection,
   type RowActions,
   SuccessRuleSection,
   TlsSection,
+  useHeaderRows,
 } from "./http-sections.tsx";
 import { LocationsSection } from "./location-section.tsx";
 import { NotificationsSection } from "./notification-section.tsx";
@@ -433,27 +435,19 @@ function CheckSection(props: SectionProps & RowActions): ReactNode {
   return <ScheduleSection {...props} />;
 }
 
-/** The row a remove button names in its `data-index`. */
-function indexOf(event: MouseEvent<HTMLButtonElement>): number {
-  return Number(event.currentTarget.dataset.index);
-}
-
 /** Adding and removing assertion and header rows; a new row gets a key no other row had. */
 function useRowActions(
   setDraft: (update: (draft: MonitorDraft) => MonitorDraft) => void,
   rows: { current: number }
 ): RowActions {
-  const nextKey = useCallback(() => {
-    rows.current += 1;
-    return `n${rows.current}`;
-  }, [rows]);
   const onAddAssertion = useCallback(() => {
-    const key = nextKey();
+    rows.current += 1;
+    const key = `n${rows.current}`;
     setDraft((draft) => ({
       ...draft,
       assertions: [...draft.assertions, newAssertion("status", key)],
     }));
-  }, [nextKey, setDraft]);
+  }, [rows, setDraft]);
   const onRemoveAssertion = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       const index = indexOf(event);
@@ -464,27 +458,7 @@ function useRowActions(
     },
     [setDraft]
   );
-  const onAddHeader = useCallback(() => {
-    const key = nextKey();
-    setDraft((draft) => ({
-      ...draft,
-      headers: [
-        ...draft.headers,
-        { key, name: "", storedName: undefined, value: "" },
-      ],
-    }));
-  }, [nextKey, setDraft]);
-  const onRemoveHeader = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      const index = indexOf(event);
-      setDraft((draft) => ({
-        ...draft,
-        headers: draft.headers.filter((_, at) => at !== index),
-      }));
-    },
-    [setDraft]
-  );
-  return { onAddAssertion, onAddHeader, onRemoveAssertion, onRemoveHeader };
+  return { onAddAssertion, onRemoveAssertion, ...useHeaderRows(setDraft) };
 }
 
 function BasicsSection({

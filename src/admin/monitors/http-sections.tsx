@@ -5,7 +5,7 @@
  * its cost sentence. A stored secret is never in the draft: its field stays
  * empty and says so, and the server keeps it.
  */
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useRef } from "react";
 import { assertionLabels } from "@/shared/domain/assertions.ts";
 import { formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -32,6 +32,7 @@ import {
   authKinds,
   captureBytesPerDay,
   type FieldErrors,
+  type HeadersDraft,
   isHttps,
   keptIn,
 } from "./draft.ts";
@@ -51,6 +52,40 @@ export interface RowActions {
   readonly onAddHeader: () => void;
   readonly onRemoveAssertion: (event: MouseEvent<HTMLButtonElement>) => void;
   readonly onRemoveHeader: (event: MouseEvent<HTMLButtonElement>) => void;
+}
+
+/** The row a remove button names in its `data-index`. */
+export function indexOf(event: MouseEvent<HTMLButtonElement>): number {
+  return Number(event.currentTarget.dataset.index);
+}
+
+/** Adding and removing header rows; a new row gets a key no other row had. */
+export function useHeaderRows<Draft extends HeadersDraft>(
+  setDraft: (update: (draft: Draft) => Draft) => void
+): Pick<RowActions, "onAddHeader" | "onRemoveHeader"> {
+  const added = useRef(0);
+  const onAddHeader = useCallback(() => {
+    added.current += 1;
+    const key = `n${added.current}`;
+    setDraft((draft) => ({
+      ...draft,
+      headers: [
+        ...draft.headers,
+        { key, name: "", storedName: undefined, value: "" },
+      ],
+    }));
+  }, [setDraft]);
+  const onRemoveHeader = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const index = indexOf(event);
+      setDraft((draft) => ({
+        ...draft,
+        headers: draft.headers.filter((_, at) => at !== index),
+      }));
+    },
+    [setDraft]
+  );
+  return { onAddHeader, onRemoveHeader };
 }
 
 export function SuccessRuleSection({
@@ -729,22 +764,27 @@ export function Headers({
   onAddHeader,
   onField,
   onRemoveHeader,
-}: Pick<SectionProps, "draft" | "errors" | "onField"> &
+  path: listPath = "credentials.headers",
+}: Pick<SectionProps, "errors" | "onField"> &
   Pick<RowActions, "onAddHeader" | "onRemoveHeader"> & {
-    readonly hint?: MessageId;
+    readonly draft: HeadersDraft;
+    /** None where the form says once for all its secrets how they are kept. */
+    readonly hint?: MessageId | null;
     readonly kept: string;
     readonly label?: MessageId;
+    /** The posted input's path of the list, which its refusals are keyed by. */
+    readonly path?: string;
   }): ReactNode {
   const { t } = useMessages();
   return (
     <>
       <Field>
         <FieldLabel>{t(label)}</FieldLabel>
-        <FieldDescription>{t(hint)}</FieldDescription>
+        {hint ? <FieldDescription>{t(hint)}</FieldDescription> : null}
         {draft.headers.length > 0 ? (
           <ul className="flex flex-col gap-2">
             {draft.headers.map((row, index) => {
-              const path = `credentials.headers.${index}`;
+              const path = `${listPath}.${index}`;
               return (
                 <li className="flex flex-col gap-1" key={row.key}>
                   <div className="flex items-center gap-2">
@@ -793,7 +833,7 @@ export function Headers({
             })}
           </ul>
         ) : null}
-        <Problem errors={errors} path="credentials.headers" />
+        <Problem errors={errors} path={listPath} />
       </Field>
       <Button
         className="self-start"

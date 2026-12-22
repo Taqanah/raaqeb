@@ -14,6 +14,8 @@ import {
   type CredentialsInput,
   type CredentialsView,
   credentialsSchema,
+  type Header,
+  type HeaderInput,
 } from "@/shared/schemas/credentials.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 
@@ -42,24 +44,14 @@ export function mergeCredentials(
     missing
   );
   const clientKey = mergeClientKey(input.clientKey, stored?.clientKey);
-  const values = new Map(
-    (kept.target ? (stored?.headers ?? []) : []).map((header) => [
-      header.name.toLowerCase(),
-      header.value,
-    ])
+  const names = stored?.headers.map(({ name }) => ({ name }));
+  const headers = mergeHeaders(
+    input.headers ?? names ?? [],
+    kept.target ? (stored?.headers ?? []) : []
   );
-  const names = stored?.headers.map(({ name }) => ({ name, value: undefined }));
-  const headers: Credentials["headers"] = [];
-  for (const [index, { name, value }] of (
-    input.headers ??
-    names ??
-    []
-  ).entries()) {
-    const sent = value ?? values.get(name.toLowerCase());
-    if (sent === undefined) {
+  for (const [index, header] of headers.entries()) {
+    if (!header) {
       missing("headers", index, "value");
-    } else {
-      headers.push({ name, value: sent });
     }
   }
   return issues.length > 0
@@ -67,9 +59,22 @@ export function mergeCredentials(
     : {
         auth,
         ...(clientKey && { clientKey }),
-        headers,
+        headers: headers.filter((header) => header !== undefined),
         ...(proxyAuth && { proxyAuth }),
       };
+}
+
+/** Each header with its value, one left out taken from the stored header of its name; nothing in the place of one with none stored. */
+export function mergeHeaders(
+  sent: readonly HeaderInput[],
+  stored: readonly Header[]
+): (Header | undefined)[] {
+  const kept = new Map(
+    stored.map(({ name, value }) => [name.toLowerCase(), value])
+  );
+  return sent.map(({ name, value = kept.get(name.toLowerCase()) }) =>
+    value === undefined ? undefined : { name, value }
+  );
 }
 
 /** The client key and passphrase to store; none when none is posted, or when a left-out key has none stored to keep, which leaves the certificate without a key for the save to refuse by name. A typed key replaces the stored passphrase with its own, or none; a kept key keeps its passphrase unless one is typed. */

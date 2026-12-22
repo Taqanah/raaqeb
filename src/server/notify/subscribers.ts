@@ -621,7 +621,7 @@ export async function sendToSubscriber(
       subscription.locale,
       `${origin}/api/openapi.json`
     );
-    const secrets = urlSecrets(url).toSorted((a, b) => b.length - a.length);
+    const secrets = urlSecrets(url);
     return await attempt(io, secrets, (transport) =>
       transport.post(url, {
         // The POST connects to the address just checked, so a name that answers otherwise now (DNS rebinding) reaches nothing internal.

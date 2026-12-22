@@ -65,7 +65,10 @@ describe("the webhook's send", () => {
     expect(posts).toHaveLength(1);
     const [post] = posts;
     expect(post?.url).toBe("https://hooks.example.test/raaqeb");
-    expect(post?.body).toBe(JSON.stringify(notification));
+    expect(JSON.parse(post?.body ?? "")).toEqual({
+      ...notification,
+      text: "الموقع is down: timed out\nLink: https://status.example.test/admin/monitors/0199",
+    });
     expect(post?.headers["content-type"]).toBe("application/json");
     expect(post?.headers["webhook-id"]).toBe(payload.id);
     expect(post?.headers["webhook-timestamp"]).toBe("1758794400");

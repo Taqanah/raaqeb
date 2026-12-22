@@ -4,7 +4,10 @@ import { z } from "zod";
 import { localeSchema } from "@/shared/i18n/locale.ts";
 import { healthReportSchema } from "@/shared/schemas/health.ts";
 import { heartbeatTokenSchema } from "@/shared/schemas/heartbeat.ts";
-import { notificationPayloadSchema } from "@/shared/schemas/notification.ts";
+import {
+  notificationPayloadSchema,
+  webhookBodySchemas,
+} from "@/shared/schemas/notification.ts";
 import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
 import { pageImageKindSchema } from "@/shared/schemas/page.ts";
 import {
@@ -872,7 +875,8 @@ describe("the webhook's documented schema", () => {
         byName
       )
     );
-    for (const option of notificationPayloadSchema.options) {
+    for (const option of webhookBodySchemas) {
+      expect(Object.keys(option.shape)).toContain("text");
       const post = webhooks[option.shape.type.value]?.post;
       expect(post?.requestBody.required).toBe(true);
       expect(post?.requestBody.content["application/json"]?.schema).toEqual(

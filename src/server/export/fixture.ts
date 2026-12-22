@@ -171,7 +171,11 @@ export async function sourceInstall(): Promise<Install & { ids: SourceIds }> {
       name: "Ops webhook",
       type: "webhook",
     },
-    await sealSecrets(key, { secret: signingSecret, url: channelUrl })
+    await sealSecrets(key, {
+      headers: JSON.stringify([{ name: "Authorization", value: "Bearer a1" }]),
+      secret: signingSecret,
+      url: channelUrl,
+    })
   );
   const email = await storage.channels.create(
     {

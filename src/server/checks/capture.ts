@@ -35,6 +35,32 @@ export function credentialPatterns(
     .map((form) => encoder.encode(form));
 }
 
+const schemed = /^(\S+)[\t ]+(.+)$/;
+const assigned = /[=]\s*"?([^\s;,"]+)/g;
+
+/** A part of a header shorter than this is not masked: it would redact ordinary words. */
+const minMaskedPartLength = 4;
+
+/** What of a custom header a text may repeat: its value as sent, trimmed, and where its name says it holds a secret, also what follows the scheme, a Basic pair decoded and its password, and each value after an equals sign, as in a cookie. */
+export function headerSecrets(name: string, value: string): string[] {
+  const sent = value.trim();
+  if (!isRedactedHeader(name)) {
+    return [sent];
+  }
+  const [, scheme, credential = ""] = schemed.exec(sent) ?? [];
+  const pair =
+    scheme?.toLowerCase() === "basic"
+      ? Buffer.from(credential, "base64").toString()
+      : "";
+  const parts = [
+    credential,
+    pair,
+    pair.slice(pair.indexOf(":") + 1),
+    ...Array.from(sent.matchAll(assigned), ([, part = ""]) => part),
+  ];
+  return [sent, ...parts.filter((part) => part.length >= minMaskedPartLength)];
+}
+
 /** The bytes with every occurrence of a pattern replaced by the mask; occurrences that overlap or touch become one mask. */
 export function maskCredentials(
   bytes: Uint8Array,

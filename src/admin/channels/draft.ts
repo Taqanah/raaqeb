@@ -5,9 +5,16 @@
  * here. A typed secret left empty keeps the stored one when there is one;
  * a generated field is never typed.
  */
+import {
+  type HeaderDraft,
+  headerRows,
+  postedHeaders,
+  withHeader,
+} from "@/admin/monitors/draft.ts";
 import { normalizeDigits } from "@/shared/i18n/format.ts";
 import { isLocale, type Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
+import { brokenRule } from "@/shared/schemas/broken-rule.ts";
 import {
   type Channel,
   type ChannelField,
@@ -15,9 +22,11 @@ import {
   type ChannelInput,
   type ChannelType,
   channelDeclarations,
+  channelHeadersSchema,
   channelNameMaxLength,
   channelRefusal,
   fieldsFor,
+  isTyped,
   keepsSecrets,
 } from "@/shared/schemas/channel.ts";
 import {
@@ -33,6 +42,8 @@ export interface ChannelDraft {
   readonly appliesToNew: boolean;
   /** The monitor events it takes, in the canonical order. */
   readonly events: readonly MonitorEventKind[];
+  /** A webhook's own request headers; none for any other type. */
+  readonly headers: readonly HeaderDraft[];
   /** Empty follows the install language. */
   readonly locale: Locale | "";
   readonly name: string;
@@ -44,7 +55,7 @@ export interface ChannelDraft {
   readonly values: Readonly<Record<string, string>>;
 }
 
-/** The first refusal of each field: `name`, `type`, or a declared field's name. */
+/** The first refusal of each field: `name`, `type`, a declared field's name, or a header's path such as `headers.0.name`. */
 export type ChannelFieldErrors = Readonly<Partial<Record<string, MessageId>>>;
 
 export type ChannelDraftParse =
@@ -54,13 +65,11 @@ export type ChannelDraftParse =
     }
   | { readonly ok: false; readonly errors: ChannelFieldErrors };
 
-/** The fields the operator types, which is every declared field but the generated ones. */
+/** The fields the operator types one value in. */
 function typedFields(type: ChannelType | undefined): readonly ChannelField[] {
   return type === undefined
     ? []
-    : channelDeclarations[type].fields.filter(
-        (field) => field.kind !== "generated"
-      );
+    : channelDeclarations[type].fields.filter(isTyped);
 }
 
 /** A new channel's draft of the type, each field at its initial value, or the draft of the stored one: its typed values empty when secret, as stored otherwise. */
@@ -81,6 +90,7 @@ export function channelDraftOf(
   return {
     appliesToNew: channel?.appliesToNew ?? !wakes,
     events: channel?.events ?? (wakes ? wakingEvents : monitorEventKinds),
+    headers: headerRows(form?.headers ?? []),
     locale: channel?.locale ?? "",
     name: channel?.name ?? "",
     renewGenerated: false,
@@ -97,7 +107,13 @@ export function savedChannelDraft(draft: ChannelDraft): ChannelDraft {
       values[field.name] = "";
     }
   }
-  return { ...draft, renewGenerated: false, values };
+  const headers = draft.headers.map(({ key, name }) => ({
+    key,
+    name: name.trim(),
+    storedName: name.trim(),
+    value: "",
+  }));
+  return { ...draft, headers, renewGenerated: false, values };
 }
 
 /** The stored secrets an empty field keeps at the address typed now; none while no type is chosen. */
@@ -110,6 +126,30 @@ export function keptIn(
     keepsSecrets(channelDeclarations[draft.type], config, draft.values)
     ? stored
     : [];
+}
+
+/** A webhook's headers as posted, each refusal put in `errors`. A stored value goes to the stored URL alone, which the form does not hold. */
+function headersOf(
+  draft: ChannelDraft,
+  sameUrl: boolean,
+  errors: Record<string, MessageId>
+): Pick<ChannelInput, "headers"> {
+  if (draft.type !== "webhook") {
+    return {};
+  }
+  const headers = postedHeaders(draft.headers, sameUrl, (index) => {
+    errors[`headers.${index}.value`] = sameUrl
+      ? "monitor_error_required"
+      : "channel_refused_header_moved";
+  });
+  const parsed = channelHeadersSchema.safeParse(headers);
+  for (const issue of parsed.error?.issues ?? []) {
+    errors[["headers", ...issue.path].join(".")] ??= brokenRule(
+      issue,
+      headers
+    ).id;
+  }
+  return { headers };
 }
 
 /** What the form posts, or the refusal of every field that does not fit. Only the fields that apply to the typed values are posted; `kept` names the secrets an empty field keeps, `moved` the stored ones it no longer does. */
@@ -129,7 +169,7 @@ export function channelInputOf(
   }
   const values: Record<string, string> = {};
   const applying = fieldsFor(channelDeclarations[draft.type], draft.values);
-  for (const field of applying.filter((each) => each.kind !== "generated")) {
+  for (const field of applying.filter(isTyped)) {
     const typed = (draft.values[field.name] ?? "").trim();
     if (typed === "") {
       // An optional secret typed for another address: empty means none there.
@@ -147,12 +187,14 @@ export function channelInputOf(
     }
     values[field.name] = typed;
   }
+  const listed = headersOf(draft, kept.includes("url"), errors);
   if (Object.keys(errors).length > 0) {
     return { errors, ok: false };
   }
   const input = {
     appliesToNew: draft.appliesToNew,
     events: [...draft.events],
+    ...listed,
     name,
     type: draft.type,
     values,
@@ -169,6 +211,10 @@ export function withChannelField(
 ): ChannelDraft {
   if (name === "name") {
     return { ...draft, name: value };
+  }
+  const [list, at, part] = name.split(".");
+  if (list === "headers" && part !== undefined) {
+    return withHeader(draft, Number(at), part, value);
   }
   if (name === "locale") {
     return value === "" || isLocale(value)

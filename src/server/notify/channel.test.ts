@@ -303,6 +303,20 @@ describe("what a refused answer records", () => {
     expect(JSON.stringify(outcome)).not.toContain("/services/");
   });
 
+  test("a cut body that ends inside a secret with escaped slashes keeps no part of it", async () => {
+    const url = "https://hooks.slack.com/services/T0001/B0001/topsecrettoken";
+    const escaped = url.replaceAll("/", String.raw`\/`);
+    const echoing = scripted(() =>
+      Promise.resolve(
+        new Response(`${escaped} `.repeat(40).slice(0, 1024), { status: 403 })
+      )
+    );
+    const outcome = await deliver(posting, { url }, payload, echoing);
+    expect(!outcome.ok && outcome.failure.error).toBe(
+      Array.from({ length: 16 }, () => "[REDACTED]").join(" ")
+    );
+  });
+
   test("a body is read no further than one kilobyte, and the error keeps the recorded error's length", async () => {
     let pulled = 0;
     const endless = new ReadableStream<Uint8Array>({

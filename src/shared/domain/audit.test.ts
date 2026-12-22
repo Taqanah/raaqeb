@@ -58,7 +58,12 @@ describe("an audit entry's detail", () => {
     expect(
       detailOf({
         credentials: { user: "ops" },
-        input: { clientSecret: "s3cret", name: "API", password: "pw" },
+        input: {
+          clientSecret: "s3cret",
+          headers: [{ name: "X-Team", value: "s3cret" }],
+          name: "API",
+          password: "pw",
+        },
       })
     ).toEqual({ "input.name": "API" });
   });

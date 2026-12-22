@@ -48,6 +48,7 @@ describe("a channel's draft", () => {
         "certificate_expiring",
         "domain_expiring",
       ],
+      headers: [],
       locale: "",
       name: "",
       renewGenerated: false,
@@ -97,6 +98,7 @@ describe("a channel's draft", () => {
     expect(channelDraftOf(stored)).toEqual({
       appliesToNew: false,
       events: ["down", "recovered", "certificate_expiring"],
+      headers: [],
       locale: "en",
       name: "Ops",
       renewGenerated: false,
@@ -120,6 +122,7 @@ describe("what the channel form posts", () => {
       input: {
         appliesToNew: true,
         events: ["recovered"],
+        headers: [],
         locale: "ar",
         name: "فريق التشغيل",
         type: "webhook",
@@ -369,6 +372,71 @@ describe("a chat channel's draft", () => {
       },
       ok: false,
     });
+  });
+});
+
+describe("a webhook's own headers in the form", () => {
+  const signedIn: ChannelForm = {
+    ...stored,
+    headers: [{ name: "Authorization" }],
+  };
+  const inputOf = (draft: ChannelDraft) => {
+    const parsed = channelInputOf(draft, keptIn(draft, {}, ["url"]));
+    return parsed.ok ? parsed.input.headers : parsed.errors;
+  };
+
+  test("a stored header left alone posts its name, which keeps its value", () => {
+    expect(inputOf(channelDraftOf(signedIn))).toEqual([
+      { name: "Authorization" },
+    ]);
+  });
+
+  test("a new URL asks for each stored header's value again, and says the address changed", () => {
+    const moved = withChannelField(
+      channelDraftOf(signedIn),
+      "url",
+      "https://elsewhere.example.test/"
+    );
+    expect(inputOf(moved)).toEqual({
+      "headers.0.value": "channel_refused_header_moved",
+    });
+    const typedAgain = withChannelField(moved, "headers.0.value", "Bearer b");
+    expect(inputOf(typedAgain)).toEqual([
+      { name: "Authorization", value: "Bearer b" },
+    ]);
+  });
+
+  test("a stored header renamed at the same address needs its value", () => {
+    const renamed = withChannelField(
+      channelDraftOf(signedIn),
+      "headers.0.name",
+      "X-Key"
+    );
+    expect(inputOf(renamed)).toEqual({
+      "headers.0.value": "monitor_error_required",
+    });
+  });
+
+  test("a header renamed to one Raaqeb sets is refused at its name", () => {
+    const named = withChannelField(
+      channelDraftOf(signedIn),
+      "headers.0.name",
+      "Host"
+    );
+    expect(
+      inputOf(withChannelField(named, "headers.0.value", "a.test"))
+    ).toEqual({ "headers.0.name": "channel_error_header_reserved" });
+  });
+
+  test("after a save each value is empty and kept under its new name", () => {
+    const renamed = withChannelField(
+      withChannelField(channelDraftOf(signedIn), "headers.0.name", " X-Key "),
+      "headers.0.value",
+      "k1"
+    );
+    expect(savedChannelDraft(renamed).headers).toEqual([
+      { key: "h0", name: "X-Key", storedName: "X-Key", value: "" },
+    ]);
   });
 });
 

@@ -614,6 +614,7 @@ const calls: {
       // The form's read beside: the generated values, the preview and the recent sends stay the admin's.
       ({ form }) => ({
         ...form.channel,
+        headers: form.headers,
         kept: form.kept,
         summary: form.summary,
       })

@@ -7,8 +7,9 @@
  * signing secret is `whsec_` and the base64 of 32 random bytes, generated
  * by Raaqeb. WebCrypto does the HMAC; no dependency.
  */
-import { webhookDeclaration } from "@/shared/schemas/channel.ts";
-import type { NotificationChannel } from "./channel.ts";
+import { headersIn, webhookDeclaration } from "@/shared/schemas/channel.ts";
+import { jsonHeaders, type NotificationChannel } from "./channel.ts";
+import { notificationText } from "./text.ts";
 
 const secretPrefix = "whsec_";
 const secretBytes = 32;
@@ -45,13 +46,25 @@ export const webhookChannel: NotificationChannel = {
   declaration: webhookDeclaration,
   generate: { secret: newSigningSecret },
   send: async (config, payload, transport) => {
-    const body = JSON.stringify(payload.notification);
+    // English whatever the install speaks: the body is a contract, and is never translated.
+    const { links, subject } = await notificationText({
+      ...payload,
+      locale: "en",
+    });
+    const [page] = links;
+    const text = page ? `${subject}\n${page.line}` : subject;
+    const body = JSON.stringify({ ...payload.notification, text });
     const timestamp = Math.floor(transport.now() / 1000);
     await transport.post(config.url ?? "", {
       body,
       headers: {
-        "content-type": "application/json",
-        "user-agent": "Raaqeb",
+        ...jsonHeaders,
+        ...Object.fromEntries(
+          headersIn(config).map(({ name, value }) => [
+            name.toLowerCase(),
+            value,
+          ])
+        ),
         "webhook-id": payload.id,
         "webhook-signature": await signWebhook(
           config.secret ?? "",

@@ -35,7 +35,7 @@ Every channel form has these fields, then the fields of its type:
 | --- | --- | --- | --- |
 | **Name** | What the admin area calls the channel. At most 80 characters. Only operators see it. | Yes | None |
 | **Type** | The channel type. Fixed once the channel is saved; to change it, add a new channel. | Yes | None |
-| **Channel language** | The language the messages are written in. Not shown for a webhook, which sends machine values only. | No | **The install language** |
+| **Channel language** | The language the messages are written in. Not shown for a webhook, whose body is never translated. | No | **The install language** |
 | **Apply to new monitors by default** | Every new monitor starts with this channel selected. | No | On, but off for an on-call tool or a phone |
 | **Events that notify** | Which monitor events the channel takes. Under **Advanced**. | No | All on, but only **Down** and **Recovered** for an on-call tool or a phone |
 
@@ -126,7 +126,7 @@ The text is fixed. There are no message templates.
 
 ## Channel language
 
-Each channel writes in its own language: **The install language**, **العربية** or **English**. The install language follows the install's setting when you change it later. The webhook has no channel language: its JSON carries machine values and is never translated.
+Each channel writes in its own language: **The install language**, **العربية** or **English**. The install language follows the install's setting when you change it later. The webhook has no channel language: its JSON is never translated.
 
 ## Apply to new monitors
 
@@ -170,7 +170,7 @@ Every notification is stored in the database before it is sent.
 
 ## When a send fails
 
-A failed attempt records a reason, what it saw, and the receiver's own text, with every secret value of the channel replaced by `…`. **Recent notifications** shows the reason in words, then **Expected** and **Observed** where the reason has them, then **Error text**. Each failed attempt of a queued notification also writes one line to the log, naming the notification, the channel, the reason code and when it is tried again. See [Health and logs](/en/docs/operate/health-and-logs).
+A failed attempt records a reason, what it saw, and the receiver's own text, with every secret value of the channel replaced by `[REDACTED]`. **Recent notifications** shows the reason in words, then **Expected** and **Observed** where the reason has them, then **Error text**. Each failed attempt of a queued notification also writes one line to the log, naming the notification, the channel, the reason code and when it is tried again. See [Health and logs](/en/docs/operate/health-and-logs).
 
 | Reason code | Text | When |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ Certificates are always verified. There is no option to skip verification.
 
 ## How secrets are stored
 
-Fields that hold a credential are secret: the webhook URL and signing secret, the SMTP password, the team chats' webhook URLs and access tokens, the Telegram bot token, the phone apps' and Twilio's tokens and keys, the ntfy topic, and the keys, tokens and URLs of the on-call and monitoring tools. Raaqeb seals them together with the install key (AES-256-GCM) before they reach the database. Every other field is stored as typed.
+Fields that hold a credential are secret: the webhook URL, signing secret and request headers, the SMTP password, the team chats' webhook URLs and access tokens, the Telegram bot token, the phone apps' and Twilio's tokens and keys, the ntfy topic, and the keys, tokens and URLs of the on-call and monitoring tools. Raaqeb seals them together with the install key (AES-256-GCM) before they reach the database. Every other field is stored as typed.
 
 - A typed secret is write-only. After you save, its field is empty and reads **Stored. Leave it empty to keep it.** Type a new value to replace it.
 - A stored secret stays with its address. When the server or the webhook URL moves to another protocol, host or port, the form asks for the secret again.

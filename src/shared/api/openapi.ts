@@ -44,7 +44,7 @@ import {
 } from "@/shared/schemas/monitor.ts";
 import {
   type NotificationType,
-  notificationPayloadSchema,
+  webhookBodySchemas,
 } from "@/shared/schemas/notification.ts";
 import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
 import {
@@ -253,7 +253,7 @@ for (const [id, schema] of [
   ["StatusDocument", statusDocumentSchema],
   ["ComponentsDocument", componentsDocumentSchema],
   ["SummaryUpdate", summaryUpdateSchema],
-  ...notificationPayloadSchema.options.map(
+  ...webhookBodySchemas.map(
     (option) =>
       [`${joined(option.shape.type.value)}Notification`, option] as const
   ),
@@ -974,7 +974,7 @@ const sentWhen: Readonly<Record<NotificationType, string>> = {
 
 /** One webhook per notification type: what Raaqeb posts to a generic webhook channel. */
 function webhooks(): Record<string, unknown> {
-  const entries = notificationPayloadSchema.options.map((option) => {
+  const entries = webhookBodySchemas.map((option) => {
     const type = option.shape.type.value;
     return [type, webhook(type, sentWhen[type], webhookHeaders, option)];
   });

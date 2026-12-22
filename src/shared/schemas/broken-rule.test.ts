@@ -67,6 +67,7 @@ const released = [
   "header_name",
   "header_value",
   "header_duplicate",
+  "header_reserved",
   "user_name_colon",
   "bearer_token",
   "headers_in_place_of_auth",
@@ -432,6 +433,8 @@ describe("the inputs of the management API", () => {
       "createSeries.recurrence.timeZone: time_zone",
       "createSeries.title: required",
       "createChannel: required",
+      "createChannel.headers.*.name: header_name",
+      "createChannel.headers.*.value: header_value",
     ]);
   });
 

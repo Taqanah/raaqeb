@@ -619,6 +619,10 @@ msgid "channel_field_signing_secret_hint"
 msgstr "يولّده راقب، ويتحقق به المستقبل من توقيع كل طلب."
 
 #. js-lingui-explicit-id
+msgid "channel_refused_header_moved"
+msgstr "اكتب القيمة من جديد، فالمحفوظة للعنوان القديم."
+
+#. js-lingui-explicit-id
 msgid "channel_refused_name"
 msgstr "اكتب اسمًا للقناة، 80 حرفًا على الأكثر."
 
@@ -1741,6 +1745,10 @@ msgstr "قيمة الترويسة سطر واحد من الأحرف اللاتي
 #. js-lingui-explicit-id
 msgid "monitor_error_header_duplicate"
 msgstr "هذه الترويسة مضافة من قبل."
+
+#. js-lingui-explicit-id
+msgid "channel_error_header_reserved"
+msgstr "يضبط راقب هذه الترويسة بنفسه."
 
 #. js-lingui-explicit-id
 msgid "monitor_error_user"

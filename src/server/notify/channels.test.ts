@@ -813,6 +813,167 @@ describe("an email channel", () => {
   });
 });
 
+describe("a webhook channel's own headers", () => {
+  const signIn = "Bearer agent-key-51c0";
+  const withHeaders = (at: string): ChannelInput => ({
+    ...ops,
+    headers: [
+      { name: "Authorization", value: signIn },
+      { name: "X-Team", value: "ops" },
+    ],
+    values: { url: at },
+  });
+  const sent = async (store: Storage, id: string) => {
+    received.length = 0;
+    await sendTest(store, key, live, id);
+    return received[0]?.headers;
+  };
+  const shown = async (store: Storage, id: string) => {
+    const read = await readChannelForm(store, key, id);
+    return read.ok ? read.form : undefined;
+  };
+
+  test("a save seals them: a send carries them, and a read answers their names alone", async () => {
+    const store = await storage();
+    const channel = await created(store, withHeaders(`${origin}/ok`));
+    const headers = await sent(store, channel.id);
+    expect(headers?.get("authorization")).toBe(signIn);
+    expect(headers?.get("x-team")).toBe("ops");
+    expect(headers?.get("webhook-signature")).toStartWith("v1,");
+    const form = await shown(store, channel.id);
+    expect(form?.headers).toEqual([
+      { name: "Authorization" },
+      { name: "X-Team" },
+    ]);
+    expect(form?.kept).toEqual(["url"]);
+    expect(JSON.stringify([channel, form])).not.toContain("agent-key-51c0");
+  });
+
+  test("an edit keeps a value left out, drops a header left out, and clears them all with none", async () => {
+    const store = await storage();
+    const { id } = await created(store, withHeaders(`${origin}/ok`));
+    await editChannel(store, key, id, { ...ops, values: {} });
+    expect((await sent(store, id))?.get("x-team")).toBe("ops");
+    const headers = [{ name: "authorization" }];
+    await editChannel(store, key, id, { ...ops, headers, values: {} });
+    const after = await sent(store, id);
+    expect(after?.get("authorization")).toBe(signIn);
+    expect(after?.has("x-team")).toBe(false);
+    await editChannel(store, key, id, { ...ops, headers: [], values: {} });
+    expect((await sent(store, id))?.has("authorization")).toBe(false);
+    expect((await shown(store, id))?.headers).toEqual([]);
+  });
+
+  test.each([
+    ["with the headers left out", undefined],
+    ["with their values left out", [{ name: "Authorization" }]],
+  ])(
+    "a URL on another server %s: refused, and nothing changes",
+    async (_, headers) => {
+      const store = await storage();
+      const { id } = await created(store, withHeaders(`${origin}/ok`));
+      const before = await secretsOf(store, id);
+      const other = "https://elsewhere.example.test/ok";
+      const moved = { ...ops, headers, values: { url: other } };
+      const result = await editChannel(store, key, id, moved);
+      const lost = (at: number): Issue => ({
+        code: "secret_not_stored",
+        path: ["headers", at, "value"],
+      });
+      expect(result).toEqual(
+        refusedAt(...(headers ? [lost(0)] : [lost(0), lost(1)]))
+      );
+      expect(await secretsOf(store, id)).toEqual(before);
+    }
+  );
+
+  test("a URL with another path on the same server keeps the values", async () => {
+    const store = await storage();
+    const { id } = await created(store, withHeaders(`${origin}/old`));
+    const values = { url: `${origin}/ok` };
+    await editChannel(store, key, id, { ...ops, values });
+    expect((await sent(store, id))?.get("authorization")).toBe(signIn);
+  });
+
+  test("a new channel whose header has no value is refused at it", async () => {
+    const headers = [{ name: "Authorization" }];
+    expect(
+      await createChannel(await storage(), key, { ...ops, headers })
+    ).toEqual(
+      refusedAt({ code: "secret_not_stored", path: ["headers", 0, "value"] })
+    );
+  });
+
+  test("only a webhook takes them, and only in their own list", async () => {
+    const store = await storage();
+    const slack: ChannelInput = {
+      ...withHeaders("https://hooks.slack.test/services/T/B/x"),
+      type: "slack",
+    };
+    expect(await createChannel(store, key, slack)).toEqual(
+      refusedAt({ code: "unknown_key", path: [], values: { keys: "headers" } })
+    );
+    const { headers: _, ...plain } = slack;
+    const { id } = await created(store, plain);
+    expect((await shown(store, id))?.headers).toBeUndefined();
+    const values = { headers: "[]", url };
+    expect(await createChannel(store, key, { ...ops, values })).toEqual(
+      refusedAt({
+        code: "unknown_key",
+        path: ["values"],
+        values: { keys: "headers" },
+      })
+    );
+  });
+
+  test.each([
+    ["its token alone", signIn, "no key agent-key-51c0", "no key [REDACTED]"],
+    ["whole", signIn, `no key ${signIn} here`, "no key [REDACTED] here"],
+    [
+      "in JSON with its slashes escaped",
+      "Bearer ab/cd/ef51c0",
+      String.raw`{"token":"ab\/cd\/ef51c0"}`,
+      '{"token":"[REDACTED]"}',
+    ],
+    [
+      "typed with a space at its end",
+      "agent-key-51c0 ",
+      "no key agent-key-51c0.",
+      "no key [REDACTED].",
+    ],
+    [
+      "as a cookie's value without its name",
+      "lang=ar; session=agent-key-51c0",
+      "no session agent-key-51c0",
+      "no session [REDACTED]",
+    ],
+    [
+      "as a Basic pair decoded, and its password alone",
+      `Basic ${btoa("ops:agent-key-51c0")}`,
+      "not ops:agent-key-51c0, nor agent-key-51c0",
+      "not [REDACTED], nor [REDACTED]",
+    ],
+  ])(
+    "a header's secret the receiver repeats %s: the recorded error masks it",
+    async (_, value, echo, error) => {
+      const store = await storage();
+      const { id } = await created(store, {
+        ...withHeaders(`${origin}/ok`),
+        headers: [{ name: "X-Key", value }],
+      });
+      const echoing: DeliverIo = {
+        ...live,
+        fetch: (() =>
+          Promise.resolve(
+            new Response(echo, { status: 401 })
+          )) as unknown as typeof fetch,
+      };
+      const result = await sendTest(store, key, echoing, id);
+      expect(result.ok && result.send.failure?.error).toBe(error);
+    }
+  );
+});
+
 function channelOf(result: ChannelSaveResult): Channel {
   if (!result.ok) {
     throw new Error(result.reason);

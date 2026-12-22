@@ -4,15 +4,20 @@
  */
 import { Link } from "@tanstack/react-router";
 import {
-  type ChangeEvent,
   type ReactNode,
   type SubmitEvent,
   useCallback,
-  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { withEvent } from "@/admin/monitors/draft.ts";
+import type { FieldChange } from "@/admin/monitors/form-parts.tsx";
+import {
+  Headers,
+  type RowActions,
+  useHeaderRows,
+} from "@/admin/monitors/http-sections.tsx";
 import {
   EventSwitch,
   eventLabels,
@@ -23,6 +28,7 @@ import { formWidth, formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { SearchPicker } from "@/admin/shell/search-picker.tsx";
+import { useFocusRefused } from "@/admin/shell/use-focus-refused.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import { locales } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -182,13 +188,10 @@ export function ChannelForm({
   const errors = marked && !parsed.ok ? parsed.errors : noErrors;
   const declaration = draft.type && channelDeclarations[draft.type];
 
-  const onField = useCallback(
-    (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-      const { name, value } = event.currentTarget;
-      setDraft((current) => withChannelField(current, name, value));
-    },
-    []
-  );
+  const onField: FieldChange = useCallback((event) => {
+    const { name, value } = event.currentTarget;
+    setDraft((current) => withChannelField(current, name, value));
+  }, []);
   const onLocale = useCallback((value: unknown) => {
     setDraft((current) => withChannelField(current, "locale", String(value)));
   }, []);
@@ -204,16 +207,13 @@ export function ChannelForm({
   const onEvent = useCallback((kind: MonitorEventKind, on: boolean) => {
     setDraft((current) => withEvent(current, kind, on));
   }, []);
+  const headerRows = useHeaderRows<ChannelDraft>(setDraft);
   const onRenew = useCallback((on: boolean) => {
     setDraft((current) => ({ ...current, renewGenerated: on }));
   }, []);
 
-  // After a refused save, the first marked field takes the focus; read after render, never in render scope.
-  useEffect(() => {
-    if (line.kind === "failed" && line.reason === "invalid") {
-      document.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
-    }
-  }, [line]);
+  const formRef = useRef<HTMLFormElement>(null);
+  useFocusRefused(formRef, line.kind === "failed" && line);
 
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
@@ -288,6 +288,7 @@ export function ChannelForm({
             method="post"
             noValidate
             onSubmit={onSubmit}
+            ref={formRef}
           >
             {/* The channel auth mail goes through is an owner's alone to change. */}
             <fieldset className="contents" disabled={form?.locked}>
@@ -331,35 +332,9 @@ export function ChannelForm({
                         form={form}
                         kept={kept}
                         onField={onField}
+                        onLocale={onLocale}
                         onRenew={onRenew}
                       />
-                      {declaration.localized ? (
-                        <Field>
-                          <FieldLabel id="locale-label">
-                            {t("channel_field_locale")}
-                          </FieldLabel>
-                          <Segmented
-                            aria-labelledby="locale-label"
-                            data-name="locale"
-                            name="locale"
-                            onValueChange={onLocale}
-                            value={draft.locale}
-                          >
-                            <SegmentedItem value="">
-                              {t("channel_locale_install")}
-                            </SegmentedItem>
-                            {locales.map((each) => (
-                              <SegmentedItem
-                                key={each}
-                                lang={each}
-                                value={each}
-                              >
-                                {localeNames[each]}
-                              </SegmentedItem>
-                            ))}
-                          </Segmented>
-                        </Field>
-                      ) : null}
                       <AppliesTo
                         appliesToNew={draft.appliesToNew}
                         offer={offer}
@@ -373,12 +348,15 @@ export function ChannelForm({
                 {!declaration && footer}
               </Card>
               {declaration ? (
-                <EventsTaken
-                  events={draft.events}
+                <ChannelAdvanced
+                  draft={draft}
+                  errors={errors}
                   footer={footer}
                   // Another type starts with its own events, and opens the section by them.
                   key={declaration.type}
                   onEvent={onEvent}
+                  onField={onField}
+                  {...headerRows}
                 />
               ) : null}
             </fieldset>
@@ -399,25 +377,37 @@ export function ChannelForm({
   );
 }
 
-/** The monitor events the channel takes: the monitor form's switches, open when one loads off. */
-function EventsTaken({
-  events,
+/** What a channel rarely changes: the monitor events it takes, as the monitor form's switches, and a webhook's own headers, as an HTTP monitor's. */
+function ChannelAdvanced({
+  draft,
+  errors,
   footer,
+  onAddHeader,
   onEvent,
-}: {
-  readonly events: readonly MonitorEventKind[];
+  onField,
+  onRemoveHeader,
+}: Pick<RowActions, "onAddHeader" | "onRemoveHeader"> & {
+  readonly draft: ChannelDraft;
+  readonly errors: ChannelFieldErrors;
   readonly footer: ReactNode;
   readonly onEvent: (kind: MonitorEventKind, on: boolean) => void;
+  readonly onField: FieldChange;
 }): ReactNode {
   const { t } = useMessages();
   return (
-    <Advanced footer={footer} holds={events.length < monitorEventKinds.length}>
+    <Advanced
+      footer={footer}
+      holds={
+        draft.events.length < monitorEventKinds.length ||
+        draft.headers.length > 0
+      }
+    >
       <AdvancedGroup>
         <FieldGroup className="gap-3" data-slot="channel-events">
           <FieldLabel>{t("monitor_field_events")}</FieldLabel>
           {monitorEventKinds.map((kind) => (
             <EventSwitch
-              checked={events.includes(kind)}
+              checked={draft.events.includes(kind)}
               key={kind}
               kind={kind}
               label={t(eventLabels[kind])}
@@ -427,7 +417,57 @@ function EventsTaken({
           <FieldDescription>{t("channel_events_hint")}</FieldDescription>
         </FieldGroup>
       </AdvancedGroup>
+      {draft.type === "webhook" ? (
+        <AdvancedGroup>
+          <Headers
+            draft={draft}
+            errors={Object.fromEntries(
+              Object.entries(errors).map(([path, id]) => [path, id && { id }])
+            )}
+            hint={null}
+            kept={
+              draft.values.url
+                ? t("monitor_header_value")
+                : t("monitor_secret_kept")
+            }
+            onAddHeader={onAddHeader}
+            onField={onField}
+            onRemoveHeader={onRemoveHeader}
+            path="headers"
+          />
+        </AdvancedGroup>
+      ) : null}
     </Advanced>
+  );
+}
+
+/** The language of the channel's messages. */
+function LocaleField({
+  locale,
+  onLocale,
+}: {
+  readonly locale: ChannelDraft["locale"];
+  readonly onLocale: (value: unknown) => void;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <Field>
+      <FieldLabel id="locale-label">{t("channel_field_locale")}</FieldLabel>
+      <Segmented
+        aria-labelledby="locale-label"
+        data-name="locale"
+        name="locale"
+        onValueChange={onLocale}
+        value={locale}
+      >
+        <SegmentedItem value="">{t("channel_locale_install")}</SegmentedItem>
+        {locales.map((each) => (
+          <SegmentedItem key={each} lang={each} value={each}>
+            {localeNames[each]}
+          </SegmentedItem>
+        ))}
+      </Segmented>
+    </Field>
   );
 }
 
@@ -608,6 +648,7 @@ function TypeFields({
   form,
   kept,
   onField,
+  onLocale,
   onRenew,
 }: {
   readonly declaration: ChannelDeclaration;
@@ -618,16 +659,18 @@ function TypeFields({
   readonly form: StoredChannel | undefined;
   /** The stored secrets an empty field keeps. */
   readonly kept: readonly string[];
-  readonly onField: (
-    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
-  ) => void;
+  readonly onField: FieldChange;
+  readonly onLocale: (value: unknown) => void;
   readonly onRenew: (on: boolean) => void;
 }): ReactNode {
   const { t } = useMessages();
   return (
     <>
-      {fieldsFor(declaration, draft.values).map((field) =>
-        field.kind === "generated" ? (
+      {fieldsFor(declaration, draft.values).map((field) => {
+        if (field.kind === "headers") {
+          return null;
+        }
+        return field.kind === "generated" ? (
           <GeneratedField
             draft={draft}
             field={field}
@@ -645,8 +688,8 @@ function TypeFields({
             key={field.name}
             onField={onField}
           />
-        )
-      )}
+        );
+      })}
       {form && form.summary === "" ? (
         <Alert variant="destructive">
           <AlertDescription>{t("channel_secrets_unreadable")}</AlertDescription>
@@ -655,6 +698,9 @@ function TypeFields({
       <p className="-mt-2 text-muted-foreground text-xs leading-normal">
         {t("channel_secrets_note")}
       </p>
+      {declaration.localized ? (
+        <LocaleField locale={draft.locale} onLocale={onLocale} />
+      ) : null}
     </>
   );
 }
@@ -674,9 +720,7 @@ function TypedField({
   readonly errors: ChannelFieldErrors;
   readonly field: ChannelField;
   readonly kept: boolean;
-  readonly onField: (
-    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
-  ) => void;
+  readonly onField: FieldChange;
 }): ReactNode {
   const { t } = useMessages();
   const error = errors[field.name];

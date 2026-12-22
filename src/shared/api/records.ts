@@ -462,6 +462,12 @@ export const channelItemSchema = channelRecordSchema.extend({
 
 /** One channel as its read answers it. */
 export const channelDetailSchema = channelItemSchema.extend({
+  headers: z
+    .array(z.object({ name: z.string() }))
+    .optional()
+    .describe(
+      "The names of a webhook's own request headers, never their values; absent for any other type."
+    ),
   kept: z
     .array(z.string())
     .describe(

@@ -10,6 +10,7 @@ import {
 } from "@/server/auth/mail.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import { error as logError } from "@/server/log.ts";
+import { mergeHeaders } from "@/server/monitors/credentials.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import { readInstallLanguage } from "@/server/settings/language.ts";
 import { ChannelShapeError } from "@/server/storage/channels.ts";
@@ -25,8 +26,12 @@ import {
   type ChannelSaveResult,
   type ChannelTestResult,
   channelDeclarations,
+  headersIn,
+  isTyped,
+  keepsSecrets,
 } from "@/shared/schemas/channel.ts";
-import { invalidAt } from "@/shared/schemas/issue.ts";
+import type { Header } from "@/shared/schemas/credentials.ts";
+import { type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import { type DeliverIo, deliver } from "./channel.ts";
 import { sendsKept } from "./queue.ts";
@@ -116,7 +121,7 @@ export async function readChannelForm(
       }
       if (field.kind === "generated") {
         generated[field.name] = value;
-      } else if (field.secret) {
+      } else if (field.secret && isTyped(field)) {
         kept.push(field.name);
       }
     }
@@ -124,6 +129,9 @@ export async function readChannelForm(
       form: {
         channel,
         generated,
+        headers: fields.some((field) => field.kind === "headers")
+          ? headersIn(values ?? {}).map(({ name }) => ({ name }))
+          : undefined,
         kept,
         locked: false,
         recent,
@@ -169,13 +177,29 @@ export function channelFormFor(
   };
 }
 
-/** The values a save leaves, or a refusal naming each field where the save sent it: in `values`, or in the `config` a read answered. */
+/** The values a save leaves, or a refusal naming each field where the save sent it: in `values`, or in the `config` a read answered. A webhook's headers come in their own list. */
 function valuesOf(
-  { config = {}, type, values = {} }: ChannelInput,
+  { config = {}, headers, type, values = {} }: ChannelInput,
   stored: Readonly<Record<string, string>> | undefined,
   renew: boolean
 ): ReturnType<typeof valuesOrIssues> {
   const declaration = channelDeclarations[type];
+  const listed = declaration.fields.some((field) => field.kind === "headers");
+  const misplaced = [
+    ...(headers && !listed ? [[]] : []),
+    ...(listed && "headers" in values ? [["values"]] : []),
+  ];
+  if (misplaced.length > 0) {
+    return invalidAt(
+      ...misplaced.map(
+        (path): Issue => ({
+          code: "unknown_key",
+          path,
+          values: { keys: "headers" },
+        })
+      )
+    );
+  }
   // Refused, never read: `config` is what a record shows and the audit log keeps.
   const secret = declaration.fields.find(
     (field) => field.secret && field.name in config
@@ -187,6 +211,7 @@ function valuesOf(
       values: { keys: secret.name },
     });
   }
+  const { headers: _, ...rest } = stored ?? {};
   const { generate } = notificationChannels[type];
   // A stored value of a field the type no longer has comes back with a read, and means nothing.
   const known = Object.entries(config).filter(
@@ -196,9 +221,14 @@ function valuesOf(
   );
   const sent = { ...Object.fromEntries(known), ...values };
   const options = { generate, renew };
-  const merged = valuesOrIssues(declaration, sent, stored, options);
+  const merged = valuesOrIssues(declaration, sent, rest, options);
   if (merged.ok) {
-    return merged;
+    return listed
+      ? withHeaders(merged.values, headers, {
+          headers: headersIn(stored ?? {}),
+          kept: keepsSecrets(declaration, rest, sent),
+        })
+      : merged;
   }
   const issues = merged.issues.map((issue) => {
     const [, name = ""] = issue.path;
@@ -207,6 +237,31 @@ function valuesOf(
       : issue;
   });
   return { ...merged, issues };
+}
+
+/** The values with the headers a save leaves joined to them as one sealed text, or a refusal naming each value that has to be sent. */
+function withHeaders(
+  values: Record<string, string>,
+  sent: ChannelInput["headers"],
+  stored: { readonly headers: readonly Header[]; readonly kept: boolean }
+): ReturnType<typeof valuesOrIssues> {
+  const left = mergeHeaders(
+    sent ?? stored.headers.map(({ name }) => ({ name })),
+    stored.kept ? stored.headers : []
+  );
+  const lost = left.flatMap((header, index): Issue[] =>
+    header
+      ? []
+      : [{ code: "secret_not_stored", path: ["headers", index, "value"] }]
+  );
+  if (lost.length > 0) {
+    return invalidAt(...lost);
+  }
+  return {
+    ok: true,
+    values:
+      left.length === 0 ? values : { ...values, headers: JSON.stringify(left) },
+  };
 }
 
 /** Stores a new channel; its generated fields get their first values. */
