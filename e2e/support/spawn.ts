@@ -13,7 +13,6 @@ import type { Role } from "@/shared/domain/roles.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { binary } from "./built.ts";
 import { operatorEmail, operatorPassword } from "./servers.ts";
-import { waitForOrigin } from "./wait.ts";
 
 /** Another operator account with a password and a role, made as an accepted invitation makes one; for a seed's `records`. */
 export async function seedAccount(
@@ -118,16 +117,37 @@ async function seed(
   }
 }
 
+/** Whether a server says it listens before it ends. */
+function listens(
+  stdout: ReadableStream<Uint8Array<ArrayBuffer>>
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let said = "";
+    // Read to its end, so a full pipe never blocks the server.
+    stdout
+      .pipeThrough(new TextDecoderStream())
+      .pipeTo(
+        new WritableStream({
+          write: (text) => {
+            said += text;
+            if (said.includes("raaqeb: listening")) {
+              resolve(true);
+            }
+          },
+        })
+      )
+      .finally(() => resolve(false))
+      .catch(() => undefined);
+  });
+}
+
 /**
- * Starts the built server (`dist/`, which the Arabic e2e server's build
- * writes) on an install of its own, seeded as asked, and resolves once it
- * answers. The peer is 127.0.0.1, a trusted proxy here as on the English
- * server, so each test's `x-forwarded-for` keys its own sign-in limit.
- * Call `stop` in a `finally` or an `afterAll`.
+ * The peer is 127.0.0.1, a trusted proxy here, so each test's `x-forwarded-for` keys its own
+ * sign-in limit. Call `stop` in a `finally` or an `afterAll`.
  */
 export async function spawnInstall(what: InstallSeed = {}): Promise<Install> {
   const port = freePort();
-  const dataDir = `test-results/spawn-${port}`;
+  const dataDir = `test-results/spawn-${crypto.randomUUID()}`;
   const origin = `http://127.0.0.1:${port}`;
   await Bun.$`rm -rf ${dataDir} && mkdir -p ${dataDir}`.quiet();
   if (what.account || what.language || what.records) {
@@ -144,11 +164,19 @@ export async function spawnInstall(what: InstallSeed = {}): Promise<Install> {
       dataDir,
       ...(what.proxyFlag === false ? [] : ["--trusted-proxies", "127.0.0.1"]),
     ],
-    { stderr: "pipe", stdout: "ignore" }
+    { stderr: "pipe", stdout: "pipe" }
   );
   // Read from the start, so a full pipe never blocks the server.
   const stderr = new Response(server.stderr).text();
-  await waitForOrigin(`${origin}/health`, Date.now() + 30_000);
+  // The server's own word: another process that took the port since would answer a request to it.
+  if (!(await listens(server.stdout))) {
+    await Bun.$`rm -rf ${dataDir}`.quiet();
+    const why = await stderr;
+    if (why.includes("cannot listen")) {
+      return spawnInstall(what);
+    }
+    throw new Error(`the install did not start: ${why}`);
+  }
   return {
     origin,
     stop: async () => {
