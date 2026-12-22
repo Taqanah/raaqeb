@@ -15,6 +15,7 @@
     "certificates",
     "domains",
     "locations",
-    "reports"
+    "reports",
+    "recipes"
   ]
 }

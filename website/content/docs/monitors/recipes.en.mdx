@@ -1,0 +1,84 @@
+---
+title: Recipes
+description: Monitors to copy for a Prometheus number, a vendor's status page, a DNS change, Raaqeb itself, and a queue that must stay short.
+---
+
+Each recipe lists only what to change on a new monitor. The page of its check type explains the fields.
+
+## A number in Prometheus [#prometheus]
+
+To know when a query crosses a limit, add an [HTTP](/en/docs/monitors/http) monitor with this **URL**:
+
+```text
+http://prometheus.example.com:9090/api/v1/query?query=sum(rabbitmq_queue_messages_ready)
+```
+
+Then **Add assertion**: **JSON number**, path `data.result[0].value[1]`, `<`, `1000`.
+
+Over the limit, the monitor is down with "An assertion failed", expected `< 1000`, observed `97400`. A query that finds nothing is down as well.
+
+Only the first series is judged, so end on one, as `sum()` and `max()` do. In the URL, write `+` as `%2B`.
+
+## A vendor's status page [#vendor]
+
+To know that the trouble is theirs, add an [HTTP](/en/docs/monitors/http) monitor. Statuspage and most other hosted status pages answer at this path:
+
+| Field | Value |
+|---|---|
+| **URL** | `https://status.vendor.example/api/v2/status.json` |
+| **Interval** | 5 minutes |
+| **Add assertion**, then **JSON value in** | Path `status.indicator`, values `none, minor` |
+
+The indicator is `none`, `minor`, `major` or `critical`. When it passes `minor`, the monitor is down with "An assertion failed", expected `none, minor`, observed `major`.
+
+## A DNS change on several resolvers [#dns]
+
+To see where a change has arrived, add one [DNS](/en/docs/monitors/dns) monitor for each resolver. Save the first, then **Duplicate** it and change the name and the resolver:
+
+| Field | Value |
+|---|---|
+| **Name** | `www on 1.1.1.1` |
+| **Group** | `DNS www` |
+| **Domain name** | `www.example.com` |
+| **Expected value** | `203.0.113.10` |
+| **DNS resolver** | `1.1.1.1`, then `8.8.8.8` and `9.9.9.9` |
+
+A resolver that answers something else is down with "The DNS answer did not match", expected `203.0.113.10`, observed `203.0.113.20`. For a planned change, set the new value as the expected one first: each monitor comes back up as its resolver learns it.
+
+## Raaqeb itself [#raaqeb]
+
+Raaqeb cannot tell you that it stopped, so let something on another machine wait for its calls.
+
+**A service that waits for a ping.** Add an [HTTP](/en/docs/monitors/http) monitor whose **URL** is the ping address the service gave you, with an **Interval** of 1 minute. When Raaqeb or its machine stops, the pings stop and the service alerts you.
+
+**Two installs that watch each other.** On each install:
+
+1. Add a [heartbeat](/en/docs/monitors/heartbeat) monitor: **One heartbeat every** 1 minute, **Grace period** 5 minutes. Copy its **Heartbeat URL**.
+2. On the other install, add an HTTP monitor with that address as its **URL** and an **Interval** of 1 minute.
+
+When one install stops, the other's heartbeat monitor is down with "Heartbeat late". Everyone who can sign in to an install sees its monitors' addresses, this one included.
+
+## A queue or a table that must stay short [#queue]
+
+Add a [database](/en/docs/monitors/database) monitor with **Expected value** `ok`, and let the query compare. On Postgres:
+
+```sql
+SELECT CASE WHEN count(*) < 1000 THEN 'ok'
+  ELSE count(*) || ' waiting' END
+FROM jobs WHERE state = 'waiting'
+```
+
+On MySQL:
+
+```sql
+SELECT IF(count(*) < 1000, 'ok', concat(count(*), ' waiting'))
+FROM jobs WHERE state = 'waiting'
+```
+
+On Redis, for the length of the list `jobs`:
+
+```text
+EVAL return(redis.call('LLEN',KEYS[1])<1000)and'ok'or(redis.call('LLEN',KEYS[1])) 1 jobs
+```
+
+Over the limit, the monitor is down with "An assertion failed", expected `ok`, observed `1503 waiting`, or `1503` alone on Redis.
