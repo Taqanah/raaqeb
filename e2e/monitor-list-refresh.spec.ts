@@ -5,6 +5,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import { gettingStartedClosed } from "@/server/settings/getting-started.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import { type Locale, locales } from "@/shared/i18n/locale.ts";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
@@ -30,11 +31,12 @@ async function withList(
   page: Page,
   monitors: readonly MonitorInput[],
   walk: (dataDir: string) => Promise<void>,
-  search = ""
+  search = "",
+  language: Locale = "en"
 ): Promise<void> {
   const install = await spawnInstall({
     account: true,
-    language: "en",
+    language,
     records: async (storage) => {
       await storage.settings.set(gettingStartedClosed, true);
       for (const each of monitors) {
@@ -624,3 +626,165 @@ test("a refresh after the session ended goes to the sign-in page and asks no mor
     expect(reads).toEqual([]);
   });
 });
+
+const problem = "[data-slot=problem]";
+const acknowledge = `${problem} [data-slot=acknowledge-outage]`;
+const refusal = "[data-slot=detail-refused]";
+
+/** The page of a monitor that is down, its runbook a link, and `refreshed`, which lets one refresh land and waits for the news it brings. */
+async function withProblem(
+  page: Page,
+  walk: (refreshed: () => Promise<void>) => Promise<void>,
+  language: Locale = "en"
+): Promise<void> {
+  await withList(
+    page,
+    [
+      {
+        ...monitor("Shop", 1),
+        description: "Runbook: https://wiki.example.com/shop",
+      },
+    ],
+    async (dataDir) => {
+      await row(page, "Shop").getByRole("link").click();
+      // The page asks every second until this check lands, and starts its period again then.
+      await page.click("[data-slot=check-now]");
+      await expect(page.locator("[data-slot=check-now]")).toBeDisabled();
+      await expect(page.locator(problem)).toBeVisible();
+      await expect(page.locator("[data-slot=check-now]")).toBeEnabled();
+      let news = 0;
+      await walk(async () => {
+        news += 1;
+        const name = `Shop, read ${news}`;
+        await inDatabase(dataDir, `UPDATE monitors SET name = '${name}'`);
+        await page.clock.fastForward(minute / 2);
+        await expect(page.locator("h1")).toHaveText(name);
+      });
+    },
+    "",
+    language
+  );
+}
+
+test("a refresh of a monitor that is down leaves the keyboard where it is in the problem", async ({
+  page,
+}) => {
+  await withProblem(page, async (refreshed) => {
+    for (const place of [
+      acknowledge,
+      `${problem} [data-slot=open-incident]`,
+      `${problem} [data-slot=monitor-description] a`,
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one place after the other on one page
+      await page.focus(place);
+      await refreshed();
+      await expect(page.locator(place)).toBeFocused();
+    }
+    // Acknowledged, its button is gone and the block's first line has the keyboard.
+    await page.focus(acknowledge);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(acknowledge)).toHaveCount(0);
+    await refreshed();
+    await expect(page.locator(`${problem} :focus`)).toHaveCount(1);
+  });
+});
+
+for (const when of ["before", "after"] as const) {
+  test(`a refresh answered ${when} the acknowledgement it met on its way: one press, and it stays`, async ({
+    page,
+  }) => {
+    await withProblem(page, async (refreshed) => {
+      const pressed = Promise.withResolvers<void>();
+      const read = Promise.withResolvers<void>();
+      let presses = 0;
+      let old = 0;
+      await page.route("**/_serverFn/**", async (route) => {
+        if (!isRead(route.request())) {
+          presses += 1;
+          await pressed.promise;
+          await route.continue();
+          return;
+        }
+        if (when === "after" && old < 2) {
+          // The refresh's two reads, answered as the server stood before the press reached it.
+          old += 1;
+          const response = await route.fetch();
+          await read.promise;
+          await route.fulfill({ response });
+          return;
+        }
+        await route.continue();
+      });
+      await page.click(acknowledge);
+      await expect.poll(() => presses).toBe(1);
+      if (when === "before") {
+        await refreshed();
+      } else {
+        await page.clock.fastForward(minute / 2);
+        await expect.poll(() => old).toBe(2);
+      }
+      // The busy button ignores the mouse by its style, and the keyboard by its own guard alone.
+      await page.press(acknowledge, "Enter");
+      pressed.resolve();
+      await expect(page.locator(acknowledge)).toHaveCount(0);
+      read.resolve();
+      await page.waitForTimeout(500);
+      await expect(page.locator(acknowledge)).toHaveCount(0);
+      await expect(
+        page.locator("[data-slot=outage-acknowledged]")
+      ).toBeVisible();
+      await expect(page.locator(refusal)).toHaveCount(0);
+      expect(presses).toBe(1);
+    });
+  });
+}
+
+test("a refresh of a monitor's page leaves its open menu open, and what is typed in the search", async ({
+  page,
+}) => {
+  await withProblem(page, async (refreshed) => {
+    await page.click("[data-slot=pause-monitor]");
+    const choice = page.locator("[data-pause='0']");
+    await expect(choice).toBeVisible();
+    await refreshed();
+    await expect(choice).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("Control+k");
+    const search = page.locator("[data-slot=palette-input]");
+    await search.pressSequentially("ware");
+    await refreshed();
+    await expect(search).toHaveValue("ware");
+    await expect(search).toBeFocused();
+  });
+});
+
+for (const language of locales) {
+  test(`no signal: the refusal outlasts the refreshes and goes with the next press, in ${language}`, async ({
+    page,
+  }) => {
+    await withProblem(
+      page,
+      async (refreshed) => {
+        await page.route("**/_serverFn/**", (route) =>
+          route.abort("connectionfailed")
+        );
+        await page.click(acknowledge);
+        await expect(page.locator(refusal)).toBeVisible();
+        const said = await page.locator(refusal).innerText();
+        const unread = page.waitForEvent("requestfailed", isRead);
+        await page.clock.fastForward(minute / 2);
+        await unread;
+        await expect(page.locator(refusal)).toHaveText(said);
+        await page.unroute("**/_serverFn/**");
+        await refreshed();
+        await refreshed();
+        await expect(page.locator(refusal)).toHaveText(said);
+        await page.click(acknowledge);
+        await expect(page.locator(acknowledge)).toHaveCount(0);
+        await expect(page.locator(refusal)).toHaveCount(0);
+      },
+      language
+    );
+  });
+}
