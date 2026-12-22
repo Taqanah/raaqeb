@@ -12,7 +12,7 @@ import { nextOccurrenceStart } from "@/shared/domain/series.ts";
 import { readField } from "@/shared/i18n/field-time.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
-import { wallTime, zoneHere } from "@/shared/i18n/timezone.ts";
+import { fromWallTime, wallTime, zoneHere } from "@/shared/i18n/timezone.ts";
 import { contentDraftOf } from "@/shared/schemas/content.ts";
 import {
   type MaintenanceSeries,
@@ -87,8 +87,11 @@ export function recurrenceDraftOf(
   window: WindowDraft,
   timeZone: string
 ): RecurrenceDraft {
-  const { at: starts } = readField(window.starts, timeZone);
-  const { at: ends } = readField(window.ends, timeZone);
+  // A time that comes twice reads as the first until one is chosen, as a series reads its own.
+  const instant = (text: string) =>
+    readField(text, timeZone).at ?? fromWallTime(text, timeZone);
+  const starts = instant(window.starts);
+  const ends = instant(window.ends);
   const length =
     starts !== undefined && ends !== undefined && ends > starts
       ? Math.round((ends - starts) / 60_000)

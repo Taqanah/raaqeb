@@ -18,7 +18,7 @@ function Segmented({ className, ...props }: RadioGroupPrimitive.Props) {
   return (
     <RadioGroupPrimitive
       className={cn(
-        "flex w-full gap-0.5 rounded-lg bg-subtle p-0.5",
+        "flex w-full gap-0.5 rounded-lg bg-subtle p-0.5 has-aria-invalid:inset-ring has-aria-invalid:inset-ring-status-down has-aria-invalid:ring-4 has-aria-invalid:ring-status-down/15",
         className
       )}
       data-slot="segmented"

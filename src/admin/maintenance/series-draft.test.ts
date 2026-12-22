@@ -66,6 +66,21 @@ describe("the recurrence picker's draft", () => {
     }
   });
 
+  test("a window whose end comes twice, with neither chosen: the picker keeps its length to the first", () => {
+    // 01:30 comes twice in New York on 1 November 2026.
+    const across = { starts: "2026-10-31T23:00", ends: "2026-11-01T01:30" };
+    const length = (ends: string) => {
+      const { hours, minutes } = recurrenceDraftOf(
+        { ...window, ...across, ends },
+        "America/New_York"
+      );
+      return `${hours}:${minutes}`;
+    };
+    expect(length(across.ends)).toBe("2:30");
+    expect(length(`${across.ends}-04:00`)).toBe("2:30");
+    expect(length(`${across.ends}-05:00`)).toBe("3:30");
+  });
+
   test("a window in a month's last seven days past the 28th starts the nth weekday at the last", () => {
     expect(
       recurrenceDraftOf(

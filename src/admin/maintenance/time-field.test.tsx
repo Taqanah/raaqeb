@@ -310,6 +310,23 @@ describe("a time field in the hour a clock change repeats", () => {
     ]);
   });
 
+  test("a refusal: it marks the choices while neither is chosen, and the date and hour otherwise", () => {
+    const marked = (at: string, calendar: Calendar) =>
+      [
+        ...render(calendar, { at, error: "Refused.", zone: berlin }).matchAll(
+          /<(input|select|span|button)[^>]*aria-invalid="true"[^>]*/g
+        ),
+      ].map(([tag]): string =>
+        tag.includes('role="radio"') ? "radio" : "part"
+      );
+    for (const calendar of ["gregorian", "hijri"] as const) {
+      expect(new Set(marked(repeated, calendar))).toEqual(new Set(["radio"]));
+      for (const at of [`${repeated}+01:00`, "2026-03-29T02:30", value]) {
+        expect(new Set(marked(at, calendar))).toEqual(new Set(["part"]));
+      }
+    }
+  });
+
   test("any other time, a skipped one and a date alone: no choice", () => {
     for (const html of [
       render("gregorian", { zone: berlin }),

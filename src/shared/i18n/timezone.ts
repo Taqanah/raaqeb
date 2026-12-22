@@ -122,8 +122,8 @@ export function readingsOf(
   }
   // The offsets a day either side; a clock change between them makes two readings, or none.
   const dayMs = 86_400_000;
-  const before = clockAsUtc(wall - dayMs, timeZone) - (wall - dayMs);
-  const after = clockAsUtc(wall + dayMs, timeZone) - (wall + dayMs);
+  const before = zoneOffsetMs(wall - dayMs, timeZone);
+  const after = zoneOffsetMs(wall + dayMs, timeZone);
   return {
     atOffsetBefore: wall - before,
     instants: [...new Set([wall - before, wall - after])]

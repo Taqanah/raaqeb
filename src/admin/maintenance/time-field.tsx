@@ -151,13 +151,19 @@ export function TimeField<Name extends string>(
     [name, onChange, value]
   );
   const gregorian = clock.calendar === "gregorian";
+  const choices =
+    timeless || dateless ? [] : fieldChoices(value, clock.timeZone);
+  // With neither of two times chosen the date and the hour are right, so the refusal, and the focus with it, is the choices' alone.
+  const unchosen =
+    choices.length > 0 && choices.every((each) => each.value !== value);
+  const invalid = Boolean(error) && !unchosen;
   let date: ReactNode = null;
   if (dateless) {
     date = null;
   } else if (gregorian) {
     date = (
       <Input
-        aria-invalid={error ? true : undefined}
+        aria-invalid={invalid || undefined}
         className="w-auto self-start"
         dir="ltr"
         id={name}
@@ -171,7 +177,7 @@ export function TimeField<Name extends string>(
     date = (
       <HijriDate
         clock={clock}
-        error={error}
+        invalid={invalid}
         name={name}
         now={now}
         onPart={onPart}
@@ -194,7 +200,7 @@ export function TimeField<Name extends string>(
         {timeless ? null : (
           <ClockRow
             dateless={dateless}
-            invalid={Boolean(error)}
+            invalid={invalid}
             name={name}
             onPart={onPart}
             onPeriod={onPeriod}
@@ -202,9 +208,16 @@ export function TimeField<Name extends string>(
             value={value}
           />
         )}
-        {timeless || dateless ? null : (
-          <Passes clock={clock} name={name} onChange={onChange} value={value} />
-        )}
+        {choices.length > 0 ? (
+          <Passes
+            choices={choices}
+            clock={clock}
+            invalid={Boolean(error) && unchosen}
+            name={name}
+            onChange={onChange}
+            value={value}
+          />
+        ) : null}
         {clock.calendar === "hijri_gregorian" && !dateless ? (
           <FieldDescription data-slot="gregorian-date">
             {formatDay(locale, Date.parse(value.slice(0, 10)), "gregorian")}
@@ -284,25 +297,23 @@ function ClockRow({
   );
 }
 
-/** In the hour a clock change repeats, both times the field could be, each with its offset; nothing at any other time. */
+/** In the hour a clock change repeats, both times the field could be, each with its offset. */
 function Passes<Name extends string>({
+  choices,
   clock: { clock, timeZone },
+  invalid,
   name,
   onChange,
   value,
-}: Pick<
-  TimeFieldProps<Name>,
-  "clock" | "name" | "onChange" | "value"
->): ReactNode {
+}: Pick<TimeFieldProps<Name>, "clock" | "name" | "onChange" | "value"> & {
+  readonly choices: ReturnType<typeof fieldChoices>;
+  readonly invalid: boolean;
+}): ReactNode {
   const { locale, t } = useMessages();
   const onPass = useCallback(
     (pass: unknown) => onChange(name, String(pass)),
     [name, onChange]
   );
-  const choices = fieldChoices(value, timeZone);
-  if (choices.length === 0) {
-    return null;
-  }
   return (
     <div className="flex flex-col gap-2" data-slot="time-passes">
       <FieldDescription id={`${name}-passes`}>
@@ -316,7 +327,11 @@ function Passes<Name extends string>({
         value={value}
       >
         {choices.map((each) => (
-          <SegmentedItem key={each.value} value={each.value}>
+          <SegmentedItem
+            aria-invalid={invalid || undefined}
+            key={each.value}
+            value={each.value}
+          >
             {`${formatClockTime(locale, value.slice(11, 16), clock)} (${zoneLabel(locale, each.at, timeZone, "shortOffset")})`}
           </SegmentedItem>
         ))}
@@ -328,15 +343,13 @@ function Passes<Name extends string>({
 /** The Hijri day, month and year, each a select. */
 function HijriDate({
   clock,
-  error,
+  invalid,
   name,
   now,
   onPart,
   value,
-}: Pick<
-  TimeFieldProps<string>,
-  "clock" | "error" | "name" | "now" | "value"
-> & {
+}: Pick<TimeFieldProps<string>, "clock" | "name" | "now" | "value"> & {
+  readonly invalid: boolean;
   readonly onPart: (event: ChangeEvent<HTMLSelectElement>) => void;
 }): ReactNode {
   const { locale, t } = useMessages();
@@ -347,7 +360,7 @@ function HijriDate({
     Math.max(thisYear, date.year) + yearsAhead
   );
   const months = hijriMonthNames(locale);
-  const common = { invalid: Boolean(error), onChange: onPart };
+  const common = { invalid, onChange: onPart };
   return (
     <div className="flex gap-2">
       <Part
