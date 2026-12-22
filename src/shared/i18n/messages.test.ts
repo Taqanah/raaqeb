@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { messages as ar } from "../../../locales/ar/messages.ts";
 import { messages as en } from "../../../locales/en/messages.ts";
-import { catalogFromJson, catalogText, createMessages } from "./messages.ts";
+import { formatDuration, formatUnit } from "./format.ts";
+import {
+  catalogFromJson,
+  catalogText,
+  createMessages,
+  type MessageId,
+} from "./messages.ts";
 
 describe("a locale's messages", () => {
   test("answer the words of that locale for an id", () => {
@@ -53,7 +59,44 @@ const bareSize = /(?<!\u2066)\b\d+(?:\.\d+)? ?[KMGT]B\b/;
 /** A comparison written by its sign, as "< {limit}"; a tag's bracket stands against its name. */
 const comparison = /(?<!\w)[<>≤≥]=? /;
 
+/** The dual as `Intl` gives it, the nominative, after a word that asks for another case. */
+const wrongDual =
+  /(?:^|\s)(?:(?:منذ|خلال|كل|قبل|بعد|لمدة|مدة|من|عن|إلى|على|في|حتى|استمرت?)\s|بـ ?|لـ ?)(?:يومان|ساعتان|دقيقتان)/;
+
+/** Messages no two-unit length reaches: the first four show fixed lengths, the others weekdays. */
+const neverTwo: ReadonlySet<string> = new Set<MessageId>([
+  "audit_intro",
+  "monitor_event_domain_hint",
+  "monitor_pause_for",
+  "monitor_uptime_window",
+  "maintenance_recurrence_weekly",
+  "maintenance_repeats_weekly",
+]);
+
 describe("the Arabic messages", () => {
+  test.each([
+    ["two minutes", formatUnit("ar", 2, "minute", "long"), "دقيقتان"],
+    ["two hours", formatUnit("ar", 2, "hour", "long"), "ساعتان"],
+    ["two days", formatDuration("ar", 2 * 86_400_000), "يومان"],
+  ])(
+    "a length of %s: no message puts it after a preposition",
+    (_, length, dual) => {
+      expect(length).toBe(dual);
+      const i18n = createMessages("ar", ar);
+      const values = {
+        days: length,
+        duration: length,
+        interval: length,
+        window: length,
+      };
+      const lines = Object.keys(ar)
+        .filter((id): id is MessageId => !neverTwo.has(id))
+        .map((id) => [id, i18n._(id, values)] as const);
+      expect(lines.filter(([, line]) => line.includes(dual))).not.toEqual([]);
+      expect(lines.filter(([, line]) => wrongDual.test(line))).toEqual([]);
+    }
+  );
+
   test('say each limit in words, since an Arabic line turns "< 5" into "> 5"', () => {
     const signs = Object.entries(ar).filter(([, text]) =>
       comparison.test(String(text))

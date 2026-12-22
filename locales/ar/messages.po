@@ -2936,7 +2936,7 @@ msgstr "جارٍ الفحص…"
 
 #. js-lingui-explicit-id
 msgid "monitor_every"
-msgstr "كل {interval}"
+msgstr "الفاصل الزمني: {interval}"
 
 #. js-lingui-explicit-id
 msgid "monitor_last_check"
@@ -3104,7 +3104,7 @@ msgstr "المدة"
 
 #. js-lingui-explicit-id
 msgid "monitor_outage_ongoing"
-msgstr "مستمر منذ {duration}"
+msgstr "مستمر، ومضى عليه {duration}"
 
 #. js-lingui-explicit-id
 msgid "monitor_outage_acknowledged"
@@ -4657,11 +4657,11 @@ msgstr "المدة"
 
 #. js-lingui-explicit-id
 msgid "incident_open_for"
-msgstr "مفتوحة منذ {duration}"
+msgstr "مفتوحة، ومضى عليها {duration}"
 
 #. js-lingui-explicit-id
 msgid "incident_lasted"
-msgstr "استمرت {duration}"
+msgstr "مدتها {duration}"
 
 
 
@@ -5330,7 +5330,7 @@ msgstr "صيانة"
 
 #. js-lingui-explicit-id
 msgid "public_lasted"
-msgstr "استمرت {duration}"
+msgstr "مدتها {duration}"
 
 #. js-lingui-explicit-id
 msgid "public_started"
