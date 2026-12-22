@@ -12,6 +12,7 @@ export const ruleMessages = {
   required: "monitor_error_required",
   wrong_type: "rule_wrong_type",
   whole_number: "monitor_error_whole_number",
+  number: "monitor_error_number",
   too_small: "rule_too_small",
   too_large: "rule_too_large",
   too_short: "rule_too_short",

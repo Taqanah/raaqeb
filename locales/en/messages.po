@@ -2156,7 +2156,11 @@ msgstr "One JSON document whose first key is a read-only command: ping, hello, b
 
 #. js-lingui-explicit-id
 msgid "monitor_field_answer_expected_hint"
-msgstr "The check is up when the first value of the answer equals this text: the first column of the first row, the Redis reply, or the first field of the MongoDB reply."
+msgstr "Compared with the first value answered; leave it empty to accept any."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_answer_limit_hint"
+msgstr "The first value answered, compared as a number."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_docker_endpoint"
@@ -3381,6 +3385,14 @@ msgstr "< {limit}"
 #. js-lingui-explicit-id
 msgid "reason_value_at_most"
 msgstr "<= {limit}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_over"
+msgstr "> {limit}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_at_least"
+msgstr ">= {limit}"
 
 #. js-lingui-explicit-id
 msgid "channel_line_domain"
@@ -8286,6 +8298,10 @@ msgstr "External alert"
 #. js-lingui-explicit-id
 msgid "reason_alert_open"
 msgstr "The alerting tool reported an open alert"
+
+#. js-lingui-explicit-id
+msgid "reason_not_a_number"
+msgstr "The value is not a number"
 
 #. js-lingui-explicit-id
 msgid "reason_value_too_long"

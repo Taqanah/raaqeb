@@ -60,25 +60,16 @@ When one install stops, the other's heartbeat monitor is down with "Heartbeat la
 
 ## A queue or a table that must stay short [#queue]
 
-Add a [database](/en/docs/monitors/database) monitor with **Expected value** `ok`, and let the query compare. On Postgres:
+Add a [database](/en/docs/monitors/database) monitor whose query counts, and set **Expected value** to `<` and `1000`. On Postgres and MySQL:
 
 ```sql
-SELECT CASE WHEN count(*) < 1000 THEN 'ok'
-  ELSE count(*) || ' waiting' END
-FROM jobs WHERE state = 'waiting'
-```
-
-On MySQL:
-
-```sql
-SELECT IF(count(*) < 1000, 'ok', concat(count(*), ' waiting'))
-FROM jobs WHERE state = 'waiting'
+SELECT count(*) FROM jobs WHERE state = 'waiting'
 ```
 
 On Redis, for the length of the list `jobs`:
 
 ```text
-EVAL return(redis.call('LLEN',KEYS[1])<1000)and'ok'or(redis.call('LLEN',KEYS[1])) 1 jobs
+LLEN jobs
 ```
 
-Over the limit, the monitor is down with "An assertion failed", expected `ok`, observed `1503 waiting`, or `1503` alone on Redis.
+At the limit or over it, the monitor is down with "An assertion failed", expected `< 1000`, observed `1503`.

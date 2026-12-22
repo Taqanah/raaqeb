@@ -44,6 +44,7 @@ let install: Install;
 const ids = {
   onCall: "",
   database: "",
+  limits: { "<": "", ">": "", ">=": "" },
   probe: "",
   queue: "",
   rules: "",
@@ -128,6 +129,13 @@ async function records(
     "sealed"
   );
   ids.database = database.id;
+  for (const comparison of ["<", ">", ">="] as const) {
+    // biome-ignore lint/performance/noAwaitInLoops: one record after the other
+    const limited = await storage.monitors.create(
+      input(comparison, { comparison, expected: "1000", type: "redis" })
+    );
+    ids.limits[comparison] = limited.id;
+  }
 }
 
 test.beforeAll(async () => {
@@ -207,6 +215,25 @@ test("a stored comparison, on the Arabic form: its select paints the same sign",
     // biome-ignore lint/performance/noAwaitInLoops: one select after the other on the same page
     await expect(select).toHaveValue(sign);
     expect([name, await signOf(page, select)]).toEqual([name, sign]);
+  }
+});
+
+test("a database's stored limit, on a phone in Arabic: the whole sign, then its number to its right", async ({
+  page,
+}) => {
+  await page.setViewportSize({ height: 900, width: 390 });
+  for (const comparison of ["<", ">", ">="] as const) {
+    // biome-ignore lint/performance/noAwaitInLoops: one page after the other
+    await open(page, `/admin/monitors/${ids.limits[comparison]}/edit`);
+    const select = page.locator("select[name=comparison]");
+    await expect(select).toHaveValue(comparison);
+    const sign = await select.boundingBox();
+    const number = await page.locator("input[name=expected]").boundingBox();
+    expect(sign && number && sign.x + sign.width <= number.x).toBe(true);
+    expect(sign?.width).toBeGreaterThanOrEqual(80);
+    if (comparison !== ">=") {
+      expect(await signOf(page, select)).toBe(comparison);
+    }
   }
 });
 

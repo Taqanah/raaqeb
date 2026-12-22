@@ -6,7 +6,7 @@ import { noCredentials } from "@/shared/schemas/credentials.ts";
 import type { DatabaseCheckType } from "@/shared/schemas/monitor.ts";
 import { messages as en } from "../../../locales/en/messages.ts";
 import { DatabaseOptions } from "./check-options.tsx";
-import { draftOf } from "./draft.ts";
+import { draftOf, type MonitorDraft } from "./draft.ts";
 import { DatabaseTarget, DependsOnSection } from "./form.tsx";
 
 const noop = () => undefined;
@@ -16,8 +16,11 @@ const askForTls = i18n
   ._("monitor_field_connection_url_mysql_hint")
   .replaceAll("'", "&#x27;");
 
-function target(type: DatabaseCheckType): string {
-  const draft = { ...draftOf(undefined, noCredentials), type };
+function target(
+  type: DatabaseCheckType,
+  fields: Partial<MonitorDraft> = {}
+): string {
+  const draft = { ...draftOf(undefined, noCredentials), ...fields, type };
   return renderToString(
     <MessagesProvider i18n={i18n}>
       <DatabaseTarget draft={draft} errors={{}} onField={noop} />
@@ -35,6 +38,16 @@ describe("a database monitor's connection URL", () => {
     expect(target("postgres")).not.toContain(askForTls);
     expect(target("redis")).not.toContain(askForTls);
     expect(target("mongodb")).not.toContain(askForTls);
+  });
+});
+
+describe("the line under a database monitor's expected value", () => {
+  test("an empty value: accepted for `=` alone, so no other comparison offers it", () => {
+    const mayBeEmpty = i18n._("monitor_field_answer_expected_hint");
+    expect(target("redis")).toContain(mayBeEmpty);
+    for (const comparison of ["<", "<=", ">", ">="] as const) {
+      expect(target("redis", { comparison })).not.toContain("leave it empty");
+    }
   });
 });
 

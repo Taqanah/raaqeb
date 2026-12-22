@@ -132,8 +132,13 @@ function evaluate(
   credentials: CredentialPatterns
 ): AssertionVerdict | undefined {
   if ("path" in assertion) {
-    const { observed, passes } = judgeJson(assertion, body.at(assertion.path));
-    return passes ? undefined : failed(assertion, observed, credentials);
+    const { observed, passes, reason } = judgeJson(
+      assertion,
+      body.at(assertion.path)
+    );
+    return passes
+      ? undefined
+      : failed(assertion, observed, credentials, reason);
   }
   switch (assertion.kind) {
     case "status":
@@ -204,6 +209,7 @@ function judgeJson(
 ): {
   readonly observed: string;
   readonly passes: boolean;
+  readonly reason?: ComparisonFailure | undefined;
 } {
   switch (assertion.kind) {
     case "json_equals":
@@ -223,13 +229,14 @@ function judgeJson(
         assertion.kind === "json_length" && Array.isArray(value)
           ? String(value.length)
           : text;
+      const reason =
+        assertion.kind === "json_number" || Array.isArray(value)
+          ? comparisonFailure(observed, assertion.comparison, assertion.value)
+          : "assertion_failed";
       return {
         observed,
-        passes:
-          (assertion.kind === "json_number" || Array.isArray(value)) &&
-          // `Number("")` is 0, and an empty text is no number.
-          observed.trim() !== "" &&
-          compares(Number(observed), assertion.comparison, assertion.value),
+        passes: reason === undefined,
+        reason,
       };
     }
   }
@@ -238,7 +245,8 @@ function judgeJson(
 function failed(
   assertion: Assertion,
   observed: string,
-  credentials: CredentialPatterns
+  credentials: CredentialPatterns,
+  reason: ComparisonFailure = "assertion_failed"
 ): AssertionVerdict {
   return {
     assertion,
@@ -246,9 +254,9 @@ function failed(
     params: {
       expected: quote(assertionExpected(assertion), credentials),
       observed: quote(observed, credentials),
-      reason: "assertion_failed",
+      reason,
     },
-    reason: "assertion_failed",
+    reason,
   };
 }
 
@@ -257,7 +265,22 @@ function quote(text: string, credentials: CredentialPatterns): string {
   return maskCredentialText(text, credentials).slice(0, observedMaxLength);
 }
 
-/** Whether the comparison holds; it never does for a text that is no number, which reads as NaN. */
+type ComparisonFailure = "assertion_failed" | "not_a_number";
+
+/** Why a value fails a comparison with a number, or nothing when it holds. */
+export function comparisonFailure(
+  observed: string,
+  comparison: Comparison,
+  expected: number
+): ComparisonFailure | undefined {
+  // `Number("")` is 0, and an empty text is no number.
+  const value = observed.trim() === "" ? Number.NaN : Number(observed);
+  if (Number.isNaN(value)) {
+    return "not_a_number";
+  }
+  return compares(value, comparison, expected) ? undefined : "assertion_failed";
+}
+
 function compares(
   observed: number,
   comparison: Comparison,

@@ -15,7 +15,12 @@ import { Textarea } from "@/shared/ui/textarea.tsx";
 import { checkTypeLabels } from "./check-parts.tsx";
 import { DockerOptions } from "./docker-parts.tsx";
 import { responseCodeChoices } from "./draft.ts";
-import { Problem, type SectionProps, TextField } from "./form-parts.tsx";
+import {
+  ComparisonSelect,
+  Problem,
+  type SectionProps,
+  TextField,
+} from "./form-parts.tsx";
 import { GrpcOptions } from "./grpc-parts.tsx";
 import { HeartbeatLimits } from "./heartbeat-parts.tsx";
 import type { RowActions } from "./http-sections.tsx";
@@ -168,8 +173,19 @@ export function DatabaseOptions({
         <Problem errors={errors} path="config.query" />
       </Field>
       <TextField
+        before={
+          <ComparisonSelect
+            name="comparison"
+            onField={onField}
+            value={draft.comparison}
+          />
+        }
         errors={errors}
-        hint={t("monitor_field_answer_expected_hint")}
+        hint={t(
+          draft.comparison === "="
+            ? "monitor_field_answer_expected_hint"
+            : "monitor_field_answer_limit_hint"
+        )}
         label={t("monitor_field_expected")}
         name="expected"
         onField={onField}

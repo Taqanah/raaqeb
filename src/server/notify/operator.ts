@@ -120,6 +120,7 @@ function seenIn(detail: SeenDetail | undefined) {
     case "slow":
       return { limitMs: params.limitMs, observedMs: params.observedMs };
     case "assertion_failed":
+    case "not_a_number":
       return {
         ...(assertion && { assertion: assertionRead(assertion) }),
         ...seenOf(params),

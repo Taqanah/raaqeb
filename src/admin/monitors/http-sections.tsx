@@ -12,11 +12,7 @@ import { formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { oauthMethods } from "@/shared/schemas/credentials.ts";
-import {
-  captureModes,
-  comparisons,
-  httpMethods,
-} from "@/shared/schemas/monitor.ts";
+import { captureModes, httpMethods } from "@/shared/schemas/monitor.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Button } from "@/shared/ui/button.tsx";
 import { cn } from "@/shared/ui/cn.ts";
@@ -45,6 +41,7 @@ import {
 } from "./draft.ts";
 import {
   ChoiceField,
+  ComparisonSelect,
   type FieldChange,
   FlagField,
   Problem,
@@ -238,27 +235,6 @@ function AssertionInput({
   );
 }
 
-/** How a JSON length or number is compared, in the operators' own signs. */
-function ComparisonSelect({ index, onField, row }: RowProps): ReactNode {
-  const { t } = useMessages();
-  return (
-    <NativeSelect
-      aria-label={t("monitor_assertion_comparison")}
-      className="w-20"
-      dir="ltr"
-      name={`assertions.${index}.comparison`}
-      onChange={onField}
-      value={row.comparison}
-    >
-      {comparisons.map((comparison) => (
-        <NativeSelectOption key={comparison} value={comparison}>
-          {comparison}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
-  );
-}
-
 /** The operators in words where a sign does not say it. */
 const operatorWords: Readonly<Partial<Record<JsonOperator, MessageId>>> = {
   exists: "monitor_json_exists",
@@ -299,7 +275,13 @@ function JsonInputs({
             );
           })}
       </NativeSelect>
-      {operator === "length" ? <ComparisonSelect {...props} /> : null}
+      {operator === "length" ? (
+        <ComparisonSelect
+          name={`assertions.${index}.comparison`}
+          onField={onField}
+          value={props.row.comparison}
+        />
+      ) : null}
       <JsonOperand operator={operator} {...props} />
     </>
   );

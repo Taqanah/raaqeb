@@ -1,14 +1,6 @@
 /**
- * The database check (CONTEXT.md "Database monitor"):
- * a Postgres, MySQL, Redis or MongoDB server signs in with the monitor's
- * connection URL and answers `SELECT 1`, `PING`, `{"ping": 1}` or the
- * operator's query or command,
- * and when the monitor names an expected value, the first value the query
- * answered is that text. One call is one check with its retries and the
- * degraded threshold over the time from connecting to the answer. It does
- * no I/O beyond the injected `queryDatabase`, takes `now` and `sleep` as
- * parameters, and never throws. A database check has no status code, reads
- * no bytes and keeps no capture.
+ * The database check: the server signs in and answers, and the first value of the answer is the
+ * expected text, or a number on the right side of the limit. It does no I/O beyond `queryDatabase`.
  */
 import { mongoPort, parseConnectionString } from "@/shared/domain/mongodb.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
@@ -22,6 +14,7 @@ import {
   type Monitor,
 } from "@/shared/schemas/monitor.ts";
 import { observedMaxLength } from "@/shared/schemas/reason.ts";
+import { comparisonFailure } from "./assertions.ts";
 import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
 import {
   type CredentialPatterns,
@@ -99,7 +92,7 @@ async function attemptOnce(
       url,
     });
     return {
-      ...judged(config.expected, answer, secretsOf(url)),
+      ...judged(config, answer, secretsOf(url)),
       responseMs: elapsed(),
     };
   } catch (error) {
@@ -113,25 +106,32 @@ async function attemptOnce(
   }
 }
 
-/** Up when no value is expected or the answer is it as text; otherwise a failed assertion with both, the URL and its password masked before the cut, as an HTTP assertion's values are. */
+/** Up when no value is expected, the answer is it as text, or as a number it is within the limit; otherwise a failure with both, the URL and its password masked before the cut, as an HTTP assertion's values are. */
 function judged(
-  expected: string | undefined,
+  { comparison = "=", expected }: DatabaseConfig,
   answer: unknown,
   secrets: CredentialPatterns
 ): Omit<Attempt, "responseMs"> {
   const observed = answerText(answer);
-  if (expected === undefined || observed === expected) {
+  const equal = comparison === "=";
+  let reason: ReturnType<typeof comparisonFailure>;
+  if (!equal) {
+    reason = comparisonFailure(observed, comparison, Number(expected));
+  } else if (expected !== undefined && observed !== expected) {
+    reason = "assertion_failed";
+  }
+  if (reason === undefined) {
     return { params: { reason: "ok" }, reason: "ok", succeeded: true };
   }
   const shown = (text: string) =>
     maskCredentialText(text, secrets).slice(0, observedMaxLength);
   return {
     params: {
-      expected: shown(expected),
+      expected: shown(equal ? `${expected}` : `${comparison} ${expected}`),
       observed: shown(observed),
-      reason: "assertion_failed",
+      reason,
     },
-    reason: "assertion_failed",
+    reason,
     succeeded: false,
   };
 }

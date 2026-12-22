@@ -16,7 +16,7 @@ import {
 import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
 import { createMessages, type MessageId } from "@/shared/i18n/messages.ts";
 import type { NotificationLink } from "@/shared/schemas/channel.ts";
-import { reasonMessageId } from "@/shared/schemas/reason.ts";
+import { limitOf, reasonMessageId } from "@/shared/schemas/reason.ts";
 import type { ChannelPayload } from "./channel.ts";
 
 /** A URL the text opens: the words a channel that can link shows for it, and the label-value line plain text writes. */
@@ -133,8 +133,9 @@ function seenBy(
     if (assertion) {
       return `${label} ${inOrder(inLine(assertionRule(assertion, value)), locale)}`;
     }
-    return data.reason === "value_too_long"
-      ? word("reason_value_at_most", { limit: value.replace("<= ", "") })
+    const limit = limitOf(value);
+    return limit
+      ? word(limit.id, { limit: limit.limit })
       : inOrder(inLine(value), locale);
   };
   const seen = observed === undefined ? undefined : inLine(observed);

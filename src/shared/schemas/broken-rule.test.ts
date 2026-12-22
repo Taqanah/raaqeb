@@ -14,6 +14,7 @@ const released = [
   "required",
   "wrong_type",
   "whole_number",
+  "number",
   "too_small",
   "too_large",
   "too_short",

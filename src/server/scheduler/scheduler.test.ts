@@ -1476,6 +1476,11 @@ describe("what a message says the check saw", () => {
       "9",
     ],
     [
+      { comparison: "<", kind: "json_number", path: "disk", value: 5 },
+      "JSON number disk < 5",
+      "degraded",
+    ],
+    [
       { kind: "json_one_of", path: "disk", values: ["ok", "idle"] },
       "JSON value in disk = ok, idle",
       "degraded",

@@ -21,7 +21,6 @@ const frozen: readonly string[] = [
   "incident_resolved_note",
   "incident_section_components_hint",
   "monitor_confirmations_hint",
-  "monitor_field_answer_expected_hint",
   "monitor_field_ca_certificates_hint",
   "monitor_field_client_certificate_hint",
   "monitor_field_client_key_hint",
@@ -90,7 +89,7 @@ const frozen: readonly string[] = [
 ];
 
 /** How many are left. It goes down with each hint rewritten, and never up. */
-const frozenCount = 81;
+const frozenCount = 80;
 
 const cap = 80;
 /** The endings the catalog gives a line that explains a field, a card or a choice. */

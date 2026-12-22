@@ -155,7 +155,7 @@ function compiles(pattern: string): boolean {
   }
 }
 
-/** How a JSON assertion compares a number or an array's length, as an operator writes it. */
+/** How a number, or an array's length, is compared, as an operator writes it: in a JSON assertion and in a database monitor. */
 export const comparisons = ["=", "<", "<=", ">", ">="] as const;
 export type Comparison = (typeof comparisons)[number];
 
@@ -688,32 +688,51 @@ const hostKeys: Partial<Record<DatabaseCheckType, readonly string[]>> = {
 const databaseConfigShape = {
   /** `host:port` of the connection URL, written by the server, never posted by the form. */
   address: z.string().min(1).max(connectionUrlMaxLength).optional(),
-  /** The first value the query answers must equal this text; absent accepts any answer. */
+  comparison: z
+    .enum(comparisons)
+    .optional()
+    .describe(
+      "How the first value of the answer compares with `expected`: `=`, the default, as the same text, and the others as numbers."
+    ),
+  /** What the first value the query answers is compared with; absent accepts any answer. */
   expected: expectedText.optional(),
   /** SQL, a Redis command and its arguments, or a MongoDB command as JSON; absent runs `SELECT 1`, `PING` or `{"ping": 1}`. */
   query: z.string().trim().min(1).max(queryMaxLength).optional(),
 };
-export const postgresConfigSchema = z.object({
-  ...databaseConfigShape,
-  type: z.literal("postgres"),
-});
-export const mysqlConfigSchema = z.object({
-  ...databaseConfigShape,
-  type: z.literal("mysql"),
-});
-export const redisConfigSchema = z.object({
-  ...databaseConfigShape,
-  type: z.literal("redis"),
-});
+
+/** A comparison by size needs a number to compare with. */
+function refuseLimit(
+  {
+    comparison = "=",
+    expected,
+  }: { comparison?: Comparison; expected?: string },
+  context: z.core.$RefinementCtx
+): void {
+  if (comparison !== "=" && !Number.isFinite(Number(expected))) {
+    refuse(context, "number", ["expected"]);
+  }
+}
+
+export const postgresConfigSchema = z
+  .object({ ...databaseConfigShape, type: z.literal("postgres") })
+  .superRefine(refuseLimit);
+export const mysqlConfigSchema = z
+  .object({ ...databaseConfigShape, type: z.literal("mysql") })
+  .superRefine(refuseLimit);
+export const redisConfigSchema = z
+  .object({ ...databaseConfigShape, type: z.literal("redis") })
+  .superRefine(refuseLimit);
 /** A MongoDB monitor's command is one that only reads, wherever the config comes from: the form, the API or an import. */
-export const mongodbConfigSchema = z.object({
-  ...databaseConfigShape,
-  query: databaseConfigShape.query.refine(
-    (query) => query === undefined || readOnlyCommandOf(query) !== undefined,
-    rule("mongodb_command")
-  ),
-  type: z.literal("mongodb"),
-});
+export const mongodbConfigSchema = z
+  .object({
+    ...databaseConfigShape,
+    query: databaseConfigShape.query.refine(
+      (query) => query === undefined || readOnlyCommandOf(query) !== undefined,
+      rule("mongodb_command")
+    ),
+    type: z.literal("mongodb"),
+  })
+  .superRefine(refuseLimit);
 export type DatabaseConfig =
   | z.infer<typeof postgresConfigSchema>
   | z.infer<typeof mysqlConfigSchema>

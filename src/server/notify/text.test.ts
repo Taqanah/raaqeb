@@ -502,6 +502,33 @@ describe("a notification as text", () => {
     }
   });
 
+  test("a database's limit is said in words in Arabic, by its sign in English", async () => {
+    const said = async (locale: "ar" | "en", expected: string) => {
+      const data = {
+        expected,
+        monitor,
+        observed: "97400",
+        reason: "assertion_failed",
+      };
+      const { lines } = await notificationText(
+        sent(
+          { data, timestamp, type: "monitor.down" } as NotificationPayload,
+          locale,
+          utc
+        )
+      );
+      return lines[1];
+    };
+    expect(await said("ar", "< 1000")).toBe("المتوقع: أقل من 1000");
+    expect(await said("ar", "<= 1000")).toBe("المتوقع: 1000 على الأكثر");
+    expect(await said("ar", "> 1000")).toBe("المتوقع: أكثر من 1000");
+    expect(await said("ar", ">= 1000")).toBe("المتوقع: 1000 على الأقل");
+    for (const limit of ["< 1000", "<= 1000", "> 1000", ">= 1000"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one message after the other
+      expect(await said("en", limit)).toBe(`Expected: ${limit}`);
+    }
+  });
+
   test("a job that ran too long gives its limit and its time as a person reads them", async () => {
     const said = async (locale: "ar" | "en", observedMs?: number) => {
       const reason = "heartbeat_overran";

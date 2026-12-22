@@ -23,7 +23,7 @@ import {
   checkTypeOf,
   type StoredMonitor,
 } from "@/shared/schemas/monitor.ts";
-import { type ReasonParams, seenOf } from "@/shared/schemas/reason.ts";
+import { limitOf, type ReasonParams, seenOf } from "@/shared/schemas/reason.ts";
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Badge } from "@/shared/ui/badge.tsx";
 import { TriangleAlertIcon } from "@/shared/ui/icons.tsx";
@@ -236,14 +236,20 @@ export function detailOf(
       };
     default: {
       const { expected, observed } = seenOf(params);
+      const limit = expected === undefined ? undefined : limitOf(expected);
       const token = (value: string | undefined) =>
         value === ""
           ? t("reason_value_empty")
           : value && <Token>{value}</Token>;
+      const wanted = limit
+        ? t(limit.id, { limit: limit.limit })
+        : token(expected);
       return {
         // A rule may forbid its value, so its words come before it.
         expected:
-          assertion && params?.reason === "assertion_failed" ? (
+          assertion &&
+          (params?.reason === "assertion_failed" ||
+            params?.reason === "not_a_number") ? (
             <>
               {t(assertionLabels[assertion.kind])}{" "}
               <Token className="inline-block max-w-full">
@@ -251,7 +257,7 @@ export function detailOf(
               </Token>
             </>
           ) : (
-            token(expected)
+            wanted
           ),
         observed: token(observed),
       };

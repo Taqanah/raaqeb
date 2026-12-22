@@ -53,6 +53,7 @@ export const places: Readonly<
   clientCertificate: { certificates: http },
   clientKey: "follows",
   clientPassphrase: "follows",
+  comparison: { check: ["postgres", "mysql", "redis", "mongodb"] },
   confirmations: "follows",
   connectionUrl: "first",
   container: "first",

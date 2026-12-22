@@ -41,10 +41,12 @@ import {
   type Assertion,
   type CaptureMode,
   type CheckType,
+  type Comparison,
   captureModes,
   checkableByProbe,
   checkTypeOf,
   checkTypes,
+  comparisons,
   type DatabaseCheckType,
   type DnsConfig,
   type DnsRecordType,
@@ -314,6 +316,8 @@ export interface MonitorDraft {
   readonly clientKey: string;
   /** The client key's passphrase as typed; empty keeps the stored one beside a kept key, and means none beside a typed key. */
   readonly clientPassphrase: string;
+  /** How a database monitor's first value compares with the expected one. */
+  readonly comparison: Comparison;
   /** How many of its locations must see it down; kept as chosen, posted no higher than the locations ticked. */
   readonly confirmations: number;
   /** A database monitor's connection URL as typed; empty keeps the stored one while the check type is the one it was stored for. */
@@ -707,17 +711,19 @@ function dnsDraft(config: DnsConfig | undefined) {
   };
 }
 
-/** A database monitor's query; the connection URL is never read back, only whether one is stored for the monitor's check type. */
+/** A database monitor's query and comparison; the connection URL is never read back, only whether one is stored for the monitor's check type. */
 function databaseDraft(
   config: MonitorConfig | undefined,
   credentials: CredentialsView
 ): {
+  readonly comparison: Comparison;
   readonly connectionUrl: string;
   readonly query: string;
   readonly storedUrlType: DatabaseCheckType | undefined;
 } {
   const database = config && isDatabaseConfig(config) ? config : undefined;
   return {
+    comparison: database?.comparison ?? "=",
     connectionUrl: "",
     query: database?.query ?? "",
     storedUrlType: credentials.url ? database?.type : undefined,
@@ -1216,7 +1222,15 @@ function configOf(draft: MonitorDraft, refusals: Refusals): unknown {
     case "redis":
     case "mongodb":
       return {
-        expected: optionalText(draft.expected),
+        ...(draft.comparison === "="
+          ? { expected: optionalText(draft.expected) }
+          : {
+              comparison: draft.comparison,
+              // A number typed in Arabic-Indic digits is posted as the server compares it.
+              expected: refusals
+                .decimal("config.expected", draft.expected)
+                ?.toString(),
+            }),
         query: optionalText(draft.query),
         type: draft.type,
       };
@@ -1918,6 +1932,8 @@ function withChoice(
             webhookTool: tool,
           };
     }
+    case "comparison":
+      return set("comparison", oneOf(comparisons, value));
     case "intervalMs":
       return set("intervalMs", wholeNumber(value) || undefined);
     case "reminderMs":

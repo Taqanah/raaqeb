@@ -3,7 +3,7 @@ title: Database
 description: Watch a Postgres, MySQL, Redis or MongoDB server with a database monitor that signs in, runs a query or a command and checks the answer.
 ---
 
-A database monitor connects to a Postgres, MySQL, Redis or MongoDB server with its connection URL, signs in, runs `SELECT 1`, `PING`, `{"ping": 1}` or your own query or command, and closes the connection. When you name an expected value, the first value of the answer must equal it. Use it when a server that accepts connections is not enough: a refused sign-in, a missing database or a failing query all show as down.
+A database monitor connects to a Postgres, MySQL, Redis or MongoDB server with its connection URL, signs in, runs `SELECT 1`, `PING`, `{"ping": 1}` or your own query or command, and closes the connection. When you name an expected value, the first value of the answer must equal it, or stay under or over it as a number. Use it when a server that accepts connections is not enough: a refused sign-in, a missing database or a failing query all show as down.
 
 ## Add a database monitor
 
@@ -13,7 +13,7 @@ Select **Add monitor**, and choose **Postgres**, **MySQL**, **Redis** or **Mongo
 |---|---|---|
 | **Connection URL** | The server's address with the user and password, such as `postgres://user:password@db.example.com:5432/app`. | Required, up to 2048 characters. Must name a host. See the schemes below. |
 | **Query** (Postgres, MySQL) or **Command** (Redis, MongoDB) | What each check runs. | Empty, which runs `SELECT 1`, `PING` for Redis or `{"ping": 1}` for MongoDB. Up to 4000 characters. A MongoDB command must be one that only reads, see [MongoDB](#mongodb). |
-| **Expected value** | Text the first value of the answer must equal. | Empty, which accepts any answer. Up to 200 characters. |
+| **Expected value** | What the first value of the answer must be: `=` the same text, or `<`, `<=`, `>` or `>=` a number. | `=` and empty, which accepts any answer. Up to 200 characters; with the other four, a number. |
 
 The connection URL must start with one of its type's schemes:
 
@@ -38,7 +38,9 @@ Raaqeb runs the query as written, on every check. Keep it read-only, and sign in
 
 For Postgres and MySQL, the first value is the first column of the first row; a query that returns no row answers empty text. Raaqeb reads that row alone: on Postgres a query that starts with `SELECT` or `WITH` and holds no `;` before its end runs inside `SELECT * FROM (...) LIMIT 1`, and on MySQL every `SELECT` on the check's connection returns one row at most. For Redis, the command and its arguments are split on spaces, so an argument cannot hold a space, and the first value is the reply.
 
-The answer is compared as text: a string as it is, a date in ISO 8601, a number or a boolean as JSON (`1`, `true`, `false`), anything else as JSON. **Test now** shows the answer, so run it once to see the exact text to expect.
+With `<`, `<=`, `>` or `>=`, the answer is read as a number, whether the server sends a number or text that is one, and one that is not a number fails the check, a query with no row and a `NULL` among them. These are the comparisons of the HTTP monitor's [JSON number](/en/docs/monitors/http) assertion.
+
+With `=`, the answer is compared as text: a string as it is, a date in ISO 8601, a number or a boolean as JSON (`1`, `true`, `false`), anything else as JSON. **Test now** shows the answer, so run it once to see the exact text to expect.
 
 ### MySQL 8
 
@@ -62,7 +64,7 @@ The first value of the answer is the first field of the reply, shown as relaxed 
 
 Each check opens a new connection. The response time runs from connecting to the answer, capped by the timeout; one timer covers the connection, the sign-in and the query. At the timeout, a query still running is stopped on a Postgres server and the connection closes at once. MySQL runs a query it has received to its end, so keep a MySQL check's query quick.
 
-- **Up**: the server signed in and answered, and the first value equals the expected value if one is set.
+- **Up**: the server signed in and answered, and the first value equals the expected value, or is on its side of the limit, if one is set.
 - **Degraded**: as up, slower than the degraded threshold.
 - **Down**: any step failed, or the answer did not match, on the last attempt.
 
@@ -79,7 +81,8 @@ The reasons a failed check reports:
 | The server asked for an encrypted connection to verify the password; add ?sslmode=require to the URL | MySQL 8, see above. |
 | The server accepts only an encrypted connection; add ?tls=true to the URL | MongoDB: the server closed a plain connection before it answered, and then completed a TLS handshake on a second connection. A server that closes a plain connection and speaks no TLS, such as a load balancer with no backend or one at its connection limit, is "Connection failed" with `ConnectionClosed` instead. |
 | Certificate invalid | The server's TLS certificate did not verify. |
-| An assertion failed | The first value does not equal the expected value. Shows both, up to 200 characters, with the URL and password masked. |
+| An assertion failed | The first value does not equal the expected value, or is past the limit. Shows both, such as expected `< 1000` and observed `97400`, up to 200 characters, with the URL and password masked. |
+| The value is not a number | The expected value is a limit, and the first value is not a number. Shows both. |
 | Unknown error | Anything else, including a saved URL the install key can no longer open. The raw error text is kept beside it, with the URL and password masked. |
 
 ## Example
@@ -90,7 +93,15 @@ After a failover leaves this server as a replica, the check is down with "An ass
 
 For Redis, the default `PING` answers `PONG`. To check a key instead, set **Command** to `GET maintenance:flag` and **Expected value** to `off`.
 
-For MongoDB, to check that no order waits in a queue, set **Command** to `{"count": "orders", "query": {"status": "queued"}}` and **Expected value** to `0`.
+To learn that a queue is stuck before a customer tells you, give its length a limit: choose `<` and `1000` in **Expected value**, and set the query or command to one that answers the length:
+
+| Database | Query or command |
+|---|---|
+| Postgres, MySQL | `SELECT count(*) FROM jobs WHERE status = 'queued'` |
+| Redis | `LLEN jobs` |
+| MongoDB | `{"count": "jobs", "query": {"status": "queued"}}` |
+
+When 97,400 jobs wait, the check is down with "An assertion failed", expected `< 1000`, observed `97400`.
 
 ## Related pages
 

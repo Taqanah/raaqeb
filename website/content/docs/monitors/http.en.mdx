@@ -150,6 +150,7 @@ The reasons a failed check reports:
 | Certificate invalid | The certificate did not verify: self-signed, issued for another name, or from an unknown issuer. The code is kept. |
 | Unexpected status code | **Status code in** failed. Shows the expected codes and the observed one. |
 | An assertion failed | A body, JSON or header assertion failed. Shows the expected and observed values, up to 200 characters each. |
+| The value is not a number | A **JSON number** assertion found something else at its path, or nothing. Shows both, as above. |
 | Slow response | **Response time under** failed. Shows the limit and the observed time. |
 | Too many redirects | More than 10 redirects. |
 | Unknown error | Anything else. The raw error text is kept beside it. |

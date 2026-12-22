@@ -60,25 +60,16 @@ http://prometheus.example.com:9090/api/v1/query?query=sum(rabbitmq_queue_message
 
 ## طابور أو جدول يجب أن يبقى قصيرًا [#queue]
 
-أضف مراقبة [قاعدة بيانات](/docs/monitors/database)، واجعل **القيمة المتوقعة** `ok`، ودع الاستعلام يقارن. في Postgres:
+أضف مراقبة [قاعدة بيانات](/docs/monitors/database) يعدّ استعلامها الصفوف، واجعل **القيمة المتوقعة** `<` و`1000`. في Postgres وMySQL:
 
 ```sql
-SELECT CASE WHEN count(*) < 1000 THEN 'ok'
-  ELSE count(*) || ' waiting' END
-FROM jobs WHERE state = 'waiting'
-```
-
-وفي MySQL:
-
-```sql
-SELECT IF(count(*) < 1000, 'ok', concat(count(*), ' waiting'))
-FROM jobs WHERE state = 'waiting'
+SELECT count(*) FROM jobs WHERE state = 'waiting'
 ```
 
 وفي Redis، لطول القائمة `jobs`:
 
 ```text
-EVAL return(redis.call('LLEN',KEYS[1])<1000)and'ok'or(redis.call('LLEN',KEYS[1])) 1 jobs
+LLEN jobs
 ```
 
-إذا تجاوز العدد الحد تعطّلت المراقبة بالسبب «لم يتحقق معيار»، والمتوقع `ok`، والمرصود `1503 waiting`، أو `1503` وحده في Redis.
+إذا بلغ العدد الحد أو تجاوزه تعطّلت المراقبة بالسبب «لم يتحقق معيار»، والمتوقع `< 1000`، والمرصود `1503`.

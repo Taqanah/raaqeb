@@ -302,14 +302,18 @@ describe("the success rules", () => {
     });
   });
 
-  test("a value that is no number never satisfies a comparison", () => {
+  test("a value that is no number never satisfies a comparison, and the reason says so", () => {
     for (const lag of ['""', "null", "true", '"high"', "[]"]) {
       expect(
         evaluateAssertions(
           [{ comparison: "<", kind: "json_number", path: "lag", value: 5 }],
           response({ text: `{"lag":${lag}}` })
         )
-      ).toMatchObject({ ok: false, reason: "assertion_failed" });
+      ).toMatchObject({
+        ok: false,
+        params: { expected: "< 5", reason: "not_a_number" },
+        reason: "not_a_number",
+      });
     }
   });
 

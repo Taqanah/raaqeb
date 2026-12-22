@@ -48,6 +48,7 @@ export const reasons = {
   heartbeat_overran: 32,
   value_too_long: 33,
   pattern_unsupported: 34,
+  not_a_number: 35,
 } as const;
 
 export type ReasonName = keyof typeof reasons;
@@ -187,6 +188,12 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
   }),
   /** An outside alerting tool told an external alert monitor that an alert opened and has not closed it. The tool's own words are the failure detail's error. */
   z.object({ reason: z.literal("alert_open") }),
+  /** A value compared with a number limit is not a number; the limit with its sign, and the value as text. */
+  z.object({
+    expected: z.string().max(observedMaxLength),
+    observed: z.string().max(observedMaxLength),
+    reason: z.literal("not_a_number"),
+  }),
   /** The value a pattern was to match is longer than one is matched against; both in characters. The value itself is in no part of it. */
   z.object({
     length: z.int().positive(),
@@ -201,6 +208,30 @@ export const reasonParamsSchema = z.discriminatedUnion("reason", [
 ]);
 export type ReasonParams = z.infer<typeof reasonParamsSchema>;
 
+type LimitWords =
+  | "reason_value_at_least"
+  | "reason_value_at_most"
+  | "reason_value_over"
+  | "reason_value_under";
+const limitWords: ReadonlyMap<string | undefined, LimitWords> = new Map([
+  ["<", "reason_value_under"],
+  ["<=", "reason_value_at_most"],
+  [">", "reason_value_over"],
+  [">=", "reason_value_at_least"],
+]);
+const limitAlone = /^([<>]=?) (\S+)$/;
+
+/** An expected value that is a limit alone, as `< 1000`, by the message that says it: an Arabic line turns a bare sign around. Nothing for any other value. */
+export function limitOf(
+  expected: string
+): { readonly id: LimitWords; readonly limit: string } | undefined {
+  const [, sign, limit] = limitAlone.exec(expected) ?? [];
+  const id = limitWords.get(sign);
+  return id && !Number.isNaN(Number(limit))
+    ? { id, limit: String(limit) }
+    : undefined;
+}
+
 /** What a check expected and saw, as the machine values its reason carries; neither for a reason that saw no value, or saw a time. */
 export function seenOf(params: ReasonParams | undefined): {
   readonly expected?: string;
@@ -209,6 +240,7 @@ export function seenOf(params: ReasonParams | undefined): {
   switch (params?.reason) {
     case "assertion_failed":
     case "dns_mismatch":
+    case "not_a_number":
       return { expected: params.expected, observed: params.observed };
     case "unexpected_status":
       return {

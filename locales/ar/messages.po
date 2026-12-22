@@ -2156,7 +2156,11 @@ msgstr "مستند JSON واحد مفتاحه الأول أمر للقراءة �
 
 #. js-lingui-explicit-id
 msgid "monitor_field_answer_expected_hint"
-msgstr "ينجح الفحص حين تساوي أول قيمة في الإجابة هذا النص: أول عمود من أول صف، أو ردّ Redis، أو أول حقل من ردّ MongoDB."
+msgstr "تُقارن بها أول قيمة في الإجابة، واتركها فارغة لتُقبل أي قيمة."
+
+#. js-lingui-explicit-id
+msgid "monitor_field_answer_limit_hint"
+msgstr "تُقارن بها أول قيمة في الإجابة على أنها رقم."
 
 #. js-lingui-explicit-id
 msgid "monitor_field_docker_endpoint"
@@ -3381,6 +3385,14 @@ msgstr "أقل من {limit}"
 #. js-lingui-explicit-id
 msgid "reason_value_at_most"
 msgstr "{limit} على الأكثر"
+
+#. js-lingui-explicit-id
+msgid "reason_value_over"
+msgstr "أكثر من {limit}"
+
+#. js-lingui-explicit-id
+msgid "reason_value_at_least"
+msgstr "{limit} على الأقل"
 
 #. js-lingui-explicit-id
 msgid "channel_line_domain"
@@ -8286,6 +8298,10 @@ msgstr "تنبيه خارجي"
 #. js-lingui-explicit-id
 msgid "reason_alert_open"
 msgstr "أبلغت أداة التنبيه عن تنبيه مفتوح"
+
+#. js-lingui-explicit-id
+msgid "reason_not_a_number"
+msgstr "القيمة ليست رقمًا"
 
 #. js-lingui-explicit-id
 msgid "reason_value_too_long"

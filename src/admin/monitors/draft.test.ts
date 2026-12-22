@@ -240,6 +240,36 @@ describe("a database monitor's fields", () => {
     });
   });
 
+  test("a database monitor's limit: posts its comparison and its number, and refuses a text that is none", () => {
+    const limited = (expected: string) =>
+      withField(database({ expected }), "comparison", "<=");
+    expect(postedOf(inputOf(limited(" ١٠٠٠ "))).config).toEqual({
+      comparison: "<=",
+      expected: "1000",
+      type: "postgres",
+    });
+    expect(errorsOf(limited("many"))["config.expected"]?.id).toBe(
+      "monitor_error_number"
+    );
+    expect(errorsOf(limited(""))["config.expected"]?.id).toBe(
+      "monitor_error_required"
+    );
+    const back = withField(limited("1000"), "comparison", "=");
+    expect(postedOf(inputOf(back)).config).not.toHaveProperty("comparison");
+    expect(withField(limited("1"), "comparison", "!=").comparison).toBe("<=");
+  });
+
+  test("a stored database monitor's draft holds its comparison, and equality when it names none", () => {
+    const config = { comparison: ">", expected: "5", type: "redis" } as const;
+    const draft = draftOf(
+      monitorOf({ ...postgresFields, config }),
+      noCredentials
+    );
+    expect(draft).toMatchObject({ comparison: ">", expected: "5" });
+    const plain = draftOf(monitorOf(postgresFields), noCredentials);
+    expect(plain.comparison).toBe("=");
+  });
+
   test("HTTP credentials typed before switching to a database are never posted", () => {
     const parsed = inputOf(
       database({

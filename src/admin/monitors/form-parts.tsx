@@ -9,6 +9,7 @@ import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import type { CertificateLife } from "@/shared/domain/certificates.ts";
 import { formatUnit, type Unit } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
+import { comparisons } from "@/shared/schemas/monitor.ts";
 import { cn } from "@/shared/ui/cn.ts";
 import {
   Field,
@@ -17,6 +18,10 @@ import {
   FieldLabel,
 } from "@/shared/ui/field.tsx";
 import { Input } from "@/shared/ui/input.tsx";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/shared/ui/native-select.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import type { FieldErrors, MonitorDraft } from "./draft.ts";
@@ -74,6 +79,7 @@ export function Problem({
 
 /** One text field with its label, its refusal and an optional line under it; `path` is the posted input's path the refusal is keyed by. */
 export function TextField({
+  before,
   dir,
   errors,
   hint,
@@ -86,6 +92,8 @@ export function TextField({
   ...rest
 }: {
   readonly autoComplete?: "off" | "new-password";
+  /** A control in front of the input, on its line. */
+  readonly before?: ReactNode;
   readonly className?: string;
   readonly dir?: "auto" | "ltr";
   readonly errors: FieldErrors;
@@ -103,25 +111,65 @@ export function TextField({
   readonly value: string;
   readonly variant?: "token";
 }): ReactNode {
+  const input = (
+    <Input
+      aria-invalid={errors[path] ? true : undefined}
+      dir={dir}
+      id={name}
+      name={name}
+      onChange={onField}
+      spellCheck={dir === "ltr" ? false : undefined}
+      value={value}
+      {...rest}
+    />
+  );
   return (
     <Field>
       <FieldLabel htmlFor={name}>
         {label}
         {optional ? <FieldMark mark="optional" /> : null}
       </FieldLabel>
-      <Input
-        aria-invalid={errors[path] ? true : undefined}
-        dir={dir}
-        id={name}
-        name={name}
-        onChange={onField}
-        spellCheck={dir === "ltr" ? false : undefined}
-        value={value}
-        {...rest}
-      />
+      {before ? (
+        // The control and the value read as one expression, which is written left to right in Arabic too.
+        <div className="flex gap-2" dir="ltr">
+          {before}
+          {input}
+        </div>
+      ) : (
+        input
+      )}
       {hint ? <FieldDescription>{hint}</FieldDescription> : null}
       <Problem errors={errors} path={path} />
     </Field>
+  );
+}
+
+/** How a number is compared, in the operators' own signs. */
+export function ComparisonSelect({
+  name,
+  onField,
+  value,
+}: {
+  readonly name: string;
+  readonly onField: FieldChange;
+  readonly value: string;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <NativeSelect
+      aria-label={t("monitor_assertion_comparison")}
+      className="w-20 shrink-0"
+      dir="ltr"
+      name={name}
+      onChange={onField}
+      value={value}
+    >
+      {comparisons.map((comparison) => (
+        <NativeSelectOption key={comparison} value={comparison}>
+          {comparison}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }
 

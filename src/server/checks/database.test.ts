@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { retryDelayMs } from "@/shared/domain/checks.ts";
+import { redisConfigSchema } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import {
   answerText,
@@ -152,6 +153,76 @@ describe("one database check", () => {
         observed: "degraded",
         reason: "assertion_failed",
       },
+    });
+  });
+
+  /** What a Redis monitor makes of an answer compared with a limit: up, or its failure. */
+  async function against(limit: string, value: unknown) {
+    const [comparison, expected] = limit.split(" ");
+    const { io: databaseIo } = io([{ ms: 5, value }]);
+    const outcome = await runDatabaseCheck(
+      monitor({
+        config: redisConfigSchema.parse({
+          comparison,
+          expected,
+          query: "LLEN jobs",
+          type: "redis",
+        }),
+        credentials: { headers: [], url: "redis://:s3cr3t@cache.example.test" },
+        retries: 0,
+      }),
+      databaseIo
+    );
+    return outcome.detail?.params ?? outcome.check.result;
+  }
+
+  test("a number over its limit fails, and says the limit with its sign and the number", async () => {
+    expect(await against("< 1000", 97_400)).toEqual({
+      expected: "< 1000",
+      observed: "97400",
+      reason: "assertion_failed",
+    });
+    expect(await against("< 1000", 999)).toBe("up");
+  });
+
+  test("each comparison: holds up to its own edge, for a number answered as text or as a big integer too", async () => {
+    const holds: [string, unknown, unknown][] = [
+      ["< 10", 9.5, 10],
+      ["<= 10", 10n, 10.1],
+      ["> 10", "10.5", "10"],
+      [">= 10", "10.00", 9n],
+    ];
+    for (const [limit, inside, outside] of holds) {
+      // biome-ignore lint/performance/noAwaitInLoops: one check after another
+      expect(await against(limit, inside)).toBe("up");
+      expect(await against(limit, outside)).toMatchObject({
+        reason: "assertion_failed",
+      });
+    }
+  });
+
+  test("an answer that is no number, or none at all, fails a limit with a reason of its own", async () => {
+    const answers: [unknown, string][] = [
+      ["none", "none"],
+      [undefined, ""],
+      [null, "null"],
+    ];
+    for (const [value, observed] of answers) {
+      // biome-ignore lint/performance/noAwaitInLoops: one check after another
+      expect(await against(">= 0", value)).toEqual({
+        expected: ">= 0",
+        observed,
+        reason: "not_a_number",
+      });
+    }
+  });
+
+  test("equal compares the text, as with no comparison named: 12.0 is not 12", async () => {
+    expect(await against("= 12", "12")).toBe("up");
+    expect(await against("= 12", "12.0")).toEqual({
+      expected: "12",
+      observed: "12.0",
+      reason: "assertion_failed",
     });
   });
 

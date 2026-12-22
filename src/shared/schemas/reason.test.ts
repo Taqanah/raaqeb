@@ -45,6 +45,7 @@ describe("the reason dictionary", () => {
       heartbeat_overran: 32,
       value_too_long: 33,
       pattern_unsupported: 34,
+      not_a_number: 35,
     });
   });
 

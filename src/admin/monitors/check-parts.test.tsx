@@ -92,6 +92,21 @@ describe("the failure detail of a value too long for a pattern", () => {
   });
 });
 
+test("a database's answer over its limit: the limit is said in words in Arabic, by the sign in English", () => {
+  const over = (reason: "assertion_failed" | "not_a_number") => (
+    <FailureDetail
+      failure={{
+        error: undefined,
+        params: { expected: "< 1000", observed: "97400", reason },
+      }}
+    />
+  );
+  for (const reason of ["assertion_failed", "not_a_number"] as const) {
+    expect(render("ar", over(reason))).toContain(">أقل من 1000</dd>");
+    expect(render("en", over(reason))).toContain(">&lt; 1000</dd>");
+  }
+});
+
 test("a job that ran too long: its limit is said in words in Arabic, by the sign in English", () => {
   const overran = (limitMs: number) => (
     <FailureDetail

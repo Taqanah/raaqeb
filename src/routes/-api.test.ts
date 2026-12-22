@@ -1563,6 +1563,10 @@ const breaches: Breaches = {
   required: monitorWith({ name: undefined }, "name"),
   wrong_type: monitorWith({ name: 1 }, "name"),
   whole_number: monitorWith({ intervalMs: 60_000.5 }, "intervalMs"),
+  number: configWith(
+    { comparison: "<", expected: "ten", type: "redis" },
+    "expected"
+  ),
   too_small: monitorWith({ intervalMs: 1 }, "intervalMs"),
   too_large: monitorWith({ intervalMs: 86_400_001 }, "intervalMs"),
   too_short: pageWith(

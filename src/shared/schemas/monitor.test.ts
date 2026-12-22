@@ -1025,6 +1025,28 @@ describe("a database monitor", () => {
     ).toBe(false);
   });
 
+  test("a comparison by size: needs a number to compare with", () => {
+    for (const type of databaseCheckTypes) {
+      const accepts = (config: Record<string, unknown>) =>
+        monitorConfigSchema.safeParse({ ...config, type }).success;
+      for (const comparison of ["<", "<=", ">", ">="]) {
+        expect(accepts({ comparison, expected: "-1.5" })).toBe(true);
+        expect(accepts({ comparison, expected: "ten" })).toBe(false);
+        expect(accepts({ comparison })).toBe(false);
+      }
+    }
+  });
+
+  test("a comparison by equality: takes any text, or none", () => {
+    for (const type of databaseCheckTypes) {
+      const accepts = (config: Record<string, unknown>) =>
+        monitorConfigSchema.safeParse({ ...config, type }).success;
+      expect(accepts({ comparison: "=", expected: "ten" })).toBe(true);
+      expect(accepts({ comparison: "=" })).toBe(true);
+      expect(accepts({ comparison: "!=", expected: "1" })).toBe(false);
+    }
+  });
+
   test("an expected value is no longer than an observed one may be, so the failure detail holds it whole", () => {
     const accepts = (expected: string) =>
       monitorConfigSchema.safeParse({ expected, type: "postgres" }).success;
