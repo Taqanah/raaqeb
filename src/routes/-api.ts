@@ -327,16 +327,18 @@ const calls: {
       uptime: subject.uptime,
     }));
   },
-  acknowledgeOutage: async (input) =>
-    answered(
-      await acknowledgeOutageFn({
-        data: {
-          ...unparsed<{ startedAt: number }>(input.body),
-          id: param(input, "monitorId"),
-        },
-      }),
-      ({ acknowledgedAt }) => ({ acknowledgedAt })
-    ),
+  acknowledgeOutage: async (input) => {
+    const id = param(input, "monitorId");
+    const result = await acknowledgeOutageFn({
+      data: { ...unparsed<{ startedAt: number }>(input.body), id },
+    });
+    if (!result.ok && result.reason === "no_outage") {
+      // A monitor that does not exist has no outage either; the caller is told which.
+      const read = await readMonitorFormFn({ data: { id } });
+      return refused(read.ok ? result : read);
+    }
+    return answered(result, ({ acknowledgedAt }) => ({ acknowledgedAt }));
+  },
   listGroups: async () =>
     answered(await readMonitorList(), (done) => {
       const groups = new Map<string, string[]>();
@@ -355,7 +357,11 @@ const calls: {
   addToGroup: async (input) => {
     const result = await changeMonitorsFn({
       data: {
-        change: { group: param(input, "groupName"), kind: "set_group" },
+        change: {
+          existing: true,
+          group: param(input, "groupName"),
+          kind: "set_group",
+        },
         ids: unparsed(field(input.body, "monitorIds")),
       },
     });

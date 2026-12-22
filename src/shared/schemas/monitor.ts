@@ -1114,6 +1114,8 @@ export const monitorChangeSchema = z.discriminatedUnion("kind", [
   z.object({ channel: z.string().min(1), kind: z.literal("remove_channel") }),
   /** No group takes the monitors out of theirs. */
   z.object({
+    /** Refuses the whole change when one of the monitors does not exist; absent, that one is skipped, as in a selection another operator deleted from. */
+    existing: z.literal(true).optional(),
     group: label(groupNameMaxLength).optional(),
     kind: z.literal("set_group"),
   }),
@@ -1266,7 +1268,7 @@ export type MonitorSaveResult =
   | { readonly ok: true; readonly monitor: Monitor }
   | { readonly ok: false; readonly reason: MonitorSaveRefusal };
 
-/** A bulk action's answer: how many monitors it reached. A change names a channel that does not exist as not found, and a tag one of the monitors has no room for as tags full. */
+/** A bulk action's answer: how many monitors it reached. A change names a channel that does not exist as not found, and so a monitor when asked to, and a tag one of the monitors has no room for as tags full. */
 export type MonitorBulkResult =
   | { readonly ok: true; readonly count: number }
   | { readonly ok: false; readonly reason: MonitorRefusal | "tags_full" };

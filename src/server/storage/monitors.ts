@@ -59,11 +59,12 @@ export interface MonitorsRepository {
   resume: (ids: readonly string[]) => Promise<number>;
   /** Resumes every monitor whose pause has reached its end; answers how many. */
   resumeDue: () => Promise<number>;
-  /** Moves these monitors into the group, creating it on first use, or with no name out of theirs, and drops a group left empty; answers how many changed group. */
+  /** Moves these monitors into the group, creating it on first use, or with no name out of theirs, and drops a group left empty; answers how many changed group. With `existing`, one unknown id moves none and answers nothing. */
   setGroup: (
     ids: readonly string[],
-    name: string | undefined
-  ) => Promise<number>;
+    name: string | undefined,
+    existing?: boolean
+  ) => Promise<number | undefined>;
   /** Replaces every field of the monitor and its sealed credentials (none clears them), keeping its id and paused state; nothing when the id is unknown. A heartbeat or webhook monitor keeps its token unless asked to renew it, gets one when it had none, and any other check type has none. */
   update: (
     id: string,
@@ -583,8 +584,17 @@ export function monitorsRepository(
         ? Promise.resolve(0)
         : resume(inArray(monitors.id, [...ids])),
     resumeDue: () => resume(sql`${monitors.resumeAt} <= ${now()}`),
-    setGroup: (ids, name) =>
+    setGroup: (ids, name, existing = false) =>
       executor.transaction(async (tx) => {
+        if (existing) {
+          // A write that changes nothing counts the rows and holds them, so none is deleted before the group is set.
+          const held = await tx.run(
+            sql`UPDATE ${monitors} SET ${column("updated_at")} = ${monitors.updatedAt} WHERE ${inArray(monitors.id, [...ids])}`
+          );
+          if (held < new Set(ids).size) {
+            return;
+          }
+        }
         const groupId = await groupIdFor(tx, name);
         const elsewhere =
           groupId === null

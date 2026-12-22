@@ -75,12 +75,8 @@ interface Row {
   /** Reasons the document declares and the operation never gives. */
   readonly neverGiven?: readonly string[];
   readonly refused?: readonly Refusal[];
-  /** What a call naming a record that does not exist answers in place of the 404 the document names. */
-  readonly unknown?: {
-    readonly call?: Call;
-    readonly reason?: string;
-    readonly status: number;
-  };
+  /** The call that names a record that does not exist, where that takes more than a made-up path; or the status it answers in place of the 404 the document names. */
+  readonly unknown?: { readonly call?: Call; readonly status?: number };
 }
 
 // The build is the test's parse boundary: its module has no types.
@@ -648,7 +644,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   testStoredMonitor: {
-    unknown: { status: 200 },
     accepted: async () => ({
       body: monitor(),
       params: { monitorId: await makeMonitor() },
@@ -719,7 +714,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   acknowledgeOutage: {
-    unknown: { reason: "no_outage", status: 409 },
     accepted: async () => {
       const { monitorId, startedAt } = await outage();
       return { body: { startedAt }, params: { monitorId } };
@@ -762,10 +756,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   addToGroup: {
-    unknown: {
-      call: { body: { monitorIds: ["made-up"] } },
-      status: 204,
-    },
+    unknown: { call: { body: { monitorIds: ["made-up"] } } },
     accepted: async () => {
       const monitorId = await makeMonitor();
       return {
@@ -1608,6 +1599,48 @@ test.each<[string, object]>([
   expect(await changed.json()).toEqual(await created.json());
 });
 
+test("a group sent one monitor that does not exist takes in none, and the audit log says nothing", async () => {
+  const monitorId = await makeMonitor();
+  const response = await ask(
+    managementOperations.addToGroup,
+    {
+      body: { monitorIds: [monitorId, "made-up"] },
+      params: { groupName: "Half" },
+    },
+    "owner"
+  );
+  expect(response.status).toBe(404);
+  expect((await storage.monitors.find(monitorId))?.group).toBeUndefined();
+  expect((await storage.monitors.organization()).groups).not.toContain("Half");
+  const entries = await storage.audit.list({ limit: 100 });
+  expect(entries.map(({ targetId }) => targetId)).not.toContain(
+    `${monitorId},made-up`
+  );
+});
+
+test("a test of a monitor that does not exist sends nothing to the address in its body", async () => {
+  let calls = 0;
+  using server = Bun.serve({
+    fetch: () => {
+      calls += 1;
+      return new Response("hello");
+    },
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+  const body = {
+    ...monitor(),
+    config: { type: "http", url: `http://127.0.0.1:${server.port}/` },
+  };
+  const response = await ask(
+    managementOperations.testStoredMonitor,
+    { body },
+    "owner"
+  );
+  expect(response.status).toBe(404);
+  expect(calls).toBe(0);
+});
+
 /** A change that sends these parts of a window beside its title and message. */
 async function sentTo(windowId: string, parts: object) {
   const { componentIds: _, endsAt: __, startsAt: ___, ...rest } = planned();
@@ -1980,18 +2013,15 @@ for (const [name, operation] of operations) {
     }
 
     if (operation.path.includes("{")) {
-      const { call, reason, status } = unknown ?? {
-        reason: "not_found",
-        status: 404,
-      };
-      const known = unknown ? ", where the document names a 404" : "";
+      const { call, status = 404 } = unknown ?? {};
+      const known = status === 404 ? "" : ", where the document names a 404";
       test(`a record that does not exist answers ${status}${known}`, async () => {
         const { params: _, ...rest } = await accepted();
         const response = await ask(operation, call ?? rest, least);
         expect(response.status).toBe(status);
         expect(answersOf(operation)).toHaveProperty("404");
-        if (reason !== undefined) {
-          expect((await refusal(operation, response)).reason).toBe(reason);
+        if (status === 404) {
+          expect((await refusal(operation, response)).reason).toBe("not_found");
         }
       });
     }

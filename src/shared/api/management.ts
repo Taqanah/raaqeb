@@ -313,7 +313,7 @@ export const managementOperations = {
   addToGroup: {
     body: groupMonitorsSchema,
     description:
-      "Moves the monitors into the group, making it when none has that name yet. A monitor already in it stays.",
+      "Moves the monitors into the group, making it when none has that name yet. A monitor already in it stays. When one of them does not exist, none is moved.",
     example: { monitorIds: ["8b2f…", "c41a…"] },
     method: "post",
     path: "/api/v1/groups/{groupName}/monitors",

@@ -829,6 +829,18 @@ describe("the selection bar's changes", () => {
     expect(await rowCount(location, "groups")).toBe(0);
   });
 
+  test("setting the group of monitors that must all exist moves none, and makes no group, when one is gone", async () => {
+    const { location, monitors } = await repository();
+    const inside = await monitors.create(site);
+    const outside = await monitors.create(mail);
+    await monitors.remove([outside.id]);
+    const ids = [inside.id, outside.id];
+    expect(await monitors.setGroup(ids, "جديدة", true)).toBe(undefined);
+    expect((await monitors.find(inside.id))?.group).toBe("الإنتاج");
+    expect(await rowCount(location, "groups")).toBe(1);
+    expect(await monitors.setGroup([inside.id], "جديدة", true)).toBe(1);
+  });
+
   test("adding a tag attaches it to the monitors that lack it, creating it once, and answers how many gained it", async () => {
     const { location, monitors } = await repository();
     const tagged = await monitors.create(site);

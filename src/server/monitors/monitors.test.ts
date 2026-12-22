@@ -1364,7 +1364,7 @@ describe("test now", () => {
     ).toEqual(refusedAt("check_type_without_test", ["config", "type"]));
   });
 
-  test("a form that leaves no secret out runs without reading the database, and a left-out secret the database cannot answer for is unavailable", async () => {
+  test("a test runs while the database is silent, and is unavailable when it leaves a secret out", async () => {
     const store = broken(await storage());
     const local = target();
     try {

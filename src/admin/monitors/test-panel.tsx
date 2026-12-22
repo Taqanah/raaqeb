@@ -107,7 +107,7 @@ const testRefusals: Readonly<Record<MonitorSaveRefusal, MessageId>> = {
   ca_certificates: "monitor_save_ca_certificates",
   client_certificate: "monitor_save_client_certificate",
   invalid: "app_form_invalid",
-  not_found: "monitor_test_unavailable",
+  not_found: "monitor_save_not_found",
   unavailable: "monitor_test_unavailable",
 };
 

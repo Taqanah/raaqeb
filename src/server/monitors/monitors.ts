@@ -104,6 +104,7 @@ type MonitorStorage = Pick<
 >;
 
 const unavailable = { ok: false, reason: "unavailable" } as const;
+const notFound = { ok: false, reason: "not_found" } as const;
 const neverFires = invalidAt({
   code: "schedule_never_fires",
   path: ["config", "schedule"],
@@ -574,15 +575,7 @@ async function readOriginal(
   return monitor && { hadCredentials: sealed !== undefined, monitor };
 }
 
-/**
- * "Test now": runs one check of the form as it stands, as the scheduler
- * would, and records nothing: no row, no outage, no event, no bump. A
- * secret the form left out is read from the monitor it edits. It also
- * answers what the check's I/O saw that a row never keeps: the address a
- * TCP check connected to, the records a DNS check's resolver answered, the
- * value a database check's query answered, the first message a WebSocket
- * server sent, the reply to a UDP check's datagram.
- */
+/** "Test now": runs one check of the form as it stands and records nothing. It answers the row and what a row never keeps, such as the address a TCP check connected to. */
 export async function testMonitor(
   storage: MonitorStorage,
   key: InstallKey,
@@ -590,6 +583,16 @@ export async function testMonitor(
   input: MonitorInput,
   id: string | undefined
 ): Promise<MonitorTestResult> {
+  // Only a database that answers can say the monitor is gone; one that fails, or a config this version cannot read, leaves the test to run.
+  const gone =
+    id !== undefined &&
+    (await storage.monitors.find(id).then(
+      (monitor) => monitor === undefined,
+      () => false
+    ));
+  if (gone) {
+    return notFound;
+  }
   // A form that leaves no secret out needs nothing stored; one that does needs the monitor it edits. A client key left out is a secret the merge cannot miss, so it asks for the stored ones itself.
   const keyLeftOut =
     input.credentials?.clientKey !== undefined &&
@@ -758,7 +761,10 @@ export function changeMonitors(
         case "remove_channel":
           return monitors.removeChannel(ids, change.channel);
         case "set_group":
-          return monitors.setGroup(ids, change.group);
+          return (
+            (await monitors.setGroup(ids, change.group, change.existing)) ??
+            notFound
+          );
         case "add_tag":
           return (
             (await monitors.addTag(ids, change.tag)) ?? {
@@ -788,7 +794,7 @@ export function ungroupMonitors(
       const ids = (await monitors.list())
         .filter((monitor) => monitor.group === group)
         .map((monitor) => monitor.id);
-      return ids.length === 0 ? 0 : await monitors.setGroup(ids, undefined);
+      return (await monitors.setGroup(ids, undefined)) ?? 0;
     },
     true
   );
