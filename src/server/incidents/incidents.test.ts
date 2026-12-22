@@ -14,9 +14,10 @@ import { installLanguage } from "@/server/settings/language.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
-import type {
-  IncidentCreateInput,
-  IncidentSaveResult,
+import {
+  type IncidentCreateInput,
+  type IncidentSaveResult,
+  incidentCreateSchema,
 } from "@/shared/schemas/incident.ts";
 import type { HandSetLevel } from "@/shared/schemas/status.ts";
 import {
@@ -129,6 +130,65 @@ describe("opening an incident", () => {
     expect(await storage.incidents.list()).toEqual([]);
     expect(await storage.changeCounter()).toBe(before);
   });
+});
+
+test("an incident with one component that does not exist is refused at its place, and nothing is stored", async () => {
+  const { storage } = await opened();
+  const web = await component(storage, "الموقع");
+  const told: unknown[] = [];
+  expect(
+    await createIncident(
+      storage,
+      opening([
+        { componentId: web, status: "major_outage" },
+        { componentId: "gone", status: "major_outage" },
+      ]),
+      author,
+      (event) => {
+        told.push(event);
+        return Promise.resolve();
+      }
+    )
+  ).toEqual(refusedAt("no_component", ["statuses", 1, "componentId"]));
+  expect(await storage.incidents.list()).toEqual([]);
+  expect(told).toEqual([]);
+});
+
+test("a component named twice keeps its first status, in a new incident and in an update", async () => {
+  const { storage } = await opened();
+  const web = await component(storage, "الموقع");
+  const api = await component(storage, "API");
+  const statuses = [
+    { componentId: web, status: "major_outage" as const },
+    { componentId: api, status: "partial_outage" as const },
+    { componentId: web, status: "operational" as const },
+  ];
+  const created = saved(
+    await createIncident(storage, opening(statuses), author)
+  );
+  expect(created.updates[0]?.statuses).toMatchObject(statuses.slice(0, 2));
+  const updated = saved(
+    await postUpdate(
+      storage,
+      created.id,
+      { message: { ar: "نراقب." }, stage: "monitoring", statuses },
+      author
+    )
+  );
+  expect(updated.updates[1]?.statuses).toMatchObject(statuses.slice(0, 2));
+});
+
+test("a missing component after one named twice is refused at its own place", async () => {
+  const { storage } = await opened();
+  const web = await component(storage, "الموقع");
+  const statuses = [web, web, "gone"].map((componentId) => ({
+    componentId,
+    status: "major_outage" as const,
+  }));
+  const input = incidentCreateSchema.parse(opening(statuses));
+  expect(await createIncident(storage, input, author)).toEqual(
+    refusedAt("no_component", ["statuses", 2, "componentId"])
+  );
 });
 
 describe("a component deleted while the incident is written", () => {

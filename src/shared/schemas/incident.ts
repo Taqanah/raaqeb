@@ -87,29 +87,18 @@ const messageSchema = contentSchema(incidentMessageMaxLength);
 /** Whether the pages' subscribers are told; they are unless it is false. */
 const notifySchema = z.boolean().optional();
 
-/** Each affected component's status; a component named twice keeps its first. */
-const statusesSchema = z
-  .array(
-    z
-      .object({
-        before: statusLevelSchema
-          .optional()
-          .describe(
-            "What a read answers beside the status. It changes nothing."
-          ),
-        componentId: z.string().min(1),
-        status: handSetLevelSchema,
-      })
-      .transform(({ componentId, status }) => ({ componentId, status }))
-  )
-  .transform((statuses) =>
-    statuses.filter(
-      (each, index) =>
-        statuses.findIndex(
-          (other) => other.componentId === each.componentId
-        ) === index
-    )
-  );
+/** Each affected component's status, as sent, so a refusal names the place of one: the save keeps the first of a component named twice. */
+const statusesSchema = z.array(
+  z
+    .object({
+      before: statusLevelSchema
+        .optional()
+        .describe("What a read answers beside the status. It changes nothing."),
+      componentId: z.string().min(1),
+      status: handSetLevelSchema,
+    })
+    .transform(({ componentId, status }) => ({ componentId, status }))
+);
 
 export const incidentFieldsSchema = z.object({
   impact: impactLevelSchema,

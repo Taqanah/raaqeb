@@ -40,7 +40,7 @@ export interface UpdateFields {
 export interface IncidentsRepository {
   /** Every incident still open or resolved after `from`, in creation order. */
   activeSince: (from: number) => Promise<Incident[]>;
-  /** Stores a new incident with its first update and answers it with its id; throws `NoAffectedComponentError` and stores nothing when none of its components exists. */
+  /** Stores a new incident with its first update and answers it with its id; throws `NoAffectedComponentError` and stores nothing when it names no component or one that does not exist. */
   create: (fields: IncidentFields, first: UpdateFields) => Promise<Incident>;
   /** Replaces the title and the impact level; nothing when the id is unknown. */
   edit: (id: string, fields: IncidentFields) => Promise<Incident | undefined>;
@@ -75,11 +75,14 @@ export interface IncidentsRepository {
   remove: (id: string) => Promise<boolean>;
 }
 
-/** Thrown by `create` when none of the new incident's components exists by the time it is written, which would leave it on no page; nothing is stored. */
+/** Thrown by `create` when one of the new incident's components does not exist by the time it is written, or it names none; nothing is stored. */
 export class NoAffectedComponentError extends Error {
-  constructor() {
-    super("none of the incident's components exists");
+  /** The ids no component has; empty when the incident names none. */
+  readonly missing: readonly string[];
+  constructor(missing: readonly string[]) {
+    super("a component of the incident does not exist, or it names none");
     this.name = "NoAffectedComponentError";
+    this.missing = missing;
   }
 }
 
@@ -162,19 +165,22 @@ export function incidentsRepository(
     incidentId: string,
     update: UpdateFields,
     time: number
-  ): Promise<number> => {
+  ): Promise<string[]> => {
     const id = newId();
-    let written = 0;
+    const missing: string[] = [];
     await run.run(
       sql`INSERT INTO ${incidentUpdates} (${column("id")}, ${column("incident_id")}, ${column("stage")}, ${column("message")}, ${column("author")}, ${column("created_at")}) VALUES (${id}, ${incidentId}, ${update.stage}, ${contentText(update.message)}, ${update.author}, ${time})`
     );
     for (const { componentId, status } of update.statuses) {
       // biome-ignore lint/performance/noAwaitInLoops: a transaction's statements run one after another on its one connection
-      written += await run.run(
+      const written = await run.run(
         sql`INSERT INTO ${incidentStatuses} (${column("update_id")}, ${column("component_id")}, ${column("status")}, ${column("status_before")}) SELECT ${id}, ${components.id}, ${status}, ${update.before?.get(componentId) ?? null} FROM ${components} WHERE ${components.id} = ${componentId}`
       );
+      if (written === 0) {
+        missing.push(componentId);
+      }
     }
-    return written;
+    return missing;
   };
 
   return {
@@ -190,9 +196,10 @@ export function incidentsRepository(
         await tx.run(
           sql`INSERT INTO ${incidents} (${column("id")}, ${column("title")}, ${column("impact")}, ${column("created_at")}, ${column("updated_at")}) VALUES (${id}, ${contentText(fields.title)}, ${fields.impact}, ${time}, ${time})`
         );
-        // Checked in the write itself, so a component deleted a moment before cannot leave an incident on no page.
-        if ((await write(tx, id, first, time)) === 0) {
-          throw new NoAffectedComponentError();
+        // Checked in the write itself, so a component deleted a moment before is neither dropped unsaid nor leaves an incident on no page.
+        const missing = await write(tx, id, first, time);
+        if (missing.length > 0 || first.statuses.length === 0) {
+          throw new NoAffectedComponentError(missing);
         }
         const created = await findOne(tx, id);
         if (!created) {

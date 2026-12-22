@@ -478,7 +478,7 @@ export const managementOperations = {
     answer: incidentRecordSchema,
     body: incidentCreateSchema,
     description:
-      "Publishes an incident with its first update, which names each affected component and the status it sets; the pages' subscribers are told unless `notify` is false.",
+      "Publishes an incident with its first update, which names each affected component and the status it sets, and is refused when one of them does not exist; the pages' subscribers are told unless `notify` is false.",
     example: {
       impact: "minor",
       message: { en: "We are looking into slow page loads." },

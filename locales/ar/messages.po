@@ -1660,7 +1660,7 @@ msgstr "هذه القيمة غير صالحة."
 
 #. js-lingui-explicit-id
 msgid "rule_no_component"
-msgstr "اذكر مكوّنًا موجودًا واحدًا على الأقل."
+msgstr "اذكر مكوّنات موجودة فقط، وواحدًا منها على الأقل."
 
 #. js-lingui-explicit-id
 msgid "rule_url_credentials"

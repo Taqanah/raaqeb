@@ -1660,7 +1660,7 @@ msgstr "This value is not valid."
 
 #. js-lingui-explicit-id
 msgid "rule_no_component"
-msgstr "Name at least one component that exists."
+msgstr "Name only components that exist, and at least one."
 
 #. js-lingui-explicit-id
 msgid "rule_url_credentials"

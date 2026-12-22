@@ -14,22 +14,6 @@ const opening = {
 };
 
 describe("what the incident forms post", () => {
-  test("a component named twice keeps its first status", () => {
-    expect(
-      incidentCreateSchema.parse({
-        ...opening,
-        statuses: [
-          { componentId: "web", status: "major_outage" },
-          { componentId: "api", status: "partial_outage" },
-          { componentId: "web", status: "operational" },
-        ],
-      }).statuses
-    ).toEqual([
-      { componentId: "web", status: "major_outage" },
-      { componentId: "api", status: "partial_outage" },
-    ]);
-  });
-
   test("a component's status sent back as a read answers it: taken without the status before", () => {
     const [status] = opening.statuses;
     const statuses = [{ ...status, before: "operational" }];

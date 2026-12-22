@@ -202,7 +202,15 @@ async function existing(storage: IncidentStorage): Promise<Set<string>> {
   return new Set((await storage.components.list()).map((each) => each.id));
 }
 
-/** Opens an incident with its first update, written by `author`; one that names no component that exists is refused as invalid. Its subscribers hear "incident published" through `announce`, unless the operator chose not to tell them. */
+/** The first status of each component, for one named twice. */
+function firstOfEach(statuses: readonly IncidentStatus[]): IncidentStatus[] {
+  const seen = new Set<string>();
+  return statuses.filter(
+    ({ componentId }) => !seen.has(componentId) && seen.add(componentId)
+  );
+}
+
+/** Opens an incident with its first update, written by `author`; one that names a component that does not exist is refused as invalid. Its subscribers hear "incident published" through `announce`, unless the operator chose not to tell them. */
 export async function createIncident(
   storage: IncidentStorage,
   input: IncidentCreateInput,
@@ -224,7 +232,7 @@ export async function createIncident(
         before: await statusesShown(storage),
         message: input.message,
         stage: input.stage,
-        statuses: input.statuses,
+        statuses: firstOfEach(input.statuses),
       }
     );
     await storage.bump();
@@ -234,9 +242,25 @@ export async function createIncident(
     return { incident, ok: true };
   } catch (error) {
     return error instanceof NoAffectedComponentError
-      ? noComponentNamed
+      ? missingAt(input.statuses, error.missing)
       : unavailable;
   }
+}
+
+/** The refusal naming each status whose component does not exist, or their list when none does. */
+function missingAt(
+  statuses: readonly IncidentStatus[],
+  missing: readonly string[]
+): Invalid {
+  const code = "no_component";
+  return missing.length === firstOfEach(statuses).length
+    ? noComponentNamed
+    : invalidAt(
+        ...missing.map((id) => {
+          const index = statuses.findIndex((each) => each.componentId === id);
+          return { code, path: ["statuses", index, "componentId"] } as const;
+        })
+      );
 }
 
 /** Replaces the title and the impact level, open or resolved. */
@@ -308,7 +332,9 @@ async function writing(
     });
   }
   const known = await existing(storage);
-  const statuses = input.statuses.filter((each) => known.has(each.componentId));
+  const statuses = firstOfEach(input.statuses).filter((each) =>
+    known.has(each.componentId)
+  );
   if (statuses.length === 0) {
     return noComponentNamed;
   }

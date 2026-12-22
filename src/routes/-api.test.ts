@@ -1024,6 +1024,17 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
         reason: "invalid",
         status: 422,
       },
+      {
+        call: async () => {
+          const body = incident(await makeComponent());
+          const lost = { componentId: "gone", status: "major_outage" };
+          const twice = [...body.statuses, ...body.statuses];
+          return { body: { ...body, statuses: [...twice, lost] } };
+        },
+        names: { at: ["statuses", 2, "componentId"], code: "no_component" },
+        reason: "invalid",
+        status: 422,
+      },
     ],
   },
   readIncident: {

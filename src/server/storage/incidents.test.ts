@@ -117,21 +117,23 @@ describe("the incidents repository", () => {
     expect(await incidents.find(created.id)).toEqual(created);
   });
 
-  test("a status for a component that does not exist is skipped", async () => {
+  test("an incident with one component that does not exist is not stored, and the error names it", async () => {
     const { components, incidents } = await repositories();
     const web = await components.create(component("الموقع"));
-    const created = await incidents.create(
-      fields,
-      first({
-        statuses: [
-          { componentId: "no-such-component", status: "major_outage" },
-          { componentId: web.id, status: "partial_outage" },
-        ],
-      })
-    );
-    expect(created.updates[0]?.statuses).toEqual([
-      { componentId: web.id, status: "partial_outage" },
-    ]);
+    const error = await incidents
+      .create(
+        fields,
+        first({
+          statuses: [
+            { componentId: "no-such-component", status: "major_outage" },
+            { componentId: web.id, status: "partial_outage" },
+          ],
+        })
+      )
+      .catch((caught) => caught);
+    expect(error).toBeInstanceOf(NoAffectedComponentError);
+    expect(error.missing).toEqual(["no-such-component"]);
+    expect(await incidents.list()).toEqual([]);
   });
 
   test("an incident none of whose components exists by the time it is written is not stored", async () => {
