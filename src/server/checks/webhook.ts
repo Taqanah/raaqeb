@@ -36,6 +36,9 @@ function textAt(body: unknown, path: string): string | undefined {
     : undefined;
 }
 
+/** What Postgres and SQLite do not store alike: a NUL, and half of a character pair. */
+const unstorable = /\0|\p{Surrogate}/gu;
+
 /** Reads a call's parsed JSON body by the monitor's paths. */
 export function readAlertCall(config: WebhookConfig, body: unknown): AlertCall {
   const said = textAt(body, config.statePath);
@@ -61,7 +64,8 @@ export function readAlertCall(config: WebhookConfig, body: unknown): AlertCall {
         refusal: `no key of 1 to ${alertKeyMaxLength} characters at "${config.keyPath}"`,
       };
     }
-    key = read;
+    // The marker, and not nothing, keeps the key apart from one without them.
+    key = read.replace(unstorable, "\uFFFD");
   }
   const words = config.messagePaths
     .map((path) => textAt(body, path)?.trim())

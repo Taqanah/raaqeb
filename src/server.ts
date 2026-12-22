@@ -542,6 +542,9 @@ const bodyLevelsMax = 100;
 
 const keyedApi = /^\/api\/(v1|probe)\//;
 
+/** The routes that take any text and judge it themselves: the APIs, and a job's or an alerting tool's call, whose message is cleaned and whose token is judged before a lookup. */
+const readsOwnText = /^\/api\/(v1|probe|heartbeat|webhook)\//i;
+
 /** The largest export an import takes. */
 const uploadLimitBytes = 4 * 1024 ** 3;
 
@@ -905,6 +908,10 @@ async function enter(
   const { pathname } = new URL(request.url);
   if (pathname.length > pathMaxLength) {
     return plainAnswer("URI Too Long", 414);
+  }
+  // Postgres holds no NUL in text, so a lookup with one would fail as if the database were down.
+  if (request.url.includes("%00") && !readsOwnText.test(pathname)) {
+    return plainAnswer("Bad Request", 400);
   }
   if (await oversized(request, session.stranger)) {
     return refusedBody(resolved, keep);

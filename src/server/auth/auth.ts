@@ -116,13 +116,37 @@ export async function ssoIssuerOf(auth: Auth): Promise<string | undefined> {
   return socialProviders.find(({ id }) => id === ssoProviderId)?.issuer;
 }
 
+/** What a reset link's token can be: Better Auth draws letters and digits. */
+const resetToken = /^[\w-]{1,512}$/;
+
+/** Refuses a posted reset token that can be none, before a lookup Postgres would fail on a NUL. */
+const resetTokenRefused: BetterAuthPlugin = {
+  hooks: {
+    before: [
+      {
+        handler: createAuthMiddleware(() => {
+          throw new APIError("BAD_REQUEST", {
+            code: "INVALID_TOKEN",
+            message: "the reset link is not open",
+          });
+        }),
+        matcher: ({ body, path }) =>
+          path === "/reset-password" &&
+          typeof body?.token === "string" &&
+          !resetToken.test(body.token),
+      },
+    ],
+  },
+  id: "raaqeb-reset-token",
+};
+
 /** The id of the account an open reset link resets; nothing for a link the install would not honour now. */
 export async function resetLinkAccount(
   auth: Auth,
   token: string,
   now: number
 ): Promise<string | undefined> {
-  if (token === "") {
+  if (!resetToken.test(token)) {
     return;
   }
   const { internalAdapter } = await auth.$context;
@@ -1071,6 +1095,7 @@ export function createAuth(input: CreateAuthInput) {
         passwordRefused(ssoRequired, role)
       ),
       signedIn,
+      resetTokenRefused,
       signInLog(log, input.audit, providerEmails),
       ...(sso ? [linkKeeper, ssoPlugin(sso, checkLink)] : []),
     ],

@@ -48,8 +48,10 @@ export interface BuiltInstall {
   readonly storage: Storage;
 }
 
-/** A running install in English over a fresh database, with one account, `owner`. */
-export async function startBuiltInstall(): Promise<BuiltInstall> {
+/** A running install in English over a fresh database, with one account, `owner`; `flags` go on its command line. */
+export async function startBuiltInstall(
+  flags: readonly string[] = []
+): Promise<BuiltInstall> {
   const dataDir = (await Bun.$`mktemp -d`.text()).trim();
   const scratch = await scratchDatabase();
   // An empty file is an empty database, which a run on Postgres passes by.
@@ -58,7 +60,7 @@ export async function startBuiltInstall(): Promise<BuiltInstall> {
   const secretKey = generateInstallKey();
   const { main: start } = entry.parse(await import(`${dist}/server/main.js`));
   const running = await start(
-    ["--port", "0", "--data-dir", dataDir],
+    ["--port", "0", "--data-dir", dataDir, ...flags],
     { DATABASE_URL: databaseUrl, RAAQEB_SECRET_KEY: secretKey },
     dist
   );

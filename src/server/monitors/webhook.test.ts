@@ -96,6 +96,19 @@ const closes = (monitorID: string) => ({
 });
 
 describe("a call to a webhook monitor's URL", () => {
+  test.each(["a\0b", "a\ud800b"])(
+    "an alert whose key no database stores as it is (%j) opens, stays apart from another, and closes",
+    async (tool) => {
+      const { call, id, storage } = await setup();
+      expect((await call(opens(tool))).status).toBe(200);
+      expect(await storage.alerts.first(id)).toBeDefined();
+      expect((await call(closes("ab"))).status).toBe(200);
+      expect(await storage.alerts.first(id)).toBeDefined();
+      expect((await call(closes(tool))).status).toBe(200);
+      expect(await storage.alerts.first(id)).toBeUndefined();
+    }
+  );
+
   test("a call that says open stores the alert with the tool's words and asks for the monitor's check", async () => {
     const { asked, call, id, storage } = await setup();
     const response = await call(opens("a"));

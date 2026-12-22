@@ -15,7 +15,7 @@ const searchSchema = z.object({
 });
 
 const readLink = createServerFn({ method: "GET" })
-  .validator(z.object({ token: z.string().max(512) }))
+  .validator(z.object({ token: z.string() }))
   .handler(async ({ context, data }): Promise<boolean> => {
     if (!context.storage) {
       return false;
