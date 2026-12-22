@@ -89,6 +89,7 @@ describe("what Raaqeb owns", () => {
       "maintenance_series_components",
       "maintenance_windows",
       "monitor_channels",
+      "monitor_dependencies",
       "monitor_probes",
       "monitor_tags",
       "monitors",

@@ -321,6 +321,48 @@ describe('acknowledging an outage (CONTEXT.md "Acknowledge")', () => {
   });
 });
 
+describe("an outage's down notification, once let through", () => {
+  test("an announcement is recorded on the open outage and kept when it closes", async () => {
+    const { monitors, outages } = await repositories();
+    const { id } = await monitors.create(site);
+    await outages.open(id, t0, reasons.timeout);
+    expect((await outages.ongoing())[0]?.announcedAt).toBeUndefined();
+    expect(await outages.announce(id, t0, t0 + 1000)).toBe(true);
+    expect((await outages.ongoing())[0]?.announcedAt).toBe(t0 + 1000);
+    expect((await outages.close(id, t0 + 2000))?.announcedAt).toBe(t0 + 1000);
+    await outages.open(id, t0 + 3000, reasons.timeout);
+    expect((await outages.ongoing())[0]?.announcedAt).toBeUndefined();
+  });
+
+  test("an announcement is refused for an outage announced already or ended first", async () => {
+    const { monitors, outages } = await repositories();
+    const { id } = await monitors.create(site);
+    await outages.open(id, t0, reasons.timeout);
+    await outages.announce(id, t0, t0 + 1000);
+    expect(await outages.announce(id, t0, t0 + 2000)).toBe(false);
+    expect((await outages.ongoing())[0]?.announcedAt).toBe(t0 + 1000);
+    await outages.close(id, t0 + 3000);
+    await outages.open(id, t0 + 4000, reasons.timeout);
+    await outages.close(id, t0 + 5000);
+    expect(await outages.announce(id, t0 + 4000, t0 + 6000)).toBe(false);
+    expect((await outages.list(id))[0]?.announcedAt).toBeUndefined();
+  });
+});
+
+describe("an announcement written again after its answer was lost", () => {
+  test("an announcement written again with its own time is accepted, and with another time refused", async () => {
+    const { monitors, outages } = await repositories();
+    const { id } = await monitors.create(site);
+    await outages.open(id, t0, reasons.timeout);
+    await outages.announce(id, t0, t0 + 1000);
+    // Only a retry may take a time already written for its own: two announcements in one millisecond send once.
+    expect(await outages.announce(id, t0, t0 + 1000)).toBe(false);
+    expect(await outages.announce(id, t0, t0 + 1000, true)).toBe(true);
+    expect(await outages.announce(id, t0, t0 + 2000, true)).toBe(false);
+    expect((await outages.ongoing())[0]?.announcedAt).toBe(t0 + 1000);
+  });
+});
+
 describe("the outages a filter keeps", () => {
   test("come newest first across monitors, a page at a time with how many there are in all, by state, monitor and the time they ran in", async () => {
     const { monitors, outages } = await repositories();

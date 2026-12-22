@@ -1314,3 +1314,21 @@ describe("PEM text that must start with its armour", () => {
     }
   });
 });
+
+describe("the monitors a monitor depends on", () => {
+  const depending = (dependsOn: unknown) =>
+    monitorInputSchema.safeParse({ ...base, dependsOn });
+
+  test("an empty list is none, as leaving the field out is", () => {
+    const parsed = depending([]);
+    expect(parsed.success && parsed.data.dependsOn).toEqual([]);
+    expect(monitorInputSchema.safeParse(base).success).toBe(true);
+  });
+
+  test("more than twenty, or one named twice, is refused", () => {
+    const ids = Array.from({ length: 21 }, (_, index) => `m${index}`);
+    expect(depending(ids.slice(0, 20)).success).toBe(true);
+    expect(depending(ids).success).toBe(false);
+    expect(depending(["a", "a"]).success).toBe(false);
+  });
+});

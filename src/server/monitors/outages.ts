@@ -31,7 +31,8 @@ export async function listOutages(
     return {
       ok: true,
       page: {
-        items: outages.map((outage) => ({
+        // When its down notification went stays inside: the answer's fields are a public contract.
+        items: outages.map(({ announcedAt: _, ...outage }) => ({
           ...outage,
           monitorName: names.get(outage.monitorId) ?? "",
           reason: reasonName(outage.reason) ?? "unknown",

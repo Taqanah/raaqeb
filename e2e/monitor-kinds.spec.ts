@@ -334,6 +334,32 @@ test("a heartbeat monitor on a cron schedule saves, opens its edit page, and kee
   ).toHaveAttribute("aria-checked", "true");
 });
 
+test("a monitor ticks the monitor it depends on, and its edit form shows it ticked", async ({
+  page,
+}) => {
+  const group = unique("dep");
+  await signIn(page);
+  const database = await createTcpMonitor(page, {
+    group,
+    name: `${group}-database`,
+  });
+  await page.goto(`${englishOrigin}/admin/monitors/new`);
+  await page.fill("input[name=name]", `${group}-site`);
+  await page.click("[role=radio][data-value=tcp]");
+  await page.fill("input[name=host]", "127.0.0.1");
+  await page.fill("input[name=port]", "1");
+  await page.fill("input[name=group]", group);
+  await page.fill("input[name=monitor-filter]", `${group}-database`);
+  const tick = page.locator(`[data-monitor="${database}"] [role=checkbox]`);
+  await tick.click();
+  await untickChannels(page);
+  await page.click("[data-slot=save-monitor]");
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(detailPath);
+  await page.goto(`${page.url()}/edit`);
+  await page.fill("input[name=monitor-filter]", `${group}-database`);
+  await expect(tick).toHaveAttribute("aria-checked", "true");
+});
+
 test("a webhook monitor goes down on the tool's open call and recovers on its closed call", async ({
   page,
   request,

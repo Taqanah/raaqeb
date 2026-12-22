@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { MonitorLinks } from "@/admin/pages/component-form.tsx";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
@@ -67,6 +68,7 @@ import {
   typeChoiceOf,
   typeChoices,
   withChannel,
+  withDependency,
   withEvent,
   withField,
   withLocation,
@@ -195,6 +197,9 @@ export function MonitorForm({
   );
   const onLocation = useCallback((id: string, on: boolean) => {
     setDraft((current) => withLocation(current, id, on));
+  }, []);
+  const onDependency = useCallback((id: string, on: boolean) => {
+    setDraft((current) => withDependency(current, id, on));
   }, []);
   const onEvent = useCallback((kind: MonitorEventKind, on: boolean) => {
     setDraft((current) => withEvent(current, kind, on));
@@ -342,6 +347,12 @@ export function MonitorForm({
             probes={options.probes}
           />
           <OrganizationSection {...sections} options={options} />
+          <DependsOnSection
+            errors={errors}
+            linked={draft.dependsOn}
+            monitors={options.monitors}
+            onLink={onDependency}
+          />
           <NotificationsSection
             channels={options.channels}
             draft={draft}
@@ -788,6 +799,37 @@ const connectionUrlExamples = {
   redis: "redis://:password@cache.example.com:6379/0",
   mongodb: "mongodb://user:password@db.example.com:27017/admin",
 } as const;
+
+/** The monitors this one depends on, none when no other exists; a choice of too many is refused here with the limit. */
+export function DependsOnSection({
+  errors,
+  linked,
+  monitors,
+  onLink,
+}: {
+  readonly errors: FieldErrors;
+  readonly linked: readonly string[];
+  readonly monitors: MonitorFormOptions["monitors"];
+  readonly onLink: (monitorId: string, linked: boolean) => void;
+}): ReactNode {
+  if (monitors.length === 0) {
+    return null;
+  }
+  return (
+    <MonitorLinks
+      hint="monitor_section_depends_on_hint"
+      linked={linked}
+      monitors={monitors.map((other) => ({
+        ...other,
+        paused: false,
+        state: undefined,
+      }))}
+      onLink={onLink}
+      problem={<Problem errors={errors} path="dependsOn" />}
+      title="monitor_section_depends_on"
+    />
+  );
+}
 
 /** A database monitor's connection URL, written once and never shown again, its query and the value the query must answer. */
 export function DatabaseTarget({

@@ -436,41 +436,45 @@ describe("the migrations a build carries", () => {
   });
 });
 
-describe("content, one text per locale", () => {
-  /** Migrates up to the bilingual content migration, runs the rows in, then migrates the rest; the database's rows after. */
-  async function migratedFrom(
-    connection: Connection,
-    rows: readonly SQL[]
-  ): Promise<string[]> {
-    const root = (await Bun.$`mktemp -d`.text()).trim();
-    const local = await localMigrations(connection.backend);
-    const at = local.findIndex((name) => name.endsWith("_bilingual_content"));
-    expect(at).toBeGreaterThan(0);
-    const copy = (names: readonly string[]) =>
-      Promise.all(
-        names.map((name) =>
-          Bun.write(
-            `${root}/${connection.backend}/${name}/migration.sql`,
-            Bun.file(
-              `${migrationsFolder(connection.backend)}/${name}/migration.sql`
-            )
+/** Migrates up to the migration whose name ends so, runs the rows in, then migrates the rest; answers the migrations applied after the rows. */
+async function migratedAround(
+  connection: Connection,
+  suffix: string,
+  rows: readonly SQL[]
+): Promise<string[]> {
+  const root = (await Bun.$`mktemp -d`.text()).trim();
+  const local = await localMigrations(connection.backend);
+  const at = local.findIndex((name) => name.endsWith(suffix));
+  expect(at).toBeGreaterThan(0);
+  const copy = (names: readonly string[]) =>
+    Promise.all(
+      names.map((name) =>
+        Bun.write(
+          `${root}/${connection.backend}/${name}/migration.sql`,
+          Bun.file(
+            `${migrationsFolder(connection.backend)}/${name}/migration.sql`
           )
         )
-      );
-    try {
-      await copy(local.slice(0, at));
-      await migrateEarlier(connection, root, local.slice(0, at));
-      for (const row of rows) {
-        // biome-ignore lint/performance/noAwaitInLoops: the rows go in one after the other
-        await executor(connection).run(row);
-      }
-      await copy(local.slice(at));
-      const result = await migrateDatabase(connection, { migrations: root });
-      return result.ok ? result.applied : [];
-    } finally {
-      await Bun.$`rm -rf ${root}`.quiet();
+      )
+    );
+  try {
+    await copy(local.slice(0, at));
+    await migrateEarlier(connection, root, local.slice(0, at));
+    for (const row of rows) {
+      // biome-ignore lint/performance/noAwaitInLoops: the rows go in one after the other
+      await executor(connection).run(row);
     }
+    await copy(local.slice(at));
+    const result = await migrateDatabase(connection, { migrations: root });
+    return result.ok ? result.applied : [];
+  } finally {
+    await Bun.$`rm -rf ${root}`.quiet();
   }
+}
+
+describe("content, one text per locale", () => {
+  const migratedFrom = (connection: Connection, rows: readonly SQL[]) =>
+    migratedAround(connection, "_bilingual_content", rows);
 
   /** One column's JSON text, read back as values; null stays null. */
   async function column(connection: Connection, query: SQL) {
@@ -689,5 +693,23 @@ describe("operator accounts arriving on an install that has its operator", () =>
     } finally {
       await earlier.cleanup();
     }
+  });
+});
+
+describe("an outage from before its down notification was recorded", () => {
+  test("an outage from before the column counts as announced when it opened", async () => {
+    const connection = await fresh();
+    const applied = await migratedAround(connection, "_outage_announced", [
+      sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES ('m1', 'API', 'http', '{}', 60000, 5000, 0, 0, 0, 0)`,
+      sql`INSERT INTO outages (monitor_id, started_at, ended_at, reason) VALUES ('m1', 50, 60, 1), ('m1', 100, NULL, 1)`,
+    ]);
+    expect(applied[0]).toEndWith("_outage_announced");
+    expect(
+      (
+        await executor(connection).rows<{ v: number }>(
+          sql`SELECT announced_at AS v FROM outages ORDER BY started_at`
+        )
+      ).map((row) => Number(row.v))
+    ).toEqual([50, 100]);
   });
 });

@@ -2607,6 +2607,1252 @@ describe("the scheduler hands monitor events to the operator notifications", () 
   });
 });
 
+describe("a monitor that depends on another", () => {
+  /** Monitors whose targets the test takes down by name, all notifying one channel; a dependent is checked every 20 seconds and a parent every minute, so a dependent's check fails first. */
+  async function service(h: Harness) {
+    const dead = new Set<string>();
+    /** A target whose answer waits until the test lets it go. */
+    const slow = new Map<string, Promise<void>>();
+    /** A target whose answer takes this long on the test's clock. */
+    const lag = new Map<string, number>();
+    const fetchByName = (async (url: string) => {
+      const name = new URL(url).pathname.slice(1);
+      // What the target was when the request left is what it answers.
+      const status = dead.has(name) ? 500 : 200;
+      h.advance(lag.get(name) ?? 0);
+      await slow.get(name);
+      return new Response("", { status });
+    }) as unknown as typeof fetch;
+    const channel = await webhookChannel(h);
+    const make = async (
+      name: string,
+      dependsOn: string[] = [],
+      intervalMs = 60_000,
+      more: Partial<MonitorInput> = {}
+    ) =>
+      (
+        await h.storage.monitors.create(
+          input(name, http(1, `/${name}`), {
+            channels: [channel],
+            intervalMs,
+            retries: 0,
+            ...(dependsOn.length > 0 && { dependsOn }),
+            ...more,
+          })
+        )
+      ).id;
+    let wake: () => void = () => undefined;
+    const start = () =>
+      createScheduler(
+        h.storage,
+        { ...h.io, fetch: fetchByName },
+        {
+          installKey: key,
+          onEvent: (event) => {
+            h.events.push(event);
+            wake();
+          },
+          refreshPeriodMs: Number.POSITIVE_INFINITY,
+        }
+      );
+    const s = start();
+    /** Resolves once an event of this kind was raised, for a test that cannot wait for every check in flight. */
+    const raised = async (kind: MonitorEvent["kind"]) => {
+      while (!h.events.some((event) => event.kind === kind)) {
+        // biome-ignore lint/performance/noAwaitInLoops: each wait ends at the next event
+        await new Promise<undefined>((resolve) => {
+          wake = () => {
+            resolve(undefined);
+          };
+        });
+      }
+    };
+    const stepOf = (running: typeof s) => async (ms: number) => {
+      h.advance(ms);
+      await running.tick();
+      await running.idle();
+    };
+    const after = stepOf(s);
+    /** The install started again on the same storage: a scheduler that remembers nothing. */
+    const again = () => {
+      const next = start();
+      return { after: stepOf(next), s: next };
+    };
+    /** Every monitor notification queued so far, as its type and its monitor's name. */
+    const sent = async () =>
+      (await queuedFor(h, channel)).flatMap(({ payload }) =>
+        "monitor" in payload.data
+          ? [`${payload.type} ${payload.data.monitor.name}`]
+          : []
+      );
+    /** A maintenance window over these monitors from `start` for `length`. */
+    const windowOver = async (
+      monitorIds: string[],
+      from: number,
+      length: number
+    ) => {
+      const component = await h.storage.components.create({
+        description: undefined,
+        monitorIds,
+        name: { ar: "الخدمة" },
+        status: "operational",
+      });
+      const created = await createWindow(
+        h.storage,
+        {
+          componentIds: [component.id],
+          endsAt: from + length,
+          message: { ar: "صيانة" },
+          startsAt: from,
+          title: { ar: "صيانة" },
+        },
+        h.io.now()
+      );
+      if (!created.ok) {
+        throw new Error(created.reason);
+      }
+      return component;
+    };
+    /** Resolves once the monitor has this many checks recorded, or after two seconds on a slow database. */
+    const counted = async (monitorId: string, wanted: number) => {
+      for (let waits = 0; waits < 400; waits += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: polls until the check is recorded
+        if ((await h.count(monitorId)) >= wanted) {
+          return;
+        }
+        await Bun.sleep(5);
+      }
+    };
+    /** Each monitor's first check has run. */
+    const settled = async () => {
+      await after(0);
+      await after(spreadWindowMs);
+    };
+    return {
+      after,
+      again,
+      channel,
+      counted,
+      dead,
+      lag,
+      make,
+      raised,
+      s,
+      sent,
+      settled,
+      slow,
+      windowOver,
+    };
+  }
+
+  test("a dependent that fails before its parent sends nothing: the parent is checked first", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database");
+    const site = await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down database"]);
+    // The dependent's history stays true: its check is down and its outage open.
+    expect(
+      (await h.storage.outages.ongoing())
+        .map((each) => each.monitorId)
+        .toSorted(byText)
+    ).toEqual([database, site].toSorted(byText));
+    expect(h.events.map((event) => event.kind)).toEqual(["down", "down"]);
+  });
+
+  test("a dependent whose parent is up when checked notifies as any monitor does", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database");
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a parent's recovery: a dependent that recovered with it is silent, one still down notifies", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database");
+    await make("with-it", [database], 20_000);
+    await make("still-down", [database], 20_000);
+    await settled();
+    dead.add("database").add("with-it").add("still-down");
+    await after(20_000);
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down database"]);
+    dead.delete("database");
+    dead.delete("with-it");
+    await after(60_000);
+    await after(1000);
+    // Which of the two is queued first is not promised: on a clock the test holds still, the dependent's check counts as begun at the recovery.
+    expect((await sent()).toSorted(byText)).toEqual([
+      "monitor.down database",
+      "monitor.down still-down",
+      "monitor.recovered database",
+    ]);
+    dead.delete("still-down");
+    await after(20_000);
+    expect((await sent()).at(-1)).toBe("monitor.recovered still-down");
+  });
+
+  test("a dependent that notified before its parent failed is not announced again when the parent recovers", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("site");
+    // The parent's own check of this tick answers for it: a second one at the same moment could not be recorded.
+    const logged = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await after(20_000);
+      expect(logged.mock.calls.map(([line]) => String(line))).toEqual([]);
+    } finally {
+      logged.mockRestore();
+    }
+    dead.add("database");
+    await after(20_000);
+    dead.delete("database");
+    await after(20_000);
+    await after(1000);
+    expect(await sent()).toEqual([
+      "monitor.down site",
+      "monitor.down database",
+      "monitor.recovered database",
+    ]);
+  });
+
+  test("a dependent's check begun before its parent recovered announces nothing, and the next one does", async () => {
+    const h = await harness();
+    const { after, dead, make, raised, s, sent, settled, slow } =
+      await service(h);
+    const database = await make("database");
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down database"]);
+    // The dependent's next check leaves while the database is down, and its answer is slow to come.
+    const answer = Promise.withResolvers<void>();
+    slow.set("site", answer.promise);
+    h.advance(20_000);
+    await s.tick();
+    dead.delete("database");
+    h.advance(60_000);
+    await s.tick();
+    await raised("recovered");
+    slow.delete("site");
+    answer.resolve();
+    await s.idle();
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+    ]);
+    await after(1000);
+    expect((await sent()).at(-1)).toBe("monitor.down site");
+  });
+
+  test("a parent paused while it holds a dependent lets go: still down, the dependent notifies", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database");
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    await pauseMonitors(h.storage, [database]);
+    await after(1000);
+    await after(1000);
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.down site",
+    ]);
+  });
+
+  test("two monitors that depend on each other silence nothing", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const first = await make("first");
+    const second = await make("second", [first]);
+    const before = await h.storage.monitors.find(first);
+    if (!before) {
+      throw new Error("the first monitor is gone");
+    }
+    await h.storage.monitors.update(first, { ...before, dependsOn: [second] });
+    await h.storage.bump();
+    await settled();
+    dead.add("first").add("second");
+    await after(60_000);
+    expect((await sent()).toSorted(byText)).toEqual([
+      "monitor.down first",
+      "monitor.down second",
+    ]);
+  });
+
+  test("a restart while a dependent is held keeps it held, and it notifies after its parent recovers", async () => {
+    const h = await harness();
+    const { after, again, dead, make, s, sent, settled } = await service(h);
+    const database = await make("database");
+    await make("site", [database], 20_000, { reminderMs: 300_000 });
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    await s.stop();
+    const next = again();
+    await next.after(1000);
+    for (let step = 0; step < 20; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await next.after(20_000);
+    }
+    expect(await sent()).toEqual(["monitor.down database"]);
+    dead.delete("database");
+    for (let step = 0; step < 4; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await next.after(20_000);
+    }
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+      "monitor.down site",
+    ]);
+    dead.delete("site");
+    await next.after(20_000);
+    expect((await sent()).at(-1)).toBe("monitor.recovered site");
+    await next.s.stop();
+  });
+
+  test("an outage opened as the install stopped is announced by the next run's first down check", async () => {
+    const h = await harness();
+    const { again, dead, make, raised, s, sent, settled, slow } =
+      await service(h);
+    const database = await make("database", [], 600_000);
+    await make("site", [database], 20_000);
+    await settled();
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("site");
+    h.advance(20_000);
+    await s.tick();
+    await raised("down");
+    // Stopped while the database is being checked: nothing is sent on a guess.
+    await s.stop();
+    answer.resolve();
+    slow.delete("database");
+    expect(await sent()).toEqual([]);
+    const next = again();
+    await next.after(1000);
+    await next.after(20_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+    await next.s.stop();
+  });
+
+  test("a window over a parent and its dependent ending while the parent is down announces the parent only", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled, windowOver } = await service(h);
+    const database = await make("database");
+    const site = await make("site", [database], 20_000);
+    await settled();
+    await windowOver([database, site], h.io.now() + 20_000, 300_000);
+    await after(20_000);
+    dead.add("database").add("site");
+    for (let step = 0; step < 13; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    expect(await sent()).toEqual([]);
+    for (let step = 0; step < 4; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    expect(await sent()).toEqual(["monitor.down database"]);
+    dead.clear();
+    for (let step = 0; step < 6; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+    ]);
+  });
+
+  test("a window over the dependent alone ending while its parent is down announces nothing", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled, windowOver } = await service(h);
+    const database = await make("database");
+    const site = await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    await windowOver([site], h.io.now() + 20_000, 120_000);
+    for (let step = 0; step < 10; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    expect(await sent()).toEqual(["monitor.down database"]);
+    dead.delete("database");
+    for (let step = 0; step < 6; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+      "monitor.down site",
+    ]);
+  });
+
+  test("a parent checked from a probe holds its dependent only while the probe's result is fresh", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const database = await make("database", [], 60_000, {
+      locations: [probe.id],
+    });
+    await make("site", [database], 20_000);
+    await settled();
+    h.advance(1000);
+    s.report(probe.id, [probeSaw(database, "up")], h.io.now());
+    await after(20_000);
+    s.report(probe.id, [probeSaw(database, "down")], h.io.now());
+    await after(1000);
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down database"]);
+    // The probe says nothing more: its result ages past what counts as known.
+    for (let step = 0; step < 10; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.down site",
+    ]);
+  });
+
+  test("a parent checked from a probe alone is not checked for its dependent's sake", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const database = await make("database", [], 60_000, {
+      locations: [probe.id],
+    });
+    await make("site", [database], 20_000);
+    await settled();
+    h.advance(1000);
+    s.report(probe.id, [probeSaw(database, "up")], h.io.now());
+    await after(1000);
+    const checks = await h.count(database);
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+    // A run would only write the probe's old answer again.
+    expect(await h.count(database)).toBe(checks);
+  });
+
+  test("a heartbeat parent that was down, then paused and resumed, holds nothing until judged again", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, sent, settled } = await service(h);
+    const { id: nightly } = await h.storage.monitors.create(
+      input(
+        "nightly",
+        { schedule: { everyMs: 86_400_000, kind: "every" }, type: "heartbeat" },
+        { channels: [channel] }
+      )
+    );
+    await make("site", [nightly], 20_000);
+    await settled();
+    await after(2 * 86_400_000);
+    await pauseMonitors(h.storage, [nightly]);
+    await after(1000);
+    await resumeMonitors(h.storage, [nightly]);
+    await after(1000);
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down nightly", "monitor.down site"]);
+  });
+
+  test("a probe-run dependent is announced only by a result begun after its parent recovered", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const database = await make("database");
+    const site = await make("site", [database], 60_000, {
+      locations: [probe.id],
+    });
+    await settled();
+    const saw = (result: "up" | "down") =>
+      s.report(probe.id, [probeSaw(site, result)], h.io.now());
+    h.advance(1000);
+    saw("up");
+    await after(60_000);
+    dead.add("database");
+    await after(60_000);
+    saw("down");
+    await after(1000);
+    dead.delete("database");
+    await after(60_000);
+    for (let step = 0; step < 5; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(1000);
+    }
+    const recovered = ["monitor.down database", "monitor.recovered database"];
+    expect(await sent()).toEqual(recovered);
+    saw("down");
+    await after(60_000);
+    expect(await sent()).toEqual([...recovered, "monitor.down site"]);
+  });
+
+  test("the change counter moves when a dependent's outage opens, before its parent is checked", async () => {
+    const h = await harness();
+    const { dead, make, raised, s, sent, settled, slow } = await service(h);
+    const database = await make("database", [], 600_000);
+    await make("site", [database], 20_000);
+    await settled();
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("site");
+    const before = await h.storage.changeCounter();
+    h.advance(20_000);
+    await s.tick();
+    await raised("down");
+    expect(await h.storage.changeCounter()).toBe(before + 1);
+    expect(await sent()).toEqual([]);
+    answer.resolve();
+    await s.idle();
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a held dependent's certificate warning waits for its parent's recovery, unlogged", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, settled } = await service(h);
+    const database = await make("database");
+    const { id: secure } = await h.storage.monitors.create(
+      input(
+        "secure",
+        { ...http(1), tlsExpiryDays: 14, url: "https://127.0.0.1:1/secure" },
+        {
+          channels: [channel],
+          dependsOn: [database],
+          intervalMs: 20_000,
+          retries: 0,
+        }
+      )
+    );
+    const now = h.io.now();
+    const expiresIn = (days: number) =>
+      h.storage.certificates.replace({
+        fingerprint: `61:${days}`,
+        issuer: "CN=Issuer",
+        lastSeenAt: now,
+        monitorId: secure,
+        names: ["127.0.0.1"],
+        subject: "CN=127.0.0.1",
+        validFrom: now - 80 * 86_400_000,
+        validTo: now + days * 86_400_000 + 3_600_000,
+      });
+    await expiresIn(20);
+    await settled();
+    dead.add("database").add("secure");
+    await after(60_000);
+    // Inside its threshold only now, with its parent down.
+    await expiresIn(10);
+    const warnings = () =>
+      h.events.filter((event) => event.kind === "certificate_expiring");
+    const lines: string[] = [];
+    const stderr = spyOn(process.stderr, "write").mockImplementation((text) => {
+      lines.push(String(text));
+      return true;
+    });
+    try {
+      for (let step = 0; step < 15; step += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+        await after(20_000);
+      }
+      expect(warnings()).toEqual([]);
+      dead.delete("database");
+      for (let step = 0; step < 15; step += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+        await after(20_000);
+      }
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(warnings()).toHaveLength(1);
+    expect(lines.filter((line) => line.includes("notification"))).toEqual([]);
+  });
+
+  test("a dependent announced before its parent failed sends its recovered notification behind it", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("site");
+    await after(20_000);
+    dead.add("database");
+    await after(20_000);
+    dead.delete("site");
+    await after(20_000);
+    expect(await sent()).toEqual([
+      "monitor.down site",
+      "monitor.down database",
+      "monitor.recovered site",
+    ]);
+  });
+
+  test("a held dependent that comes back degraded sends degraded started, and ended when fast again", async () => {
+    const h = await harness();
+    const { after, dead, lag, make, sent, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    await make("site", [database], 60_000, { degradedMs: 100 });
+    await settled();
+    dead.add("database").add("site");
+    await after(60_000);
+    dead.clear();
+    lag.set("site", 500);
+    await after(20_000);
+    await after(1000);
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+      "monitor.degraded_started site",
+    ]);
+    lag.delete("site");
+    await after(60_000);
+    expect((await sent()).at(-1)).toBe("monitor.degraded_ended site");
+  });
+
+  test("two monitors whose dependency is turned around mid-wait do not wait for each other", async () => {
+    const h = await harness();
+    const { after, again, dead, make, s, sent, settled, slow } =
+      await service(h);
+    const third = await make("third", [], 600_000);
+    const second = await make("second", [third], 600_000);
+    const first = await make("first", [second], 20_000);
+    await settled();
+    dead.add("first").add("second").add("third");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down third"]);
+    // After a restart nothing is known: the first, still down, waits for the second's check, which hangs.
+    await s.stop();
+    const next = again();
+    const answer = Promise.withResolvers<void>();
+    slow.set("second", answer.promise);
+    for (let passed = 0; passed <= spreadWindowMs; passed += 1000) {
+      h.advance(1000);
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, each given time to start its checks
+      await next.s.tick();
+      await Bun.sleep(2);
+    }
+    const [one, two] = await Promise.all([
+      h.storage.monitors.find(first),
+      h.storage.monitors.find(second),
+    ]);
+    if (!(one && two)) {
+      throw new Error("a monitor is gone");
+    }
+    await h.storage.monitors.update(first, { ...one, dependsOn: undefined });
+    await h.storage.monitors.update(second, { ...two, dependsOn: [first] });
+    await h.storage.bump();
+    await next.s.tick();
+    answer.resolve();
+    expect(
+      await Promise.race([
+        next.s.idle().then(() => "idle"),
+        Bun.sleep(2000).then(() => "stuck"),
+      ])
+    ).toBe("idle");
+    // The second now stands behind the first, which is down: it is held, as any dependent of a down parent.
+    expect((await sent()).toSorted(byText)).toEqual([
+      "monitor.down first",
+      "monitor.down third",
+    ]);
+    await next.s.stop();
+  });
+
+  test("a dependent checked from here and a probe is not announced by the probe's older result", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled } = await service(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const database = await make("database", [], 20_000);
+    const site = await make("site", [database], 60_000, {
+      locations: [mainLocation, probe.id],
+    });
+    await settled();
+    const saw = (result: "up" | "down") =>
+      s.report(probe.id, [probeSaw(site, result)], h.io.now());
+    h.advance(1000);
+    saw("up");
+    await after(1000);
+    dead.add("database").add("site");
+    await after(60_000);
+    saw("down");
+    await after(21_000);
+    dead.clear();
+    // Both targets answer again, and the probe has not checked since.
+    for (let step = 0; step < 25; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(1000);
+    }
+    saw("up");
+    await after(1000);
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+    ]);
+  });
+
+  test("a parent's old down does not hold a dependent that fails later: the parent is checked again", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database", [], 3_600_000);
+    await make("site", [database], 20_000);
+    await settled();
+    dead.add("database").add("site");
+    await after(20_000);
+    // Both are back within two minutes, and the database's next check of its own is an hour away.
+    dead.clear();
+    for (let step = 0; step < 6; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    dead.add("site");
+    await after(20_000);
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+      "monitor.down site",
+    ]);
+  });
+
+  test("a dependent whose failing check was in flight as its parent recovered is checked again at once", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, slow } = await service(h);
+    const database = await make("database", [], 20_000);
+    const site = await make("site", [database], 3_600_000);
+    await settled();
+    dead.add("database");
+    await after(20_000);
+    const answer = Promise.withResolvers<void>();
+    slow.set("site", answer.promise);
+    dead.add("site");
+    s.checkNow(site);
+    h.advance(1000);
+    await s.tick();
+    // The database is seen back while the site's check hangs.
+    dead.delete("database");
+    h.advance(20_000);
+    await s.tick();
+    await Bun.sleep(5);
+    slow.delete("site");
+    answer.resolve();
+    await s.idle();
+    const recovered = ["monitor.down database", "monitor.recovered database"];
+    expect(await sent()).toEqual(recovered);
+    await after(1000);
+    expect(await sent()).toEqual([...recovered, "monitor.down site"]);
+  });
+
+  test("a parent checked from a probe holds its dependent until its own run settles up", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, slow } = await service(h);
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const database = await make("database", [], 60_000, {
+      locations: [probe.id],
+    });
+    await make("site", [database], 20_000);
+    await settled();
+    const saw = (result: "up" | "down") =>
+      s.report(probe.id, [probeSaw(database, result)], h.io.now());
+    h.advance(1000);
+    saw("up");
+    await after(1000);
+    saw("down");
+    await after(1000);
+    dead.add("site");
+    await after(20_000);
+    const answer = Promise.withResolvers<void>();
+    slow.set("site", answer.promise);
+    h.advance(20_000);
+    await s.tick();
+    // The probe reports the database up between two ticks, while the site's older check settles.
+    dead.delete("site");
+    h.advance(500);
+    saw("up");
+    slow.delete("site");
+    answer.resolve();
+    await s.idle();
+    expect(await sent()).toEqual(["monitor.down database"]);
+    await after(500);
+    await after(1000);
+    expect(await sent()).toEqual([
+      "monitor.down database",
+      "monitor.recovered database",
+    ]);
+  });
+
+  test("a window's end and a check settling at the same moment send one down for each monitor", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, slow, windowOver } =
+      await service(h);
+    const first = await make("first", [], 20_000);
+    const second = await make("second", [], 20_000);
+    await settled();
+    await windowOver([first, second], h.io.now() + 20_000, 100_000);
+    await after(20_000);
+    dead.add("first").add("second");
+    for (let step = 0; step < 4; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    const answer = Promise.withResolvers<void>();
+    slow.set("second", answer.promise);
+    h.advance(19_000);
+    await s.tick();
+    await Bun.sleep(5);
+    // The second monitor's check settles while the window's end is writing the first one's announcement.
+    const announce = h.storage.outages.announce.bind(h.storage.outages);
+    let written = false;
+    Object.assign(h.storage.outages, {
+      announce: async (...args: Parameters<typeof announce>) => {
+        if (!written) {
+          written = true;
+          answer.resolve();
+          await Bun.sleep(50);
+        }
+        return await announce(...args);
+      },
+    });
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    slow.delete("second");
+    await after(20_000);
+    expect((await sent()).toSorted(byText)).toEqual([
+      "monitor.down first",
+      "monitor.down second",
+    ]);
+  });
+
+  test("an announcement that could not be recorded is tried again at the next tick", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    await make("site", [], 3_600_000);
+    await settled();
+    const announce = h.storage.outages.announce.bind(h.storage.outages);
+    const database: { answers: boolean } = { answers: false };
+    Object.assign(h.storage.outages, {
+      announce: (...args: Parameters<typeof announce>) =>
+        database.answers
+          ? announce(...args)
+          : Promise.reject(new Error("the database did not answer")),
+    });
+    dead.add("site");
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await after(3_600_000);
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(await sent()).toEqual([]);
+    database.answers = true;
+    await after(1000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a monitor taken off a window's component while down is announced at the next tick", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled, windowOver } = await service(h);
+    const site = await make("site", [], 3_600_000);
+    await settled();
+    const component = await windowOver([site], h.io.now() + 20_000, 36_000_000);
+    await after(20_000);
+    dead.add("site");
+    await after(3_600_000);
+    expect(await sent()).toEqual([]);
+    await h.storage.components.update(component.id, {
+      description: undefined,
+      monitorIds: [],
+      name: { ar: "الخدمة" },
+      status: "operational",
+    });
+    await h.storage.bump();
+    await after(1000);
+    await after(1000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a stop between an outage's opening and its notification still sends it, and its recovery", async () => {
+    const h = await harness();
+    const { again, dead, make, s, sent, settled } = await service(h);
+    await make("site", [], 20_000);
+    await settled();
+    dead.add("site");
+    const opening = h.storage.outages.open.bind(h.storage.outages);
+    let stop: Promise<void> | undefined;
+    Object.assign(h.storage.outages, {
+      open: async (...args: Parameters<typeof opening>) => {
+        const opened = await opening(...args);
+        stop ??= s.stop();
+        return opened;
+      },
+    });
+    h.advance(20_000);
+    await s.tick();
+    await Bun.sleep(20);
+    await stop;
+    expect(await sent()).toEqual(["monitor.down site"]);
+    dead.delete("site");
+    const next = again();
+    await next.after(1000);
+    await next.after(30_000);
+    expect(await sent()).toEqual([
+      "monitor.down site",
+      "monitor.recovered site",
+    ]);
+    await next.s.stop();
+  });
+
+  test("a parent's hanging check does not hold the tick that ends another monitor's window", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, slow, windowOver } =
+      await service(h);
+    const database = await make("database", [], 600_000);
+    await make("site", [database], 20_000);
+    const other = await make("other", [], 20_000);
+    await settled();
+    await windowOver([other], h.io.now() + 1000, 60_000);
+    await after(1000);
+    await after(20_000);
+    await after(20_000);
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("site");
+    // The site fails, and its announcement waits for the database's check, which hangs.
+    h.advance(19_000);
+    await s.tick();
+    await Bun.sleep(20);
+    h.advance(500);
+    await s.tick();
+    await Bun.sleep(20);
+    h.advance(500);
+    expect(
+      await Promise.race([
+        s.tick().then(() => "ticked"),
+        Bun.sleep(1000).then(() => "stuck"),
+      ])
+    ).toBe("ticked");
+    answer.resolve();
+    await s.idle();
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a parent's hanging check does not hold another monitor's reminders", async () => {
+    const h = await harness();
+    const { after, dead, make, s, sent, settled, slow } = await service(h);
+    const database = await make("database", [], 3_600_000);
+    await make("site", [database], 20_000);
+    await make("other", [], 20_000, { reminderMs: 300_000 });
+    await settled();
+    dead.add("other");
+    await after(20_000);
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("site");
+    for (let step = 0; step < 20; step += 1) {
+      h.advance(20_000);
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, each given time to start its checks
+      await s.tick();
+      await Bun.sleep(5);
+    }
+    expect(await sent()).toContain("monitor.reminder other");
+    answer.resolve();
+    await s.idle();
+  });
+
+  test("an announcement that cannot be recorded does not check the parent again at every tick", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database", [], 600_000);
+    await make("site", [database], 60_000);
+    await settled();
+    await after(30_000);
+    const announce = h.storage.outages.announce.bind(h.storage.outages);
+    const disk: { full: boolean } = { full: true };
+    Object.assign(h.storage.outages, {
+      announce: (...args: Parameters<typeof announce>) =>
+        disk.full ? Promise.reject(new Error("disk full")) : announce(...args),
+    });
+    dead.add("site");
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await after(60_000);
+      const checks = await h.count(database);
+      for (let step = 0; step < 30; step += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+        await after(1000);
+      }
+      // At most the one check the site's own next check asks for, not one a second.
+      expect((await h.count(database)) - checks).toBeLessThanOrEqual(1);
+    } finally {
+      stderr.mockRestore();
+    }
+    disk.full = false;
+    await after(1000);
+    expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a held heartbeat dependent paused and resumed between two ticks costs its parent no extra checks", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    const { id: nightly } = await h.storage.monitors.create(
+      input(
+        "nightly",
+        { schedule: { everyMs: 86_400_000, kind: "every" }, type: "heartbeat" },
+        { channels: [channel], dependsOn: [database] }
+      )
+    );
+    await settled();
+    await after(86_400_000);
+    dead.add("database");
+    await after(20_000);
+    for (let step = 0; step < 400; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, until the heartbeat's window ends
+      if ((await h.storage.outages.ongoing()).length === 2) {
+        break;
+      }
+      await after(60_000);
+    }
+    // The pause closes the outage in the database between two ticks, while the notifications still hold it.
+    await pauseMonitors(h.storage, [nightly]);
+    await resumeMonitors(h.storage, [nightly]);
+    dead.clear();
+    await after(20_000);
+    await after(20_000);
+    const checks = await h.count(database);
+    for (let step = 0; step < 60; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(1000);
+    }
+    expect((await h.count(database)) - checks).toBeLessThanOrEqual(3);
+  });
+
+  test("a degraded dependent that gets fast again behind a down parent sends its degraded ended", async () => {
+    const h = await harness();
+    const { after, dead, lag, make, sent, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    await make("site", [database], 20_000, { degradedMs: 100 });
+    await settled();
+    lag.set("site", 500);
+    await after(20_000);
+    dead.add("database");
+    await after(20_000);
+    lag.delete("site");
+    await after(20_000);
+    expect(await sent()).toEqual([
+      "monitor.degraded_started site",
+      "monitor.down database",
+      "monitor.degraded_ended site",
+    ]);
+  });
+
+  test("every degraded alert an operator was told of is closed by a message they receive", async () => {
+    const h = await harness();
+    const { after, counted, dead, lag, make, s, sent, settled, slow } =
+      await service(h);
+    const database = await make("database", [], 600_000);
+    const site = await make("site", [database], 20_000, { degradedMs: 100 });
+    await settled();
+    lag.set("site", 500);
+    await after(20_000);
+    lag.delete("site");
+    const checks = await h.count(site);
+    // The site fails once and is fast again, all while its healthy parent's check is out.
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("site");
+    h.advance(20_000);
+    await s.tick();
+    await counted(site, checks + 1);
+    dead.delete("site");
+    h.advance(20_000);
+    await s.tick();
+    await counted(site, checks + 2);
+    await Bun.sleep(20);
+    slow.delete("database");
+    answer.resolve();
+    await s.idle();
+    expect(await sent()).toEqual([
+      "monitor.degraded_started site",
+      "monitor.degraded_ended site",
+    ]);
+  });
+
+  test("a degraded dependent that goes down behind its parent has its degraded period ended", async () => {
+    const h = await harness();
+    const { after, dead, lag, make, sent, settled } = await service(h);
+    const database = await make("database", [], 20_000);
+    await make("site", [database], 20_000, { degradedMs: 100 });
+    await settled();
+    lag.set("site", 500);
+    await after(20_000);
+    lag.delete("site");
+    dead.add("database").add("site");
+    await after(20_000);
+    dead.clear();
+    await after(20_000);
+    await after(20_000);
+    expect(await sent()).toEqual([
+      "monitor.degraded_started site",
+      "monitor.down database",
+      "monitor.degraded_ended site",
+      "monitor.recovered database",
+    ]);
+  });
+
+  test("a dependent keeps being checked while its parent's check is out, and its recovery is recorded", async () => {
+    const h = await harness();
+    const { after, counted, dead, make, s, sent, settled, slow } =
+      await service(h);
+    const database = await make("database", [], 600_000);
+    const site = await make("site", [database], 20_000);
+    await settled();
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("site");
+    h.advance(20_000);
+    await s.tick();
+    await Bun.sleep(20);
+    const checks = await h.count(site);
+    dead.delete("site");
+    for (let step = 1; step <= 6; step += 1) {
+      h.advance(20_000);
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, each check recorded before the next
+      await s.tick();
+      await counted(site, checks + step);
+    }
+    expect((await h.count(site)) - checks).toBe(6);
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    answer.resolve();
+    await s.idle();
+    await after(20_000);
+    expect(await sent()).toEqual([]);
+  });
+
+  test("a parent found down by a check that was out as its dependent failed is not checked a second time", async () => {
+    const h = await harness();
+    const { counted, dead, make, s, sent, settled, slow } = await service(h);
+    const database = await make("database", [], 600_000);
+    const site = await make("site", [database], 20_000);
+    await settled();
+    const checks = await h.count(database);
+    const own = await h.count(site);
+    const answer = Promise.withResolvers<void>();
+    slow.set("database", answer.promise);
+    dead.add("database").add("site");
+    for (let step = 1; step <= 3; step += 1) {
+      h.advance(20_000);
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another, each check recorded before the next
+      await s.tick();
+      // The site's checks go on, each asking for the database's, while the first one is still out.
+      await counted(site, own + step);
+    }
+    slow.delete("database");
+    answer.resolve();
+    await s.idle();
+    expect((await h.count(database)) - checks).toBe(1);
+    expect(await sent()).toEqual(["monitor.down database"]);
+  });
+
+  test("an announcement written whose answer was lost is still sent, and its recovery too", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    await make("site", [], 20_000);
+    await settled();
+    const announce = h.storage.outages.announce.bind(h.storage.outages);
+    const connection: { drops: boolean } = { drops: true };
+    Object.assign(h.storage.outages, {
+      announce: async (...args: Parameters<typeof announce>) => {
+        const written = await announce(...args);
+        if (connection.drops) {
+          connection.drops = false;
+          throw new Error("connection closed");
+        }
+        return written;
+      },
+    });
+    dead.add("site");
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await after(20_000);
+    } finally {
+      stderr.mockRestore();
+    }
+    // The second try finds its own time written and takes it for its own.
+    expect(await sent()).toEqual(["monitor.down site"]);
+    dead.delete("site");
+    await after(20_000);
+    expect(await sent()).toEqual([
+      "monitor.down site",
+      "monitor.recovered site",
+    ]);
+  });
+
+  test("a held heartbeat dependent notifies when the last of its parents recovers", async () => {
+    const h = await harness();
+    const { after, dead, make, sent, settled } = await service(h);
+    const database = await make("database");
+    const storage = await make("storage");
+    const [channel] = (await h.storage.monitors.find(database))?.channels ?? [];
+    await h.storage.monitors.create(
+      input(
+        "backup",
+        { schedule: { everyMs: 60_000, kind: "every" }, type: "heartbeat" },
+        {
+          channels: channel ? [channel] : [],
+          dependsOn: [database, storage],
+        }
+      )
+    );
+    await settled();
+    dead.add("database").add("storage");
+    await after(60_000);
+    // The backup's first window ends with no heartbeat while both are down.
+    await after(72_000);
+    const downs = ["monitor.down database", "monitor.down storage"];
+    expect((await sent()).toSorted(byText)).toEqual(downs);
+    // One parent back is not enough: the other still holds it.
+    dead.delete("database");
+    await after(60_000);
+    expect((await sent()).toSorted(byText)).toEqual(
+      [...downs, "monitor.recovered database"].toSorted(byText)
+    );
+    dead.delete("storage");
+    await after(60_000);
+    await after(0);
+    // The backup's goes at the last parent's recovery; which of the two is queued first is not promised.
+    expect((await sent()).slice(3).toSorted(byText)).toEqual([
+      "monitor.down backup",
+      "monitor.recovered storage",
+    ]);
+  });
+});
+
 describe("edges of the operator notifications on the scheduler", () => {
   test("a public address saved while running reaches the next notification's links", async () => {
     const h = await harness();
@@ -3640,23 +4886,23 @@ describe("subscriber notifications on the scheduler", () => {
   });
 });
 
-describe("the scheduler over a monitor checked from several locations", () => {
-  /** A probe's result as it would push it, its check started `ageMs` before the push. */
-  const probeSaw = (
-    monitorId: string,
-    result: "up" | "down",
-    ageMs = 0
-  ): ProbeResult => ({
-    ageMs,
-    attempts: 1,
-    bytes: result === "up" ? 5 : 0,
-    monitorId,
-    reason: result === "up" ? "ok" : "connection_refused",
-    responseMs: result === "up" ? 42 : undefined,
-    result,
-    statusCode: result === "up" ? 200 : undefined,
-  });
+/** A probe's result as it would push it, its check started `ageMs` before the push. */
+const probeSaw = (
+  monitorId: string,
+  result: "up" | "down",
+  ageMs = 0
+): ProbeResult => ({
+  ageMs,
+  attempts: 1,
+  bytes: result === "up" ? 5 : 0,
+  monitorId,
+  reason: result === "up" ? "ok" : "connection_refused",
+  responseMs: result === "up" ? 42 : undefined,
+  result,
+  statusCode: result === "up" ? 200 : undefined,
+});
 
+describe("the scheduler over a monitor checked from several locations", () => {
   async function located(h: Harness, overrides: Partial<MonitorInput> = {}) {
     const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
     const site = await h.storage.monitors.create(

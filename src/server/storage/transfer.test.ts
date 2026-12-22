@@ -439,7 +439,10 @@ describe("the transfer repository", () => {
     await into.storage.transfer.writeOutages([
       { ...outage, endedAt: undefined },
     ]);
-    expect(await into.storage.outages.list(from.ids.api)).toEqual([outage]);
+    // The export carries no announcement: an imported outage counts as announced when it opened.
+    expect(await into.storage.outages.list(from.ids.api)).toEqual([
+      { ...outage, announcedAt: outage.startedAt },
+    ]);
   });
 
   test("writes outages past the parameters one statement may bind, counting the five each carries", async () => {

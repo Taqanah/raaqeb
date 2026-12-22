@@ -197,6 +197,8 @@ export interface MonitorDraft {
   readonly cron: string;
   /** The degraded threshold in milliseconds; empty is off. */
   readonly degradedMs: string;
+  /** The ids of the monitors it depends on. */
+  readonly dependsOn: readonly string[];
   readonly description: string;
   readonly dnsName: string;
   /** A Docker monitor's endpoint: a Unix socket's path or an Engine API's URL. */
@@ -505,6 +507,7 @@ function fieldsDraft(monitor: Monitor | undefined) {
   return {
     confirmations: monitor?.confirmations ?? 1,
     degradedMs: text(monitor?.degradedMs),
+    dependsOn: monitor?.dependsOn ?? [],
     description: monitor?.description ?? "",
     locations: monitor?.locations ?? [mainLocation],
     shareCredentials: monitor?.shareCredentials ?? false,
@@ -798,6 +801,7 @@ export function inputOf(draft: MonitorDraft): DraftParse {
     // Only an HTTP request and a database monitor send credentials; what the other type's fields still hold stays in the draft.
     channels: draft.channels,
     credentials: postedCredentialsOf(draft, refusals),
+    dependsOn: draft.dependsOn.length > 0 ? draft.dependsOn : undefined,
     description: optionalText(draft.description),
     events: draft.events,
     group: optionalText(draft.group),
@@ -842,6 +846,16 @@ function locationsInputOf(draft: MonitorDraft) {
         : locations,
     shareCredentials: probes && draft.shareCredentials ? true : undefined,
   };
+}
+
+/** The draft with a monitor it depends on ticked or left. */
+export function withDependency(
+  draft: MonitorDraft,
+  id: string,
+  on: boolean
+): MonitorDraft {
+  const rest = draft.dependsOn.filter((each) => each !== id);
+  return { ...draft, dependsOn: on ? [...rest, id] : rest };
 }
 
 /** The draft with a location ticked or left. */

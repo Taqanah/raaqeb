@@ -40,6 +40,7 @@ import { readClock } from "@/server/settings/clock.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { holdingParents } from "@/shared/domain/dependencies.ts";
 import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import type { CheckOutcome, CheckResult } from "@/shared/schemas/check.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
@@ -94,9 +95,17 @@ import {
   type Schedule,
   type ScheduleEntry,
   type SeenFrom,
+  type Settlement,
   spreadFirstRuns,
   tickPeriodMs,
 } from "./schedule.ts";
+
+/** Whether the monitor is checked from probes alone: its run reads their verdict and starts no check of its own. */
+function probesOnly(monitor: Pick<Monitor, "locations">): boolean {
+  return (
+    monitor.locations !== undefined && !monitor.locations.includes(mainLocation)
+  );
+}
 
 /** The credentials a probe needs for the monitor's check type, and no other: an HTTP request's auth (an OAuth 2.0 client secret included), client certificate key, headers and proxy sign-in, a database monitor's connection URL. */
 function sentWith(
@@ -274,6 +283,14 @@ export function createScheduler(
   const requested = new Set<string>();
   /** The settlements past their stop guard, whose writes stop waits for. */
   const settling = new Set<Promise<void>>();
+  /** Each unpaused monitor's parents that may hold its notifications (CONTEXT.md "Dependency"), as last read with the monitors. */
+  let parents: ReadonlyMap<string, readonly string[]> = new Map();
+  /** When each monitor's latest settled check began, in this run: only such a check makes a parent's state known, and a parent checked since its dependent failed needs no other check. */
+  const checkedAt = new Map<string, number>();
+  /** When a parent last stopped holding each dependent, in this run: only a check of the dependent begun since can announce it. */
+  const freedAt = new Map<string, number>();
+  /** Ends the wait for a parent's check when the scheduler stops. */
+  let halt = Promise.withResolvers<void>();
   let refusedLoggedAt: number | undefined;
   /** Own bumps run one after another, so each can tell whether the counter moved by exactly its one. */
   let bumps: Promise<void> = Promise.resolve();
@@ -293,6 +310,9 @@ export function createScheduler(
       publicAddress = await readPublicAddress(storage);
       const seen = new Set(monitors.map((monitor) => monitor.id));
       monitors = await storage.monitors.list();
+      const behind = [...parents.keys()].filter(parentDown);
+      // A paused monitor holds nothing, and is held by nothing.
+      parents = holdingParents(monitors.filter((monitor) => !monitor.paused));
       credentials = await openAll(await storage.monitors.allCredentials());
       probeNames = new Map(
         (await storage.probes.list()).map((probe) => [probe.id, probe.name])
@@ -312,6 +332,12 @@ export function createScheduler(
       schedule = schedule
         ? reconcileSchedule(schedule, monitors, now, timeZone)
         : spreadFirstRuns(monitors, now, timeZone);
+      for (const id of behind) {
+        // A parent paused, edited, deleted or no longer depended on stops holding as one that recovered does.
+        if (!parentDown(id)) {
+          release(id, now);
+        }
+      }
       return true;
     } catch (error) {
       // A row this version cannot read names the monitor; the schedule stays as it was.
@@ -423,6 +449,122 @@ export function createScheduler(
     }
   }
 
+  /** Whether the monitor is known to be down now: by a check settled in this run since it last changed or, checked from probes alone, by their verdict as it stands. A state only remembered holds nothing. */
+  function knownDown(monitorId: string): boolean {
+    const monitor = schedule?.get(monitorId)?.monitor;
+    if (!monitor || states.get(monitorId) !== "down") {
+      return false;
+    }
+    // A probe-run parent holds until its own run settles: its verdict may turn up a tick before its dependents are released.
+    return probesOnly(monitor)
+      ? verdictOf(monitor, heldOf(monitorId), io.now()) !== undefined
+      : (checkedAt.get(monitorId) ?? Number.NEGATIVE_INFINITY) >=
+          monitor.updatedAt;
+  }
+
+  /** Whether a monitor the monitor depends on is known to be down, which holds its notifications. */
+  function parentDown(monitorId: string): boolean {
+    return parents.get(monitorId)?.some(knownDown) ?? false;
+  }
+
+  /** A parent stopped holding the dependent at `now`. Still down, it is checked now, and only a check begun since can announce it; a heartbeat monitor, whose check cannot be asked for, is judged as it stands. */
+  function release(monitorId: string, now: number): void {
+    freedAt.set(monitorId, now);
+    const monitor = schedule?.get(monitorId)?.monitor;
+    if (!monitor || states.get(monitorId) !== "down") {
+      return;
+    }
+    if (monitor.config.type !== "heartbeat") {
+      requested.add(monitorId);
+      return;
+    }
+    track(operator.stillDown(monitor, now, now));
+  }
+
+  /** Work no check waits for, which stop and idle do. */
+  function track(work: Promise<void>): void {
+    settling.add(work);
+    work.finally(() => settling.delete(work)).catch(() => undefined);
+  }
+
+  /** The parent left down: each of its dependents is released. */
+  function releaseDependents(parentId: string, now: number): void {
+    for (const [dependent, holding] of parents) {
+      if (holding.includes(parentId)) {
+        release(dependent, now);
+      }
+    }
+  }
+
+  /** When the check behind a settled result began. A probe's result may be older than the run that reads it, so it is the oldest of the results that saw the monitor down. */
+  function beganAt(monitor: Monitor, settled: Settled): number {
+    const { startedAt } = settled.outcome.check;
+    const results = heldOf(monitor.id);
+    return Math.min(
+      startedAt,
+      ...(settled.locations ?? []).map(
+        ({ id }) => results.get(id)?.startedAt ?? startedAt
+      )
+    );
+  }
+
+  /** A check of the parent begun no earlier than `since`; one in flight from before then is waited out first. A heartbeat or probe-run parent cannot be checked on request. */
+  async function freshCheck(parentId: string, since: number): Promise<void> {
+    const fresh = () =>
+      (checkedAt.get(parentId) ?? Number.NEGATIVE_INFINITY) >= since;
+    const out = fresh() ? undefined : inFlight.get(parentId);
+    await out;
+    if (out && knownDown(parentId)) {
+      // A check that was out as the dependent failed and answers down says it is down now.
+      return;
+    }
+    const parent = schedule?.get(parentId)?.monitor;
+    if (
+      stopped ||
+      !parent ||
+      parent.config.type === "heartbeat" ||
+      probesOnly(parent)
+    ) {
+      return;
+    }
+    if (schedule && !(inFlight.has(parentId) || fresh())) {
+      // As "check now" does it: due now, and its interval goes on from this check.
+      const startedAt = io.now();
+      schedule = bringForward(schedule, new Set([parentId]), startedAt);
+      start(parent, startedAt);
+    }
+    await inFlight.get(parentId);
+  }
+
+  /** Before a dependent's down notification first goes, each of its parents is checked, since its check can fail before theirs does; answers whether it has any. A stop ends the wait. */
+  async function parentsChecked(
+    monitorId: string,
+    now: number
+  ): Promise<boolean> {
+    const named = parents.get(monitorId);
+    if (!named) {
+      return false;
+    }
+    await Promise.race([
+      Promise.all(named.map((id) => freshCheck(id, now))),
+      halt.promise,
+    ]);
+    return true;
+  }
+
+  /** A dependent down by a check of its own begun before its parents let go is checked now, not at its interval. A heartbeat's check, and a probe's result, cannot be asked for. */
+  function recheck(monitorId: string): void {
+    const monitor = schedule?.get(monitorId)?.monitor;
+    const began = checkedAt.get(monitorId) ?? Number.NEGATIVE_INFINITY;
+    if (
+      monitor &&
+      monitor.config.type !== "heartbeat" &&
+      began < (freedAt.get(monitorId) ?? Number.NEGATIVE_INFINITY)
+    ) {
+      requested.add(monitorId);
+    }
+  }
+
   function bump(): Promise<void> {
     bumps = bumps
       .then(async () => {
@@ -452,11 +594,17 @@ export function createScheduler(
     isStopped,
   });
 
-  /** The monitor events' notifications and the reminders while a monitor stays down, none while a window covers it. */
+  /** The monitor events' notifications and the reminders while a monitor stays down, none while a window covers it or a monitor it depends on is down. */
   const operator = createOperatorNotifications(storage, queue, {
+    confirm: parentsChecked,
     context: () => ({ publicAddress }),
     covers: (monitorId) => maintenance.covers(monitorId),
     isStopped,
+    parents: (monitorId) => ({
+      freedAt: freedAt.get(monitorId),
+      parentDown: parentDown(monitorId),
+    }),
+    recheck,
   });
 
   /** The subscriber notifications: the events routes and the maintenance pass announce, and the confirmations of sign-ups, through the same queue. */
@@ -487,9 +635,13 @@ export function createScheduler(
       operator.uncovered(monitorIds, now, monitors),
   });
 
+  /** Whether an expiry warning waits: a window covers the monitor or a monitor it depends on is down, and it goes once neither does. */
+  const warningHeld = (monitorId: string): boolean =>
+    maintenance.covers(monitorId) || parentDown(monitorId);
+
   /** Reads the due certificates over the monitors the tick already read, one connection at a time, beside the checks and never in their way; raises each certificate warning that falls due. */
   const certificates = createCertificatePass(storage, io, {
-    covers: (monitorId) => maintenance.covers(monitorId),
+    covers: warningHeld,
     isStopped,
     onExpiring: async (event) => {
       options.onEvent?.(event);
@@ -506,7 +658,7 @@ export function createScheduler(
     storage,
     createRegistrationReader(io),
     {
-      covers: (monitorId) => maintenance.covers(monitorId),
+      covers: warningHeld,
       isStopped,
       onExpiring: async (event) => {
         options.onEvent?.(event);
@@ -529,6 +681,35 @@ export function createScheduler(
     isStopped,
   });
 
+  /** Moves the counter, then raises a settlement's events in order, then lets a monitor still down send the down notification that never went, if it is due now. `began` is when the check behind the result began. */
+  async function raiseEvents(
+    monitor: Monitor,
+    settlement: Settlement,
+    began: number,
+    now: number
+  ): Promise<void> {
+    // Before the events, which may wait for a parent's check: the status page shows the result at once.
+    if (movesCounter(settlement)) {
+      await bump();
+    }
+    for (const event of eventsOf(settlement)) {
+      options.onEvent?.(event);
+      // biome-ignore lint/performance/noAwaitInLoops: a settlement raises at most two events, queued in order
+      await operator.raise(event, monitor, now, began);
+    }
+    if (states.get(monitor.id) === "down") {
+      await operator.stillDown(monitor, began, now);
+    }
+    const { check, opened, previous } = settlement;
+    const unsaid = parentDown(monitor.id) || states.get(monitor.id) === "up";
+    if (previous === "degraded" && opened && unsaid) {
+      // Its down notification, which would speak for the degraded period's end, is held, or it recovered before that could go: the end is said here.
+      const ended = { at: check.startedAt, kind: "degraded_ended" } as const;
+      const { monitorId, reason } = check;
+      await operator.raise({ ...ended, monitorId, reason }, monitor, now);
+    }
+  }
+
   async function settle(monitor: Monitor, settled: Settled): Promise<void> {
     if (stopped) {
       return;
@@ -549,6 +730,11 @@ export function createScheduler(
     }
     const previous = states.get(monitor.id);
     states.set(monitor.id, check.result);
+    checkedAt.set(monitor.id, check.startedAt);
+    if (previous === "down" && check.result !== "down") {
+      // Before anything is awaited, so a dependent settling beside it is already released or still held, never between.
+      releaseDependents(monitor.id, now);
+    }
     const opened =
       check.result === "down" &&
       (await storage.outages.open(monitor.id, check.startedAt, check.reason));
@@ -572,13 +758,12 @@ export function createScheduler(
       opened,
       previous,
     };
-    for (const event of eventsOf(settlement)) {
-      options.onEvent?.(event);
-      // biome-ignore lint/performance/noAwaitInLoops: a settlement raises at most two events, queued in order
-      await operator.raise(event, monitor, now);
-    }
-    if (movesCounter(settlement)) {
-      await bump();
+    const began = beganAt(monitor, settled);
+    const raised = raiseEvents(monitor, settlement, began, now);
+    track(raised);
+    // A dependent's announcement may wait for a parent's check: its own next checks do not, so its history stays true.
+    if (!parents.has(monitor.id)) {
+      await raised;
     }
   }
 
@@ -628,10 +813,7 @@ export function createScheduler(
         .first(monitor.id)
         .then((open) => ({ outcome: evaluateAlerts(monitor.id, open, now) }));
     }
-    if (
-      monitor.locations !== undefined &&
-      !monitor.locations.includes(mainLocation)
-    ) {
+    if (probesOnly(monitor)) {
       // Checked from probes alone: the run is their verdict as it stands.
       return Promise.resolve(confirmed(monitor, now, undefined));
     }
@@ -1010,8 +1192,8 @@ export function createScheduler(
     checkNow: (monitorId) => {
       const monitor = monitors.find((each) => each.id === monitorId);
       if (
-        monitor?.locations &&
-        !monitor.locations.includes(mainLocation) &&
+        monitor &&
+        probesOnly(monitor) &&
         !verdictOf(monitor, heldOf(monitorId), io.now())
       ) {
         // Checked from probes alone and none answering: a run would write nothing.
@@ -1030,9 +1212,12 @@ export function createScheduler(
       return { answer: "queued", from: io.now() };
     },
     idle: async () => {
-      // A settlement may bump after its check; wait for both.
+      // A dependent's events follow its check without holding it; wait for the checks and for what they left.
+      while (inFlight.size > 0 || settling.size > 0) {
+        // biome-ignore lint/performance/noAwaitInLoops: until nothing is left, what started meanwhile included
+        await Promise.all([...inFlight.values(), ...settling]);
+      }
       await Promise.all([
-        ...inFlight.values(),
         certificates.idle(),
         registrations.idle(),
         maintenance.idle(),
@@ -1047,18 +1232,23 @@ export function createScheduler(
     lastTickAt: () => lastTickAt,
     start: () => {
       stopped = false;
+      halt = Promise.withResolvers<void>();
       watchdog = setInterval(watch, watchdogPeriod);
       tickThenLoop();
     },
     stop: async () => {
       stopped = true;
+      halt.resolve();
       clearTimeout(timer);
       clearInterval(watchdog);
       // The job ends at the next monitor, so a day it is sealing or purging lands whole; a certificate or registration read or a notification still out writes nothing.
       // A window's move under way lands whole, with its bump and its notifications.
       await maintenance.idle();
+      while (settling.size > 0) {
+        // biome-ignore lint/performance/noAwaitInLoops: until nothing is left, what a settlement left behind included
+        await Promise.all([...settling]);
+      }
       await Promise.all([
-        ...settling,
         nightly.idle(),
         operator.idle(),
         subscribers.idle(),

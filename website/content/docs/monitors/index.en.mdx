@@ -119,6 +119,28 @@ While a monitor is covered:
 
 See [Maintenance](/en/docs/status-pages/maintenance).
 
+## Dependencies [#dependencies]
+
+One dead database or gateway takes down every monitor behind it, and each would notify. Under **Depends on**, tick the monitors a monitor stands behind, up to 20. Dependencies are in the releases after 0.3.
+
+While a monitor it depends on is down:
+
+- The dependent's checks keep running and are recorded, and its outages open and close as usual.
+- It sends no operator notifications and no reminders.
+
+A dependent's check can fail before the other monitor's does. So before a dependent's down notification goes, Raaqeb checks each monitor it depends on, and sends nothing if one is down. The notification of a dependent with a real fault of its own is later by the time those checks take. Two kinds cannot be checked on request, a heartbeat monitor and a monitor checked only from [probes](/en/docs/monitors/locations): Raaqeb goes by the latest result it has for each, so a dependent that fails before such a monitor is seen down does notify.
+
+When the monitors it depends on have recovered, the dependent is checked again at once. Recovered, it sends nothing: its outage began and ended unannounced. Still down, it sends its down notification then, and its reminders count from it. A heartbeat monitor's check cannot be asked for, so a silent one notifies as soon as the other recovers. Raaqeb learns of that recovery at the other monitor's own next check: when both fail together and it recovers first, one checked hourly can hold the dependent for up to an hour.
+
+A monitor holds its dependents only once Raaqeb has seen it down since Raaqeb last started, and since that monitor was last edited, paused or resumed. One checked only from probes holds them only while a probe's result is recent. After a restart, a dependent that is still down has the monitors it depends on checked again before anything is sent, so it stays silent while one of them is down.
+
+- A dependent whose down notification went out before the other monitor failed still sends its recovered notification when it recovers, even while the other is down, so an alert it opened in an on-call tool is closed. The end of a degraded period is sent the same way.
+- A [maintenance window](/en/docs/status-pages/maintenance) that ends while a monitor it depends on is still down sends nothing for the dependent. It notifies after that monitor recovers, if it is still down then.
+- A monitor with no notification channel, or with its down event switched off, still holds the monitors that depend on it, and then nobody is told that anything is down.
+- Monitors that depend on each other, directly or through others, all notify, as if none depended on another.
+- A paused monitor silences nothing. Pausing or deleting the other monitor, or unticking it, lets the dependent notify again as its recovery does.
+- Dependencies do not travel in an [export](/en/docs/operate/export-import): tick them again after an import.
+
 ## The monitor's page
 
 Open a monitor from the list to see:

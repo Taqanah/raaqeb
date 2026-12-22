@@ -127,6 +127,7 @@ export function monitorsRepository(
     channels,
     groups,
     monitorChannels,
+    monitorDependencies,
     monitorProbes,
     monitorTags,
     monitors,
@@ -207,25 +208,51 @@ export function monitorsRepository(
     return byMonitor;
   };
 
+  /** The monitors these monitors depend on, by monitor id, in id order. */
+  const dependenciesOf = async (
+    run: Executor,
+    ids: readonly string[]
+  ): Promise<Map<string, string[]>> => {
+    const byMonitor = new Map<string, string[]>();
+    if (ids.length === 0) {
+      return byMonitor;
+    }
+    const rows = await run.rows<{ depends_on_id: string; monitor_id: string }>(
+      sql`SELECT ${monitorDependencies.monitorId} AS monitor_id, ${monitorDependencies.dependsOnId} AS depends_on_id FROM ${monitorDependencies} WHERE ${inArray(monitorDependencies.monitorId, [...ids])} ORDER BY ${monitorDependencies.dependsOnId}`
+    );
+    for (const row of rows) {
+      const named = byMonitor.get(row.monitor_id) ?? [];
+      named.push(row.depends_on_id);
+      byMonitor.set(row.monitor_id, named);
+    }
+    return byMonitor;
+  };
+
   const read = async (
     run: Executor,
     where: ReturnType<typeof sql>
   ): Promise<Monitor[]> => {
     const rows = await selectMonitors(run, where);
     const ids = rows.map((row) => row.id);
-    const [tagNames, selected, checkedFrom] = await Promise.all([
+    const [tagNames, selected, checkedFrom, dependsOn] = await Promise.all([
       tagsOf(run, ids),
       channelsOf(run, ids),
       probesOf(run, ids),
+      dependenciesOf(run, ids),
     ]);
-    return rows.map((row) =>
-      toMonitor(
-        row,
-        tagNames.get(row.id) ?? [],
-        selected.get(row.id) ?? [],
-        checkedFrom.get(row.id) ?? []
-      )
-    );
+    return rows.map((row) => {
+      const named = dependsOn.get(row.id);
+      return {
+        ...toMonitor(
+          row,
+          tagNames.get(row.id) ?? [],
+          selected.get(row.id) ?? [],
+          checkedFrom.get(row.id) ?? []
+        ),
+        // Absent when it depends on none, as the schema reads it.
+        ...(named && { dependsOn: named }),
+      };
+    });
   };
 
   const findOne = async (
@@ -319,6 +346,26 @@ export function monitorsRepository(
     }
     await run.run(
       sql`INSERT INTO ${monitorProbes} (${column("monitor_id")}, ${column("probe_id")}) SELECT ${monitorId}, ${probes.id} FROM ${probes} WHERE ${inArray(probes.id, wanted)}`
+    );
+  };
+
+  /** Replaces the monitors the monitor depends on; one that no longer exists, and the monitor itself, are skipped. */
+  const linkDependencies = async (
+    run: Executor,
+    monitorId: string,
+    dependsOn: readonly string[] | undefined
+  ) => {
+    await run.run(
+      sql`DELETE FROM ${monitorDependencies} WHERE ${monitorDependencies.monitorId} = ${monitorId}`
+    );
+    const wanted = [...new Set(dependsOn ?? [])].filter(
+      (id) => id !== monitorId
+    );
+    if (wanted.length === 0) {
+      return;
+    }
+    await run.run(
+      sql`INSERT INTO ${monitorDependencies} (${column("monitor_id")}, ${column("depends_on_id")}) SELECT ${monitorId}, ${monitors.id} FROM ${monitors} WHERE ${inArray(monitors.id, wanted)}`
     );
   };
 
@@ -449,6 +496,7 @@ export function monitorsRepository(
         await linkTags(tx, id, input.tags);
         await linkChannels(tx, id, input.channels);
         await linkProbes(tx, id, input.locations);
+        await linkDependencies(tx, id, input.dependsOn);
         const created = await findOne(tx, id);
         if (!created) {
           throw new Error(`the monitor ${id} was not stored`);
@@ -572,6 +620,7 @@ export function monitorsRepository(
         await linkTags(tx, id, input.tags);
         await linkChannels(tx, id, input.channels);
         await linkProbes(tx, id, input.locations);
+        await linkDependencies(tx, id, input.dependsOn);
         await pruneEmpty(tx);
         return findOne(tx, id);
       }),

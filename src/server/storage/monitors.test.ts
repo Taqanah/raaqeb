@@ -495,6 +495,31 @@ describe("the fields the monitor form adds", () => {
     );
   });
 
+  test("a monitor's dependencies are stored and read back, less itself and ones that do not exist", async () => {
+    const { monitors } = await repository();
+    const database = await monitors.create(mail);
+    const gateway = await monitors.create({ ...mail, name: "البوابة" });
+    const dependent = await monitors.create({
+      ...site,
+      dependsOn: [gateway.id, "no-such-monitor", database.id],
+    });
+    const named = [database.id, gateway.id].toSorted();
+    expect(dependent.dependsOn).toEqual(named);
+    const edited = await monitors.update(dependent.id, {
+      ...site,
+      dependsOn: [dependent.id, gateway.id],
+    });
+    expect(edited?.dependsOn).toEqual([gateway.id]);
+    expect((await monitors.list()).map((each) => each.dependsOn)).toEqual([
+      undefined,
+      undefined,
+      [gateway.id],
+    ]);
+    await monitors.remove([gateway.id]);
+    expect((await monitors.find(dependent.id))?.dependsOn).toBeUndefined();
+    expect(await monitors.find(dependent.id)).toBeDefined();
+  });
+
   test("sealed credentials are stored beside the monitor and read by id and for every monitor, never on the monitor itself", async () => {
     const { monitors } = await repository();
     const a = await monitors.create(site, "1.sealed-a");

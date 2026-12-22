@@ -70,6 +70,7 @@ import {
   testMonitor,
   ungroupMonitors,
 } from "./monitors.ts";
+import { listOutages } from "./outages.ts";
 
 /** A refusal as invalid that names these parts of the input. */
 const refusedAt = (code: RuleCode, ...paths: (string | number)[][]) => ({
@@ -931,8 +932,16 @@ describe("a monitor's credentials through the module", () => {
 describe("the form's read", () => {
   test("a new monitor gets no monitor, no credentials, the install's retention and the group and tag names in use", async () => {
     const store = await storage();
-    await createdId(store, { ...site, group: "الإنتاج", tags: ["ويب", "عام"] });
-    await createdId(store, { ...site, group: "التجربة", tags: ["عام"] });
+    const first = await createdId(store, {
+      ...site,
+      group: "الإنتاج",
+      tags: ["ويب", "عام"],
+    });
+    const second = await createdId(store, {
+      ...site,
+      group: "التجربة",
+      tags: ["عام"],
+    });
     await store.settings.set(retentionDays, 180);
     const form = await readMonitorForm(store, key, undefined, undefined);
     expect(form).toEqual({
@@ -943,6 +952,11 @@ describe("the form's read", () => {
       options: {
         // Code point order, as the repository answers tags: the same on both backends whatever the collation.
         groups: ["الإنتاج", "التجربة"],
+        monitors: [first, second].map((id) => ({
+          id,
+          name: site.name,
+          target: "https://example.test/",
+        })),
         probes: [],
         retentionDefaultDays: 180,
         channels: [],
@@ -950,6 +964,21 @@ describe("the form's read", () => {
       },
       original: undefined,
     });
+  });
+
+  test("an edit offers every other monitor to depend on, never the monitor itself", async () => {
+    const store = await storage();
+    const database = await createdId(store, { ...site, name: "Database" });
+    const dependent = await createdId(store, {
+      ...site,
+      dependsOn: [database],
+    });
+    const form = await readMonitorForm(store, key, dependent, undefined);
+    if (!form.ok) {
+      throw new Error(form.reason);
+    }
+    expect(form.options.monitors.map((other) => other.id)).toEqual([database]);
+    expect(form.monitor?.dependsOn).toEqual([database]);
   });
 
   test("the form offers every probe by its name, never its token", async () => {
@@ -1740,6 +1769,23 @@ describe("the monitors the list offers to acknowledge", () => {
     const listed = await listMonitors(failing, Date.now());
     expect(listed.ok && listed.acknowledgeable).toEqual({});
     expect(listed.ok && listed.monitors.map((each) => each.id)).toEqual([id]);
+  });
+});
+
+describe("the outages the management API lists", () => {
+  test("the outage list carries names, and nothing of when the down notification went", async () => {
+    const store = await storage();
+    const id = await createdId(store, site);
+    const startedAt = Date.now() + 1000;
+    await store.outages.open(id, startedAt, reasons.timeout);
+    await store.outages.announce(id, startedAt, startedAt + 1);
+    const listed = await listOutages(store, { limit: 10, offset: 0 });
+    expect(listed.ok && listed.page.items).toMatchObject([
+      { monitorId: id, monitorName: site.name, reason: "timeout", startedAt },
+    ]);
+    expect(
+      listed.ok && listed.page.items.map((each) => "announcedAt" in each)
+    ).toEqual([false]);
   });
 });
 

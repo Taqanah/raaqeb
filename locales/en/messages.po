@@ -7788,6 +7788,14 @@ msgid "report_notes"
 msgstr "Uptime is one minus downtime over observed time, read from the same days the status page reads. Time with no data is not downtime. An outage or an incident counts when it ran inside the period."
 
 #. js-lingui-explicit-id
+msgid "monitor_section_depends_on"
+msgstr "Depends on"
+
+#. js-lingui-explicit-id
+msgid "monitor_section_depends_on_hint"
+msgstr "While one of these is down, this monitor sends no notifications."
+
+#. js-lingui-explicit-id
 msgid "monitor_type_webhook"
 msgstr "Webhook"
 

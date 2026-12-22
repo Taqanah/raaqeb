@@ -360,6 +360,7 @@ describe("the inputs of the management API", () => {
       "createMonitor.config.keyPath: json_path",
       "createMonitor.config.messagePaths.*: json_path",
       "createMonitor.config.statePath: json_path",
+      "createMonitor.dependsOn: duplicate",
       "createMonitor.locations: duplicate",
       "createMonitor.credentials.auth.user: required",
       "createMonitor.credentials.auth.user: user_name_colon",

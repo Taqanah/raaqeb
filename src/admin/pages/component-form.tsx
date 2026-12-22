@@ -271,15 +271,22 @@ export function ComponentForm({
   );
 }
 
-/** The monitors to link, filtered by what the operator types. */
-function MonitorLinks({
+/** The monitors to link, filtered by what the operator types; under another `title` and `hint`, the monitors a monitor depends on. */
+export function MonitorLinks({
+  hint = "component_section_monitors_hint",
   linked,
   monitors,
   onLink,
+  problem,
+  title = "component_section_monitors",
 }: {
+  readonly hint?: MessageId;
   readonly linked: readonly string[];
   readonly monitors: readonly LinkableMonitor[];
   readonly onLink: (monitorId: string, linked: boolean) => void;
+  /** The choice's refusal, shown above the list. */
+  readonly problem?: ReactNode;
+  readonly title?: MessageId;
 }): ReactNode {
   const { t } = useMessages();
   const [filter, setFilter] = useState("");
@@ -290,12 +297,11 @@ function MonitorLinks({
   return (
     <Card>
       <CardHeader divided>
-        <CardTitle>{t("component_section_monitors")}</CardTitle>
-        <CardDescription>
-          {t("component_section_monitors_hint")}
-        </CardDescription>
+        <CardTitle>{t(title)}</CardTitle>
+        <CardDescription>{t(hint)}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {problem}
         {monitors.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {t("component_monitors_none")}

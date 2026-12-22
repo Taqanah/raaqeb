@@ -770,6 +770,9 @@ export function checkableByProbe(type: CheckType): boolean {
   return probeCheckTypes.some((each) => each === type);
 }
 
+/** A monitor names this many monitors it depends on, more than any one service stands behind. */
+export const dependenciesMax = 20;
+
 /** A monitor's stored fields: everything the form posts but its credentials. */
 export const monitorFieldsSchema = z.object({
   /** The ids of the notification channels the monitor selects; a channel deleted since is skipped on save. */
@@ -777,6 +780,15 @@ export const monitorFieldsSchema = z.object({
   config: monitorConfigSchema,
   /** How many of its locations must see it down (CONTEXT.md "Confirmation count"); absent is one. */
   confirmations: z.int().min(1).max(locationsMax).optional(),
+  /** The ids of the monitors it depends on (CONTEXT.md "Dependency"); one deleted since, or the monitor itself, is skipped on save. Absent or empty is none. */
+  dependsOn: z
+    .array(z.string().min(1))
+    .max(dependenciesMax)
+    .refine((ids) => new Set(ids).size === ids.length, rule("duplicate"))
+    .optional()
+    .describe(
+      "The ids of the monitors this one depends on. While one of them is down, this monitor is still checked and sends no notification; still down at its next check after they recover, it notifies then. Monitors that depend on each other in a cycle hold nothing."
+    ),
   /** A response time; never above the longest timeout, so it fits a 32-bit column on Postgres. */
   degradedMs: z.int().positive().max(timeoutMaxMs).optional(),
   description: z.string().trim().max(descriptionMaxLength).optional(),
@@ -1094,6 +1106,8 @@ export interface MonitorFormOptions {
   /** Every channel, in creation order; a new monitor starts with those that apply to new monitors. */
   readonly channels: readonly ChannelChoice[];
   readonly groups: readonly string[];
+  /** Every other monitor, in creation order, which this one may depend on. */
+  readonly monitors: readonly MonitorChoice[];
   /** Every probe a monitor may be checked from, in the order they were made. */
   readonly probes: readonly { readonly id: string; readonly name: string }[];
   /** The install-wide retention a monitor without an override follows. */

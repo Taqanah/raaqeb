@@ -26,6 +26,13 @@ export interface OutagesRepository {
     startedAt: number,
     at: number
   ) => Promise<Outage | undefined>;
+  /** Records that the open outage's down notification is let through at this time; answers false for one that ended first or is announced already, which changes nothing. `again` also accepts finding this same time written, after a write whose answer was lost. */
+  announce: (
+    monitorId: string,
+    startedAt: number,
+    at: number,
+    again?: boolean
+  ) => Promise<boolean>;
   /** Closes the monitor's open outage at this time, when it has one; answers the closed outage or nothing. */
   close: (monitorId: string, endedAt: number) => Promise<Outage | undefined>;
   /** The outages of one monitor, newest first; with `since`, only those still open or ended after it. */
@@ -67,6 +74,7 @@ export class OutageShapeError extends Error {
 /** A row as the driver answers it. */
 interface OutageRow {
   acknowledged_at: number | null;
+  announced_at: number | null;
   ended_at: number | null;
   monitor_id: string;
   reason: number;
@@ -76,7 +84,7 @@ interface OutageRow {
 export function outagesRepository(executor: Executor): OutagesRepository {
   const { monitors, outages } = executor.tables;
   const column = (name: string) => sql.identifier(name);
-  const columns = sql`${outages.monitorId} AS monitor_id, ${outages.startedAt} AS started_at, ${outages.endedAt} AS ended_at, ${outages.reason} AS reason, ${outages.acknowledgedAt} AS acknowledged_at`;
+  const columns = sql`${outages.monitorId} AS monitor_id, ${outages.startedAt} AS started_at, ${outages.endedAt} AS ended_at, ${outages.reason} AS reason, ${outages.acknowledgedAt} AS acknowledged_at, ${outages.announcedAt} AS announced_at`;
 
   return {
     acknowledge: async (monitorId, startedAt, at) => {
@@ -85,6 +93,13 @@ export function outagesRepository(executor: Executor): OutagesRepository {
       );
       const [row] = rows;
       return row ? outageOf(row) : undefined;
+    },
+    announce: async (monitorId, startedAt, at, again = false) => {
+      const own = again ? sql` OR ${outages.announcedAt} = ${at}` : sql``;
+      const rows = await executor.rows<OutageRow>(
+        sql`UPDATE ${outages} SET ${column("announced_at")} = ${at} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.startedAt} = ${startedAt} AND ${outages.endedAt} IS NULL AND (${outages.announcedAt} IS NULL${own}) RETURNING ${columns}`
+      );
+      return rows.length > 0;
     },
     close: async (monitorId, endedAt) => {
       const rows = await executor.rows<OutageRow>(
@@ -166,6 +181,7 @@ function outageOf(row: OutageRow): Outage {
   }
   return {
     acknowledgedAt: row.acknowledged_at ?? undefined,
+    announcedAt: row.announced_at ?? undefined,
     endedAt: row.ended_at ?? undefined,
     monitorId: row.monitor_id,
     reason: row.reason as ReasonCode,

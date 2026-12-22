@@ -491,7 +491,7 @@ export async function readMonitorForm(
   copy?: string
 ): Promise<MonitorFormResult> {
   try {
-    const [names, retentionDefaultDays, channels, probes, original] =
+    const [names, retentionDefaultDays, channels, probes, original, others] =
       await Promise.all([
         storage.monitors.organization(),
         readRetentionDays(storage),
@@ -500,10 +500,13 @@ export async function readMonitorForm(
         id === undefined && copy !== undefined
           ? readOriginal(storage, copy)
           : undefined,
+        storage.monitors.choices(),
       ]);
     const options = {
       ...names,
       channels,
+      // A monitor never depends on itself.
+      monitors: others.filter((other) => other.id !== id),
       probes: probes.map((probe) => ({ id: probe.id, name: probe.name })),
       retentionDefaultDays,
     };

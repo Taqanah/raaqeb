@@ -6,7 +6,7 @@ import { noCredentials } from "@/shared/schemas/credentials.ts";
 import type { DatabaseCheckType } from "@/shared/schemas/monitor.ts";
 import { messages as en } from "../../../locales/en/messages.ts";
 import { draftOf } from "./draft.ts";
-import { DatabaseTarget } from "./form.tsx";
+import { DatabaseTarget, DependsOnSection } from "./form.tsx";
 
 const noop = () => undefined;
 const i18n = createMessages("en", en);
@@ -36,6 +36,29 @@ describe("a database monitor's connection URL", () => {
     expect(target("postgres")).not.toContain(askForTls);
     expect(target("redis")).not.toContain(askForTls);
     expect(target("mongodb")).not.toContain(askForTls);
+  });
+});
+
+describe("the monitors a monitor depends on, in the form", () => {
+  const section = (errors: Parameters<typeof DependsOnSection>[0]["errors"]) =>
+    renderToString(
+      <MessagesProvider i18n={i18n}>
+        <DependsOnSection
+          errors={errors}
+          linked={[]}
+          monitors={[{ id: "database", name: "Database", target: undefined }]}
+          onLink={noop}
+        />
+      </MessagesProvider>
+    );
+
+  test("a choice of too many is refused at the list, naming the limit", () => {
+    const html = section({
+      dependsOn: { id: "monitor_error_too_many", values: { max: 20 } },
+    });
+    expect(html).toContain('data-error-for="dependsOn"');
+    expect(html).toContain(i18n._("monitor_error_too_many", { max: 20 }));
+    expect(section({})).not.toContain("data-error-for");
   });
 });
 

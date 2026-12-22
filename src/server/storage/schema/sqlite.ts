@@ -372,6 +372,8 @@ export const outages = sqliteTable(
     reason: integer().notNull(),
     /** When the operator acknowledged the outage, which stops its reminders; none until then. */
     acknowledgedAt: integer("acknowledged_at"),
+    /** When its down notification was let through to the monitor's channels; none while a maintenance window or a monitor it depends on has held it since it opened. */
+    announcedAt: integer("announced_at"),
   },
   (table) => [primaryKey({ columns: [table.monitorId, table.startedAt] })]
 );
@@ -517,6 +519,23 @@ export const probes = sqliteTable(
     roundTripMs: integer("round_trip_ms"),
   },
   (table) => [uniqueIndex("probes_token_hash").on(table.tokenHash)]
+);
+
+/** The monitors a monitor depends on (CONTEXT.md "Dependency"): while one of them is down, the dependent's operator notifications are held. */
+export const monitorDependencies = sqliteTable(
+  "monitor_dependencies",
+  {
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    dependsOnId: text("depends_on_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.monitorId, table.dependsOnId] }),
+    index("monitor_dependencies_depends_on_id").on(table.dependsOnId),
+  ]
 );
 
 /** The probes a monitor is checked from. */

@@ -68,6 +68,9 @@ const opened: Outage = {
   startedAt: t0,
 };
 
+/** The outage as a restart finds it once its down notification went. */
+const announced: Outage = { ...opened, announcedAt: t0 };
+
 const down: MonitorEvent = {
   at: t0,
   kind: "down",
@@ -80,7 +83,7 @@ const recovered: MonitorEvent = {
   at: t0 + 90 * minute,
   kind: "recovered",
   monitorId: "0199",
-  outage: { ...opened, endedAt: t0 + 90 * minute },
+  outage: { ...announced, endedAt: t0 + 90 * minute },
   reason: reasons.ok,
 };
 
@@ -423,6 +426,7 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
   let failQueue = false;
   /** What a test runs inside the open outages' read or a queue write, to land something while either is under way. */
   const hooks: {
+    announce?: (at: number, again?: boolean) => Promise<boolean>;
     duringEnqueue?: (payload: NotificationPayload) => void;
     duringOngoing?: () => Promise<void>;
   } = {};
@@ -430,6 +434,8 @@ function world(ongoing: Outage[] = [], covered: Set<string> = new Set()) {
     {
       outages: {
         acknowledge: () => Promise.resolve(undefined),
+        announce: (_id, _startedAt, at, again) =>
+          hooks.announce?.(at, again) ?? Promise.resolve(true),
         matching: () => Promise.resolve({ outages: [], total: 0 }),
         close: () => Promise.resolve(undefined),
         list: () => Promise.resolve([]),
@@ -590,7 +596,7 @@ describe("the reminders while a monitor stays down", () => {
   });
 
   test("after a restart, an outage still open reminds at its next multiple; the ones missed while stopped are not sent", async () => {
-    const w = world([opened]);
+    const w = world([announced]);
     const boot = t0 + 5 * hour + 10 * minute;
     await remindAt(w, boot, [reminding]);
     expect(w.queued).toEqual([]);
@@ -627,7 +633,7 @@ describe("edges of the reminders", () => {
   });
 
   test("a monitor down with no channel queues no reminder, and the reminders of the others go on", async () => {
-    const w = world([opened, { ...opened, monitorId: "0200" }]);
+    const w = world([announced, { ...announced, monitorId: "0200" }]);
     const lonely = { ...reminding, channels: [] };
     const other = { ...reminding, id: "0200" };
     await remindAt(w, t0, [lonely, other]);
@@ -644,6 +650,7 @@ describe("edges of the reminders", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
+          announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
@@ -674,6 +681,7 @@ describe("edges of the reminders", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
+          announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
@@ -709,7 +717,7 @@ describe("an outage that opens during the reminder pass's first read", () => {
   test("an outage that opened while the first pass read the open outages gets no reminder until its first interval ends", async () => {
     const reminding = monitor({ reminderMs: hour });
     // The check started at the tick and its outage opened while the seed read was answering.
-    const w = world([{ ...opened, startedAt: t0 + 2 }]);
+    const w = world([{ ...announced, startedAt: t0 + 2 }]);
     await remindAt(w, t0, [reminding]);
     await remindAt(w, t0 + 1000, [reminding]);
     expect(w.queued).toEqual([]);
@@ -823,6 +831,140 @@ describe("a notification the queue refuses", () => {
     expect(w.types()).toEqual(["monitor.down"]);
     await remindAt(w, t0 + hour, [reminding]);
     expect(w.types()).toEqual(["monitor.down", "monitor.reminder"]);
+  });
+});
+
+describe("an open outage whose down notification never went", () => {
+  const reminding = monitor({ reminderMs: hour });
+
+  test("an unannounced outage sends no reminder until its next down check announces it", async () => {
+    const w = world([opened]);
+    await remindAt(w, t0 + hour, [reminding]);
+    expect(w.queued).toEqual([]);
+    await w.notifications.stillDown(reminding, t0 + hour, t0 + hour);
+    await w.notifications.stillDown(reminding, t0 + hour, t0 + hour);
+    await remindAt(w, t0 + 2 * hour, [reminding]);
+    expect(w.types()).toEqual(["monitor.down", "monitor.reminder"]);
+  });
+
+  test("a down check before the first reminder pass announces an unannounced outage", async () => {
+    const w = world([opened]);
+    await w.notifications.stillDown(reminding, t0 + hour, t0 + hour);
+    expect(w.types()).toEqual(["monitor.down"]);
+  });
+
+  test("an announcement that cannot be recorded is not sent, and the next down check tries again", async () => {
+    const w = world([opened]);
+    w.hooks.announce = () =>
+      Promise.reject(new Error("the database did not answer"));
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await w.notifications.stillDown(reminding, t0 + hour, t0 + hour);
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(w.queued).toEqual([]);
+    w.hooks.announce = undefined;
+    await w.notifications.stillDown(reminding, t0 + 2 * hour, t0 + 2 * hour);
+    expect(w.types()).toEqual(["monitor.down"]);
+  });
+
+  test("an announcement the database refuses is not tried again until the next down check", async () => {
+    const w = world([opened]);
+    let writes = 0;
+    w.hooks.announce = () => {
+      writes += 1;
+      return Promise.resolve(false);
+    };
+    await w.notifications.stillDown(reminding, t0 + hour, t0 + hour);
+    await remindAt(w, t0 + hour + 1000, [reminding]);
+    await remindAt(w, t0 + hour + 2000, [reminding]);
+    expect(writes).toBe(1);
+    await w.notifications.stillDown(reminding, t0 + 2 * hour, t0 + 2 * hour);
+    expect(writes).toBe(2);
+    expect(w.queued).toEqual([]);
+  });
+
+  test("an announcement under way is left alone by the retry", async () => {
+    const w = world([opened]);
+    let writes = 0;
+    const written = Promise.withResolvers<boolean>();
+    w.hooks.announce = () => {
+      writes += 1;
+      return written.promise;
+    };
+    const first = w.notifications.stillDown(reminding, t0 + hour, t0 + hour);
+    await Bun.sleep(1);
+    w.notifications.remind(t0 + hour + 1000, [reminding], allDown);
+    await Bun.sleep(1);
+    expect(writes).toBe(1);
+    written.resolve(true);
+    await first;
+    await w.notifications.idle();
+    expect(w.types()).toEqual(["monitor.down"]);
+  });
+
+  test("a check's own try leaves alone a retry already writing, so one down goes", async () => {
+    const w = world();
+    const database: { answers: boolean; written?: number } = { answers: false };
+    const answered = Promise.withResolvers<void>();
+    // As the database does it: a retry may find the time it wrote before, anyone else finds the outage announced.
+    w.hooks.announce = async (at, again) => {
+      if (!database.answers) {
+        throw new Error("the database did not answer");
+      }
+      await answered.promise;
+      if (
+        database.written !== undefined &&
+        !(again && database.written === at)
+      ) {
+        return false;
+      }
+      database.written = at;
+      return true;
+    };
+    const stderr = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      await w.notifications.raise(down, reminding, t0);
+    } finally {
+      stderr.mockRestore();
+    }
+    database.answers = true;
+    w.notifications.remind(t0 + 1000, [reminding], allDown);
+    await Bun.sleep(1);
+    const own = w.notifications.stillDown(reminding, t0 + 1000, t0 + 1005);
+    await Bun.sleep(1);
+    answered.resolve();
+    await own;
+    await w.notifications.idle();
+    expect(w.types()).toEqual(["monitor.down"]);
+  });
+
+  test("an unannounced outage sends no recovered notification, read at boot or not yet", async () => {
+    const closed = { ...recovered, outage: { ...opened, endedAt: t0 + hour } };
+    const read = world([opened]);
+    await remindAt(read, t0, [reminding]);
+    await read.notifications.raise(closed, reminding, t0 + hour);
+    expect(read.queued).toEqual([]);
+    const unread = world([opened]);
+    await unread.notifications.raise(closed, reminding, t0 + hour);
+    expect(unread.queued).toEqual([]);
+  });
+
+  test("an outage that ended before its announcement was recorded sends neither down nor recovered", async () => {
+    const w = world();
+    w.hooks.announce = () => Promise.resolve(false);
+    await w.notifications.raise(down, reminding, t0);
+    await w.notifications.raise(
+      { ...recovered, outage: { ...opened, endedAt: t0 + hour } },
+      reminding,
+      t0 + hour
+    );
+    expect(w.queued).toEqual([]);
   });
 });
 
@@ -1027,6 +1169,7 @@ describe("a window's end whose open outages cannot be read yet", () => {
       {
         outages: {
           acknowledge: () => Promise.resolve(undefined),
+          announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),

@@ -7788,6 +7788,14 @@ msgid "report_notes"
 msgstr "نسبة التوفّر هي واحد ناقص زمن التعطّل على الوقت المرصود، من الأيام نفسها التي تقرؤها صفحة الحالة. الوقت بلا بيانات ليس تعطّلًا. ويُحسب الانقطاع أو الحادثة إذا جرى داخل الفترة."
 
 #. js-lingui-explicit-id
+msgid "monitor_section_depends_on"
+msgstr "تعتمد على"
+
+#. js-lingui-explicit-id
+msgid "monitor_section_depends_on_hint"
+msgstr "ما دامت إحداها متعطّلة، لا تُرسل هذه المراقبة أي إشعار."
+
+#. js-lingui-explicit-id
 msgid "monitor_type_webhook"
 msgstr "Webhook"
 

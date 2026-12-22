@@ -185,6 +185,11 @@ Arabic: متعثّر
 A check that succeeded but exceeded the monitor's response-time threshold. A monitor without a threshold is never degraded.
 _Avoid_: slow, warning, partial
 
+**Dependency**:
+Arabic: اعتماد (تعتمد على)
+One monitor naming another it stands behind, its parent. While a parent is known to be down, the dependent is still checked and its history stays true, and its notifications are held: an outage that opens then is not announced. Still down at a check begun after its parents recover, it is announced then. A parent holds only while its state is known: seen down since the install started and since the parent last changed, not merely remembered. Monitors that depend on each other in a cycle hold nothing.
+_Avoid_: suppression, group (a group only files monitors), link (that is a monitor to a component)
+
 **Domain registration**:
 Arabic: تسجيل النطاق
 What Raaqeb knows about the registration of the domain an HTTP, TCP or DNS monitor's host is in, chiefly when it expires, read from the domain's registry. One per monitor; an unknown date never warns.
@@ -252,7 +257,7 @@ _Avoid_: total time, uptime window, SLA period
 
 **Outage**:
 Arabic: انقطاع
-A recorded span of one monitor being down: opened by its first confirmed down check, closed by its first recovered check, with the reason. Kept on its own, so it outlives the checks that produced it. Downtime is the sum of outage durations.
+A recorded span of one monitor being down: opened by its first confirmed down check, closed by its first recovered check, with the reason. Kept on its own, so it outlives the checks that produced it. Downtime is the sum of outage durations. An outage is announced once its down notification is let through to the monitor's channels; one a maintenance window or a dependency held from its start to its end is never announced, and sends no reminder and no recovered notification.
 _Avoid_: incident (the human record), downtime event, failure
 
 **Paused**:

@@ -25,6 +25,7 @@ import {
   reminderChoicesMs,
   tagsOf,
   withChannel,
+  withDependency,
   withEvent,
   withField,
   withLocation,
@@ -1517,6 +1518,44 @@ const cronFields: MonitorFields = {
 /** A new heartbeat monitor's draft with some fields typed. */
 const beating = (fields: Partial<MonitorDraft>): MonitorDraft =>
   typed({ type: "heartbeat", ...fields });
+
+describe("the monitors a monitor depends on", () => {
+  test("a new monitor depends on none, and ticking monitors posts the ones left ticked", () => {
+    expect(postedOf(inputOf(typed({}))).dependsOn).toBeUndefined();
+    const ticked = withDependency(
+      withDependency(typed({}), "database", true),
+      "gateway",
+      true
+    );
+    expect(postedOf(inputOf(ticked)).dependsOn).toEqual([
+      "database",
+      "gateway",
+    ]);
+    expect(
+      postedOf(inputOf(withDependency(ticked, "database", false))).dependsOn
+    ).toEqual(["gateway"]);
+  });
+
+  test("more monitors than allowed are refused at the choice, naming the limit", () => {
+    const ticked = Array.from({ length: 21 }, (_, index) => `m${index}`).reduce(
+      (draft, id) => withDependency(draft, id, true),
+      typed({})
+    );
+    expect(errorsOf(ticked).dependsOn).toEqual({
+      id: "monitor_error_too_many",
+      values: { max: 20 },
+    });
+  });
+
+  test("an edit starts from the monitors it depends on", () => {
+    expect(
+      draftOf(
+        monitorOf({ ...httpFields, dependsOn: ["database"] }),
+        noCredentials
+      ).dependsOn
+    ).toEqual(["database"]);
+  });
+});
 
 describe("a webhook monitor's fields", () => {
   test("a new one posts Axiom's paths and values, the default schedule and no credentials", () => {
