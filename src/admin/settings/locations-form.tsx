@@ -4,6 +4,7 @@
  * its build and its round trip; a probe is made with a name, given a new
  * token or deleted. A token is shown once, with the lines that run the probe.
  */
+
 import { useHydrated } from "@tanstack/react-router";
 import {
   type ReactNode,
@@ -14,6 +15,7 @@ import {
   useState,
 } from "react";
 import { FormFooter } from "@/admin/shell/page.tsx";
+import { RefusalWords } from "@/admin/shell/save-footer.tsx";
 import { type ProbeState, probeStateOf } from "@/shared/domain/probes.ts";
 import {
   formatDateTimeWithZone,
@@ -58,8 +60,10 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { held, type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
 
 export interface LocationsFormProps {
   readonly clock: TimeOptions;
@@ -255,26 +259,26 @@ function ProbeRow({
   const { locale, t } = useMessages();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
+  const [failure, setFailure] = useState<MessageId | Stopped | undefined>();
   const settle = useCallback(
     <Result extends { ok: boolean }>(
       call: Promise<Result>,
       done: (result: Result) => void
     ) => {
       setPending(true);
-      setUnavailable(false);
+      setFailure(undefined);
       call.then(
         (result) => {
           setPending(false);
           if (result.ok) {
             done(result);
           } else {
-            setUnavailable(true);
+            setFailure("setting_unavailable");
           }
         },
-        () => {
+        (thrown: unknown) => {
           setPending(false);
-          setUnavailable(true);
+          setFailure(stopOr(thrown, "app_save_failed"));
         }
       );
     },
@@ -327,8 +331,10 @@ function ProbeRow({
           {t("setting_probe_id")}
           <Copyable copy="probe-id" text={probe.id} />
         </span>
-        {unavailable ? (
-          <FieldError>{t("setting_unavailable")}</FieldError>
+        {failure ? (
+          <FieldError>
+            <RefusalWords id={failure} />
+          </FieldError>
         ) : null}
       </div>
       <div className="flex shrink-0 gap-2">
@@ -392,7 +398,7 @@ function AddProbe({
   const { t } = useMessages();
   const field = useId();
   const [refusal, setRefusal] = useState<
-    "name" | "full" | "unavailable" | undefined
+    "name" | "full" | MessageId | Stopped | undefined
   >();
   const [pending, setPending] = useState(false);
   // Before hydration a press would post the form natively and come back empty, losing what was typed.
@@ -408,35 +414,42 @@ function AddProbe({
         return;
       }
       setPending(true);
-      make(name).then(
+      setRefusal(undefined);
+      held(make(name)).then(
         (result) => {
           setPending(false);
           if (result.ok) {
             form.reset();
             onToken(result);
           } else {
-            setRefusal(result.reason === "full" ? "full" : "unavailable");
+            setRefusal(
+              result.reason === "full" ? "full" : "setting_unavailable"
+            );
           }
         },
-        () => {
+        (thrown: unknown) => {
           setPending(false);
-          setRefusal("unavailable");
+          setRefusal(stopOr(thrown, "app_save_failed"));
         }
       );
     },
     [make, onToken]
   );
   let outcome: ReactNode = null;
-  if (refusal === "unavailable") {
-    outcome = <FieldError>{t("setting_unavailable")}</FieldError>;
-  } else if (refusal === "full") {
+  if (refusal === "full") {
     outcome = (
       <FieldError>{t("setting_probe_full", { count: probesMax })}</FieldError>
+    );
+  } else if (refusal && refusal !== "name") {
+    outcome = (
+      <FieldError>
+        <RefusalWords id={refusal} />
+      </FieldError>
     );
   }
   return (
     <Card data-slot="add-probe">
-      <form className="contents" noValidate onSubmit={onSubmit}>
+      <TypedForm className="contents" noValidate onSubmit={onSubmit}>
         <CardHeader divided>
           <CardTitle>{t("setting_probe_add_title")}</CardTitle>
         </CardHeader>
@@ -471,7 +484,7 @@ function AddProbe({
             {t("setting_probe_add")}
           </Button>
         </FormFooter>
-      </form>
+      </TypedForm>
     </Card>
   );
 }

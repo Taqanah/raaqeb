@@ -4,6 +4,7 @@
  * and revoking one; to an operator who manages the team, the keys of the
  * other accounts with their account.
  */
+
 import { useHydrated } from "@tanstack/react-router";
 import {
   type ChangeEvent,
@@ -15,6 +16,7 @@ import {
 import { Copyable } from "@/admin/settings/metrics-form.tsx";
 import { FormFooter } from "@/admin/shell/page.tsx";
 import { roleWords } from "@/admin/shell/role-words.ts";
+import { RefusalWords } from "@/admin/shell/save-footer.tsx";
 import type { Role } from "@/shared/domain/roles.ts";
 import { formatDateTime, type TimeOptions } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -55,6 +57,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { held, type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import {
   NativeSelect,
@@ -62,6 +65,7 @@ import {
 } from "@/shared/ui/native-select.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
 
 export interface ApiKeysPageProps {
   readonly clock: TimeOptions;
@@ -168,7 +172,7 @@ function NewKeyForm({
   const [role, setRole] = useState<Role>(roles.at(-1) ?? "viewer");
   const [agent, setAgent] = useState(false);
   const [pending, setPending] = useState(false);
-  const [refused, setRefused] = useState<MessageId | undefined>();
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   // Before hydration a press would post the form natively and come back empty, losing what was typed.
   const hydrated = useHydrated();
   const onRole = useCallback(
@@ -191,7 +195,7 @@ function NewKeyForm({
       );
       setPending(true);
       setRefused(undefined);
-      create({ agent, expiresInDays: lifetime ?? null, name, role }).then(
+      held(create({ agent, expiresInDays: lifetime ?? null, name, role })).then(
         (result) => {
           setPending(false);
           if (result.ok) {
@@ -200,16 +204,21 @@ function NewKeyForm({
             setRefused(refusalWords[result.reason]);
           }
         },
-        () => {
+        (thrown: unknown) => {
           setPending(false);
-          setRefused("setting_unavailable");
+          setRefused(stopOr(thrown, "app_save_failed"));
         }
       );
     },
     [agent, create, onMade, role]
   );
   return (
-    <form data-slot="api-key-form" method="post" noValidate onSubmit={onSubmit}>
+    <TypedForm
+      data-slot="api-key-form"
+      method="post"
+      noValidate
+      onSubmit={onSubmit}
+    >
       <Card>
         <CardHeader divided>
           <CardTitle>{t("setting_api_key_new_title")}</CardTitle>
@@ -298,7 +307,9 @@ function NewKeyForm({
         <FormFooter
           outcome={
             refused ? (
-              <FieldError>{t(refused, { count: apiKeysMax })}</FieldError>
+              <FieldError>
+                <RefusalWords id={refused} values={{ count: apiKeysMax }} />
+              </FieldError>
             ) : null
           }
         >
@@ -311,7 +322,7 @@ function NewKeyForm({
           </Button>
         </FormFooter>
       </Card>
-    </form>
+    </TypedForm>
   );
 }
 
@@ -511,10 +522,10 @@ function RevokeDialog({
 }): ReactNode {
   const { t } = useMessages();
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<MessageId | Stopped | undefined>();
   const confirm = useCallback(() => {
     setPending(true);
-    setFailed(false);
+    setFailed(undefined);
     revoke(apiKey.id).then(
       (result) => {
         setPending(false);
@@ -522,12 +533,12 @@ function RevokeDialog({
         if (result.ok || result.reason === "not_found") {
           onRevoked();
         } else {
-          setFailed(true);
+          setFailed("setting_unavailable");
         }
       },
-      () => {
+      (thrown: unknown) => {
         setPending(false);
-        setFailed(true);
+        setFailed(stopOr(thrown, "app_save_failed"));
       }
     );
   }, [apiKey, onRevoked, revoke]);
@@ -553,7 +564,11 @@ function RevokeDialog({
             {t("setting_api_key_revoke_description")}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {failed ? <FieldError>{t("setting_unavailable")}</FieldError> : null}
+        {failed ? (
+          <FieldError>
+            <RefusalWords id={failed} />
+          </FieldError>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>{t("app_cancel")}</AlertDialogCancel>
           <Button

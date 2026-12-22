@@ -19,11 +19,13 @@ import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useCan } from "@/admin/shell/role.tsx";
-import { useSaveFlow } from "@/admin/shell/save-flow.ts";
+import { outcomeOf, useSaveFlow } from "@/admin/shell/save-flow.ts";
 import {
+  RefusalWords,
   SaveButton,
   SaveFooter,
   SaveLine,
+  wordsOf,
 } from "@/admin/shell/save-footer.tsx";
 import {
   affectedComponents,
@@ -77,6 +79,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { refusedBy, type Stopped } from "@/shared/ui/held-page.ts";
 import { PencilIcon, TrashIcon } from "@/shared/ui/icons.tsx";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { Token } from "@/shared/ui/token.tsx";
@@ -103,20 +106,6 @@ import {
 import { ImpactChoice, NotifyChoice } from "./new-incident-form.tsx";
 import { StageSteps } from "./stage-steps.tsx";
 import { useLinkedDraft } from "./use-linked-draft.ts";
-
-/** A save's outcome from its answer: nothing when the session check redirected and the page is leaving. */
-function outcomeOf(
-  result: IncidentSaveResult | undefined
-):
-  | { readonly kind: "saved" }
-  | { readonly kind: "failed"; readonly reason: IncidentRefusal } {
-  if (!result) {
-    return { kind: "failed", reason: "unavailable" };
-  }
-  return result.ok
-    ? { kind: "saved" }
-    : { kind: "failed", reason: result.reason };
-}
 
 export interface IncidentPageProps {
   readonly clock: TimeOptions;
@@ -378,7 +367,7 @@ function UpdateEditor({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await post(parsed.input).catch(() => undefined);
+      const result = await post(parsed.input).catch(refusedBy);
       if (tookOut(result, parsed.input)) {
         return;
       }
@@ -704,7 +693,7 @@ function FixText({
         return;
       }
       const outcome = outcomeOf(
-        await fix(update.id, parsed.input).catch(() => undefined)
+        await fix(update.id, parsed.input).catch(refusedBy)
       );
       report({ draft: message, ...outcome });
       if (outcome.kind === "saved") {
@@ -811,9 +800,7 @@ function EditFields({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const outcome = outcomeOf(
-        await edit(parsed.input).catch(() => undefined)
-      );
+      const outcome = outcomeOf(await edit(parsed.input).catch(refusedBy));
       report({ draft, ...outcome });
       if (outcome.kind === "saved") {
         onChanged();
@@ -893,15 +880,17 @@ function DeleteIncident({
   const { t } = useMessages();
   const deletes = useCan("incidents_delete");
   const [open, setOpen] = useState(false);
-  const [refused, setRefused] = useState<IncidentRefusal | undefined>();
+  const [refused, setRefused] = useState<
+    IncidentRefusal | Stopped | undefined
+  >();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
-    const result = await remove().catch(() => undefined);
+    const result = await remove().catch(refusedBy);
     if (result?.ok) {
       onRemoved();
       return;
     }
-    setRefused(result?.ok === false ? result.reason : "unavailable");
+    setRefused(result?.reason ?? "unavailable");
   }, [onRemoved, remove]);
   // A responder writes incidents; deleting one is an editor's.
   if (!deletes) {
@@ -921,7 +910,7 @@ function DeleteIncident({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          {t(refusalWords[refused])}
+          <RefusalWords id={wordsOf(refusalWords, refused)} />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

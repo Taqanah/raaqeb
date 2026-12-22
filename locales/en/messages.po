@@ -71,6 +71,46 @@ msgid "app_form_invalid"
 msgstr "Correct the marked fields."
 
 #. js-lingui-explicit-id
+msgid "app_stopped_database"
+msgstr "The database is not answering, so nothing was saved. Try again in a moment."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_reload"
+msgstr "Reload the page"
+
+#. js-lingui-explicit-id
+msgid "app_stopped_role"
+msgstr "Your role no longer allows this, so nothing was saved."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_second_step"
+msgstr "You now need a second step, so nothing was saved. Turn it on, then try again here."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_second_step_link"
+msgstr "Turn it on in a new tab"
+
+#. js-lingui-explicit-id
+msgid "app_stopped_sign_in_link"
+msgstr "Sign in in a new tab"
+
+#. js-lingui-explicit-id
+msgid "app_stopped_signed_out"
+msgstr "You are signed out, so nothing was saved. Sign in, then try again here."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_unanswered"
+msgstr "Raaqeb did not answer, so nothing was saved. Try again in a moment, or sign in again."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_updated"
+msgstr "Raaqeb was updated and this failed. Try again; if it fails again, copy your text and reload the page."
+
+#. js-lingui-explicit-id
+msgid "app_save_failed"
+msgstr "Could not save. Try again shortly."
+
+#. js-lingui-explicit-id
 msgid "app_form_refused"
 msgstr "Raaqeb refused this form, and no field shows why. Reload the page and try again."
 

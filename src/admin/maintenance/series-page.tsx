@@ -21,7 +21,7 @@ import { useContentIn, useInstallLanguage } from "@/admin/shell/content.tsx";
 import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
-import { useSaveFlow } from "@/admin/shell/save-flow.ts";
+import { outcomeOf, useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { formatDuration, type TimeOptions } from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -36,6 +36,7 @@ import type {
 import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card.tsx";
 import { cn } from "@/shared/ui/cn.ts";
+import { refusedBy } from "@/shared/ui/held-page.ts";
 import { RecurrenceCard } from "./recurrence-card.tsx";
 import {
   type RecurrenceDraft,
@@ -49,7 +50,6 @@ import {
   Confirmed,
   chosenOf,
   MessageField,
-  outcomeOf,
   TitleCard,
   withoutComponent,
 } from "./window-form.tsx";
@@ -308,7 +308,7 @@ function SeriesForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await edit(parsed.input).catch(() => undefined);
+      const result = await edit(parsed.input).catch(refusedBy);
       if (tookOut(result, parsed.input)) {
         return;
       }

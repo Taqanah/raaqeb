@@ -11,7 +11,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { RefusalWords } from "@/admin/shell/save-footer.tsx";
 import { openAround } from "@/admin/shell/use-focus-refused.ts";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type ContainerChoice,
@@ -21,6 +23,7 @@ import {
 } from "@/shared/schemas/monitor.ts";
 import { reasonMessageId } from "@/shared/schemas/reason.ts";
 import { Button } from "@/shared/ui/button.tsx";
+import { type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { Token } from "@/shared/ui/token.tsx";
 import { FailureDetail } from "./check-parts.tsx";
 import { type SectionProps, TextField } from "./form-parts.tsx";
@@ -33,8 +36,9 @@ export type ListContainers = (
 ) => Promise<ContainerListResult | undefined>;
 
 type ListState =
-  /** "unanswered": the server function itself failed, before any daemon was asked. */
-  | { readonly kind: "idle" | "running" | "unanswered" }
+  | { readonly kind: "idle" | "running" }
+  /** The server function itself failed, before any daemon was asked. */
+  | { readonly kind: "unanswered"; readonly words: MessageId | Stopped }
   | {
       readonly kind: "done";
       /** The endpoint the list was read from; another one in the field hides it. */
@@ -84,7 +88,11 @@ export function DockerTarget({
         setListing(
           result ? { endpoint, kind: "done", result } : { kind: "idle" }
         ),
-      () => setListing({ kind: "unanswered" })
+      (thrown: unknown) =>
+        setListing({
+          kind: "unanswered",
+          words: stopOr(thrown, "monitor_containers_failed"),
+        })
     );
   }, [dockerEndpoint, listContainers, onBadEndpoint]);
   const choose = useCallback(
@@ -183,7 +191,7 @@ function Listed({
         data-slot="containers-failed"
         role="alert"
       >
-        {t("monitor_containers_failed")}
+        <RefusalWords id={listing.words} />
       </p>
     );
   }

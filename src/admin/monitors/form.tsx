@@ -61,6 +61,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { stopOr } from "@/shared/ui/held-page.ts";
 import { TriangleAlertIcon } from "@/shared/ui/icons.tsx";
 import { LockedFields } from "@/shared/ui/locked-fields.tsx";
 import {
@@ -335,7 +336,12 @@ export function MonitorForm({
             reason: result?.reason ?? "unavailable",
           });
         },
-        () => report({ draft, kind: "failed", reason: "unavailable" })
+        (thrown: unknown) =>
+          report({
+            draft,
+            kind: "failed",
+            reason: stopOr(thrown, "unavailable"),
+          })
       );
     },
     [draft, onSaved, parsed, report, save, tookOut]
@@ -369,7 +375,8 @@ export function MonitorForm({
           setTesting({ kind: "refused", reason: result.reason });
         }
       },
-      () => setTesting({ kind: "refused", reason: "unavailable" })
+      (thrown: unknown) =>
+        setTesting({ kind: "refused", reason: stopOr(thrown, "unavailable") })
     );
   }, [parsed, test, tookOut]);
 

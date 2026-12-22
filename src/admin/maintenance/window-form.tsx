@@ -23,8 +23,12 @@ import {
 import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
-import { useSaveFlow } from "@/admin/shell/save-flow.ts";
-import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { outcomeOf, useSaveFlow } from "@/admin/shell/save-flow.ts";
+import {
+  RefusalWords,
+  SaveFooter,
+  wordsOf,
+} from "@/admin/shell/save-footer.tsx";
 import {
   formatDuration,
   type TimeOptions,
@@ -74,6 +78,7 @@ import {
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
 import { FieldError } from "@/shared/ui/field.tsx";
+import { refusedBy, type Stopped } from "@/shared/ui/held-page.ts";
 import { StatusLevelBadge } from "@/shared/ui/status-level.tsx";
 import { RecurrenceFields, RepeatChoice } from "./recurrence-card.tsx";
 import {
@@ -105,24 +110,6 @@ const withoutNewComponent = (draft: NewDraft, id: string): NewDraft => ({
   ...draft,
   window: withoutComponent(draft.window, id),
 });
-
-/** A save's outcome from its answer: nothing when the session check redirected and the page is leaving. */
-export function outcomeOf(
-  result:
-    | MaintenanceSaveResult
-    | MaintenanceSeriesSaveResult
-    | MaintenanceDeleteResult
-    | undefined
-):
-  | { readonly kind: "saved" }
-  | { readonly kind: "failed"; readonly reason: MaintenanceRefusal } {
-  if (!result) {
-    return { kind: "failed", reason: "unavailable" };
-  }
-  return result.ok
-    ? { kind: "saved" }
-    : { kind: "failed", reason: result.reason };
-}
 
 export interface NewWindowFormProps {
   readonly clock: TimeOptions;
@@ -227,7 +214,7 @@ export function NewWindowForm({
         return;
       }
       if ("recurrence" in parsed.input) {
-        const result = await createSeries(parsed.input).catch(() => undefined);
+        const result = await createSeries(parsed.input).catch(refusedBy);
         if (tookOut(result, parsed.input)) {
           return;
         }
@@ -237,7 +224,7 @@ export function NewWindowForm({
         }
         return;
       }
-      const result = await create(parsed.input).catch(() => undefined);
+      const result = await create(parsed.input).catch(refusedBy);
       if (tookOut(result, parsed.input)) {
         return;
       }
@@ -586,7 +573,7 @@ function EditForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await edit(parsed.input).catch(() => undefined);
+      const result = await edit(parsed.input).catch(refusedBy);
       if (tookOut(result, parsed.input)) {
         return;
       }
@@ -968,10 +955,12 @@ export function Confirmed({
 }): ReactNode {
   const { t } = useMessages();
   const [open, setOpen] = useState(false);
-  const [refused, setRefused] = useState<MaintenanceRefusal | undefined>();
+  const [refused, setRefused] = useState<
+    MaintenanceRefusal | Stopped | undefined
+  >();
   const ask = useCallback(() => setOpen(true), []);
   const confirmed = useCallback(async () => {
-    const outcome = outcomeOf(await action().catch(() => undefined));
+    const outcome = outcomeOf(await action().catch(refusedBy));
     if (outcome.kind === "saved") {
       setRefused(undefined);
       onDone();
@@ -991,9 +980,12 @@ export function Confirmed({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          {t(
-            refused === "changed" ? "maintenance_moved" : refusalWords[refused]
-          )}
+          <RefusalWords
+            id={wordsOf(
+              { ...refusalWords, changed: "maintenance_moved" },
+              refused
+            )}
+          />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

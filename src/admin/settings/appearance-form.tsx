@@ -10,7 +10,6 @@ import { type ReactNode, type SubmitEvent, useCallback, useRef } from "react";
 import { formWidth } from "@/admin/shell/page.tsx";
 import { lineOf } from "@/admin/shell/save-flow.ts";
 import { SaveLine } from "@/admin/shell/save-footer.tsx";
-import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   type Appearance,
@@ -27,13 +26,7 @@ import { Field, FieldGroup, FieldLabel } from "@/shared/ui/field.tsx";
 import { MonitorIcon, MoonIcon, SunIcon } from "@/shared/ui/icons.tsx";
 import { OptionCard, OptionCards } from "@/shared/ui/option-card.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
-import { type Rejection, type SaveCall, useSave } from "./use-save.ts";
-
-const messages: Readonly<Record<SaveRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
-};
+import { type SaveCall, saveWords, useSave } from "./use-save.ts";
 
 /** Light and dark first, then the one that follows the system, as they read left to right in a row of looks. */
 const themeOrder: readonly Theme[] = ["light", "dark", "system"];
@@ -88,7 +81,7 @@ export function AppearanceForm({
             <Field>
               <div className="flex items-baseline justify-between gap-3">
                 <FieldLabel id="theme-label">{t("setting_theme")}</FieldLabel>
-                <SaveLine line={lineOf(state)} refusals={messages} />
+                <SaveLine line={lineOf(state)} refusals={saveWords} />
               </div>
               <OptionCards
                 aria-labelledby="theme-label"

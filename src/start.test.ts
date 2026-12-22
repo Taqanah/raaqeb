@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { CustomFetch } from "@tanstack/react-start";
+import { holdPage, Stopped } from "@/shared/ui/held-page.ts";
 import {
   answerTo,
   buildHeader,
@@ -40,6 +41,13 @@ async function settled(answer: Promise<Response>): Promise<Response | "held"> {
     Bun.sleep(20).then(() => "held" as const),
   ]);
 }
+
+/** Why the call was stopped, or nothing for any other end. */
+const stopIn = (call: Promise<unknown>) =>
+  call.then(
+    () => undefined,
+    (thrown: unknown) => (thrown instanceof Stopped ? thrown.stop : undefined)
+  );
 
 describe("an answer from a server function", () => {
   test("that failed on this tab's build reaches the caller and reloads nothing", async () => {
@@ -395,6 +403,71 @@ describe("a write from a server function that reached no server", () => {
     expect((await call("/_serverFn/x", write)).status).toBe(502);
     expect(server.record.tries).toBe(1);
   });
+});
+
+describe("a write that fails on another build", () => {
+  const written = async (reload: () => void) =>
+    await settled(
+      reloadingFetch(
+        "b1",
+        tabStorage(),
+        reload,
+        serverOf("b2", 404)
+      )("/_serverFn/x", write)
+    );
+
+  test("with nothing unsaved on the page: the tab reloads", async () => {
+    const reload = mock(() => undefined);
+    expect(await written(reload)).toBe("held");
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("with something unsaved: the page stays, and the call throws why", async () => {
+    const release = holdPage();
+    try {
+      const reload = mock(() => undefined);
+      expect(await stopIn(written(reload))).toBe("updated");
+      expect(reload).toHaveBeenCalledTimes(0);
+    } finally {
+      release();
+    }
+  });
+});
+
+test("a read that fails on another build with something unsaved: only one made for a page reloads the tab", async () => {
+  const release = holdPage();
+  try {
+    const reload = mock(() => undefined);
+    const call = reloadingFetch(
+      "b1",
+      tabStorage(),
+      reload,
+      serverOf("b2", 404)
+    );
+    expect(await stopIn(settled(call("/_serverFn/x", read)))).toBe("updated");
+    expect(reload).toHaveBeenCalledTimes(0);
+    const { signal } = new AbortController();
+    expect(await settled(call("/_serverFn/x", { ...read, signal }))).toBe(
+      "held"
+    );
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally {
+    release();
+  }
+});
+
+test("an error that escapes the handler: the call throws, never answers with its JSON", async () => {
+  const call = reloadingFetch(
+    undefined,
+    tabStorage(),
+    () => undefined,
+    () => Promise.resolve(answerTo("the handler failed"))
+  );
+  const thrown = await call("/_serverFn/x", write).catch(
+    (failure: unknown) => failure
+  );
+  expect(thrown).toBeInstanceOf(Error);
+  expect(thrown).not.toBeInstanceOf(Stopped);
 });
 
 describe("a read made for a page that fails on another build", () => {

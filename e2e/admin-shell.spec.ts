@@ -676,7 +676,7 @@ test.describe("the settings saves, on an install of their own", () => {
     await install?.stop();
   });
 
-  test("a settings save without a session is refused and sent to sign-in; nothing is stored", async ({
+  test("a settings save without a session: the page stays and says so, and nothing is stored", async ({
     context,
     page,
   }) => {
@@ -685,7 +685,10 @@ test.describe("the settings saves, on an install of their own", () => {
     await context.clearCookies();
     await page.click("[role=radio][data-value='24h']");
     await page.click("[data-slot=general-form] button[type=submit]");
-    await expectPath(page, "/sign-in");
+    await expect(
+      page.locator("[data-slot=general-form] [data-stop=signed_out]")
+    ).toBeVisible();
+    await expectPath(page, "/admin/settings");
     await signIn(page, origin);
     await page.goto(`${origin}/admin/settings`);
     await expect(

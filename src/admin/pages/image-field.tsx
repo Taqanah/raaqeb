@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { RefusalWords, wordsOf } from "@/admin/shell/save-footer.tsx";
 import { formatUnit } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -28,6 +29,11 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import {
+  type Refused,
+  refusedBy,
+  type Stopped,
+} from "@/shared/ui/held-page.ts";
 import { imageRefusalWords } from "./page-words.ts";
 
 const labels: Readonly<Record<PageImageKind, MessageId>> = {
@@ -56,7 +62,7 @@ export interface ImageActions {
 
 type ImageState =
   | { readonly kind: "idle" | "pending" }
-  | { readonly kind: "failed"; readonly reason: PageImageRefusal };
+  | { readonly kind: "failed"; readonly reason: PageImageRefusal | Stopped };
 
 export function ImageField({
   actions,
@@ -76,7 +82,7 @@ export function ImageField({
   const [state, setState] = useState<ImageState>({ kind: "idle" });
 
   const settle = useCallback(
-    (result: PageImageResult | undefined) => {
+    (result: PageImageResult | Refused | undefined) => {
       if (result?.ok) {
         setState({ kind: "idle" });
         onChanged();
@@ -103,13 +109,13 @@ export function ImageField({
         return;
       }
       setState({ kind: "pending" });
-      settle(await actions.upload(kind, file).catch(() => undefined));
+      settle(await actions.upload(kind, file).catch(refusedBy));
     },
     [actions, kind, settle]
   );
   const onRemove = useCallback(async () => {
     setState({ kind: "pending" });
-    settle(await actions.remove(kind).catch(() => undefined));
+    settle(await actions.remove(kind).catch(refusedBy));
   }, [actions, kind, settle]);
 
   const limit = pageImageMaxBytes[kind];
@@ -181,7 +187,7 @@ export function ImageField({
       ) : null}
       {state.kind === "failed" ? (
         <FieldError data-reason={state.reason}>
-          {t(imageRefusalWords[state.reason])}
+          <RefusalWords id={wordsOf(imageRefusalWords, state.reason)} />
         </FieldError>
       ) : null}
     </Field>

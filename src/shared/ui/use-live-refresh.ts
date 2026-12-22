@@ -5,7 +5,7 @@
  */
 import { isNotFound, isRedirect, useRouter } from "@tanstack/react-router";
 import { useLayoutEffect } from "react";
-import { z } from "zod";
+import { isDatabaseAway } from "@/shared/api/health.ts";
 
 /** A tab coming back fires both focus and visibility, and each switch of windows fires them again. */
 const returnFloorMs = 5000;
@@ -38,17 +38,12 @@ const refreshes = new WeakSet<AbortSignal>();
 export const isRefresh = (signal: AbortSignal): boolean =>
   refreshes.has(signal);
 
-/** The one field it needs: a page left open over an upgrade asks a server that names more, or fewer. */
-const databaseAway = z.object({ database: z.literal("unreachable") });
-
 /** Whether the router should hear of the failure. The redirect to sign-in also answers a database that is away, so `/health` tells the two apart. */
 async function settles(failure: unknown): Promise<boolean> {
   if (!isRedirect(failure)) {
     return isNotFound(failure);
   }
-  const answer = await fetch("/health");
-  return !databaseAway.safeParse(await answer.json().catch(() => undefined))
-    .success;
+  return !(await isDatabaseAway());
 }
 
 export function useLiveRefresh<Data>({

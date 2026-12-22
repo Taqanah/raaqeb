@@ -11,6 +11,7 @@ import { useHydrated } from "@tanstack/react-router";
 import { type ReactNode, type SubmitEvent, useCallback, useState } from "react";
 import { encode } from "uqr";
 import { FormFooter } from "@/admin/shell/page.tsx";
+import { RefusalWords, wordsOf } from "@/admin/shell/save-footer.tsx";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
@@ -25,7 +26,6 @@ import type {
   SecondStepResult,
   SecondStepView,
 } from "@/shared/schemas/settings.ts";
-import { rejectionOf } from "@/shared/schemas/subscription.ts";
 import { Button, buttonVariants } from "@/shared/ui/button.tsx";
 import {
   Card,
@@ -40,9 +40,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { held, type Stopped } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { Token } from "@/shared/ui/token.tsx";
-import type { Rejection } from "./use-save.ts";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
+import { type Rejection, saveWords, thrownReason } from "./use-save.ts";
 
 export interface AuthenticatorFormProps {
   readonly confirm: (input: AppConfirmInput) => Promise<AppConfirmResult>;
@@ -60,10 +62,8 @@ type Refusal =
   | Rejection;
 
 const refusalMessages: Readonly<Record<Refusal, MessageId>> = {
-  invalid: "setting_invalid",
-  limited: "auth_rate_limited",
+  ...saveWords,
   not_tested: "setting_second_step_not_tested",
-  unavailable: "setting_unavailable",
   wrong_code: "setting_authenticator_code_wrong",
   sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
@@ -94,8 +94,8 @@ export function AuthenticatorForm({
   const [pending, setPending] = useState(false);
   // Before hydration a press would post the form natively and come back empty, losing what was typed.
   const hydrated = useHydrated();
-  const [refusal, setRefusal] = useState<Refusal | undefined>();
-  // Each call answers a result; a rejected one reads as limited past a rate rule, else as unavailable (the server unreachable).
+  const [refusal, setRefusal] = useState<Refusal | Stopped | undefined>();
+  // Each call answers a result; a rejected one reads as limited past a rate rule, else as failed.
   const run = useCallback(
     <Result extends { ok: boolean }>(
       call: Promise<Result>,
@@ -103,14 +103,14 @@ export function AuthenticatorForm({
     ) => {
       setPending(true);
       setRefusal(undefined);
-      call.then(
+      held(call).then(
         (result) => {
           setPending(false);
           done(result);
         },
         (thrown: unknown) => {
           setPending(false);
-          setRefusal(rejectionOf(thrown));
+          setRefusal(thrownReason(thrown));
         }
       );
     },
@@ -181,7 +181,9 @@ export function AuthenticatorForm({
     setStage({ kind: "password" });
   }, []);
   const outcome = refusal ? (
-    <FieldError>{t(refusalMessages[refusal])}</FieldError>
+    <FieldError>
+      <RefusalWords id={wordsOf(refusalMessages, refusal)} />
+    </FieldError>
   ) : null;
   const header = (
     <CardHeader divided>
@@ -229,7 +231,7 @@ export function AuthenticatorForm({
 
   if (stage.kind === "scan") {
     return (
-      <form data-slot="authenticator-scan" method="post" onSubmit={onCode}>
+      <TypedForm data-slot="authenticator-scan" method="post" onSubmit={onCode}>
         <Card>
           {header}
           <CardContent>
@@ -272,12 +274,12 @@ export function AuthenticatorForm({
             </Button>
           </FormFooter>
         </Card>
-      </form>
+      </TypedForm>
     );
   }
 
   return (
-    <form
+    <TypedForm
       data-app={view.app}
       data-slot="authenticator-form"
       method="post"
@@ -354,7 +356,7 @@ export function AuthenticatorForm({
           )}
         </FormFooter>
       </Card>
-    </form>
+    </TypedForm>
   );
 }
 

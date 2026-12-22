@@ -19,7 +19,8 @@ import { joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Button } from "@/shared/ui/button.tsx";
-import { CheckIcon, LoaderIcon } from "@/shared/ui/icons.tsx";
+import { type Stop, Stopped } from "@/shared/ui/held-page.ts";
+import { CheckIcon, ExternalLinkIcon, LoaderIcon } from "@/shared/ui/icons.tsx";
 import { FormFooter } from "./page.tsx";
 import type { SaveLine as Line, SaveView } from "./save-flow.ts";
 
@@ -36,8 +37,84 @@ const pointing: ReadonlySet<MessageId> = new Set([
   "setting_invalid",
 ]);
 
-/** A refusal's words; one that points at marked fields says so plainly when the form marks none. */
-export function RefusalWords({ id }: { readonly id: MessageId }): ReactNode {
+/** What a refusal says, by the form's own words; a stopped call keeps what stopped it. */
+export const wordsOf = <Refusal extends string>(
+  words: Readonly<Record<Refusal, MessageId>>,
+  reason: Refusal | Stopped
+): MessageId | Stopped => (reason instanceof Stopped ? reason : words[reason]);
+
+export interface RefusalWordsProps<Said = MessageId | Stopped> {
+  readonly id: Said;
+  readonly values?: Record<string, unknown>;
+}
+
+/** A refusal's words, or why the call was stopped before it could leave the page. */
+export function RefusalWords({ id, values }: RefusalWordsProps): ReactNode {
+  return id instanceof Stopped ? (
+    <StopWords stop={id.stop} />
+  ) : (
+    <OwnWords id={id} values={values} />
+  );
+}
+
+const stopWords: Readonly<Record<Stop, MessageId>> = {
+  database: "app_stopped_database",
+  role: "app_stopped_role",
+  second_step: "app_stopped_second_step",
+  signed_out: "app_stopped_signed_out",
+  unanswered: "app_stopped_unanswered",
+  updated: "app_stopped_updated",
+};
+
+/** Where the operator can mend it, in a tab beside this one: both share the session. */
+const ways: Partial<Record<Stop, { href: string; words: MessageId }>> = {
+  second_step: {
+    href: "/admin/settings/sign-in",
+    words: "app_stopped_second_step_link",
+  },
+  signed_out: { href: "/sign-in", words: "app_stopped_sign_in_link" },
+  unanswered: { href: "/sign-in", words: "app_stopped_sign_in_link" },
+};
+
+const way =
+  "inline-flex items-center gap-1 underline underline-offset-4 [&_svg]:size-3.5";
+const reload = () => window.location.reload();
+
+/** What stopped the call and the way on. Inside the live region, so a screen reader hears both together. */
+function StopWords({ stop }: { readonly stop: Stop }): ReactNode {
+  const { t } = useMessages();
+  const elsewhere = ways[stop];
+  return (
+    <span data-stop={stop}>
+      {t(stopWords[stop])}
+      {elsewhere ? (
+        <>
+          {" "}
+          <a
+            className={way}
+            href={elsewhere.href}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {t(elsewhere.words)}
+            <ExternalLinkIcon />
+          </a>
+        </>
+      ) : null}
+      {stop === "updated" ? (
+        <>
+          {" "}
+          <button className={way} onClick={reload} type="button">
+            {t("app_stopped_reload")}
+          </button>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/** One that points at marked fields says so plainly when the form marks none. */
+function OwnWords({ id, values }: RefusalWordsProps<MessageId>): ReactNode {
   const { t } = useMessages();
   const words = useRef<HTMLSpanElement>(null);
   const [unmarked, setUnmarked] = useState(false);
@@ -50,7 +127,9 @@ export function RefusalWords({ id }: { readonly id: MessageId }): ReactNode {
           null
     );
   }, [id]);
-  return <span ref={words}>{t(unmarked ? "app_form_refused" : id)}</span>;
+  return (
+    <span ref={words}>{unmarked ? t("app_form_refused") : t(id, values)}</span>
+  );
 }
 
 /** The outcome line; present while empty, so what it says next is announced. */
@@ -64,7 +143,11 @@ export function SaveLine<Refusal extends string>({
     <output
       aria-live="polite"
       className="flex min-w-0 items-center gap-1.5 text-sm"
-      data-reason={line.kind === "failed" ? line.reason : undefined}
+      data-reason={
+        line.kind === "failed" && !(line.reason instanceof Stopped)
+          ? line.reason
+          : undefined
+      }
       data-slot="save-outcome"
       data-state={line.kind}
     >
@@ -90,7 +173,7 @@ export function SaveLine<Refusal extends string>({
               names: joinNames(locale, line.deleted),
             })
           ) : (
-            <RefusalWords id={refusals[line.reason]} />
+            <RefusalWords id={wordsOf(refusals, line.reason)} />
           )}
         </span>
       ) : null}

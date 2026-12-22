@@ -23,7 +23,7 @@ import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWidth, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
-import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { RefusalWords, SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { formatUnit } from "@/shared/i18n/format.ts";
 import { isLocale, locales } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -71,6 +71,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { refusedBy, Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import {
   ExternalLinkIcon,
   GlobeIcon,
@@ -293,15 +294,17 @@ export function PageEditor({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await save(parsed.input).catch(() => undefined);
+      const result = await save(parsed.input).catch(refusedBy);
       if (tookOut(result, parsed.input)) {
         return;
       }
       if (!result?.ok) {
         const reason = result?.ok === false ? result.reason : "unavailable";
-        const field = refusedFields[reason];
-        if (field) {
-          refuse({ [field]: pageRefusalWords[reason] });
+        if (!(reason instanceof Stopped)) {
+          const field = refusedFields[reason];
+          if (field) {
+            refuse({ [field]: pageRefusalWords[reason] });
+          }
         }
         report({ draft, kind: "failed", reason });
         return;
@@ -1294,15 +1297,15 @@ function DeletePage({
 }): ReactNode {
   const { t } = useMessages();
   const [open, setOpen] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
-    const result = await remove().catch(() => undefined);
+    const result = await remove().catch(refusedBy);
     if (result?.ok) {
       onRemoved();
       return;
     }
-    setRefused(true);
+    setRefused(stopOr(result?.reason, "page_unavailable"));
   }, [onRemoved, remove]);
   return (
     <div className="flex flex-col gap-2">
@@ -1318,7 +1321,7 @@ function DeletePage({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          {t("page_unavailable")}
+          <RefusalWords id={refused} />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

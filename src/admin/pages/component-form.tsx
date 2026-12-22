@@ -24,7 +24,11 @@ import { useDeletedChoice } from "@/admin/shell/deleted-choice.ts";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
-import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import {
+  RefusalWords,
+  SaveFooter,
+  wordsOf,
+} from "@/admin/shell/save-footer.tsx";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CheckResult } from "@/shared/schemas/check.ts";
@@ -64,6 +68,7 @@ import {
 } from "@/shared/ui/card.tsx";
 import { Checkbox } from "@/shared/ui/checkbox.tsx";
 import { cn } from "@/shared/ui/cn.ts";
+import { refusedBy, type Stopped } from "@/shared/ui/held-page.ts";
 import { TrashIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { LevelChoice } from "@/shared/ui/level-choice.tsx";
@@ -172,7 +177,7 @@ export function ComponentForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await save(parsed.input).catch(() => undefined);
+      const result = await save(parsed.input).catch(refusedBy);
       if (tookOut(result, parsed.input)) {
         return;
       }
@@ -535,15 +540,17 @@ function DeleteComponent({
     },
   ].filter((group) => group.records.length > 0);
   const [open, setOpen] = useState(false);
-  const [refused, setRefused] = useState<ComponentRefusal | undefined>();
+  const [refused, setRefused] = useState<
+    ComponentRefusal | Stopped | undefined
+  >();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
-    const result = await remove().catch(() => undefined);
+    const result = await remove().catch(refusedBy);
     if (result?.ok) {
       onRemoved?.();
       return;
     }
-    setRefused(result?.ok === false ? result.reason : "unavailable");
+    setRefused(result?.reason ?? "unavailable");
   }, [onRemoved, remove]);
   return (
     <div className="flex flex-col gap-2">
@@ -559,7 +566,7 @@ function DeleteComponent({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          {t(refusals[refused])}
+          <RefusalWords id={wordsOf(refusals, refused)} />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

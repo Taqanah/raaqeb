@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Page } from "@/admin/shell/page.tsx";
 import { roleWords } from "@/admin/shell/role-words.ts";
+import { RefusalWords, wordsOf } from "@/admin/shell/save-footer.tsx";
 import type { Role } from "@/shared/domain/roles.ts";
 import { roles } from "@/shared/domain/roles.ts";
 import { formatDateTime, type TimeOptions } from "@/shared/i18n/format.ts";
@@ -66,6 +67,12 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import {
+  held,
+  type Refused,
+  refusedBy,
+  type Stopped,
+} from "@/shared/ui/held-page.ts";
 import { EllipsisIcon, PlusIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import {
@@ -81,6 +88,7 @@ import {
   TableRow,
 } from "@/shared/ui/table.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
 
 /** What the page calls; each answers a result and never throws, a rejected call reading as unavailable. */
 export interface TeamCalls {
@@ -111,18 +119,16 @@ const refusals: Readonly<
   wrong_password: "team_refused_wrong_password",
 };
 
-type Outcome<Refusal extends string> =
+type Outcome<Refusal> =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: Refusal };
 
 /** Hands a call's result on, a rejected call (the server unreachable) as unavailable. */
 function settle<Result extends Outcome<string>>(
   call: Promise<Result>,
-  done: (
-    result: Result | { readonly ok: false; readonly reason: "unavailable" }
-  ) => void
+  done: (result: Result | Refused) => void
 ): void {
-  call.then(done, () => done({ ok: false, reason: "unavailable" }));
+  call.then(done, (thrown: unknown) => done(refusedBy(thrown)));
 }
 
 export interface TeamPageProps {
@@ -144,6 +150,7 @@ export function TeamPage({
 }: TeamPageProps): ReactNode {
   const { t } = useMessages();
   const [inviting, setInviting] = useState(false);
+  const [invitations, setInvitations] = useState(0);
   const [link, setLink] = useState<
     { readonly emailed: boolean; readonly link: string } | undefined
   >();
@@ -155,7 +162,10 @@ export function TeamPage({
     },
     [onChanged]
   );
-  const openInvite = useCallback(() => setInviting(true), []);
+  const openInvite = useCallback(() => {
+    setInvitations((count) => count + 1);
+    setInviting(true);
+  }, []);
   const closeLink = useCallback(() => setLink(undefined), []);
   if (!view) {
     return (
@@ -281,6 +291,8 @@ export function TeamPage({
       <InviteDialog
         invitable={view.invitable}
         invite={calls.invite}
+        // Each opening is a new form: a late answer to the one before has nowhere to land.
+        key={invitations}
         onOpenChange={setInviting}
         onSent={shown}
         open={inviting}
@@ -306,10 +318,10 @@ function MemberRow({
   const { locale, t } = useMessages();
   const { account } = member;
   const [asked, setAsked] = useState<Asked | undefined>();
-  const [refused, setRefused] = useState<MessageId | undefined>();
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   const close = useCallback(() => setAsked(undefined), []);
   const done = useCallback(
-    (result: Outcome<string>) => {
+    (result: Outcome<unknown>) => {
       if (result.ok) {
         setAsked(undefined);
         setRefused(undefined);
@@ -329,7 +341,7 @@ function MemberRow({
   const reactivate = useCallback(() => {
     settle(calls.reactivate(account.id), (result) => {
       if (!(done(result) || result.ok)) {
-        setRefused(refusals[result.reason]);
+        setRefused(wordsOf(refusals, result.reason));
       }
     });
   }, [account.id, calls, done]);
@@ -424,7 +436,7 @@ function MemberRow({
           )}
           {refused ? (
             <p className="text-destructive text-xs" role="alert">
-              {t(refused)}
+              <RefusalWords id={refused} />
             </p>
           ) : null}
         </div>
@@ -519,7 +531,7 @@ function MemberDialog({
   readonly asked: Asked;
   readonly calls: TeamCalls;
   readonly onClose: () => void;
-  readonly onDone: (result: Outcome<string>) => boolean;
+  readonly onDone: (result: Outcome<unknown>) => boolean;
 }): ReactNode {
   const { t } = useMessages();
   const { id } = account;
@@ -636,7 +648,7 @@ function RoleDialog({
   readonly account: TeamMember["account"];
   readonly change: (input: RoleChangeInput) => Promise<TeamResult>;
   readonly onClose: () => void;
-  readonly onDone: (result: Outcome<string>) => boolean;
+  readonly onDone: (result: Outcome<unknown>) => boolean;
   readonly role: Role;
 }): ReactNode {
   const { t } = useMessages();
@@ -708,7 +720,7 @@ function ConfirmDialog({
   readonly email: string;
   readonly extra?: ReactNode;
   readonly onClose: () => void;
-  readonly onDone: (result: Outcome<string>) => boolean;
+  readonly onDone: (result: Outcome<unknown>) => boolean;
   readonly run: () => Promise<Outcome<InviteRefusal | TeamRefusal>>;
   readonly slot: string;
   readonly submit: string;
@@ -718,13 +730,13 @@ function ConfirmDialog({
 }): ReactNode {
   const { t } = useMessages();
   const [pending, setPending] = useState(false);
-  const [refused, setRefused] = useState<MessageId | undefined>();
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   const confirm = useCallback(() => {
     setPending(true);
     settle(run(), (result) => {
       setPending(false);
       if (!(onDone(result) || result.ok)) {
-        setRefused(refusals[result.reason]);
+        setRefused(wordsOf(refusals, result.reason));
       }
     });
   }, [onDone, run]);
@@ -748,7 +760,9 @@ function ConfirmDialog({
           {extra}
         </AlertDialogHeader>
         {refused ? (
-          <FieldError data-slot="team-refused">{t(refused)}</FieldError>
+          <FieldError data-slot="team-refused">
+            <RefusalWords id={refused} />
+          </FieldError>
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>{t("app_cancel")}</AlertDialogCancel>
@@ -784,7 +798,7 @@ function PasswordDialog({
   readonly email: string;
   readonly extra?: ReactNode;
   readonly onClose: () => void;
-  readonly onDone: (result: Outcome<string>) => boolean;
+  readonly onDone: (result: Outcome<unknown>) => boolean;
   readonly run: (password: string) => Promise<Outcome<TeamRefusal>>;
   readonly slot: string;
   readonly submit: string;
@@ -793,7 +807,7 @@ function PasswordDialog({
 }): ReactNode {
   const { t } = useMessages();
   const [pending, setPending] = useState(false);
-  const [refused, setRefused] = useState<MessageId | undefined>();
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   const onSubmit = useCallback(
     (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -805,10 +819,11 @@ function PasswordDialog({
         return;
       }
       setPending(true);
-      settle(run(password), (result) => {
+      setRefused(undefined);
+      settle(held(run(password)), (result) => {
         setPending(false);
         if (!(onDone(result) || result.ok)) {
-          setRefused(refusals[result.reason]);
+          setRefused(wordsOf(refusals, result.reason));
         }
       });
     },
@@ -825,7 +840,7 @@ function PasswordDialog({
   return (
     <Dialog onOpenChange={changeOpen} open>
       <DialogContent data-slot={slot}>
-        <form
+        <TypedForm
           className="grid gap-4"
           method="post"
           noValidate
@@ -853,7 +868,9 @@ function PasswordDialog({
               type="password"
             />
             {refused ? (
-              <FieldError data-slot="team-refused">{t(refused)}</FieldError>
+              <FieldError data-slot="team-refused">
+                <RefusalWords id={refused} />
+              </FieldError>
             ) : null}
           </Field>
           <DialogFooter>
@@ -861,7 +878,7 @@ function PasswordDialog({
               {submit}
             </Button>
           </DialogFooter>
-        </form>
+        </TypedForm>
       </DialogContent>
     </Dialog>
   );
@@ -890,7 +907,7 @@ function InvitationRow({
   const { locale, t } = useMessages();
   const [revoking, setRevoking] = useState(false);
   const [pending, setPending] = useState(false);
-  const [refused, setRefused] = useState<MessageId | undefined>();
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   const expired = invitation.expiresAt <= now;
   // An owner's invitation is an owner's alone to send again or revoke.
   const mine = invitable.includes(invitation.role);
@@ -902,7 +919,7 @@ function InvitationRow({
         setRefused(undefined);
         onShown(result);
       } else {
-        setRefused(refusals[result.reason]);
+        setRefused(wordsOf(refusals, result.reason));
       }
     });
   }, [calls, invitation.id, onShown]);
@@ -913,7 +930,7 @@ function InvitationRow({
   );
   const closeRevoke = useCallback(() => setRevoking(false), []);
   const revoked = useCallback(
-    (result: Outcome<string>) => {
+    (result: Outcome<unknown>) => {
       if (result.ok) {
         setRevoking(false);
         onChanged();
@@ -977,7 +994,7 @@ function InvitationRow({
           </div>
           {refused ? (
             <p className="text-destructive text-xs" role="alert">
-              {t(refused)}
+              <RefusalWords id={refused} />
             </p>
           ) : null}
         </div>
@@ -1035,7 +1052,7 @@ function IdentityRow({
     [accountId, remove, subject]
   );
   const done = useCallback(
-    (result: Outcome<string>) => {
+    (result: Outcome<unknown>) => {
       if (result.ok) {
         setRemoving(false);
         onChanged();
@@ -1160,7 +1177,7 @@ function InviteDialog({
   // The least role is offered first, so an invitation never gives more than was meant.
   const [role, setRole] = useState<Role>(invitable.at(-1) ?? "viewer");
   const [pending, setPending] = useState(false);
-  const [refused, setRefused] = useState<MessageId | undefined>();
+  const [refused, setRefused] = useState<MessageId | Stopped | undefined>();
   const onRole = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
     const chosen = roles.find((one) => one === event.currentTarget.value);
     if (chosen) {
@@ -1182,12 +1199,12 @@ function InviteDialog({
       }
       setPending(true);
       setRefused(undefined);
-      settle(invite(parsed.data), (result) => {
+      settle(held(invite(parsed.data)), (result) => {
         setPending(false);
         if (result.ok) {
           onSent(result);
         } else {
-          setRefused(refusals[result.reason]);
+          setRefused(wordsOf(refusals, result.reason));
         }
       });
     },
@@ -1196,7 +1213,7 @@ function InviteDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent data-slot="team-invite-dialog">
-        <form
+        <TypedForm
           className="grid gap-4"
           method="post"
           noValidate
@@ -1244,7 +1261,9 @@ function InviteDialog({
               </FieldDescription>
             </Field>
             {refused ? (
-              <FieldError data-slot="team-refused">{t(refused)}</FieldError>
+              <FieldError data-slot="team-refused">
+                <RefusalWords id={refused} />
+              </FieldError>
             ) : null}
           </FieldGroup>
           <DialogFooter>
@@ -1256,7 +1275,7 @@ function InviteDialog({
               {pending ? t("auth_sending") : t("team_invite_send")}
             </Button>
           </DialogFooter>
-        </form>
+        </TypedForm>
       </DialogContent>
     </Dialog>
   );

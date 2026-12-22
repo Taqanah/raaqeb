@@ -6,6 +6,7 @@
  */
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { FormFooter } from "@/admin/shell/page.tsx";
+import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
   MetricsTokenResult,
@@ -93,27 +94,27 @@ export function MetricsForm({
   const { t } = useMessages();
   const [token, setToken] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  // Each call answers a result; a rejected one (the server unreachable) reads as unavailable.
+  const [refused, setRefused] = useState<MessageId | undefined>();
+  // Each call answers a result; a rejected one says nothing of the cause.
   const run = useCallback(
     <Result extends { ok: boolean }>(
       call: Promise<Result>,
       done: (result: Result) => void
     ) => {
       setPending(true);
-      setUnavailable(false);
+      setRefused(undefined);
       call.then(
         (result) => {
           setPending(false);
           if (result.ok) {
             done(result);
           } else {
-            setUnavailable(true);
+            setRefused("setting_unavailable");
           }
         },
         () => {
           setPending(false);
-          setUnavailable(true);
+          setRefused("app_save_failed");
         }
       );
     },
@@ -136,9 +137,7 @@ export function MetricsForm({
     setToken(undefined);
     onChanged();
   }, [onChanged]);
-  const outcome = unavailable ? (
-    <FieldError>{t("setting_unavailable")}</FieldError>
-  ) : null;
+  const outcome = refused ? <FieldError>{t(refused)}</FieldError> : null;
 
   if (token !== undefined) {
     return (

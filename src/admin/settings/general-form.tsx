@@ -41,6 +41,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import type { Stopped } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
@@ -52,23 +53,26 @@ import { LockedField } from "./locked-field.tsx";
 import { OutgoingHeartbeatField } from "./outgoing-heartbeat-field.tsx";
 import { TimeNow } from "./time-now.tsx";
 import { TimeZonePicker } from "./time-zone-picker.tsx";
-import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
+import {
+  type Rejection,
+  type SaveCall,
+  saveWords,
+  useDraftSave,
+} from "./use-save.ts";
 import { zoneOption } from "./zones.ts";
 
 // A refusal about one field is worded beside it; the save line only says to check the values.
 const messages: Readonly<Record<GeneralSaveRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
+  ...saveWords,
   address_is_page_domain: "setting_invalid",
-  invalid: "setting_invalid",
   not_allowed: "setting_owner_only",
   reference_private: "setting_invalid",
   trusted_proxy_invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
 };
 
 /** The public address field's words for a refusal; nothing when the refusal is about another field. */
 function addressRefusalOf(
-  refusal: GeneralSaveRefusal | Rejection | undefined,
+  refusal: GeneralSaveRefusal | Rejection | Stopped | undefined,
   address: string
 ): MessageId | undefined {
   if (refusal === "address_is_page_domain") {

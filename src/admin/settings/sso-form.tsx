@@ -2,6 +2,7 @@
  * The single sign-on page (CONTEXT.md "Single sign-on"), an owner's. While it is off with no
  * provider stored, only its switch shows.
  */
+
 import {
   type ChangeEvent,
   type ReactNode,
@@ -14,7 +15,7 @@ import { Advanced, AdvancedGroup } from "@/admin/shell/advanced.tsx";
 import { formWidth } from "@/admin/shell/page.tsx";
 import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { roleWords } from "@/admin/shell/role-words.ts";
-import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { RefusalWords, SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { keepsClientSecret } from "@/shared/domain/sso.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -39,6 +40,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import {
   NativeSelect,
@@ -55,13 +57,16 @@ import {
   ssoDraftOf,
   ssoInputOf,
 } from "./sso-draft.ts";
-import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
+import {
+  type Rejection,
+  type SaveCall,
+  saveWords,
+  useDraftSave,
+} from "./use-save.ts";
 
 const messages: Readonly<Record<SsoRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
+  ...saveWords,
   secret_not_stored: "setting_sso_secret_required",
-  unavailable: "setting_unavailable",
 };
 
 const discoveryWords: Readonly<
@@ -81,19 +86,21 @@ const signUpWords: Readonly<Record<SsoSignUp, MessageId>> = {
 function DiscoveryLine({
   tested,
 }: {
-  readonly tested: DiscoveryResult | "pending" | undefined;
+  readonly tested: DiscoveryResult | Stopped | "pending" | undefined;
 }): ReactNode {
   const { t } = useMessages();
   if (tested === undefined || tested === "pending") {
     return null;
   }
-  return tested.ok ? (
+  return "ok" in tested && tested.ok ? (
     <FieldDescription data-slot="sso-tested" data-state="ok">
       {t("setting_sso_discovery_ok", { issuer: tested.issuer })}
     </FieldDescription>
   ) : (
     <FieldError data-slot="sso-tested">
-      {t(discoveryWords[tested.reason])}
+      <RefusalWords
+        id={"ok" in tested ? discoveryWords[tested.reason] : tested}
+      />
     </FieldError>
   );
 }
@@ -186,11 +193,13 @@ export function SsoForm({
     [storedUrl]
   );
   const { clear, errors, refuse } = useRefusedFields(form, draft, judge);
-  const [tested, setTested] = useState<DiscoveryResult | "pending">();
+  const [tested, setTested] = useState<DiscoveryResult | Stopped | "pending">();
   const runTest = useCallback(() => {
     setTested("pending");
-    testDiscovery(draft.discoveryUrl.trim()).then(setTested, () =>
-      setTested({ ok: false, reason: "unreachable" })
+    testDiscovery(draft.discoveryUrl.trim()).then(
+      setTested,
+      (thrown: unknown) =>
+        setTested(stopOr(thrown, { ok: false, reason: "unreachable" }))
     );
   }, [draft.discoveryUrl, testDiscovery]);
   const onSubmit = useCallback(

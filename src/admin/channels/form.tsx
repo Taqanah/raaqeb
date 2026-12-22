@@ -27,7 +27,11 @@ import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { formWidth, formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
-import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import {
+  RefusalWords,
+  SaveFooter,
+  wordsOf,
+} from "@/admin/shell/save-footer.tsx";
 import { SearchPicker } from "@/admin/shell/search-picker.tsx";
 import { useFocusRefused } from "@/admin/shell/use-focus-refused.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
@@ -81,6 +85,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { TrashIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
@@ -105,12 +110,19 @@ import {
 import { SendFailureText, SendRow, SendStatus } from "./send-parts.tsx";
 import { matchesType, wakesSomeone } from "./types.ts";
 
-const refusals: Readonly<Record<ChannelRefusal, MessageId>> = {
+type Refusal = ChannelRefusal | "failed";
+
+const refusals: Readonly<Record<Refusal, MessageId>> = {
+  failed: "app_save_failed",
   invalid: "app_form_invalid",
   not_allowed: "channel_auth_owner_only",
   not_found: "channel_not_found",
   unavailable: "channel_unavailable",
 };
+
+/** The refusal of a call that threw: only the server's own answer says that its database is away. */
+const failedBy = (thrown: unknown) =>
+  ({ ok: false, reason: stopOr(thrown, "failed") }) as const;
 
 const listPath = "/admin/channels";
 const typeGroups = ["oncall", "chat", "phone", "other"] as const;
@@ -178,7 +190,7 @@ export function ChannelForm({
 }: ChannelFormProps): ReactNode {
   const { t } = useMessages();
   const [draft, setDraft] = useState(() => channelDraftOf(form));
-  const saving = useSaveFlow<ChannelDraft, ChannelRefusal>(draft);
+  const saving = useSaveFlow<ChannelDraft, Refusal>(draft);
   const { line, report } = saving;
   const { dropped, kept, setConfig } = useStoredSecrets(draft, form);
   // Refusals show once the operator has tried to save, then follow every keystroke.
@@ -230,7 +242,7 @@ export function ChannelForm({
       }
       const result = await save(parsed.input, {
         renewGenerated: draft.renewGenerated,
-      }).catch(() => undefined);
+      }).catch(failedBy);
       if (!result?.ok) {
         report({
           draft,
@@ -832,7 +844,13 @@ function GeneratedField({
 
 type TestState =
   | { readonly kind: "idle" | "pending" }
-  | { readonly kind: "done"; readonly result: ChannelTestResult | undefined };
+  | {
+      readonly kind: "done";
+      readonly result:
+        | ChannelTestResult
+        | ReturnType<typeof failedBy>
+        | undefined;
+    };
 
 /** "Send test" with its outcome, and the channel's recent sends under it. */
 function TestPanel({
@@ -848,7 +866,7 @@ function TestPanel({
   const [state, setState] = useState<TestState>({ kind: "idle" });
   const run = useCallback(async () => {
     setState({ kind: "pending" });
-    const result = await test().catch(() => undefined);
+    const result = await test().catch(failedBy);
     setState({ kind: "done", result });
   }, [test]);
   return (
@@ -907,14 +925,13 @@ function TestResult({
   result,
   type,
 }: {
-  readonly result: ChannelTestResult | undefined;
+  readonly result: ChannelTestResult | ReturnType<typeof failedBy> | undefined;
   readonly type: ChannelType;
 }): ReactNode {
-  const { t } = useMessages();
   if (!result?.ok) {
     return (
       <p className="text-destructive text-sm" role="alert">
-        {t(refusals[result?.reason ?? "unavailable"])}
+        <RefusalWords id={wordsOf(refusals, result?.reason ?? "unavailable")} />
       </p>
     );
   }
@@ -946,15 +963,15 @@ function DeleteChannel({
 }): ReactNode {
   const { t } = useMessages();
   const [open, setOpen] = useState(false);
-  const [refused, setRefused] = useState<ChannelRefusal | undefined>();
+  const [refused, setRefused] = useState<Refusal | Stopped | undefined>();
   const ask = useCallback(() => setOpen(true), []);
   const confirm = useCallback(async () => {
-    const result = await remove().catch(() => undefined);
+    const result = await remove().catch(failedBy);
     if (result?.ok) {
       onRemoved?.();
       return;
     }
-    setRefused(result?.ok === false ? result.reason : "unavailable");
+    setRefused(result?.reason ?? "unavailable");
   }, [onRemoved, remove]);
   return (
     <div className="flex flex-col gap-2">
@@ -970,7 +987,7 @@ function DeleteChannel({
       </Button>
       {refused ? (
         <p className="text-destructive text-sm" role="alert">
-          {t(refusals[refused])}
+          <RefusalWords id={wordsOf(refusals, refused)} />
         </p>
       ) : null}
       <AlertDialog onOpenChange={setOpen} open={open}>

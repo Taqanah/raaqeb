@@ -1,4 +1,4 @@
-import type { AnyRouter } from "@tanstack/react-router";
+import { type AnyRouter, isRedirect } from "@tanstack/react-router";
 import {
   type CustomFetch,
   createCsrfMiddleware,
@@ -15,6 +15,8 @@ import {
   serverFunctions,
 } from "@/server/body.ts";
 import { error as logError, loggedPath, reasonOf } from "@/server/log.ts";
+import { isDatabaseAway } from "@/shared/api/health.ts";
+import { isPageHeld, type Stop, Stopped } from "@/shared/ui/held-page.ts";
 import { isRefresh } from "@/shared/ui/use-live-refresh.ts";
 
 // A custom createStart() drops Start's default CSRF middleware, so it is
@@ -156,6 +158,51 @@ const bounded = createMiddleware({ type: "function" }).server(
   }
 );
 
+/** Why the guard sent a call to this page (sessionOf in src/routes/-admin.ts); nothing for a page it never names. */
+async function stopOf(to: unknown): Promise<Stop | undefined> {
+  switch (to) {
+    case "/sign-in": {
+      const away = await isDatabaseAway().catch(() => undefined);
+      if (away === undefined) {
+        return "unanswered";
+      }
+      return away ? "database" : "signed_out";
+    }
+    case "/admin/settings/sign-in":
+      return "second_step";
+    case "/admin":
+      return "role";
+    default:
+  }
+}
+
+/** What stopped a call that threw. An error a server function throws is answered 200, so `reloadingFetch` cannot tell it from an answer; from another build it is the update. */
+async function stopIn(thrown: unknown): Promise<Stop | undefined> {
+  if (isRedirect(thrown)) {
+    return await stopOf(thrown.options.to);
+  }
+  return build !== undefined && served !== build ? "updated" : undefined;
+}
+
+/**
+ * A save never takes the operator off the page: what went wrong is said beside Save, and leaving is
+ * theirs to choose. So while a page holds what nobody stored, no answer moves or reloads it
+ * (`reloadingFetch` too), except to a read made for a page, which carries a signal.
+ */
+const staying = createMiddleware({ type: "function" }).client(
+  async ({ method, next, signal }) => {
+    if (method === "GET" && signal) {
+      return await next();
+    }
+    try {
+      return await next();
+    } catch (thrown) {
+      const stop = isPageHeld() ? await stopIn(thrown) : undefined;
+      throw stop === undefined ? thrown : new Stopped(stop, { cause: thrown });
+    }
+  }
+);
+
 // This build's id, which vite.config.ts makes new on every build; a run from the source tree has none.
 declare const __RAAQEB_BUILD__: string | undefined;
 const build =
@@ -163,6 +210,9 @@ const build =
 
 /** The header naming the server's build on every server function's answer. */
 export const buildHeader = "x-raaqeb-build";
+
+/** The build the server last named; this tab's own until it names another. */
+let served = build;
 
 /** Where a tab remembers the server's build it last reloaded for. */
 const reloadedFor = "raaqeb:reloaded-for";
@@ -213,6 +263,18 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** The response, unless it is a failure in JSON that Start did not write: its client would hand that to the caller as an answer, with no reason a form could word. */
+function worded(response: Response): Response {
+  if (
+    response.status >= 500 &&
+    response.headers.get("content-type")?.includes("json") &&
+    !response.headers.has("x-tss-serialized")
+  ) {
+    throw new Error(`the server failed: ${response.status}`);
+  }
+  return response;
+}
+
 /**
  * The server functions' fetch: an answer that failed on another build reloads
  * the page once per server build instead of reaching the caller, whose
@@ -238,18 +300,22 @@ export function reloadingFetch(
 ): CustomFetch {
   const judged = async (
     response: Response,
-    signal: AbortSignal | null | undefined
+    init: RequestInit | undefined
   ): Promise<Response> => {
     const sent = response.headers.get(buildHeader);
+    served = sent ?? served;
     if (response.ok || own === undefined || sent === null || sent === own) {
-      return response;
+      return worded(response);
+    }
+    if (isPageHeld() && !(init?.method === "GET" && init.signal)) {
+      throw new Stopped("updated");
     }
     // Only a read made for a page carries a signal: a component that reads waits for its answer.
-    if (signal) {
-      await awaited(signal);
+    if (init?.signal) {
+      await awaited(init.signal);
     }
     if (!once(reloadedFor, sent, storage)) {
-      return response;
+      return worded(response);
     }
     reload();
     // The page is going away; the caller never renders the other build's answer.
@@ -268,13 +334,13 @@ export function reloadingFetch(
         return null;
       });
       if (response && (response.ok || response.headers.has(buildHeader))) {
-        return await judged(response, init?.signal);
+        return await judged(response, init);
       }
       // Nor after a failed answer.
       init?.signal?.throwIfAborted();
       await wait(ms, init?.signal ?? undefined);
     }
-    return await judged(await base(input, init), init?.signal);
+    return await judged(await base(input, init), init);
   };
 }
 
@@ -353,7 +419,7 @@ const untilPageWaits = async (signal: AbortSignal): Promise<void> =>
   await pageWaits(await routerNow(), signal);
 
 export const startInstance = createStart(() => ({
-  functionMiddleware: [bounded],
+  functionMiddleware: [staying, bounded],
   requestMiddleware: [stamped, escaped, csrf, refused],
   serverFns: {
     fetch: reloadingFetch(

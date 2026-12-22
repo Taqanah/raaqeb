@@ -7,12 +7,14 @@
  * save in progress, saved, or a refusal worded through the catalog.
  */
 import { useCallback, useMemo, useRef, useState } from "react";
+import { type Stopped, useHold } from "@/shared/ui/held-page.ts";
 
 interface Failed<Refusal extends string> {
   /** The names of the chosen records the save found deleted (deleted-choice.ts). */
   readonly deleted?: readonly string[];
   readonly kind: "failed";
-  readonly reason: Refusal;
+  /** The server's or the form's own refusal, or what stopped the call. */
+  readonly reason: Refusal | Stopped;
 }
 
 export type SaveState<Refusal extends string> =
@@ -139,6 +141,26 @@ export function viewOf<Draft, Refusal extends string>(
   };
 }
 
+/** A save's outcome from its answer: nothing when the session check redirected and the page is leaving. */
+export function outcomeOf<
+  Result extends
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: unknown },
+>(
+  result: Result | undefined
+):
+  | { readonly kind: "saved" }
+  | {
+      readonly kind: "failed";
+      readonly reason:
+        | Extract<Result, { readonly ok: false }>["reason"]
+        | "unavailable";
+    } {
+  return result?.ok
+    ? { kind: "saved" }
+    : { kind: "failed", reason: result?.reason ?? "unavailable" };
+}
+
 /** The line a command's outcome shows, for a form with no draft to compare (Appearance, the second step). */
 export function lineOf<Refusal extends string>(
   state: SaveState<Refusal>
@@ -172,5 +194,6 @@ export function useSaveFlow<Draft, Refusal extends string>(
     return true;
   }, []);
   const view = useMemo(() => viewOf(flow, draft), [draft, flow]);
+  useHold(view.changed);
   return { ...view, report };
 }

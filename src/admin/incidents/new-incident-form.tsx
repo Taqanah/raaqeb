@@ -49,6 +49,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { refusedBy } from "@/shared/ui/held-page.ts";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { AffectedComponents } from "./affected-components.tsx";
 import { BeganField } from "./began-field.tsx";
@@ -198,7 +199,7 @@ export function NewIncidentForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await create(parsed.input).catch(() => undefined);
+      const result = await create(parsed.input).catch(refusedBy);
       if (!result) {
         report({ draft, kind: "failed", reason: "unavailable" });
         return;

@@ -3,6 +3,7 @@
  * team page shows (empty lets the email stand for it), and their sessions,
  * each browser signed in to the account, with ending one or every other.
  */
+
 import {
   type ChangeEvent,
   type ReactNode,
@@ -12,7 +13,7 @@ import {
 } from "react";
 import { FieldMark } from "@/admin/shell/field-mark.tsx";
 import { FormFooter } from "@/admin/shell/page.tsx";
-import { SaveFooter } from "@/admin/shell/save-footer.tsx";
+import { RefusalWords, SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { browserAgentOf } from "@/shared/domain/user-agent.ts";
 import { formatDateTime, type TimeOptions } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
@@ -41,15 +42,10 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { Token } from "@/shared/ui/token.tsx";
-import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
-
-const saveMessages: Readonly<Record<SaveRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
-};
+import { type SaveCall, saveWords, useDraftSave } from "./use-save.ts";
 
 export interface NameFormProps {
   readonly name: string;
@@ -95,11 +91,7 @@ export function NameForm({ name, onSaved, save }: NameFormProps): ReactNode {
             <FieldDescription>{t("setting_name_note")}</FieldDescription>
           </Field>
         </CardContent>
-        <SaveFooter
-          label={t("app_save")}
-          refusals={saveMessages}
-          view={saving}
-        />
+        <SaveFooter label={t("app_save")} refusals={saveWords} view={saving} />
       </Card>
     </form>
   );
@@ -121,23 +113,23 @@ export function SessionsCard({
 }: SessionsCardProps): ReactNode {
   const { locale, t } = useMessages();
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<MessageId | Stopped | undefined>();
   const run = useCallback(
     (input: SessionEndInput) => {
       setPending(true);
-      setFailed(false);
+      setFailed(undefined);
       end(input).then(
         (result) => {
           setPending(false);
           if (result.ok) {
             onEnded();
           } else {
-            setFailed(true);
+            setFailed("setting_unavailable");
           }
         },
-        () => {
+        (thrown: unknown) => {
           setPending(false);
-          setFailed(true);
+          setFailed(stopOr(thrown, "app_save_failed"));
         }
       );
     },
@@ -171,7 +163,11 @@ export function SessionsCard({
       </CardContent>
       <FormFooter
         outcome={
-          failed ? <FieldError>{t("setting_unavailable")}</FieldError> : null
+          failed ? (
+            <FieldError>
+              <RefusalWords id={failed} />
+            </FieldError>
+          ) : null
         }
       >
         <Button

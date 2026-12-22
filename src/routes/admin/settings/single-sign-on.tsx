@@ -82,10 +82,7 @@ function SsoPage() {
     [saveFn]
   );
   const test = useCallback(
-    (url: string): Promise<DiscoveryResult> =>
-      testFn({ data: { url } }).catch(
-        () => ({ ok: false, reason: "unreachable" }) as const
-      ),
+    (url: string): Promise<DiscoveryResult> => testFn({ data: { url } }),
     [testFn]
   );
   return (

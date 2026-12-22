@@ -47,6 +47,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import type { Stopped } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
@@ -55,21 +56,19 @@ import { CalendarChoice } from "./calendar-choice.tsx";
 import { ClockChoice } from "./clock-choice.tsx";
 import { TimeNow } from "./time-now.tsx";
 import { TimeZonePicker } from "./time-zone-picker.tsx";
-import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
+import {
+  type Rejection,
+  type SaveCall,
+  saveWords,
+  useDraftSave,
+} from "./use-save.ts";
 
-const saveMessages: Readonly<Record<SaveRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
-};
 // A refusal about one field is worded beside it; the save line only says to check the values.
 const emailMessages: Readonly<
   Record<EmailChangeRefusal | Rejection, MessageId>
 > = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
+  ...saveWords,
   same_email: "setting_invalid",
-  unavailable: "setting_unavailable",
   sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
   wrong_password: "setting_invalid",
@@ -84,9 +83,7 @@ const fieldMessages: Readonly<
 const passwordMessages: Readonly<
   Record<PasswordChangeRefusal | Rejection, MessageId>
 > = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
+  ...saveWords,
   sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
   wrong_password: "setting_invalid",
@@ -278,7 +275,7 @@ export function OverridesForm({
             </Field>
           </FieldGroup>
         </CardContent>
-        <SaveFooter refusals={saveMessages} view={saving} />
+        <SaveFooter refusals={saveWords} view={saving} />
       </Card>
     </form>
   );
@@ -415,7 +412,7 @@ export function EmailForm({
 
 /** The current password field's words for a refusal; nothing when the refusal is about another field. */
 function currentRefusalOf(
-  refusal: PasswordChangeRefusal | EmailChangeRefusal | Rejection | undefined,
+  refusal: string | Stopped | undefined,
   current: string
 ): MessageId | undefined {
   if (refusal === "wrong_password") {

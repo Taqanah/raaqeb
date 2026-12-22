@@ -16,7 +16,6 @@ import { formWidth } from "@/admin/shell/page.tsx";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { formatUnit, normalizeDigits } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
-import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import {
   megabyte,
@@ -35,13 +34,7 @@ import {
   FieldLabel,
 } from "@/shared/ui/field.tsx";
 import { Input } from "@/shared/ui/input.tsx";
-import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
-
-const messages: Readonly<Record<SaveRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
-};
+import { type SaveCall, saveWords, useDraftSave } from "./use-save.ts";
 
 const gigabyte = 1024 * megabyte;
 const digitsOnly = /^\d+$/;
@@ -196,7 +189,7 @@ export function StorageForm({ save, settings }: StorageFormProps): ReactNode {
             </div>
           </FieldGroup>
         </CardContent>
-        <SaveFooter refusals={messages} view={saving} />
+        <SaveFooter refusals={saveWords} view={saving} />
       </Card>
     </form>
   );

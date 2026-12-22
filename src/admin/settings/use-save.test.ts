@@ -9,5 +9,6 @@ test("a value the server refused is told from a server that did not answer", () 
   );
   expect(thrownReason(refused)).toBe("invalid");
   expect(thrownReason(new Error(tooManyRequests))).toBe("limited");
-  expect(thrownReason(new TypeError("Failed to fetch"))).toBe("unavailable");
+  // Nothing says whose fault it was, so it is not the database's.
+  expect(thrownReason(new TypeError("Failed to fetch"))).toBe("failed");
 });

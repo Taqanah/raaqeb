@@ -32,6 +32,7 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { refusedBy } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
@@ -102,7 +103,7 @@ export function NewPageForm({
       if (!report({ draft, kind: "pending" })) {
         return;
       }
-      const result = await create(parsed.input).catch(() => undefined);
+      const result = await create(parsed.input).catch(refusedBy);
       if (!result?.ok) {
         const reason = result?.ok === false ? result.reason : "unavailable";
         if (reason === "slug_taken") {

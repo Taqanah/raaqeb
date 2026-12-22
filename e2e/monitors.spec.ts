@@ -1047,7 +1047,7 @@ test("a Docker endpoint that is no address: the container list names it, and Adv
   ).toHaveCount(0);
 });
 
-test("a Docker monitor's form lists the daemon's containers until the endpoint changes, one click names the container and test now reaches it; with no session the list goes to sign-in", async ({
+test("a Docker monitor's form lists the containers of its endpoint, and stays on the page when signed out", async ({
   context,
   page,
 }) => {
@@ -1095,7 +1095,10 @@ test("a Docker monitor's form lists the daemon's containers until the endpoint c
     ).toBeVisible();
     await context.clearCookies();
     await page.click("[data-slot=list-containers]");
-    await expectPath(page, "/sign-in");
+    await expect(
+      page.locator("[data-slot=container-list] [data-stop=signed_out]")
+    ).toBeVisible();
+    await expect(page.locator("input[name=name]")).toHaveValue("API container");
   } finally {
     await daemon.stop(true);
     await Bun.$`rm -rf ${directory}`.quiet();

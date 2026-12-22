@@ -18,7 +18,12 @@ import {
 import { SendFailureText } from "@/admin/channels/send-parts.tsx";
 import { FormFooter } from "@/admin/shell/page.tsx";
 import { lineOf } from "@/admin/shell/save-flow.ts";
-import { SaveFooter, SaveLine } from "@/admin/shell/save-footer.tsx";
+import {
+  RefusalWords,
+  SaveFooter,
+  SaveLine,
+  wordsOf,
+} from "@/admin/shell/save-footer.tsx";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
@@ -47,6 +52,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { type Stopped, stopOr } from "@/shared/ui/held-page.ts";
 import { Input } from "@/shared/ui/input.tsx";
 import {
   NativeSelect,
@@ -54,26 +60,20 @@ import {
 } from "@/shared/ui/native-select.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
 import {
   type Rejection,
   type SaveCall,
+  saveWords,
   useDraftSave,
   useSave,
 } from "./use-save.ts";
 
-const channelMessages: Readonly<Record<SaveRefusal | Rejection, MessageId>> = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
-  unavailable: "setting_unavailable",
-};
-
 const switchMessages: Readonly<
   Record<SecondStepRefusal | Rejection, MessageId>
 > = {
-  limited: "auth_rate_limited",
-  invalid: "setting_invalid",
+  ...saveWords,
   not_tested: "setting_second_step_not_tested",
-  unavailable: "setting_unavailable",
   sso_required: "auth_sso_required",
   too_many_attempts: "setting_password_too_many",
   wrong_password: "setting_password_wrong",
@@ -90,6 +90,7 @@ export interface AuthEmailFormProps {
 
 type TestState =
   | { readonly kind: "idle" | "limited" | "pending" | "sent" }
+  | { readonly kind: "unsent"; readonly words: MessageId | Stopped }
   | {
       readonly kind: "failed";
       readonly result: Extract<AuthTestResult, { ok: false }>;
@@ -139,7 +140,7 @@ export function AuthEmailForm({
         setTest(
           rejectionOf(thrown) === "limited"
             ? { kind: "limited" }
-            : { kind: "failed", result: { ok: false, reason: "unavailable" } }
+            : { kind: "unsent", words: stopOr(thrown, "app_save_failed") }
         )
     );
   }, [channelId, onChanged, sendTest]);
@@ -223,6 +224,11 @@ export function AuthEmailForm({
             {test.kind === "failed" ? (
               <TestFailure result={test.result} />
             ) : null}
+            {test.kind === "unsent" ? (
+              <FieldError>
+                <RefusalWords id={test.words} />
+              </FieldError>
+            ) : null}
             {test.kind === "limited" ? (
               <div data-slot="auth-email-test-limited">
                 <FieldError>{t("auth_rate_limited")}</FieldError>
@@ -230,9 +236,7 @@ export function AuthEmailForm({
             ) : null}
           </FieldGroup>
         </CardContent>
-        {canChoose ? (
-          <SaveFooter refusals={channelMessages} view={saving} />
-        ) : null}
+        {canChoose ? <SaveFooter refusals={saveWords} view={saving} /> : null}
       </Card>
     </form>
   );
@@ -301,7 +305,7 @@ export function SecondStepForm({
     [fail, submit, view.on]
   );
   return (
-    <form
+    <TypedForm
       data-locked={locked}
       data-on={view.on}
       data-slot="second-step-form"
@@ -371,7 +375,7 @@ export function SecondStepForm({
           </FormFooter>
         )}
       </Card>
-    </form>
+    </TypedForm>
   );
 }
 
@@ -386,6 +390,11 @@ export interface RequireSecondStepFormProps {
   readonly ownOn: boolean;
   readonly required: boolean;
 }
+
+const requireMessages = {
+  ...saveWords,
+  needs_own: "setting_require_second_step_needs_own",
+} as const;
 
 /** An owner's switch requiring a second step of every operator (CONTEXT.md "Second step"). */
 export function RequireSecondStepForm({
@@ -435,11 +444,7 @@ export function RequireSecondStepForm({
         </Field>
         {state.kind === "failed" ? (
           <FieldError className="mt-3">
-            {t(
-              state.reason === "needs_own"
-                ? "setting_require_second_step_needs_own"
-                : "setting_unavailable"
-            )}
+            <RefusalWords id={wordsOf(requireMessages, state.reason)} />
           </FieldError>
         ) : null}
       </CardContent>

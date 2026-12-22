@@ -71,6 +71,46 @@ msgid "app_form_invalid"
 msgstr "صحّح الحقول المعلّمة."
 
 #. js-lingui-explicit-id
+msgid "app_stopped_database"
+msgstr "قاعدة البيانات لا تستجيب، فلم يُحفظ شيء. حاول مرة أخرى بعد قليل."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_reload"
+msgstr "إعادة تحميل الصفحة"
+
+#. js-lingui-explicit-id
+msgid "app_stopped_role"
+msgstr "لم يعد دورك يسمح بهذا، فلم يُحفظ شيء."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_second_step"
+msgstr "صارت الخطوة الثانية مطلوبة منك، فلم يُحفظ شيء. فعّلها ثم حاول هنا مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_second_step_link"
+msgstr "تفعيلها في علامة تبويب جديدة"
+
+#. js-lingui-explicit-id
+msgid "app_stopped_sign_in_link"
+msgstr "تسجيل الدخول في علامة تبويب جديدة"
+
+#. js-lingui-explicit-id
+msgid "app_stopped_signed_out"
+msgstr "انتهى تسجيل دخولك، فلم يُحفظ شيء. سجّل الدخول ثم حاول هنا مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_unanswered"
+msgstr "لم يستجب راقب، فلم يُحفظ شيء. حاول مرة أخرى بعد قليل، أو سجّل الدخول من جديد."
+
+#. js-lingui-explicit-id
+msgid "app_stopped_updated"
+msgstr "حُدّث راقب وتعذّر هذا. حاول مرة أخرى، وإن تكرّر فانسخ ما كتبته وأعد تحميل الصفحة."
+
+#. js-lingui-explicit-id
+msgid "app_save_failed"
+msgstr "تعذّر الحفظ. حاول مرة أخرى بعد قليل."
+
+#. js-lingui-explicit-id
 msgid "app_form_refused"
 msgstr "رفض راقب هذا النموذج، ولا يوضح أي حقل السبب. أعد تحميل الصفحة وحاول مجددًا."
 

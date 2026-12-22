@@ -5,14 +5,20 @@
  * to add is typed, with the names in use suggested, under the form's rules;
  * a tag to remove is one the selected monitors carry.
  */
+
 import {
   type ChangeEvent,
   type ReactNode,
   type SubmitEvent,
   useCallback,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import {
+  RefusalWords,
+  type RefusalWordsProps,
+} from "@/admin/shell/save-footer.tsx";
 import { joinNames } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -46,12 +52,14 @@ import {
   FieldError,
   FieldLabel,
 } from "@/shared/ui/field.tsx";
+import { held, refusedBy, Stopped } from "@/shared/ui/held-page.ts";
 import { ChevronDownIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
 import type { FieldError as Refusal } from "./draft.ts";
 
 export type ChangeKind = MonitorChange["kind"];
@@ -165,8 +173,10 @@ export function BulkChange({
   const { locale, t } = useMessages();
   const [kind, setKind] = useState<ChangeKind | undefined>();
   const [value, setValue] = useState("");
-  const [refusal, setRefusal] = useState<Refusal | undefined>();
+  const [refusal, setRefusal] = useState<RefusalWordsProps | undefined>();
   const [pending, setPending] = useState(false);
+  /** The change being sent for the dialog on screen; another dialog has none, so a late answer finds none. */
+  const sent = useRef<MonitorChange | undefined>(undefined);
   const removals = useMemo(
     () => removable(selected, channels),
     [channels, selected]
@@ -186,6 +196,7 @@ export function BulkChange({
         (each) => each === event.currentTarget.dataset.change
       );
       if (next) {
+        sent.current = undefined;
         setKind(next);
         setValue(choices[next]?.[0] ?? "");
         setRefusal(undefined);
@@ -215,13 +226,18 @@ export function BulkChange({
         setRefusal(change);
         return;
       }
+      sent.current = change;
       setPending(true);
-      const result = await onChange(change).catch(
-        () => ({ ok: false, reason: "unavailable" }) as const
-      );
+      setRefusal(undefined);
+      const result = await held(onChange(change).catch(refusedBy));
       setPending(false);
+      if (sent.current !== change) {
+        return;
+      }
       if (result.ok) {
         setKind(undefined);
+      } else if (result.reason instanceof Stopped) {
+        setRefusal({ id: result.reason });
       } else {
         setRefusal(
           result.reason === "managed"
@@ -306,7 +322,7 @@ export function BulkChange({
       </DropdownMenu>
       <Dialog onOpenChange={close} open={kind !== undefined}>
         <DialogContent data-slot="monitor-change-dialog">
-          <form className="grid gap-4" onSubmit={apply}>
+          <TypedForm className="grid gap-4" onSubmit={apply}>
             <DialogHeader>
               <DialogTitle>{kind ? t(kindLabels[kind]) : null}</DialogTitle>
               <DialogDescription>
@@ -331,7 +347,7 @@ export function BulkChange({
               ) : null}
               {refusal ? (
                 <FieldError data-slot="monitor-change-refusal">
-                  {t(refusal.id, refusal.values)}
+                  <RefusalWords id={refusal.id} values={refusal.values} />
                 </FieldError>
               ) : null}
             </Field>
@@ -352,7 +368,7 @@ export function BulkChange({
                 {t("monitor_bulk_apply")}
               </Button>
             </DialogFooter>
-          </form>
+          </TypedForm>
         </DialogContent>
       </Dialog>
     </>
