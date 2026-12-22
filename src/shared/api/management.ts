@@ -140,6 +140,9 @@ const monitorExample = {
 const keptSecret =
   "A credential the body leaves out keeps the stored one, as the admin form does.";
 
+/** Why a monitor with certificates is refused: a client certificate with no key that is its own, or CA certificates that cannot be read. */
+const certificateRefusals = ["client_certificate", "ca_certificates"] as const;
+
 /** Every operation, by the name its operationId is made of. */
 export const managementOperations = {
   listMonitors: {
@@ -163,6 +166,7 @@ export const managementOperations = {
     method: "post",
     path: "/api/v1/monitors",
     permission: "monitors",
+    refusals: certificateRefusals,
     status: 201,
     summary: "Create a monitor",
     tag: "Monitors",
@@ -176,6 +180,7 @@ export const managementOperations = {
     method: "post",
     path: "/api/v1/monitors/test",
     permission: "monitors",
+    refusals: certificateRefusals,
     status: 200,
     summary: "Test a monitor before saving it",
     tag: "Monitors",
@@ -199,6 +204,7 @@ export const managementOperations = {
     method: "put",
     path: "/api/v1/monitors/{monitorId}",
     permission: "monitors",
+    refusals: certificateRefusals,
     status: 200,
     summary: "Change a monitor",
     tag: "Monitors",
@@ -221,6 +227,7 @@ export const managementOperations = {
     method: "post",
     path: "/api/v1/monitors/{monitorId}/test",
     permission: "monitors",
+    refusals: certificateRefusals,
     status: 200,
     summary: "Test a change to a monitor",
     tag: "Monitors",
@@ -376,7 +383,13 @@ export const managementOperations = {
     method: "put",
     path: "/api/v1/status-pages/{pageId}",
     permission: "pages",
-    refusals: ["slug_taken", "domain_taken", "domain_public_address"],
+    refusals: [
+      "slug_taken",
+      "domain_taken",
+      "domain_public_address",
+      "access_password_missing",
+      "access_address_invalid",
+    ],
     status: 200,
     summary: "Change a status page",
     tag: "Page management",
@@ -476,7 +489,6 @@ export const managementOperations = {
     method: "post",
     path: "/api/v1/incidents",
     permission: "incidents",
-    refusals: ["changed"],
     status: 201,
     summary: "Open an incident",
     tag: "Incidents",

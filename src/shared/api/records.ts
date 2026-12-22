@@ -15,6 +15,8 @@ import { ruleCodes } from "@/shared/schemas/broken-rule.ts";
 import { channelTypeSchema } from "@/shared/schemas/channel.ts";
 import { captureHeadersSchema, checkResults } from "@/shared/schemas/check.ts";
 import { contentShapeSchema } from "@/shared/schemas/content.ts";
+import { oauthMethodSchema } from "@/shared/schemas/credentials.ts";
+import { heartbeatsShown } from "@/shared/schemas/heartbeat.ts";
 import {
   impactLevelSchema,
   incidentStageSchema,
@@ -92,8 +94,22 @@ export const credentialsViewSchema = z
       .discriminatedUnion("kind", [
         z.object({ kind: z.literal("basic"), user: z.string() }),
         z.object({ kind: z.literal("bearer") }),
+        z.object({
+          audience: z.string().optional(),
+          clientId: z.string(),
+          kind: z.literal("oauth2"),
+          method: oauthMethodSchema.describe(
+            "How the token endpoint is given the client's id and secret: HTTP basic, or the request body."
+          ),
+          scope: z.string().optional(),
+          tokenUrl: z.string(),
+        }),
       ])
       .optional(),
+    clientKey: z
+      .literal(true)
+      .optional()
+      .describe("Set when a client certificate's private key is stored."),
     headers: z.array(z.object({ name: z.string() })),
     proxyUser: z.string().optional(),
     url: z.boolean().describe("Whether a connection URL is stored."),
@@ -102,17 +118,34 @@ export const credentialsViewSchema = z
     "The names of the stored credentials, never their values. A save that leaves a credential out keeps the stored one."
   );
 
+/** One call to a heartbeat or webhook monitor. */
+const monitorCallSchema = z.object({
+  arrivedAt: time("When it arrived"),
+  failure: z
+    .object({
+      exitCode: z.int().optional().describe("The job's exit code."),
+      message: z.string().optional(),
+    })
+    .optional()
+    .describe(
+      "Set when the call said that the job failed or opened an alert: what it carried."
+    ),
+  sourceIp: z.string().optional(),
+});
+
 /** One monitor as its read answers it. */
 export const monitorDetailSchema = monitorRecordSchema.extend({
   credentials: credentialsViewSchema,
   heartbeat: z
     .object({
-      last: z
-        .object({
-          arrivedAt: time("When it arrived"),
-          sourceIp: z.string().optional(),
-        })
-        .optional(),
+      last: monitorCallSchema
+        .optional()
+        .describe("Its last call; none before the first."),
+      recent: z
+        .array(monitorCallSchema)
+        .describe(
+          `Its latest calls, newest first, up to ${heartbeatsShown}; the first is \`last\`.`
+        ),
       url: z
         .string()
         .optional()
@@ -122,7 +155,7 @@ export const monitorDetailSchema = monitorRecordSchema.extend({
     })
     .optional()
     .describe(
-      "A heartbeat or webhook monitor's address and its last call; none for another check type."
+      "A heartbeat or webhook monitor's address and its latest calls; none for another check type."
     ),
 });
 

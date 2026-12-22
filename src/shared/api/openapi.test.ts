@@ -1004,12 +1004,12 @@ describe("the management API in the OpenAPI document", () => {
     }
   });
 
-  test("an spec with a record in its path answers 404, one with a body or a query 422, a body's 400 too, and one with a refusal of its own 409", () => {
+  test("each operation names 400, 404, 409 and 422 just where it can answer them", () => {
     for (const { name, spec, raw } of entries) {
       const statuses = Object.keys(raw.responses);
       const has = (status: string) => statuses.includes(status);
       expect(`${name} 404: ${has("404")}`).toBe(
-        `${name} 404: ${spec.path.includes("{")}`
+        `${name} 404: ${spec.path.includes("{") && spec.method !== "delete"}`
       );
       const takesInput =
         spec.body !== undefined || spec.query !== undefined || spec.list;

@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { hashApiKey } from "@/server/api/keys.ts";
+import { mutualTls } from "@/server/checks/mtls-fixture.ts";
 import { publicAddress } from "@/server/settings/address.ts";
 import { installLanguage } from "@/server/settings/language.ts";
 import {
@@ -72,11 +73,9 @@ interface Row {
   readonly more?: Readonly<
     Record<string, { call: () => Promise<Call>; differs?: Differences }>
   >;
-  /** Reasons the document declares and the operation never gives. */
-  readonly neverGiven?: readonly string[];
   readonly refused?: readonly Refusal[];
-  /** The call that names a record that does not exist, where that takes more than a made-up path; or the status it answers in place of the 404 the document names. */
-  readonly unknown?: { readonly call?: Call; readonly status?: number };
+  /** The call that names a record that does not exist, where that takes more than a made-up path. */
+  readonly unknown?: Call;
 }
 
 // The build is the test's parse boundary: its module has no types.
@@ -531,11 +530,30 @@ async function called(
   );
   return { params: { monitorId } };
 }
-/** What such a monitor's read has beside the document. */
-const undocumentedCalls = [
-  "heartbeat.last: unrecognized_keys failure",
-  "heartbeat: unrecognized_keys recent",
-];
+const noParams = () => Promise.resolve({});
+/** The refusals of a monitor whose certificates the server cannot use. */
+const uncertified = (
+  params: () => Promise<Record<string, string>>
+): Refusal[] =>
+  (
+    [
+      ["clientCertificate", "client_certificate"],
+      ["caCertificates", "ca_certificates"],
+    ] as const
+  ).map(([field, reason]) => ({
+    call: async () => ({
+      body: {
+        ...monitor(),
+        config: {
+          [field]: pem("CERTIFICATE"),
+          type: "http",
+          url: "https://raaqeb.test/",
+        },
+      },
+      params: await params(),
+    }),
+    reason,
+  }));
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -555,26 +573,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       code: "too_small",
       body: { ...heartbeat, intervalMs: 1 },
     },
-    refused: [
-      {
-        call: () =>
-          Promise.resolve({
-            body: {
-              ...monitor(),
-              config: {
-                clientCertificate: "-----BEGIN CERTIFICATE-----",
-                type: "http",
-                url: "https://raaqeb.test/",
-              },
-            },
-          }),
-        reason: "client_certificate",
-        differs: [
-          "no answer with the status 409",
-          "no reason client_certificate",
-        ],
-      },
-    ],
+    refused: uncertified(noParams),
   },
   testMonitor: {
     accepted: async () => ({ body: monitor() }),
@@ -583,6 +582,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       code: "too_small",
       body: { ...heartbeat, intervalMs: 1 },
     },
+    refused: uncertified(noParams),
   },
   readMonitor: {
     accepted: async () => ({
@@ -592,12 +592,29 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       "a heartbeat monitor": {
         call: () =>
           called(heartbeat, "heartbeat", { exitCode: 2, message: "disk full" }),
-        differs: undocumentedCalls,
       },
       "a webhook monitor": {
         call: () =>
           called(webhook, "webhook", { exitCode: undefined, message: "slow" }),
-        differs: undocumentedCalls,
+      },
+      "a client certificate's key": {
+        call: async () => {
+          const { cleanup: remove, client } = await mutualTls();
+          await remove();
+          return {
+            params: {
+              monitorId: await made("createMonitor", {
+                ...monitor(),
+                config: {
+                  clientCertificate: client.cert,
+                  type: "http",
+                  url: "https://raaqeb.test/",
+                },
+                credentials: { clientKey: { key: client.key } },
+              }),
+            },
+          };
+        },
       },
     },
   },
@@ -611,6 +628,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       code: "too_small",
       body: { ...heartbeat, intervalMs: 1 },
     },
+    refused: uncertified(async () => ({ monitorId: await makeMonitor() })),
     more: {
       "OAuth 2.0 credentials": {
         call: async () => ({
@@ -619,22 +637,20 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
             credentials: {
               auth: {
                 clientId: "raaqeb",
+                audience: "https://api.example.com",
                 clientSecret: "hunter2",
                 kind: "oauth2",
+                scope: "read",
                 tokenUrl: address(),
               },
             },
           },
           params: { monitorId: await makeMonitor() },
         }),
-        differs: [
-          "credentials.auth: invalid_union (kind: invalid_value, user: invalid_type, : unrecognized_keys clientId method tokenUrl) (kind: invalid_value, : unrecognized_keys clientId method tokenUrl)",
-        ],
       },
     },
   },
   deleteMonitor: {
-    unknown: { status: 204 },
     accepted: async () => {
       const monitorId = await makeMonitor();
       return {
@@ -653,6 +669,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       code: "too_small",
       body: { ...heartbeat, intervalMs: 1 },
     },
+    refused: uncertified(async () => ({ monitorId: await makeMonitor() })),
   },
   pauseMonitor: {
     accepted: async () => {
@@ -756,7 +773,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   addToGroup: {
-    unknown: { call: { body: { monitorIds: ["made-up"] } } },
+    unknown: { body: { monitorIds: ["made-up"] } },
     accepted: async () => {
       const monitorId = await makeMonitor();
       return {
@@ -770,7 +787,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["monitorIds"], code: "too_few", body: { monitorIds: [] } },
   },
   deleteGroup: {
-    unknown: { status: 204 },
     accepted: async () => {
       const group = "Old services";
       const monitorId = await made("createMonitor", { ...monitor(), group });
@@ -878,12 +894,20 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
           params: { pageId: await made("createPage", page()) },
         }),
         reason: "access_password_missing",
-        differs: ["no reason access_password_missing"],
+      },
+      {
+        call: async () => ({
+          body: {
+            ...(await fullPage()),
+            access: { addresses: ["office"], mode: "addresses" },
+          },
+          params: { pageId: await made("createPage", page()) },
+        }),
+        reason: "access_address_invalid",
       },
     ],
   },
   deletePage: {
-    unknown: { status: 204 },
     accepted: async () => {
       const pageId = await made("createPage", page());
       return {
@@ -924,7 +948,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   deleteComponent: {
-    unknown: { status: 204 },
     accepted: async () => {
       const componentId = await makeComponent();
       return {
@@ -941,7 +964,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
   },
   createIncident: {
-    neverGiven: ["changed"],
     accepted: async () => ({ body: incident(await makeComponent()) }),
     invalid: {
       at: ["impact"],
@@ -974,7 +996,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   deleteIncident: {
-    unknown: { status: 204 },
     accepted: async () => {
       const incidentId = await makeIncident();
       return {
@@ -1078,7 +1099,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     ],
   },
   cancelMaintenance: {
-    unknown: { status: 204 },
     accepted: async () => {
       const windowId = await makeWindow();
       return {
@@ -1123,7 +1143,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   endSeries: {
-    unknown: { status: 204 },
     accepted: async () => {
       const seriesId = await makeSeries();
       return {
@@ -1175,7 +1194,6 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
     },
   },
   deleteChannel: {
-    unknown: { status: 204 },
     accepted: async () => {
       const channelId = await made("createChannel", channel());
       return {
@@ -1531,8 +1549,8 @@ test("every operation has a row here, with its refused input and each refusal it
     if (!isRow(name)) {
       return [name];
     }
-    const { invalid, neverGiven = [], refused = [] } = rows[name];
-    const known = [...neverGiven, ...refused.map(({ reason }) => reason)];
+    const { invalid, refused = [] } = rows[name];
+    const known = refused.map(({ reason }) => reason);
     return [
       ...(takesInput(operation) && !invalid ? ["invalid"] : []),
       ...(operation.refusals ?? []).filter((each) => !known.includes(each)),
@@ -1930,7 +1948,7 @@ for (const [name, operation] of operations) {
       }
     });
 
-    const { accepted, differs, more, neverGiven, refused, unknown } = row;
+    const { accepted, differs, more, refused, unknown } = row;
     const answers = {
       ...(operation.answer && { "": { call: accepted, differs } }),
       ...more,
@@ -2013,13 +2031,13 @@ for (const [name, operation] of operations) {
     }
 
     if (operation.path.includes("{")) {
-      const { call, status = 404 } = unknown ?? {};
-      const known = status === 404 ? "" : ", where the document names a 404";
-      test(`a record that does not exist answers ${status}${known}`, async () => {
+      // A record that is gone is as deleted as the caller asked for.
+      const status = operation.method === "delete" ? 204 : 404;
+      test(`a record that does not exist answers ${status}, and the document says so`, async () => {
         const { params: _, ...rest } = await accepted();
-        const response = await ask(operation, call ?? rest, least);
+        const response = await ask(operation, unknown ?? rest, least);
         expect(response.status).toBe(status);
-        expect(answersOf(operation)).toHaveProperty("404");
+        expect("404" in answersOf(operation)).toBe(status === 404);
         if (status === 404) {
           expect((await refusal(operation, response)).reason).toBe("not_found");
         }
@@ -2034,12 +2052,6 @@ for (const [name, operation] of operations) {
         const body = await refusal(operation, response, known);
         expect(body.reason).toBe(reason);
         expect(body.issues).toEqual(names && [issueOf(names)]);
-      });
-    }
-
-    for (const reason of neverGiven ?? []) {
-      test(`the document declares ${reason}, which no call gets`, () => {
-        expect(operation.refusals).toContain(reason);
       });
     }
   });

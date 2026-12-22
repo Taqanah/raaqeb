@@ -1305,12 +1305,15 @@ function managedOperation(name: string, operation: ManagementOperation) {
         : {}),
       401: refused(401),
       403: refused(403),
-      ...(params.length > 0 ? { 404: refused(404) } : {}),
+      // Deleting a record that is gone answers as deleting it does.
+      ...(params.length > 0 && operation.method !== "delete"
+        ? { 404: refused(404) }
+        : {}),
       ...(operation.refusals
         ? {
             409: {
               ...errorContent,
-              description: `The record's state refuses it; the reason is one of ${operation.refusals.map((reason) => `\`${reason}\``).join(", ")}.`,
+              description: `The record's state or a part of the body refuses it; the reason is one of ${operation.refusals.map((reason) => `\`${reason}\``).join(", ")}.`,
             },
           }
         : {}),

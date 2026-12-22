@@ -89,9 +89,9 @@ A refusal answers its status with a reason that never changes:
 | `400` | `malformed`: the body is not JSON. |
 | `401` | `unauthenticated`: no key, or one that expired, was revoked, or whose account is deactivated. |
 | `403` | `forbidden`: the key's role does not allow it; `second_step`; `not_allowed`: the email channel auth mail goes through, an owner's alone in the admin area. |
-| `404` | `not_found`: no such record, or no such path. |
+| `404` | `not_found`: no such record, or no such path. Deleting a record that is gone answers `204` instead. |
 | `405` | `method_not_allowed`: the path takes other methods, named in `Allow`. |
-| `409` | The record's state refuses it, such as `slug_taken`, `resolved` or `changed`. |
+| `409` | The record's state refuses it, or the certificates in the body cannot be used, such as `slug_taken`, `changed` or `client_certificate`. |
 | `422` | `invalid`: the input was refused; `issues` names each part, with a [rule code](#rule-codes). |
 | `429` | `rate_limited`: wait the seconds `Retry-After` names. |
 | `500` | `corrupt`: a stored record this version cannot read; `id` names it. |
