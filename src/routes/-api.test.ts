@@ -771,8 +771,9 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       return {
         body: { monitorIds: [monitorId] },
         done: async () =>
-          (await storage.monitors.find(monitorId))?.group === "Core services",
-        params: { groupName: "Core services" },
+          (await storage.monitors.find(monitorId))?.group === "Core",
+        // One word: a call with a body to an address with an escape is held to three a minute.
+        params: { groupName: "Core" },
       };
     },
     invalid: { at: ["monitorIds"], code: "too_few", body: { monitorIds: [] } },
@@ -1763,6 +1764,112 @@ test("an update of an incident names the part it lacks", async () => {
     ]);
   }
 });
+
+/** One value of each JSON kind, and an object that no code can read as text. */
+const kinds: readonly unknown[] = [
+  {},
+  { toString: null },
+  [],
+  1,
+  "x",
+  true,
+  null,
+];
+type Path = readonly (number | string)[];
+
+/** The place of every part of a body, the body itself first. */
+function partsOf(value: unknown, at: Path = []): Path[] {
+  const inner =
+    typeof value === "object" && value !== null
+      ? Object.entries(value).flatMap(([name, each]) =>
+          partsOf(each, [...at, Array.isArray(value) ? Number(name) : name])
+        )
+      : [];
+  return [at, ...inner];
+}
+
+/** The body with another value at a place. */
+function replaced(body: unknown, [key, ...rest]: Path, by: unknown): unknown {
+  if (key === undefined) {
+    return by;
+  }
+  if (Array.isArray(body)) {
+    return body.map((each, at) =>
+      at === key ? replaced(each, rest, by) : each
+    );
+  }
+  const parts = z.record(z.string(), z.unknown()).parse(body);
+  return { ...parts, [key]: replaced(parts[key], rest, by) };
+}
+
+const bodies = z.object({
+  requestBody: z.object({
+    content: z.object({
+      "application/json": z.object({ schema: z.looseObject({}) }),
+    }),
+  }),
+});
+/** The body the document says the operation takes. */
+const bodyOf = ({ method, path }: ManagementOperation) =>
+  z.fromJSONSchema(
+    bodies.parse(z.record(z.string(), z.unknown()).parse(paths[path])[method])
+      .requestBody.content["application/json"].schema
+  );
+
+/** Accepted bodies with parts the one of the operation's row lacks. */
+const moreBodies: Partial<Record<ManagementOperationName, object[]>> = {
+  createMonitor: [
+    // Refused for its key alone, once every rule that reads its address has run.
+    {
+      ...webhook,
+      config: { ...https, clientCertificate: pem("CERTIFICATE") },
+    },
+    {
+      ...webhook,
+      credentials: { headers: [{ name: "X-Api-Key", value: "a secret" }] },
+    },
+  ],
+};
+
+for (const [name, operation] of operations) {
+  if (!(isRow(name) && operation.body)) {
+    continue;
+  }
+  test(`${name} refuses each part of its body sent as another JSON kind, and never fails`, async () => {
+    const { body, params } = await rows[name].accepted();
+    const schema = bodyOf(operation);
+    const faults: string[] = [];
+    const send = async (at: Path, sent: unknown, what: string) => {
+      const response = await ask(operation, { body: sent, params }, "owner");
+      const answer = await response.text();
+      // A value the document allows may be taken, or refused for a rule of its own.
+      const right =
+        schema.safeParse(sent).success || operation.bodyOptional
+          ? response.status < 500
+          : response.status === 422;
+      if (!right) {
+        faults.push(`${at.join(".")} as ${what}: ${response.status} ${answer}`);
+      }
+    };
+    const wholes = z
+      .array(z.record(z.string(), z.unknown()))
+      .parse([body, ...(moreBodies[name] ?? [])]);
+    for (const whole of wholes) {
+      for (const kind of kinds) {
+        const what = JSON.stringify(kind);
+        for (const at of partsOf(whole)) {
+          // biome-ignore lint/performance/noAwaitInLoops: one change at a time to one record
+          await send(at, replaced(whole, at, kind), what);
+        }
+        const every = Object.fromEntries(
+          Object.keys(whole).map((part) => [part, kind])
+        );
+        await send(["every part"], every, what);
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+}
 
 /** What a test's title says of an answer beside the document. */
 const worded = (differs: Differences) =>

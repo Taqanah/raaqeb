@@ -56,6 +56,68 @@ describe("a monitor's input", () => {
     );
   });
 
+  test.each([{}, 1, "main", true])(
+    "locations sent as %p are refused in place, and the rules that read them do not run",
+    (locations) => {
+      const parsed = monitorInputSchema.safeParse({ ...base, locations });
+      expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([
+        ["locations"],
+      ]);
+    }
+  );
+
+  test.each([
+    [{}, ["credentials", "headers"]],
+    ["none", ["credentials", "headers"]],
+    [[null], ["credentials", "headers", 0]],
+  ])(
+    "a webhook monitor's headers sent as %p are refused in place, and the rules that read them do not run",
+    (headers, at) => {
+      const parsed = monitorInputSchema.safeParse({
+        ...base,
+        config: {
+          downValues: ["firing"],
+          statePath: "status",
+          type: "webhook",
+          upValues: ["resolved"],
+        },
+        credentials: { headers },
+      });
+      expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([at]);
+    }
+  );
+
+  test("rules over several fields run beside a refused name, and none reads a refused list", () => {
+    const refused = (fault: object) =>
+      monitorInputSchema
+        .safeParse({ ...base, confirmations: 3, ...fault })
+        .error?.issues.map((issue) => issue.path.join("."));
+    expect(refused({ name: 1 })).toEqual(["name", "confirmations"]);
+    expect(refused({ locations: ["main", "main"] })).toEqual(["locations"]);
+  });
+
+  test.each([
+    ["confirmations", {}],
+    ["config.proxy", {}],
+    ["config.url", { clientCertificate: "-----BEGIN CERTIFICATE-----" }],
+    ["config.type", {}],
+    ["config.assertions", {}],
+    ["shareCredentials", {}],
+  ])(
+    "%s sent as an object no code can read as text is refused in place alone",
+    (at, beside) => {
+      const odd = { toString: null };
+      const [part = "", field] = at.split(".");
+      const fault = field
+        ? { [part]: { ...http, ...beside, [field]: odd } }
+        : { [part]: odd };
+      const parsed = monitorInputSchema.safeParse({ ...base, ...fault });
+      expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toEqual(
+        [at]
+      );
+    }
+  );
+
   test("keeps the interval between 20 s and 24 h, the timeout between 1 s and 60 s and the retries between 0 and 10", () => {
     const accepts = (patch: Partial<typeof base>) =>
       monitorInputSchema.safeParse({ ...base, ...patch }).success;

@@ -867,15 +867,22 @@ export const monitorFieldsSchema = z.object({
 });
 export type MonitorFields = z.infer<typeof monitorFieldsSchema>;
 
-/** The paths whose refusal leaves no assertion list to read: the input, its config and the list itself. */
-const assertionListPaths = ["", "config", "config.assertions"];
+/** Whether a part of the input, and all it sits in, passed its own rules. A rule over several fields asks before it reads a value: a refused one is whatever was sent, an object that throws when read as text included. */
+type Passed = (...path: (number | string)[]) => boolean;
 
-/** A rule over the assertions runs beside the other fields' refusals, even one inside an assertion, unless the list itself could not be read. */
+function passedIn(issues: readonly z.core.$ZodRawIssue[]): Passed {
+  const refused = new Set(issues.map((issue) => (issue.path ?? []).join(".")));
+  return (...path) =>
+    !(
+      refused.has("") ||
+      path.some((_, at) => refused.has(path.slice(0, at + 1).join(".")))
+    );
+}
+
+/** The rules over several fields run beside the other fields' refusals, so a form shows them at once, unless the check type itself was refused: each reads it. */
 const refuseBesideOtherFields = {
   when: (payload: { readonly issues: readonly z.core.$ZodRawIssue[] }) =>
-    payload.issues.every(
-      (issue) => !assertionListPaths.includes((issue.path ?? []).join("."))
-    ),
+    passedIn(payload.issues)("config", "type"),
 };
 
 /** The rules of an HTTP monitor's TLS material: a CA or certificate does not go through an https proxy (Bun has no TLS option of its own for a proxy: the CA would verify the proxy and the certificate would be presented to it), a key is a certificate's, and a certificate is presented over https. */
@@ -884,12 +891,14 @@ function refineTls(
     readonly config: MonitorConfig;
     readonly credentials?: { readonly clientKey?: unknown } | undefined;
   },
-  context: z.RefinementCtx
+  context: z.RefinementCtx,
+  passed: Passed
 ): void {
   const { config, credentials } = input;
   if (
     config.type === "http" &&
     config.proxy !== undefined &&
+    passed("config", "proxy") &&
     URL.canParse(config.proxy) &&
     new URL(config.proxy).protocol === "https:"
   ) {
@@ -908,10 +917,31 @@ function refineTls(
   if (
     config.type === "http" &&
     config.clientCertificate !== undefined &&
+    passed("config", "url") &&
     URL.canParse(config.url) &&
     new URL(config.url).protocol !== "https:"
   ) {
     refuse(context, "certificate_needs_https", ["config", "clientCertificate"]);
+  }
+}
+
+/** The rules of a webhook monitor's credentials, whose only secret is the headers a call must carry: an auth saved and never asked for would read as a secret the caller needs, and a header with no value would ask for nothing. */
+function refineWebhook(
+  credentials: z.infer<typeof credentialsInputSchema> | undefined,
+  context: z.RefinementCtx,
+  passed: Passed
+): void {
+  if (credentials?.auth !== undefined) {
+    refuse(context, "headers_in_place_of_auth", ["credentials", "auth"]);
+  }
+  if (!passed("credentials", "headers")) {
+    return;
+  }
+  for (const [index, header] of (credentials?.headers ?? []).entries()) {
+    const at = ["credentials", "headers", index, "value"];
+    if (passed(...at) && header.value === "") {
+      refuse(context, "required", at);
+    }
   }
 }
 
@@ -924,15 +954,17 @@ export const monitorInputSchema = monitorFieldsSchema
   .extend({ credentials: credentialsInputSchema.optional() })
   .superRefine((input, context) => {
     const { config, credentials } = input;
+    const passed = passedIn(context.issues);
     // A URL the posted check type cannot read is refused on its field; one left out keeps the stored URL, which the server checks.
     if (
       isDatabaseCheckType(config.type) &&
-      typeof credentials?.url === "string" &&
+      credentials?.url !== undefined &&
+      passed("credentials", "url") &&
       !connectionUrlFits(config.type, credentials.url)
     ) {
       refuse(context, "connection_url", ["credentials", "url"]);
     }
-    refineTls(input, context);
+    refineTls(input, context, passed);
     // A proxy's user name and password go with a proxy that is there to ask for them.
     if (
       credentials?.proxyAuth !== undefined &&
@@ -940,38 +972,23 @@ export const monitorInputSchema = monitorFieldsSchema
     ) {
       refuse(context, "sign_in_needs_proxy", ["credentials", "proxyAuth"]);
     }
-    refuseLocations(input, context);
-    // A header a webhook monitor's call must carry needs a value: an empty one would ask for nothing.
+    refuseLocations(input, context, passed);
     if (config.type === "webhook") {
-      // Its only secret is the headers a call must carry: an auth saved and never asked for would read as a secret the caller needs.
-      if (credentials?.auth !== undefined) {
-        refuse(context, "headers_in_place_of_auth", ["credentials", "auth"]);
-      }
-      for (const [index, header] of (credentials?.headers ?? []).entries()) {
-        if (header.value === "") {
-          refuse(context, "required", [
-            "credentials",
-            "headers",
-            index,
-            "value",
-          ]);
-        }
-      }
+      refineWebhook(credentials, context, passed);
     }
-    if (config.type !== "http") {
+    if (config.type !== "http" || !passed("config", "assertions")) {
       return;
     }
     for (const [index, assertion] of config.assertions.entries()) {
-      // An assertion refused on its own may be anything, so only a JSON one with a text path is read.
+      const at = ["config", "assertions", index] as const;
       if (
-        typeof assertion === "object" &&
-        assertion !== null &&
+        passed(...at, "kind") &&
+        passed(...at, "path") &&
         jsonKinds.includes(assertion.kind) &&
         "path" in assertion &&
-        typeof assertion.path === "string" &&
         parseJsonPath(assertion.path) === undefined
       ) {
-        refuse(context, "json_path", ["config", "assertions", index, "path"]);
+        refuse(context, "json_path", [...at, "path"]);
       }
     }
   }, refuseBesideOtherFields);
@@ -990,8 +1007,12 @@ function refuseLocations(
     MonitorFields,
     "config" | "confirmations" | "locations" | "shareCredentials"
   >,
-  context: z.core.$RefinementCtx
+  context: z.core.$RefinementCtx,
+  passed: Passed
 ): void {
+  if (!passed("locations")) {
+    return;
+  }
   const locations = input.locations ?? [mainLocation];
   const probes = locations.some((id) => id !== mainLocation);
   if (probes && !checkableByProbe(input.config.type)) {
@@ -1000,11 +1021,15 @@ function refuseLocations(
   if (
     probes &&
     isDatabaseCheckType(input.config.type) &&
+    passed("shareCredentials") &&
     !input.shareCredentials
   ) {
     refuse(context, "credentials_not_shared", ["shareCredentials"]);
   }
-  if ((input.confirmations ?? 1) > locations.length) {
+  if (
+    passed("confirmations") &&
+    (input.confirmations ?? 1) > locations.length
+  ) {
     refuse(context, "confirmations_over_locations", ["confirmations"]);
   }
 }
