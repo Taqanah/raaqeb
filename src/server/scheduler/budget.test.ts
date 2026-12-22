@@ -3,9 +3,10 @@ import { sizeBudgetBytes } from "@/server/settings/retention.ts";
 import type { DroppedDay, HistoryTier } from "@/server/storage/checks.ts";
 import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
 import type { Setting, SettingsRepository } from "@/server/storage/settings.ts";
+import { openSqlite } from "@/server/storage/sqlite.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
 import { steadyLimit } from "@/shared/domain/uptime.ts";
-import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
+import { type Monitor, monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import {
   megabyte,
@@ -133,7 +134,7 @@ function fakes(options: {
       free: () => Promise.resolve(options.free?.()),
       reclaim: () => {
         asked.reclaims += 1;
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
       used: () => {
         asked.measures += 1;
@@ -389,6 +390,44 @@ describe("the size guard before a check's row is written", () => {
   });
 });
 
+const dayMs = 86_400_000;
+const today = Math.floor(t0 / dayMs) * dayMs;
+
+/** A monitor with one check on each of the last two days, sealed, and one today. */
+async function sealedDays(store: Storage): Promise<Monitor> {
+  const monitor = await store.monitors.create({
+    config: { host: "example.test", port: 443, type: "tcp" },
+    intervalMs: 60_000,
+    name: "Port",
+    retries: 0,
+    channels: [],
+    events: [...monitorEventKinds],
+    tags: [],
+    timeoutMs: 10_000,
+  });
+  for (const at of [today - 2 * dayMs, today - dayMs, today + 1000]) {
+    // biome-ignore lint/performance/noAwaitInLoops: rows in order, as the scheduler writes them
+    await store.checks.record({
+      capture: undefined,
+      check: {
+        attempts: 1,
+        bytes: 0,
+        monitorId: monitor.id,
+        reason: reasons.ok,
+        responseMs: 20,
+        result: "up",
+        startedAt: at,
+        statusCode: undefined,
+      },
+      detail: undefined,
+    });
+    if (at < today) {
+      await store.checks.seal(monitor.id, at, steadyLimit(120_000), []);
+    }
+  }
+  return monitor;
+}
+
 describe("the reserve on a nearly full file system", () => {
   let open: { cleanup: () => Promise<void>; storage: Storage } | undefined;
 
@@ -400,8 +439,43 @@ describe("the reserve on a nearly full file system", () => {
     }
   });
 
-  const dayMs = 86_400_000;
-  const today = Math.floor(t0 / dayMs) * dayMs;
+  test("under another program's read: deletes one day, then goes on once that read ends", async () => {
+    const scratch = await scratchDatabase();
+    if (scratch.location.backend !== "sqlite") {
+      await scratch.cleanup();
+      return;
+    }
+    const opened = await openStorage(scratch.location, {
+      freeBytes: () => Promise.resolve(8 * mb),
+    });
+    if (!opened.ok) {
+      throw new Error(opened.message);
+    }
+    open = { cleanup: scratch.cleanup, storage: opened.storage };
+    const store = opened.storage;
+    const monitor = await sealedDays(store);
+    const guard = createSizeGuard(store, {
+      bump: async () => {
+        await store.bump();
+      },
+    });
+    const starts = async () =>
+      (await store.checks.range(monitor.id, 0, today + dayMs)).map(
+        (check) => check.startedAt
+      );
+    const reader = openSqlite(scratch.location.file).client;
+    reader.run("BEGIN");
+    reader.query("SELECT COUNT(*) FROM checks").get();
+    expect(await guard.admit(t0)).toBe(false);
+    expect(await guard.admit(t0 + measurePeriodMs)).toBe(false);
+    expect(guard.refusal()).toContain("another program is using");
+    expect(await starts()).toEqual([today - dayMs, today + 1000]);
+    reader.run("COMMIT");
+    reader.close();
+    expect(await guard.admit(t0 + 2 * measurePeriodMs)).toBe(false);
+    expect(guard.refusal()).toContain("no history is left");
+    expect(await starts()).toEqual([today + 1000]);
+  });
 
   test("deletes the whole history but today's head rows and then refuses the write; Postgres has no reserve and writes", async () => {
     const scratch = await scratchDatabase();
@@ -414,36 +488,7 @@ describe("the reserve on a nearly full file system", () => {
     }
     open = { cleanup: scratch.cleanup, storage: opened.storage };
     const store = opened.storage;
-    const monitor = await store.monitors.create({
-      config: { host: "example.test", port: 443, type: "tcp" },
-      intervalMs: 60_000,
-      name: "Port",
-      retries: 0,
-      channels: [],
-      events: [...monitorEventKinds],
-      tags: [],
-      timeoutMs: 10_000,
-    });
-    for (const at of [today - 2 * dayMs, today - dayMs, today + 1000]) {
-      // biome-ignore lint/performance/noAwaitInLoops: rows in order, as the scheduler writes them
-      await store.checks.record({
-        capture: undefined,
-        check: {
-          attempts: 1,
-          bytes: 0,
-          monitorId: monitor.id,
-          reason: reasons.ok,
-          responseMs: 20,
-          result: "up",
-          startedAt: at,
-          statusCode: undefined,
-        },
-        detail: undefined,
-      });
-      if (at < today) {
-        await store.checks.seal(monitor.id, at, steadyLimit(120_000), []);
-      }
-    }
+    const monitor = await sealedDays(store);
     const counter = await store.changeCounter();
     const guard = createSizeGuard(store, {
       bump: async () => {
@@ -476,9 +521,6 @@ describe("what the size budget keeps", () => {
     }
   });
 
-  const dayMs = 86_400_000;
-  const today = Math.floor(t0 / dayMs) * dayMs;
-
   test("over the size budget the old history goes and a domain registration read on its oldest day stays", async () => {
     const scratch = await scratchDatabase();
     const opened = await openStorage(scratch.location);
@@ -487,36 +529,7 @@ describe("what the size budget keeps", () => {
     }
     open = { cleanup: scratch.cleanup, storage: opened.storage };
     const store = opened.storage;
-    const monitor = await store.monitors.create({
-      config: { host: "example.test", port: 443, type: "tcp" },
-      intervalMs: 60_000,
-      name: "Port",
-      retries: 0,
-      channels: [],
-      events: [...monitorEventKinds],
-      tags: [],
-      timeoutMs: 10_000,
-    });
-    for (const at of [today - 2 * dayMs, today - dayMs, today + 1000]) {
-      // biome-ignore lint/performance/noAwaitInLoops: rows in order, as the scheduler writes them
-      await store.checks.record({
-        capture: undefined,
-        check: {
-          attempts: 1,
-          bytes: 0,
-          monitorId: monitor.id,
-          reason: reasons.ok,
-          responseMs: 20,
-          result: "up",
-          startedAt: at,
-          statusCode: undefined,
-        },
-        detail: undefined,
-      });
-      if (at < today) {
-        await store.checks.seal(monitor.id, at, steadyLimit(120_000), []);
-      }
-    }
+    const monitor = await sealedDays(store);
     const registration = {
       domain: "example.test",
       expiresAt: today + 90 * dayMs,

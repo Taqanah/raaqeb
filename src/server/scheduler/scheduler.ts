@@ -727,7 +727,7 @@ export function createScheduler(
     ) {
       refusedLoggedAt = now;
       logError(
-        `the check of the monitor ${monitor.id} was not recorded: the free disk is under the 64 MB reserve and no history is left to delete`
+        `the check of the monitor ${monitor.id} was not recorded: ${guard.refusal()}`
       );
     }
     const previous = states.get(monitor.id);

@@ -6,17 +6,19 @@
  * vacuum; Postgres's own tables with their indexes and TOAST, not the
  * database, which may hold another application's tables.
  */
+import { SQLiteError } from "bun:sqlite";
 // biome-ignore lint/style/noRestrictedImports: Bun has no statfs; the free disk under the SQLite file needs one
 import { statfs } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import type { Connection, Executor } from "./connection.ts";
 import { raaqebTables } from "./inspect.ts";
+import { busyTimeoutMs } from "./sqlite.ts";
 
 export interface DatabaseSize {
   /** The free bytes of the file system holding the SQLite file, as an unprivileged process may use them; nothing on Postgres, which gives no such signal. */
   free: () => Promise<number | undefined>;
-  /** Gives freed space back: on SQLite an incremental vacuum and then a truncating checkpoint, so the file shrinks on disk; on Postgres a plain VACUUM of the history tables, which makes the space reusable inside the files only. */
-  reclaim: () => Promise<void>;
+  /** Gives freed space back to the disk, or on Postgres to its own files. Answers false, at once, while another program holds the SQLite file. */
+  reclaim: () => Promise<boolean>;
   /** Raaqeb's used size in bytes: SQLite's pages in use, `(page_count - freelist_count) * page_size`; the sum of `pg_total_relation_size` over Raaqeb's own tables on Postgres. */
   used: () => Promise<number>;
 }
@@ -41,6 +43,9 @@ export function databaseSize(
     const usedPages = client.query<{ bytes: number }, []>(
       "SELECT (count.page_count - free.freelist_count) * size.page_size AS bytes FROM pragma_page_count() AS count, pragma_freelist_count() AS free, pragma_page_size() AS size"
     );
+    const checkpoint = client.query<{ busy: number }, []>(
+      "PRAGMA wal_checkpoint(TRUNCATE)"
+    );
     const slash = file.lastIndexOf("/");
     const directory = slash === -1 ? "." : file.slice(0, slash);
     return {
@@ -48,9 +53,20 @@ export function databaseSize(
       // A checkpoint inside an open transaction throws "database table is locked", so it waits its turn in the queue.
       reclaim: () =>
         run.exclusive(() => {
-          // The vacuum moves the free pages to the end and cuts them off; the checkpoint writes that into the file.
-          client.run("PRAGMA incremental_vacuum");
-          client.run("PRAGMA wal_checkpoint(TRUNCATE)");
+          // Waiting for another program would hold the whole process: the next call tries again.
+          client.run("PRAGMA busy_timeout = 0");
+          try {
+            // The vacuum cuts the free pages off the end; the checkpoint writes that into the file.
+            client.run("PRAGMA incremental_vacuum");
+            return checkpoint.get()?.busy === 0;
+          } catch (error) {
+            if (error instanceof SQLiteError && error.code === "SQLITE_BUSY") {
+              return false;
+            }
+            throw error;
+          } finally {
+            client.run(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+          }
         }),
       // Async, so a failing pragma rejects rather than throws.
       used: async () => usedPages.get()?.bytes ?? 0,
@@ -74,6 +90,7 @@ export function databaseSize(
       await run.run(
         sql`VACUUM ${checks}, ${sealedDays}, ${hourlyRollups}, ${dailyRollups}, ${failureDetails}, ${captures}`
       );
+      return true;
     },
     used: async () => {
       const [row] = await run.rows<{ bytes: number }>(

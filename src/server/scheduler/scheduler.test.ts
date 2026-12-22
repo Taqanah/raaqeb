@@ -26,6 +26,7 @@ import {
 } from "@/server/settings/hold.ts";
 import { retentionDays, sizeBudgetBytes } from "@/server/settings/retention.ts";
 import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
+import { openSqlite } from "@/server/storage/sqlite.ts";
 import {
   type DatabaseLocation,
   type OpenStorageOptions,
@@ -2065,6 +2066,38 @@ describe("retention and the reserve on the scheduler's loop", () => {
       expect(refusals()).toBe(2);
     } finally {
       errors.mockRestore();
+    }
+  });
+
+  test("a check refused while another program reads the database file: the log names that cause", async () => {
+    const h = await harness({ freeBytes: () => Promise.resolve(1024 * 1024) });
+    if (h.location.backend !== "sqlite") {
+      return;
+    }
+    const old = await tenDays(h);
+    await h.storage.monitors.create(
+      input("Site", http(h.port), { retries: 0 })
+    );
+    h.advance(d + dayMs + sealingDelayMs - h.io.now());
+    const reader = openSqlite(h.location.file).client;
+    reader.run("BEGIN");
+    reader.query("SELECT COUNT(*) FROM checks").get();
+    const errors = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      const s = scheduler(h);
+      await s.tick();
+      await s.idle();
+      expect(await days(h, old.id)).toHaveLength(9);
+      const refusals = errors.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.includes("was not recorded"));
+      expect(refusals).toHaveLength(1);
+      expect(refusals[0]).toContain("another program is using the database");
+    } finally {
+      errors.mockRestore();
+      reader.close();
     }
   });
 

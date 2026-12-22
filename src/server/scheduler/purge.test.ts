@@ -82,7 +82,7 @@ function fakes(
     size: {
       reclaim: () => {
         asked.reclaims += 1;
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
     },
   };

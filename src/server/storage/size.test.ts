@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
+import { executor } from "./connection.ts";
 import { runSql, scratchDatabase } from "./fixture.ts";
-import { statfsFreeBytes } from "./size.ts";
+import { databaseSize, statfsFreeBytes } from "./size.ts";
+import { openSqlite } from "./sqlite.ts";
 import {
   type DatabaseLocation,
   type OpenStorageOptions,
@@ -162,6 +164,89 @@ describe("giving space back", () => {
     expect(
       await store.checks.range(id, 0, Number.MAX_SAFE_INTEGER)
     ).toHaveLength(3);
+  });
+});
+
+describe("giving space back while another program uses the file", () => {
+  // The holder leaves inside the five seconds a write waits, so an answer of true means it was waited out.
+  test.each([
+    ["reads", "BEGIN; SELECT COUNT(*) FROM checks"],
+    ["writes", "BEGIN IMMEDIATE"],
+  ])(
+    "another program %s it: gives up at once, and gives the space back after",
+    async (_, held) => {
+      const store = await storage();
+      const where = location();
+      if (where.backend !== "sqlite") {
+        return;
+      }
+      const id = await captured(store, 3, 1024);
+      await store.checks.purge(id, everything);
+      const holder = Bun.spawn(
+        [
+          "bun",
+          "-e",
+          `const db = new (require("bun:sqlite").Database)(${JSON.stringify(where.file)});
+for (const statement of ${JSON.stringify(held.split("; "))}) db.query(statement).all();
+console.log("held");
+Bun.sleepSync(3000);`,
+        ],
+        { stdout: "pipe" }
+      );
+      const output = holder.stdout.getReader();
+      await output.read();
+      output.releaseLock();
+      expect(await store.size.reclaim()).toBe(false);
+      holder.kill("SIGKILL");
+      await holder.exited;
+      expect(await store.size.reclaim()).toBe(true);
+    }
+  );
+
+  test("the write-ahead log and the file shrink once another program's read ends", async () => {
+    const store = await storage();
+    const where = location();
+    if (where.backend !== "sqlite") {
+      return;
+    }
+    const id = await captured(store, 200, 32 * 1024);
+    await store.size.reclaim();
+    const full = Bun.file(where.file).size;
+    const reader = openSqlite(where.file).client;
+    reader.run("BEGIN");
+    reader.query("SELECT COUNT(*) FROM checks").get();
+    const later = await captured(store, 200, 32 * 1024);
+    await store.checks.purge(id, everything);
+    expect(await store.size.reclaim()).toBe(false);
+    expect(Bun.file(`${where.file}-wal`).size).toBeGreaterThan(6 * 1024 * 1024);
+
+    reader.run("COMMIT");
+    reader.close();
+    // The first write after the read finishes the checkpoint, the second starts the log again at its 4 MB cap.
+    await store.bump();
+    await store.bump();
+    expect(Bun.file(`${where.file}-wal`).size).toBe(4 * 1024 * 1024);
+    await store.checks.purge(later, everything);
+    await store.size.reclaim();
+    expect(Bun.file(where.file).size).toBeLessThan(full / 2);
+    expect(Bun.file(`${where.file}-wal`).size).toBe(0);
+  });
+});
+
+describe("giving space back on SQLite", () => {
+  test("leaves the five seconds a later write waits for another program's lock", async () => {
+    const scratch = await scratchDatabase();
+    if (scratch.location.backend === "sqlite") {
+      const connection = openSqlite(scratch.location.file);
+      expect(
+        await databaseSize(connection, executor(connection)).reclaim()
+      ).toBe(true);
+      expect(connection.client.query("PRAGMA busy_timeout").get()).toEqual({
+        timeout: 5000,
+      });
+      connection.client.close();
+    }
+    await scratch.cleanup();
   });
 });
 

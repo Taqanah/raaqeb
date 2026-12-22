@@ -17,6 +17,9 @@ const snapshotPrefix = "raaqeb-";
 const snapshotSuffix = ".sqlite";
 const walLimitBytes = 4 * 1024 * 1024;
 
+/** How long a write waits for another program's lock on the file. */
+export const busyTimeoutMs = 5000;
+
 /**
  * Opens (creating when missing) the file in WAL mode with incremental vacuum,
  * a 4 MB write-ahead log cap and foreign keys on. Throws when the file cannot
@@ -26,7 +29,7 @@ export function openSqlite(file: string): SqliteConnection {
   // Bun creates a missing file whatever `create` says; strict mode is the one option that matters.
   const client = new Database(file, { strict: true });
   // First: the auto_vacuum pragma takes the write lock, so it must wait out a running server's write.
-  client.run("PRAGMA busy_timeout = 5000");
+  client.run(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
   // Incremental vacuum only takes on a file with no tables yet.
   client.run("PRAGMA auto_vacuum = INCREMENTAL");
   client.run("PRAGMA journal_mode = WAL");

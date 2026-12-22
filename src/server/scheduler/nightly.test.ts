@@ -97,7 +97,7 @@ function fakes(days: UnsealedDay[]) {
     components: { list: () => Promise.resolve([]) },
     maintenance: { since: () => Promise.resolve([]) },
     settings,
-    size: { reclaim: () => Promise.resolve() },
+    size: { reclaim: () => Promise.resolve(true) },
   };
   const count = (call: string) => calls.filter((one) => one === call).length;
   return { calls, count, faults, head, storage };

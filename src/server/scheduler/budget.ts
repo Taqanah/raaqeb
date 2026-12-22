@@ -1,21 +1,12 @@
 /**
- * The size guard (CONTEXT.md "Size budget", ADR-0005): before a check's row is written, the used size is held
- * under the size budget and, on SQLite, the free disk over the 64 MB
- * reserve, by deleting the oldest history first, one UTC day of one tier
- * across every monitor at a time: raw days, then hourly rollups, then daily
- * rollups. Each round gives the space back and moves the change counter.
- * It measures at most every ten seconds, since a round of checks writes far
- * less than the reserve. A budget round that frees nothing measurable ends
- * the deletes: Postgres keeps freed space inside its files, so the budget
- * waits until the used size grows past where that round left it. The
- * reserve goes on to the last day; with nothing more to delete the row is
- * refused, so the disk keeps room for the database to recover, and the
- * check's outage and events still run.
+ * The size guard deletes history before a check's row is written, never after a full-disk error:
+ * by then every delete fails too (ADR-0005). Space another program's read holds in the write-ahead
+ * log cannot be freed, so a delete then only takes more disk.
  */
 
 import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
 import { readSizeBudgetBytes } from "@/server/settings/retention.ts";
-import type { ChecksRepository } from "@/server/storage/checks.ts";
+import type { ChecksRepository, DroppedDay } from "@/server/storage/checks.ts";
 import type { SettingsRepository } from "@/server/storage/settings.ts";
 import type { DatabaseSize } from "@/server/storage/size.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
@@ -69,6 +60,8 @@ export function pressureOf(
 export interface SizeGuard {
   /** Before a check's row is written: measures when the last measurement is ten seconds old, deletes the oldest history while there is pressure, and answers whether the row may be written. Never throws; a failed measurement admits the row and is logged. */
   admit: (now: number) => Promise<boolean>;
+  /** Why a row is refused, for the log. */
+  refusal: () => string;
 }
 
 export interface SizeGuardOptions {
@@ -92,8 +85,13 @@ export function createSizeGuard(
     | undefined;
   /** Whether the "nothing left to delete" line was logged for the budget episode under way; it ends with the floor. */
   let exhaustedLogged = false;
+  /** Whether the last round's space is still in the database file or its write-ahead log. */
+  let held = false;
 
   async function measure(): Promise<Measurement> {
+    if (held) {
+      held = !(await storage.size.reclaim());
+    }
     const [budgetBytes, usedBytes, freeBytes] = await Promise.all([
       readSizeBudgetBytes(storage),
       storage.size.used(),
@@ -110,12 +108,33 @@ export function createSizeGuard(
     return { budgetBytes, freeBytes, usedBytes };
   }
 
+  /** Deletes the oldest day and gives its space back; nothing when none is left, or when a delete could not free the disk. */
+  async function dropRound(
+    now: number,
+    pressure: Pressure
+  ): Promise<DroppedDay | undefined> {
+    if (held && pressure === "reserve") {
+      return;
+    }
+    const dropped = await storage.checks.dropOldest(utcDayStart(now));
+    if (!dropped) {
+      return;
+    }
+    // The counter first: history is gone whether or not the space comes back.
+    await options.bump();
+    held = !(await storage.size.reclaim());
+    logInfo(
+      `the size guard deleted the ${dropped.tier} history of ${new Date(dropped.day).toISOString().slice(0, 10)}: ${pressure === "reserve" ? "the free disk is under the reserve" : "the used size is over the size budget"}`
+    );
+    return dropped;
+  }
+
   async function enforce(now: number): Promise<boolean> {
     let measurement = await measure();
     let pressure = pressureOf(measurement, floor?.usedBytes);
     while (pressure) {
       // biome-ignore lint/performance/noAwaitInLoops: one round at a time, each measured before the next
-      const dropped = await storage.checks.dropOldest(utcDayStart(now));
+      const dropped = await dropRound(now, pressure);
       if (!dropped) {
         if (pressure === "reserve") {
           return false;
@@ -130,12 +149,6 @@ export function createSizeGuard(
         floor = floorOf(measurement);
         return true;
       }
-      // The counter first: history is gone whether or not the space comes back.
-      await options.bump();
-      await storage.size.reclaim();
-      logInfo(
-        `the size guard deleted the ${dropped.tier} history of ${new Date(dropped.day).toISOString().slice(0, 10)}: ${pressure === "reserve" ? "the free disk is under the reserve" : "the used size is over the size budget"}`
-      );
       const next = await measure();
       // Postgres keeps freed space inside its files: a round that lowered nothing waits for growth.
       if (pressure === "budget" && next.usedBytes >= measurement.usedBytes) {
@@ -172,6 +185,8 @@ export function createSizeGuard(
         });
       return pending;
     },
+    refusal: () =>
+      `the free disk is under the 64 MB reserve and ${held ? "another program is using the database file, so space cannot be given back until it stops" : "no history is left to delete"}`,
   };
 }
 
