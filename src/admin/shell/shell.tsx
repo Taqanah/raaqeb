@@ -17,7 +17,11 @@ import { useMessages } from "@/shared/i18n/react.tsx";
 import type { MonitorChoicesResult } from "@/shared/schemas/monitor.ts";
 import type { Release } from "@/shared/schemas/release.ts";
 import { Button } from "@/shared/ui/button.tsx";
-import { LogOutIcon, SearchIcon } from "@/shared/ui/icons.tsx";
+import {
+  ExternalLinkIcon,
+  LogOutIcon,
+  SearchIcon,
+} from "@/shared/ui/icons.tsx";
 import { Kbd, KbdGroup } from "@/shared/ui/kbd.tsx";
 import {
   Sidebar,
@@ -34,6 +38,7 @@ import {
   SidebarProvider,
   useSidebar,
 } from "@/shared/ui/sidebar.tsx";
+import { websiteDocs } from "@/shared/ui/website.ts";
 import { keyLabel } from "./keyboard.ts";
 import { navIcons } from "./nav-icons.ts";
 import { navigationFor, type PaletteItem } from "./navigation.ts";
@@ -138,12 +143,20 @@ function ShellInner({
           ? () => go(newMonitorPath)
           : undefined,
       palette: () => setPaletteOpen((open) => !open),
-      // Presses the Save of the form holding the focus, which does nothing while it rests.
+      // An open dialog holds the operator's attention, so a form behind it is never saved.
       save: () => {
-        document.activeElement
-          ?.closest("form")
-          ?.querySelector<HTMLElement>("[data-save]")
-          ?.click();
+        if (document.querySelector("[data-slot$=-overlay]")) {
+          return;
+        }
+        const focus = document.activeElement;
+        const form = focus?.closest("form");
+        const saves = (form ?? document).querySelectorAll<HTMLElement>(
+          "[data-save='']"
+        );
+        const onPage = focus === document.body || focus?.closest("main");
+        if (saves.length === 1 && (form || onPage)) {
+          saves[0]?.click();
+        }
       },
       search: () => {
         const field = document.querySelector<HTMLElement>("[data-search]");
@@ -202,13 +215,26 @@ function ShellInner({
     <>
       <Sidebar>
         <SidebarHeader>
-          <Link
-            className="flex h-control items-center rounded-lg px-3 font-semibold text-base"
-            onClick={closeSheet}
-            to="/admin/monitors"
-          >
-            {t("app_name")}
-          </Link>
+          <div className="flex items-center justify-between in-data-[mobile=true]:pe-12">
+            <Link
+              className="flex h-control items-center rounded-lg px-3 font-semibold text-base"
+              onClick={closeSheet}
+              to="/admin/monitors"
+            >
+              {t("app_name")}
+            </Link>
+            {/* On the name's row, so a short screen still shows the whole navigation; the row ends before a phone sheet's close button. */}
+            <a
+              className="flex h-control items-center gap-1.5 rounded-lg px-3 text-muted-foreground text-xs underline-offset-4 hover:underline [&_svg]:size-3.5"
+              data-slot="docs"
+              href={websiteDocs(locale)}
+              rel="noreferrer"
+              target="_blank"
+            >
+              {t("app_docs")}
+              <ExternalLinkIcon />
+            </a>
+          </div>
           {/* Search is global, so it sits with the navigation, not in a page's row. */}
           <Button
             aria-keyshortcuts="Control+K Meta+K"

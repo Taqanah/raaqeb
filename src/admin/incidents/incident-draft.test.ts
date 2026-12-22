@@ -11,6 +11,7 @@ import {
   updateInputOf,
   withoutComponent,
   withStatus,
+  withStatuses,
 } from "./incident-draft.ts";
 
 const t0 = 1_700_000_000_000;
@@ -69,6 +70,35 @@ const stored: Incident = {
     },
   ],
 };
+
+describe("a new incident's impact", () => {
+  const web = (status: "degraded_performance" | "major_outage") => ({
+    componentId: "web",
+    status,
+  });
+  const api = { componentId: "api", status: "partial_outage" } as const;
+
+  test("follows the worst affected component as components are added, changed and taken out", () => {
+    const opened = newIncidentDraftOf(blank, "ar");
+    const one = withStatuses(opened, [web("degraded_performance")]);
+    expect(one.impact).toBe("minor");
+    const two = withStatuses(one, [web("degraded_performance"), api]);
+    expect(two.impact).toBe("major");
+    const worse = withStatuses(two, [web("major_outage"), api]);
+    expect(worse.impact).toBe("critical");
+    expect(withStatuses(worse, []).impact).toBe("none");
+  });
+
+  test("stays as the operator chose it, whatever the components do", () => {
+    const chosen = {
+      ...newIncidentDraftOf(blank, "ar"),
+      impact: "minor",
+    } as const;
+    const after = withStatuses(chosen, [web("major_outage")], true);
+    expect(after.impact).toBe("minor");
+    expect(after.statuses).toEqual([web("major_outage")]);
+  });
+});
 
 describe("the impact level a status suggests", () => {
   test("it reads the summary's mapping backwards", () => {

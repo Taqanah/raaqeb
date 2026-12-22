@@ -40,6 +40,7 @@ import { TableCell, TableRow } from "@/shared/ui/table.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 import { type NoticeKind, UptimeBar } from "@/shared/ui/uptime-bar.tsx";
 import { checkTypeLabels, resultWords } from "./check-parts.tsx";
+import { PauseMenu } from "./pause-menu.tsx";
 
 export interface MonitorItemProps {
   /** When its open outage nobody acknowledged started, so the menu offers to acknowledge that outage; none without one. */
@@ -53,8 +54,9 @@ export interface MonitorItemProps {
   readonly monitor: Monitor;
   readonly onAcknowledge: (id: string, startedAt: number) => void;
   readonly onDelete: (id: string) => void;
+  readonly onPause: (id: string, durationMs: number | undefined) => void;
+  readonly onResume: (id: string) => void;
   readonly onSelect: (id: string, selected: boolean) => void;
-  readonly onTogglePaused: (monitor: Monitor) => void;
   readonly selected: boolean;
   /** The latest check's result, or nothing before the first check. */
   readonly state: CheckResult | undefined;
@@ -68,8 +70,9 @@ function useItem({
   monitor,
   onAcknowledge,
   onDelete,
+  onPause,
+  onResume,
   onSelect,
-  onTogglePaused,
 }: MonitorItemProps) {
   return {
     acknowledge: useCallback(() => {
@@ -77,14 +80,15 @@ function useItem({
         onAcknowledge(monitor.id, acknowledgeable);
       }
     }, [acknowledgeable, monitor.id, onAcknowledge]),
+    pause: useCallback(
+      (durationMs: number | undefined) => onPause(monitor.id, durationMs),
+      [monitor.id, onPause]
+    ),
+    resume: useCallback(() => onResume(monitor.id), [monitor.id, onResume]),
     remove: useCallback(() => onDelete(monitor.id), [monitor.id, onDelete]),
     select: useCallback(
       (checked: boolean) => onSelect(monitor.id, checked),
       [monitor.id, onSelect]
-    ),
-    togglePaused: useCallback(
-      () => onTogglePaused(monitor),
-      [monitor, onTogglePaused]
     ),
   };
 }
@@ -104,7 +108,7 @@ export const phoneState =
 export function MonitorTableRow(props: MonitorItemProps): ReactNode {
   const { covered, days, heard, monitor, selected, state, unknown } = props;
   const { t } = useMessages();
-  const { acknowledge, remove, select, togglePaused } = useItem(props);
+  const { acknowledge, pause, remove, resume, select } = useItem(props);
   const allowed = useAllows();
   return (
     <TableRow
@@ -151,7 +155,8 @@ export function MonitorTableRow(props: MonitorItemProps): ReactNode {
               : acknowledge
           }
           onDelete={remove}
-          onTogglePaused={togglePaused}
+          onPause={pause}
+          onResume={resume}
         />
       </TableCell>
     </TableRow>
@@ -368,13 +373,15 @@ function ItemMenu({
   monitor,
   onAcknowledge,
   onDelete,
-  onTogglePaused,
+  onPause,
+  onResume,
 }: {
   readonly monitor: Monitor;
   /** Present only while the monitor has an open outage nobody acknowledged. */
   readonly onAcknowledge: (() => void) | undefined;
   readonly onDelete: () => void;
-  readonly onTogglePaused: () => void;
+  readonly onPause: (durationMs: number | undefined) => void;
+  readonly onResume: () => void;
 }): ReactNode {
   const { t } = useMessages();
   const changes = useCan("monitors");
@@ -420,10 +427,17 @@ function ItemMenu({
               <CopyIcon />
               {t("monitor_duplicate")}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onTogglePaused}>
-              {monitor.paused ? <PlayIcon /> : <PauseIcon />}
-              {monitor.paused ? t("monitor_resume") : t("monitor_pause")}
-            </DropdownMenuItem>
+            {monitor.paused ? (
+              <DropdownMenuItem data-action="resume" onClick={onResume}>
+                <PlayIcon />
+                {t("monitor_resume")}
+              </DropdownMenuItem>
+            ) : (
+              <PauseMenu onPause={onPause}>
+                <PauseIcon />
+                {t("monitor_pause")}
+              </PauseMenu>
+            )}
           </>
         ) : null}
         {onAcknowledge ? (

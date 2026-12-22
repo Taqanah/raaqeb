@@ -277,6 +277,7 @@ export function NewWindowForm({
                 repeats ? "maintenance_series_create" : "maintenance_create"
               )}
               pendingLabel={t("maintenance_creating")}
+              publishes
               refusals={refusalWords}
               slot="create-window"
               view={saving}
@@ -601,6 +602,7 @@ function EditForm({
         footer={
           <SaveFooter
             pendingLabel={t("maintenance_saving")}
+            publishes
             refusals={refusalWords}
             saved="maintenance_saved"
             slot="save-window"

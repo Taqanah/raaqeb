@@ -60,6 +60,7 @@ import {
   type NewIncidentDraft,
   newIncidentDraftOf,
   newIncidentInputOf,
+  withStatuses,
 } from "./incident-draft.ts";
 import {
   impactVariants,
@@ -90,6 +91,8 @@ export function NewIncidentForm({
   const { t } = useMessages();
   const language = useInstallLanguage();
   const [draft, setDraft] = useState(() => newIncidentDraftOf(form, language));
+  // Until the operator chooses the impact it follows the components. The schema refuses a key it does not know, so this stays out of the draft.
+  const [impactChosen, setImpactChosen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   // A component deleted since the page read its list is left out.
   const known = useMemo(
@@ -124,6 +127,7 @@ export function NewIncidentForm({
   const onImpact = useCallback((value: unknown) => {
     const chosen = impactLevels.find((level) => level === value);
     if (chosen) {
+      setImpactChosen(true);
       setDraft((current) => ({ ...current, impact: chosen }));
     }
   }, []);
@@ -136,9 +140,12 @@ export function NewIncidentForm({
   const onNotify = useCallback((notify: boolean) => {
     setDraft((current) => ({ ...current, notify }));
   }, []);
-  const onStatuses = useCallback((statuses: IncidentStatus[]) => {
-    setDraft((current) => ({ ...current, statuses }));
-  }, []);
+  const onStatuses = useCallback(
+    (statuses: IncidentStatus[]) => {
+      setDraft((current) => withStatuses(current, statuses, impactChosen));
+    },
+    [impactChosen]
+  );
 
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
@@ -282,6 +289,7 @@ export function NewIncidentForm({
             fresh
             label={t("incident_create")}
             pendingLabel={t("incident_creating")}
+            publishes
             refusals={refusalWords}
             slot="create-incident"
             view={saving}

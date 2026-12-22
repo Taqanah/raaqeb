@@ -18,6 +18,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { formWidth, formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
@@ -93,6 +94,7 @@ import {
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { channelTypeDocs } from "@/shared/ui/website.ts";
 import {
   type ChannelDraft,
   type ChannelFieldErrors,
@@ -313,6 +315,10 @@ export function ChannelForm({
                     ) : null}
                   </Field>
                   <TypeField form={form} onType={onType} type={draft.type} />
+                  <DocsLink
+                    name={t(`channel_type_${draft.type}`)}
+                    page={channelTypeDocs[draft.type]}
+                  />
                   {declaration.localized ? (
                     <Field>
                       <FieldLabel id="locale-label">

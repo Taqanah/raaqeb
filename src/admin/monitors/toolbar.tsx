@@ -1,6 +1,6 @@
 /**
- * The list's toolbar: the search field `/` focuses, the group
- * and tag filters, and the sort, all the route's search parameters.
+ * The list's toolbar: the search field `/` focuses and the group
+ * and tag filters, all the route's search parameters.
  */
 import {
   type ChangeEvent,
@@ -10,17 +10,13 @@ import {
   useState,
 } from "react";
 import { useMessages } from "@/shared/i18n/react.tsx";
-import type {
-  MonitorListSearch,
-  MonitorSort,
-} from "@/shared/schemas/monitor.ts";
+import type { MonitorListSearch } from "@/shared/schemas/monitor.ts";
 import { SearchIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
-import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 
 export interface ToolbarProps {
   readonly groups: readonly string[];
@@ -75,11 +71,6 @@ export function Toolbar({
       set({ tag: event.currentTarget.value }),
     [set]
   );
-  const onSort = useCallback(
-    (value: unknown) =>
-      set({ sort: value === "newest" ? "newest" : undefined }),
-    [set]
-  );
   // A shared link may name a group or a tag no listed monitor carries; the select still shows it, so the filter is visible.
   const groupOptions =
     search.group !== undefined && !groups.includes(search.group)
@@ -90,7 +81,7 @@ export function Toolbar({
       ? [search.tag, ...tags]
       : tags;
   return (
-    // A phone lays the filters out evenly: the search, then the group and the tag side by side, then the sort across.
+    // A phone lays the filters out evenly: the search, then the group and the tag side by side.
     <div
       className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2"
       data-slot="monitor-toolbar"
@@ -141,28 +132,6 @@ export function Toolbar({
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      {/* Two orders, side by side, one click each. Each option keeps its own width: the control's default equal shares squeeze the longer label into its padding and against the edge. */}
-      <Segmented
-        aria-label={t("monitor_sort")}
-        className="w-auto max-sm:col-span-2 max-sm:w-full"
-        data-name="sort"
-        name="sort"
-        onValueChange={onSort}
-        value={(search.sort ?? "name") satisfies MonitorSort}
-      >
-        <SegmentedItem
-          className="flex-none whitespace-nowrap max-sm:flex-1"
-          value="name"
-        >
-          {t("monitor_sort_name")}
-        </SegmentedItem>
-        <SegmentedItem
-          className="flex-none whitespace-nowrap max-sm:flex-1"
-          value="newest"
-        >
-          {t("monitor_sort_newest")}
-        </SegmentedItem>
-      </Segmented>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import {
   defaultCustomization,
   type PageCustomization,
   type PageEditor,
+  pageSlugPattern,
   publicAccess,
 } from "@/shared/schemas/page.ts";
 import {
@@ -21,6 +22,7 @@ import {
   removeComponent,
   removeGroup,
   renameGroup,
+  suggestedSlug,
 } from "./page-draft.ts";
 
 const editor: PageEditor = {
@@ -485,15 +487,54 @@ describe("the page editor's draft", () => {
 
   test("the new page's form posts its three fields, the slug in lower case", () => {
     expect(
-      newPageInputOf({ locale: "en", slug: " Main ", title: " Status " })
+      newPageInputOf({ locale: "en", slug: " Main ", title: " Status " }, [])
     ).toEqual({
       input: { locale: "en", slug: "main", title: "Status" },
       ok: true,
     });
-    expect(newPageInputOf({ locale: "ar", slug: "a_b", title: "" })).toEqual({
+    expect(
+      newPageInputOf({ locale: "ar", slug: "a_b", title: "" }, [])
+    ).toEqual({
       errors: { slug: "page_refused_slug", title: "page_refused_title" },
       ok: false,
     });
+  });
+});
+
+describe("the slug a new page's title suggests", () => {
+  test("a title with Latin words: the slug is those in lower case, joined by dashes, marks dropped", () => {
+    expect(suggestedSlug("  Acme Status: EU & US ", [])).toBe(
+      "acme-status-eu-us"
+    );
+    expect(suggestedSlug("Café Münster", [])).toBe("cafe-munster");
+    expect(suggestedSlug("حالة Acme 2", [])).toBe("acme-2");
+  });
+
+  test("a title with no Latin letters: the slug is main", () => {
+    expect(suggestedSlug("حالة الخدمات", [])).toBe("main");
+  });
+
+  test("a title longer than a slug: the slug is cut to one a page can have", () => {
+    const suggested = suggestedSlug(`${"a".repeat(62)} status`, []);
+    expect(suggested).toBe("a".repeat(62));
+    expect(pageSlugPattern.test(suggested)).toBe(true);
+  });
+
+  test("a suggested slug another page has: the next free number follows it", () => {
+    expect(suggestedSlug("حالة الخدمات", ["main"])).toBe("main-2");
+    expect(suggestedSlug("Acme", ["acme-2", "acme"])).toBe("acme-3");
+    const long = "a".repeat(63);
+    expect(suggestedSlug(long, [long])).toBe(`${"a".repeat(61)}-2`);
+  });
+
+  test("a slug left empty: the form posts the suggested one", () => {
+    const slugOf = (slug: string | undefined) => {
+      const parsed = newPageInputOf({ locale: "en", slug, title: "Acme" }, []);
+      return parsed.ok ? parsed.input.slug : parsed.errors;
+    };
+    expect(slugOf(undefined)).toBe("acme");
+    expect(slugOf("eu")).toBe("eu");
+    expect(slugOf(" ")).toBe("acme");
   });
 });
 

@@ -73,12 +73,11 @@ const seeded: readonly MonitorInput[] = [
   monitor("Zz deletable", http("http://127.0.0.1:4/"), []),
 ];
 
-/** Creates the nine monitors, a few milliseconds apart. */
+/** Creates the nine monitors, in this order. */
 export async function seedMonitors(storage: Storage): Promise<void> {
   for (const input of seeded) {
-    // biome-ignore lint/performance/noAwaitInLoops: one at a time, a few milliseconds apart, so the creation times are distinct and the newest sort is testable
+    // biome-ignore lint/performance/noAwaitInLoops: one at a time, so they are created in this order
     await storage.monitors.create(input);
-    await Bun.sleep(3);
   }
 }
 

@@ -164,8 +164,8 @@ describe("what the list shows of a connection URL", () => {
 });
 
 describe("the monitors list", () => {
-  test("is sorted by name under the locale's collation by default", () => {
-    expect(arrangeMonitors(all, {}, "ar").map((m) => m.id)).toEqual([
+  test("monitors with no state: they are sorted by name under the locale's collation", () => {
+    expect(arrangeMonitors(all, {}, "ar", {}).map((m) => m.id)).toEqual([
       "mail",
       "site",
       "api",
@@ -173,52 +173,77 @@ describe("the monitors list", () => {
     ]);
   });
 
-  test("newest first puts the last created monitor on top", () => {
+  test("monitors that are down: they come before the rest, both by name, degraded among the rest", () => {
     expect(
-      arrangeMonitors(all, { sort: "newest" }, "ar").map((m) => m.id)
-    ).toEqual(["beat", "mail", "site", "api"]);
+      arrangeMonitors(all, {}, "ar", {
+        beat: "down",
+        mail: "up",
+        site: "degraded",
+        api: "down",
+      }).map((m) => m.id)
+    ).toEqual(["api", "beat", "mail", "site"]);
+  });
+
+  test("a paused monitor stays among the rest whatever its last check said", () => {
+    const paused = all.map((m) =>
+      m.id === "beat" ? { ...m, paused: true } : m
+    );
+    expect(
+      arrangeMonitors(paused, {}, "ar", { beat: "down", api: "down" }).map(
+        (m) => m.id
+      )
+    ).toEqual(["api", "mail", "site", "beat"]);
+  });
+
+  test("a filtered list: what is down comes first among those kept", () => {
+    expect(
+      arrangeMonitors(all, { group: "الإنتاج" }, "ar", {
+        api: "down",
+        mail: "down",
+      }).map((m) => m.id)
+    ).toEqual(["api", "site"]);
   });
 
   test("a search matches the name or the target, anywhere, whatever the case", () => {
     expect(
-      arrangeMonitors(all, { q: "البريد" }, "ar").map((m) => m.id)
+      arrangeMonitors(all, { q: "البريد" }, "ar", {}).map((m) => m.id)
     ).toEqual(["mail"]);
     expect(
-      arrangeMonitors(all, { q: "EXAMPLE.TEST:25" }, "ar").map((m) => m.id)
+      arrangeMonitors(all, { q: "EXAMPLE.TEST:25" }, "ar", {}).map((m) => m.id)
     ).toEqual(["mail"]);
     expect(
-      arrangeMonitors(all, { q: "nightly" }, "ar").map((m) => m.id)
+      arrangeMonitors(all, { q: "nightly" }, "ar", {}).map((m) => m.id)
     ).toEqual(["beat"]);
-    expect(arrangeMonitors(all, { q: "nothing" }, "ar")).toEqual([]);
+    expect(arrangeMonitors(all, { q: "nothing" }, "ar", {})).toEqual([]);
   });
 
   test("a group filter keeps the monitors in that group and a tag filter those carrying the tag", () => {
     expect(
-      arrangeMonitors(all, { group: "الإنتاج" }, "ar").map((m) => m.id)
+      arrangeMonitors(all, { group: "الإنتاج" }, "ar", {}).map((m) => m.id)
     ).toEqual(["site", "api"]);
-    expect(arrangeMonitors(all, { tag: "عام" }, "ar").map((m) => m.id)).toEqual(
-      ["mail", "api"]
-    );
     expect(
-      arrangeMonitors(all, { group: "الإنتاج", tag: "عام" }, "ar").map(
+      arrangeMonitors(all, { tag: "عام" }, "ar", {}).map((m) => m.id)
+    ).toEqual(["mail", "api"]);
+    expect(
+      arrangeMonitors(all, { group: "الإنتاج", tag: "عام" }, "ar", {}).map(
         (m) => m.id
       )
     ).toEqual(["api"]);
   });
 
   test("a search reads the name and the target only, never a group or a tag", () => {
-    expect(arrangeMonitors(all, { q: "الإنتاج" }, "ar")).toEqual([]);
-    expect(arrangeMonitors(all, { q: "داخلي" }, "ar")).toEqual([]);
+    expect(arrangeMonitors(all, { q: "الإنتاج" }, "ar", {})).toEqual([]);
+    expect(arrangeMonitors(all, { q: "داخلي" }, "ar", {})).toEqual([]);
   });
 
   test("a filter naming an unknown group or tag lists nothing", () => {
-    expect(arrangeMonitors(all, { group: "غير موجود" }, "ar")).toEqual([]);
-    expect(arrangeMonitors(all, { tag: "غير موجود" }, "ar")).toEqual([]);
+    expect(arrangeMonitors(all, { group: "غير موجود" }, "ar", {})).toEqual([]);
+    expect(arrangeMonitors(all, { tag: "غير موجود" }, "ar", {})).toEqual([]);
   });
 
   test("does not change the list it was given", () => {
     const copy = [...all];
-    arrangeMonitors(all, { sort: "newest" }, "ar");
+    arrangeMonitors(all, {}, "ar", { beat: "down" });
     expect(all).toEqual(copy);
   });
 });

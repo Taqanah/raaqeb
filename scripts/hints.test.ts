@@ -26,7 +26,6 @@ const frozen: readonly string[] = [
   "channel_security_none_hint",
   "channel_security_starttls_hint",
   "component_section_monitors_hint",
-  "component_status_derived_hint",
   "incident_field_impact_hint",
   "incident_field_message_hint",
   "incident_fix_hint",
@@ -113,7 +112,7 @@ const frozen: readonly string[] = [
 ];
 
 /** How many are left. It goes down with each hint rewritten, and never up. */
-const frozenCount = 104;
+const frozenCount = 103;
 
 const cap = 80;
 /** The endings the catalog gives a line that explains a field, a card or a choice. */

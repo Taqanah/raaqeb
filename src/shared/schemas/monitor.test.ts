@@ -559,13 +559,11 @@ describe("a bulk action's ids", () => {
 describe("the list's search parameters", () => {
   test("an absent, empty or malformed parameter means no filter, never an error", () => {
     expect(monitorListSearchSchema.parse({})).toEqual({});
-    expect(
-      monitorListSearchSchema.parse({ q: "  ", sort: "size", tag: "" })
-    ).toEqual({});
+    expect(monitorListSearchSchema.parse({ q: "  ", tag: "" })).toEqual({});
     expect(monitorListSearchSchema.parse({ group: ["a"] })).toEqual({});
   });
 
-  test("keeps a query, a group, a tag and a known sort", () => {
+  test("keeps a query, a group and a tag, and drops the sort an old link carries", () => {
     expect(
       monitorListSearchSchema.parse({
         group: "الإنتاج",
@@ -573,7 +571,7 @@ describe("the list's search parameters", () => {
         sort: "newest",
         tag: "عام",
       })
-    ).toEqual({ group: "الإنتاج", q: "api", sort: "newest", tag: "عام" });
+    ).toEqual({ group: "الإنتاج", q: "api", tag: "عام" });
   });
 
   test("a query, a group or a tag typed into the address as a number is kept as its text", () => {

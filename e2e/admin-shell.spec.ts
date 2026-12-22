@@ -229,6 +229,47 @@ async function openPhoneSheet(page: Page) {
   return sheet;
 }
 
+for (const language of ["ar", "en"] as const) {
+  test(`the phone sheet's docs link, in ${language}: nothing covers it from 320 px up`, async ({
+    page,
+  }) => {
+    const install = await spawnInstall({ account: true, language });
+    try {
+      await page.setViewportSize({ height: 844, width: 320 });
+      await page.goto(`${install.origin}/sign-in`);
+      await page.fill("input[name=email]", operatorEmail);
+      await page.fill("input[name=password]", operatorPassword);
+      await page.click("form button[type=submit]");
+      await expectPath(page, "/admin/monitors");
+      await page.click("[data-slot=sidebar-trigger]");
+      const close = page.locator("[data-slot=sheet-close]");
+      await expect(close).toBeVisible();
+      for (const width of [320, 390, 640]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one width at a time, each measured after its own layout
+        await page.setViewportSize({ height: 844, width });
+        await expect
+          .poll(
+            async () => {
+              const link = await page.locator("[data-slot=docs]").boundingBox();
+              const x = await close.boundingBox();
+              return (
+                link !== null &&
+                x !== null &&
+                link.x >= 0 &&
+                link.x + link.width <= width &&
+                (link.x + link.width <= x.x || x.x + x.width <= link.x)
+              );
+            },
+            { message: `${width} px` }
+          )
+          .toBe(true);
+      }
+    } finally {
+      await install.stop();
+    }
+  });
+}
+
 test("on a phone the sidebar sheet closes when a link in it is followed", async ({
   page,
 }) => {

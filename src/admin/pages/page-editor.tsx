@@ -660,7 +660,7 @@ function PageFields({
                 {draft.isDefault ? (
                   <>
                     {" "}
-                    <Token>/</Token>
+                    {t("page_served_default")} <Token>/</Token>
                   </>
                 ) : null}
               </FieldDescription>

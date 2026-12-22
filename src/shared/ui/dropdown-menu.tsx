@@ -1,6 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type { ComponentProps } from "react";
 import { cn } from "./cn.ts";
+import { ChevronEndIcon } from "./icons.tsx";
 import { popupTransition } from "./motion.ts";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
@@ -46,6 +47,9 @@ function DropdownMenuContent({
   );
 }
 
+const itemClass =
+  "group/dropdown-menu-item relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-icon [&_svg]:pointer-events-none [&_svg]:shrink-0";
+
 function DropdownMenuItem({
   className,
   variant = "default",
@@ -56,13 +60,36 @@ function DropdownMenuItem({
   return (
     <MenuPrimitive.Item
       className={cn(
-        "group/dropdown-menu-item relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-[variant=destructive]:text-destructive-text data-disabled:opacity-50 data-[variant=destructive]:focus:bg-status-down-soft data-[variant=destructive]:focus:text-destructive-text [&_svg:not([class*='size-'])]:size-icon [&_svg]:pointer-events-none [&_svg]:shrink-0 data-[variant=destructive]:*:[svg]:text-destructive-text",
+        itemClass,
+        "data-[variant=destructive]:text-destructive-text data-[variant=destructive]:focus:bg-status-down-soft data-[variant=destructive]:focus:text-destructive-text data-[variant=destructive]:*:[svg]:text-destructive-text",
         className
       )}
       data-slot="dropdown-menu-item"
       data-variant={variant}
       {...props}
     />
+  );
+}
+
+/** A menu inside a menu's item; its content is a `DropdownMenuContent`. */
+function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
+  return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />;
+}
+
+function DropdownMenuSubTrigger({
+  children,
+  className,
+  ...props
+}: MenuPrimitive.SubmenuTrigger.Props) {
+  return (
+    <MenuPrimitive.SubmenuTrigger
+      className={cn(itemClass, "data-popup-open:bg-accent", className)}
+      data-slot="dropdown-menu-sub-trigger"
+      {...props}
+    >
+      {children}
+      <ChevronEndIcon className="ms-auto text-muted-foreground" />
+    </MenuPrimitive.SubmenuTrigger>
   );
 }
 
@@ -98,5 +125,7 @@ export {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 };

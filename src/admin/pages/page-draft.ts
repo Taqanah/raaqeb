@@ -306,8 +306,28 @@ export function pageInputOf(draft: PageDraft): PageDraftParse {
 /** The new-page form's fields as typed. */
 export interface NewPageDraft {
   readonly locale: Locale;
-  readonly slug: string;
+  /** Nothing until the operator types one; the title suggests it. */
+  readonly slug: string | undefined;
   readonly title: string;
+}
+
+const trailingDash = /-$/;
+
+/** The slug a title suggests: its Latin letters and digits, or `main` when it has none, numbered past the slugs taken. */
+export function suggestedSlug(title: string, taken: readonly string[]): string {
+  const words = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .match(/[a-z0-9]+/g) ?? ["main"];
+  const cut = (room: number) =>
+    words.join("-").slice(0, room).replace(trailingDash, "");
+  let slug = cut(63);
+  for (let number = 2; taken.includes(slug); number += 1) {
+    const suffix = `-${number}`;
+    slug = cut(63 - suffix.length) + suffix;
+  }
+  return slug;
 }
 
 export type NewPageDraftParse =
@@ -318,8 +338,14 @@ export type NewPageDraftParse =
     };
 
 /** What the new-page form posts, or the refusal of each field. */
-export function newPageInputOf(draft: NewPageDraft): NewPageDraftParse {
-  const parsed = pageCreateSchema.safeParse(draft);
+export function newPageInputOf(
+  draft: NewPageDraft,
+  taken: readonly string[]
+): NewPageDraftParse {
+  const parsed = pageCreateSchema.safeParse({
+    ...draft,
+    slug: typed(draft.slug ?? "") ?? suggestedSlug(draft.title, taken),
+  });
   if (parsed.success) {
     return { input: parsed.data, ok: true };
   }

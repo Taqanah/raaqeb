@@ -88,12 +88,30 @@ export function newIncidentDraftOf(
 ): NewIncidentDraft {
   const statuses = form.prefill?.statuses ?? [];
   return {
-    impact: impactFor(worstStatus(statuses.map((each) => each.status))),
+    impact: impactOf(statuses),
     message: emptyText,
     notify: true,
     stage: "investigating",
     statuses,
     title: { ...emptyText, [language]: form.prefill?.title ?? "" },
+  };
+}
+
+/** The impact level the worst of the statuses suggests. */
+function impactOf(statuses: readonly IncidentStatus[]): ImpactLevel {
+  return impactFor(worstStatus(statuses.map((each) => each.status)));
+}
+
+/** The draft affecting these components, its impact following their worst status unless the operator chose one. */
+export function withStatuses(
+  draft: NewIncidentDraft,
+  statuses: readonly IncidentStatus[],
+  impactChosen = false
+): NewIncidentDraft {
+  return {
+    ...draft,
+    impact: impactChosen ? draft.impact : impactOf(statuses),
+    statuses,
   };
 }
 

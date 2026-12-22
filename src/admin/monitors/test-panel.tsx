@@ -10,6 +10,7 @@
  * tokens are isolated LTR.
  */
 import type { ReactNode } from "react";
+import { RefusalWords } from "@/admin/shell/save-footer.tsx";
 import { formatBytes, formatUnit } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
@@ -112,12 +113,13 @@ const testRefusals: Readonly<Record<MonitorSaveRefusal, MessageId>> = {
 };
 
 function TestOutcome({ state }: { readonly state: TestState }): ReactNode {
-  const { t } = useMessages();
   switch (state.kind) {
     case "refused":
       return (
         <Alert variant="destructive">
-          <AlertDescription>{t(testRefusals[state.reason])}</AlertDescription>
+          <AlertDescription>
+            <RefusalWords id={testRefusals[state.reason]} />
+          </AlertDescription>
         </Alert>
       );
     case "done":

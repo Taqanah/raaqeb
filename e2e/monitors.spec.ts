@@ -69,7 +69,7 @@ function newestCheck(page: Page): Promise<string | null> {
 }
 
 // On an install of its own: another spec's long group or tag widens the list's filters, which then wrap and push the rows down.
-test("eight monitors fit an 800 px screen, sorted by name, each with its target as a token", async ({
+test("eight monitors on an 800 px screen: all fit, what is down first, each with its target as a token", async ({
   page,
 }) => {
   const install = await spawnInstall({
@@ -90,9 +90,19 @@ test("eight monitors fit an 800 px screen, sorted by name, each with its target 
     await expectPath(page, "/admin/monitors");
     await expect(page.locator("[data-slot=monitor-list] table")).toHaveCount(1);
     await expect(knownRows(page)).toHaveCount(9);
-    const names = page.locator("[data-monitor] [data-slot=monitor-name]");
-    const texts = await names.allTextContents();
-    expect(texts).toEqual([...texts].sort((a, b) => a.localeCompare(b, "en")));
+    // The checks land while the list is read, so the order is judged by the states the same render shows.
+    const order = await page.locator("[data-monitor]").evaluateAll((rows) =>
+      rows.map((row) => ({
+        down: row.querySelector("[data-state=down]") !== null,
+        name: row.querySelector("[data-slot=monitor-name]")?.textContent ?? "",
+      }))
+    );
+    expect(order).toEqual(
+      order.toSorted(
+        (a, b) =>
+          Number(b.down) - Number(a.down) || a.name.localeCompare(b.name, "en")
+      )
+    );
     await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
         expect(page.locator("[data-monitor]").nth(index)).toBeInViewport({
@@ -235,7 +245,7 @@ for (const language of ["en", "ar"] as const) {
 test.describe("the seeded list and the Health monitor, changed in order", () => {
   test.describe.configure({ mode: "serial" });
 
-  test("the search, the group filter, the tag filter and the sort live in the URL, and `/` focuses the search", async ({
+  test("the list's search and filters: they live in the URL, an old link's sort is ignored, `/` focuses", async ({
     page,
   }) => {
     await signIn(page);
@@ -270,9 +280,8 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await expect(page.locator("[data-slot=monitor-no-matches]")).toHaveCount(1);
 
     await page.goto(`${englishOrigin}/admin/monitors?sort=newest`);
-    await expect(
-      knownRows(page).first().locator("[data-slot=monitor-name]")
-    ).toHaveText("Zz deletable");
+    await expect(knownRows(page)).toHaveCount(9);
+    await expect(page.locator("[role=radiogroup]")).toHaveCount(0);
   });
 
   test("select all, pause and resume in bulk: paused monitors say so and pausing again is a no-op", async ({
@@ -295,6 +304,47 @@ test.describe("the seeded list and the Health monitor, changed in order", () => 
     await page.click("[data-slot=monitor-select-all]");
     await page.click("[data-slot=monitor-bulk] [data-action=resume]");
     await expect(page.locator("[data-slot=monitor-paused]")).toHaveCount(0);
+  });
+
+  test("Ctrl+S saves the form after a test now, whose button is outside it", async ({
+    page,
+  }) => {
+    await signIn(page, "/admin/monitors/new");
+    await page.fill("input[name=name]", "Zz tested then saved");
+    await page.fill("input[name=url]", "http://127.0.0.1:1/");
+    await page.click("[data-slot=test-now]");
+    await expect(page.locator("[data-slot=test-result]")).toBeVisible();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(detailPath);
+  });
+
+  test("a row's menu pauses for a length or until resumed, the last choice, as the pause button does", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto(`${englishOrigin}/admin/monitors?group=Staging`);
+    const row = page.locator("[data-monitor]", { hasText: "Staging site" });
+    await row.locator("[data-slot=monitor-menu]").click();
+    await page.click("[data-slot=dropdown-menu-content] [data-action=pause]");
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-pause]")
+          .evaluateAll((items) =>
+            items.map((item) => (item as HTMLElement).dataset.pause)
+          )
+      )
+      .toEqual(["1800000", "3600000", "14400000", "86400000", "0"]);
+    await page.click("[data-pause='3600000']");
+    await expect(row.locator("[data-slot=monitor-paused]")).toBeVisible();
+    await expect(page.locator("[data-slot=dropdown-menu-content]")).toHaveCount(
+      0
+    );
+    await row.locator("[data-slot=monitor-name]").click();
+    // A pause with a length says when the monitor resumes.
+    await expect(page.locator("[data-slot=monitor-resumes]")).toBeVisible();
+    await page.click("[data-slot=resume-monitor]");
+    await expect(page.locator("[data-slot=pause-monitor]")).toBeVisible();
   });
 
   test("with some monitors selected, select all reads as mixed, and deleting one selected names it", async ({

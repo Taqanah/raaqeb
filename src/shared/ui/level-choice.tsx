@@ -14,7 +14,6 @@ import { levelVariants, levelWords } from "./status-level.tsx";
 /** Status levels as a segmented control, each with its colour's dot, one click to set. */
 export function LevelChoice({
   className,
-  disabled,
   label,
   levels,
   name,
@@ -23,7 +22,6 @@ export function LevelChoice({
   value,
 }: {
   readonly className?: string;
-  readonly disabled?: boolean;
   readonly label: string;
   readonly levels: readonly StatusLevel[];
   readonly name: string;
@@ -38,7 +36,6 @@ export function LevelChoice({
       // Four levels: two rows of two where a row cannot hold them.
       className={cn("max-sm:grid max-sm:grid-cols-2", className)}
       data-slot={slot}
-      disabled={disabled}
       name={name}
       onValueChange={onLevel}
       value={value}

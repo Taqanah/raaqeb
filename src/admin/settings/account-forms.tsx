@@ -403,7 +403,9 @@ export function EmailForm({
         <SaveFooter
           fresh
           label={t("setting_email_change")}
+          publishes
           refusals={emailMessages}
+          slot="change-email"
           view={saving}
         />
       </Card>

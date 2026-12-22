@@ -4,7 +4,11 @@ import { useCallback } from "react";
 import { NewPageForm } from "@/admin/pages/new-page-form.tsx";
 import { FormSkeleton } from "@/admin/shell/page-skeleton.tsx";
 import { useSavedToast } from "@/admin/shell/toasts.tsx";
-import { createPageFn, readInstallLanguageFn } from "@/routes/-pages.ts";
+import {
+  createPageFn,
+  readInstallLanguageFn,
+  readPageListFn,
+} from "@/routes/-pages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { PageCreateInput, PageRecord } from "@/shared/schemas/page.ts";
 
@@ -13,12 +17,20 @@ import type { PageCreateInput, PageRecord } from "@/shared/schemas/page.ts";
 export const Route = createFileRoute("/admin/pages/new")({
   component: NewPagePage,
   pendingComponent: FormSkeleton,
-  loader: ({ abortController: { signal } }) =>
-    readInstallLanguageFn({ signal }),
+  loader: async ({ abortController: { signal } }) => {
+    const [installLanguage, list] = await Promise.all([
+      readInstallLanguageFn({ signal }),
+      readPageListFn({ signal }),
+    ]);
+    return {
+      installLanguage,
+      taken: list.ok ? list.pages.map(({ page }) => page.slug) : [],
+    };
+  },
 });
 
 function NewPagePage() {
-  const installLanguage = Route.useLoaderData();
+  const { installLanguage, taken } = Route.useLoaderData();
   const router = useRouter();
   const { t } = useMessages();
   const toast = useSavedToast();
@@ -42,6 +54,7 @@ function NewPagePage() {
       create={create}
       installLanguage={installLanguage}
       onCreated={created}
+      taken={taken}
     />
   );
 }

@@ -121,8 +121,8 @@ export function MonitorList({
   >();
   const [failed, setFailed] = useState(false);
   const shown = useMemo(
-    () => arrangeMonitors(monitors, search, locale),
-    [locale, monitors, search]
+    () => arrangeMonitors(monitors, search, locale, states),
+    [locale, monitors, search, states]
   );
   const options = useMemo(
     () => filterOptions(monitors, locale),
@@ -165,10 +165,14 @@ export function MonitorList({
       setSelected(noSelection);
     }
   }, []);
-  const togglePaused = useCallback(
-    (monitor: Monitor) =>
-      run(monitor.paused ? actions.resume : actions.pause, [monitor.id]),
-    [actions.pause, actions.resume, run]
+  const pauseOne = useCallback(
+    (id: string, durationMs: number | undefined) =>
+      run((ids) => actions.pause(ids, durationMs), [id]),
+    [actions.pause, run]
+  );
+  const resumeOne = useCallback(
+    (id: string) => run(actions.resume, [id]),
+    [actions.resume, run]
   );
   const acknowledge = useCallback(
     async (id: string, startedAt: number) => {
@@ -242,8 +246,9 @@ export function MonitorList({
     monitor,
     onAcknowledge: acknowledge,
     onDelete: askDelete,
+    onPause: pauseOne,
+    onResume: resumeOne,
     onSelect: select,
-    onTogglePaused: togglePaused,
     selected: selected.has(monitor.id),
     state: states[monitor.id],
     unknown: unknown.includes(monitor.id),

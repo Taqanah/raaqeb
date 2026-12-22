@@ -51,12 +51,24 @@ msgid "app_search"
 msgstr "Search"
 
 #. js-lingui-explicit-id
+msgid "app_docs"
+msgstr "Documentation"
+
+#. js-lingui-explicit-id
+msgid "app_docs_for"
+msgstr "Documentation: {name}"
+
+#. js-lingui-explicit-id
 msgid "app_delete"
 msgstr "Delete"
 
 #. js-lingui-explicit-id
 msgid "app_form_invalid"
 msgstr "Correct the marked fields."
+
+#. js-lingui-explicit-id
+msgid "app_form_refused"
+msgstr "Raaqeb refused this form, and no field shows why. Reload the page and try again."
 
 #. js-lingui-explicit-id
 msgid "setting_theme"
@@ -1205,18 +1217,6 @@ msgstr "Tag"
 #. js-lingui-explicit-id
 msgid "monitor_filter_all_tags"
 msgstr "All tags"
-
-#. js-lingui-explicit-id
-msgid "monitor_sort"
-msgstr "Sort"
-
-#. js-lingui-explicit-id
-msgid "monitor_sort_name"
-msgstr "By name"
-
-#. js-lingui-explicit-id
-msgid "monitor_sort_newest"
-msgstr "Newest first"
 
 #. js-lingui-explicit-id
 msgid "monitor_no_matches"
@@ -2608,7 +2608,7 @@ msgstr "Test now"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_running"
-msgstr "Checking…"
+msgstr "Testing…"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_unavailable"
@@ -3900,10 +3900,6 @@ msgid "component_status_hand_hint"
 msgstr "This status shows while the component has no linked monitors."
 
 #. js-lingui-explicit-id
-msgid "component_status_derived_hint"
-msgstr "The component has linked monitors, so its status is derived from them and is not set by hand."
-
-#. js-lingui-explicit-id
 msgid "component_status_now"
 msgstr "Status now"
 
@@ -4034,6 +4030,10 @@ msgstr "Lower-case Latin letters, digits and dashes, up to 63."
 #. js-lingui-explicit-id
 msgid "page_served_at"
 msgstr "Served at"
+
+#. js-lingui-explicit-id
+msgid "page_served_default"
+msgstr "and, as the default page, at"
 
 #. js-lingui-explicit-id
 msgid "page_field_locale"
@@ -5194,7 +5194,7 @@ msgstr "Confirm: {value}"
 
 #. js-lingui-explicit-id
 msgid "subscription_line_stage"
-msgstr "Status: {value}"
+msgstr "Stage: {value}"
 
 #. js-lingui-explicit-id
 msgid "subscription_line_components"

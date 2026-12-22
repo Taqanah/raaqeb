@@ -1,6 +1,6 @@
 /**
  * The monitors list's pure rules: what a
- * monitor's target is, and how the list is searched, filtered and sorted.
+ * monitor's target is, and how the list is searched, filtered and ordered.
  * No I/O; the route hands the repository's list and the search parameters in.
  */
 import { parseConnectionString } from "@/shared/domain/mongodb.ts";
@@ -10,6 +10,7 @@ import {
   type Monitor,
   type MonitorConfig,
   type MonitorListSearch,
+  type MonitorStates,
 } from "@/shared/schemas/monitor.ts";
 
 /** `host:port`; an IPv6 host is bracketed so the port reads apart from it, unless a URL already did. */
@@ -73,13 +74,14 @@ export function matchesSearch(
 
 /**
  * Search matches the name and the target, case-folded, anywhere; a group or
- * a tag filter keeps monitors carrying that exact name; the sort is by name
- * under the locale's collation, or newest first.
+ * a tag filter keeps monitors carrying that exact name; what is down comes
+ * first, then the rest, each by name under the locale's collation.
  */
 export function arrangeMonitors(
   monitors: readonly Monitor[],
   search: MonitorListSearch,
-  locale: string
+  locale: string,
+  states: MonitorStates
 ): Monitor[] {
   const { q } = search;
   const kept = monitors.filter(
@@ -88,11 +90,13 @@ export function arrangeMonitors(
       (search.tag === undefined || monitor.tags.includes(search.tag)) &&
       (q === undefined || matchesSearch(monitor, q, locale))
   );
-  if (search.sort === "newest") {
-    return kept.toSorted((a, b) => b.createdAt - a.createdAt);
-  }
   const collator = new Intl.Collator(locale);
-  return kept.toSorted((a, b) => collator.compare(a.name, b.name));
+  // A paused monitor keeps its last result, which its row no longer shows.
+  const rank = (monitor: Monitor) =>
+    !monitor.paused && states[monitor.id] === "down" ? 0 : 1;
+  return kept.toSorted(
+    (a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name)
+  );
 }
 
 /** The group and tag names the filters offer: every one a listed monitor carries, sorted under the locale. */

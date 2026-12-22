@@ -119,7 +119,7 @@ describe("the command palette's contents", () => {
     expect(found("واجهة")).toEqual(["m1", "search:واجهة"]);
   });
 
-  test("the monitors found are sorted by name under the locale, as the list sorts them", () => {
+  test("the monitors found are sorted by name under the locale", () => {
     expect(found("a", "en")).toEqual(["m4", "m2", "m3", "m1", "search:a"]);
     // Arabic collation puts the Arabic script first, so the locale must reach the sort.
     expect(found("a", "ar")).toEqual(["m1", "m4", "m2", "m3", "search:a"]);

@@ -54,14 +54,15 @@ test("a component linked to a monitor derives its status; one with no link shows
   await page.click("[data-slot=add-component]");
   await expectPath(page, "/admin/components/new");
   await page.fill("input[name=name-en]", linkedName);
+  await expect(page.locator("[data-slot=component-hand-status]")).toBeVisible();
   await page
     .locator("[data-slot=component-monitor]", { hasText: "Website" })
     .locator("label")
     .click();
-  // With a monitor linked, the status set by hand is greyed.
-  await expect(
-    page.locator("[data-slot=component-hand-status] [role=radio]").first()
-  ).toBeDisabled();
+  // With a monitor linked, there is no status to set by hand.
+  await expect(page.locator("[data-slot=component-hand-status]")).toHaveCount(
+    0
+  );
   await page.click("[data-slot=save-component]");
   linkedId = await idOf(page, componentPath);
   await expect(page.locator("[data-slot=component-status]")).toBeVisible();
@@ -94,6 +95,8 @@ test("a new page opens its editor, where components are placed and grouped, and 
   await signIn(page);
   await page.goto(`${englishOrigin}/admin/pages/new`);
   await page.fill("input[name=title]", `Status ${run}`);
+  // The title suggests the slug until one is typed.
+  await expect(page.locator("input[name=slug]")).toHaveValue(`status-${run}`);
   await page.fill("input[name=slug]", slug);
   await page.click("[data-slot=new-page-form] button[type=submit]");
   const pageId = await idOf(page, pagePath);
@@ -134,6 +137,11 @@ test("a new page opens its editor, where components are placed and grouped, and 
     "data-level",
     atLeastPartial
   );
+
+  // Another page with the same title is offered the next free slug, never one it would be refused for.
+  await page.goto(`${englishOrigin}/admin/pages/new`);
+  await page.fill("input[name=title]", `Status ${run}`);
+  await expect(page.locator("input[name=slug]")).toHaveValue(`status-${run}-2`);
 });
 
 test("a visitor's not-found under an unpublished page never names it, at its views and at addresses that match none", async ({

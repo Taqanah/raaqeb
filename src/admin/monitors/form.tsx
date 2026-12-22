@@ -7,6 +7,7 @@
  * the last section's footer, as on every form. A refusal marks its
  * field once the operator has tried to save or test.
  */
+
 import { Link } from "@tanstack/react-router";
 import {
   type MouseEvent,
@@ -19,6 +20,7 @@ import {
   useState,
 } from "react";
 import { MonitorLinks } from "@/admin/pages/component-form.tsx";
+import { DocsLink } from "@/admin/shell/docs-link.tsx";
 import { formWithPanel, Page } from "@/admin/shell/page.tsx";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
@@ -53,6 +55,7 @@ import {
   NativeSelectOption,
 } from "@/shared/ui/native-select.tsx";
 import { Textarea } from "@/shared/ui/textarea.tsx";
+import { checkTypeDocs } from "@/shared/ui/website.ts";
 import { checkTypeLabels } from "./check-parts.tsx";
 import { DockerTarget, type ListContainers } from "./docker-parts.tsx";
 import {
@@ -504,6 +507,10 @@ function BasicsSection({
           value={draft.type}
         />
       ) : null}
+      <DocsLink
+        name={t(checkTypeLabels[draft.type])}
+        page={checkTypeDocs[draft.type]}
+      />
       <Target
         draft={draft}
         errors={errors}

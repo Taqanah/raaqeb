@@ -1071,10 +1071,6 @@ export type MonitorChoicesResult =
   | { readonly ok: true; readonly monitors: readonly MonitorChoice[] }
   | { readonly ok: false; readonly reason: "unavailable" };
 
-export const monitorSorts = ["name", "newest"] as const;
-export const monitorSortSchema = z.enum(monitorSorts);
-export type MonitorSort = z.infer<typeof monitorSortSchema>;
-
 /** A search text from the address; the router reads `?q=6379` as a number, so a number is taken as its text. */
 const searchText = z
   .preprocess(
@@ -1083,11 +1079,10 @@ const searchText = z
   )
   .catch(undefined);
 
-/** The list's search parameters (`/admin/monitors?q=&group=&tag=&sort=`); an absent one means no filter. */
+/** The list's search parameters (`/admin/monitors?q=&group=&tag=`); an absent one means no filter. */
 export const monitorListSearchSchema = z.object({
   group: searchText,
   q: searchText,
-  sort: monitorSortSchema.optional().catch(undefined),
   tag: searchText,
 });
 export type MonitorListSearch = z.infer<typeof monitorListSearchSchema>;

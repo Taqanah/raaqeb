@@ -446,6 +446,7 @@ function UpdateEditor({
           fresh
           label={t("incident_post")}
           pendingLabel={t("incident_posting")}
+          publishes
           refusals={refusalWords}
           saved="incident_posted"
           slot="post-update"

@@ -1,11 +1,4 @@
-/**
- * The keyboard map: Ctrl or Cmd+K opens the
- * command palette, Ctrl or Cmd+B toggles the sidebar, Ctrl or Cmd+S saves
- * the form holding the focus, N creates a monitor
- * from the monitor list, `/` focuses search, `?` shows the shortcut sheet,
- * Escape closes. Bindings are physical key codes, so an Arabic layout works.
- * Pure: the shell's hook feeds it key events and acts on the answer.
- */
+/** The keyboard map. Bindings are physical key codes, so an Arabic layout works. */
 
 import type { Locale } from "@/shared/i18n/locale.ts";
 

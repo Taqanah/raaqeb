@@ -30,11 +30,7 @@ import { buttonVariants } from "@/shared/ui/button.tsx";
 import { Kbd } from "@/shared/ui/kbd.tsx";
 import { Token } from "@/shared/ui/token.tsx";
 
-// The monitors list: the landing after onboarding. The
-// search, the filters and the sort live in the URL; the loader answers every
-// monitor once and the page arranges them, so typing never re-reads the
-// database. The primary action is the add-monitor button with its N chip,
-// pointing at the new-monitor form.
+// The loader answers every monitor once and the page arranges them, so typing never re-reads the database.
 const newMonitorPath = "/admin/monitors/new";
 
 export const Route = createFileRoute("/admin/monitors/")({

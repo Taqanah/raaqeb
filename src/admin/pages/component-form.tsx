@@ -41,7 +41,7 @@ import {
   componentNameMaxLength,
 } from "@/shared/schemas/component.ts";
 import type { ContentDraft } from "@/shared/schemas/content.ts";
-import { type HandSetLevel, handSetLevels } from "@/shared/schemas/status.ts";
+import { handSetLevels } from "@/shared/schemas/status.ts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -175,6 +175,21 @@ export function ComponentForm({
   const title = form.component
     ? text(form.component.name)
     : t("component_new_title");
+  const byHand = draft.monitorIds.length === 0;
+  const footer = (
+    <SaveFooter
+      fresh={!form.component}
+      pendingLabel={t("component_saving")}
+      refusals={refusals}
+      saved="component_saved"
+      slot="save-component"
+      view={saving}
+    >
+      <Link className={buttonVariants({ variant: "outline" })} to={listPath}>
+        {t("app_cancel")}
+      </Link>
+    </SaveFooter>
+  );
   return (
     <Page
       parent={{ label: t("component_list_title"), to: "/admin/components" }}
@@ -220,42 +235,32 @@ export function ComponentForm({
               </CardContent>
             </Card>
             <MonitorLinks
+              footer={byHand ? null : footer}
               linked={draft.monitorIds}
               monitors={form.monitors}
               onLink={onLink}
             />
-            <Card>
-              <CardHeader divided>
-                <CardTitle>{t("component_section_status")}</CardTitle>
-                <CardDescription>
-                  {draft.monitorIds.length === 0
-                    ? t("component_status_hand_hint")
-                    : t("component_status_derived_hint")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <HandSetStatus
-                  disabled={draft.monitorIds.length > 0}
-                  onStatus={onStatus}
-                  status={draft.status}
-                />
-              </CardContent>
-              <SaveFooter
-                fresh={!form.component}
-                pendingLabel={t("component_saving")}
-                refusals={refusals}
-                saved="component_saved"
-                slot="save-component"
-                view={saving}
-              >
-                <Link
-                  className={buttonVariants({ variant: "outline" })}
-                  to={listPath}
-                >
-                  {t("app_cancel")}
-                </Link>
-              </SaveFooter>
-            </Card>
+            {byHand ? (
+              <Card>
+                <CardHeader divided>
+                  <CardTitle>{t("component_section_status")}</CardTitle>
+                  <CardDescription>
+                    {t("component_status_hand_hint")}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <LevelChoice
+                    label={t("component_set_by_hand")}
+                    levels={handSetLevels}
+                    name="status"
+                    onLevel={onStatus}
+                    slot="component-hand-status"
+                    value={draft.status}
+                  />
+                </CardContent>
+                {footer}
+              </Card>
+            ) : null}
           </form>
           {remove ? (
             <DeleteComponent
@@ -273,6 +278,7 @@ export function ComponentForm({
 
 /** The monitors to link, filtered by what the operator types; under another `title` and `hint`, the monitors a monitor depends on. */
 export function MonitorLinks({
+  footer,
   hint = "component_section_monitors_hint",
   linked,
   monitors,
@@ -280,6 +286,8 @@ export function MonitorLinks({
   problem,
   title = "component_section_monitors",
 }: {
+  /** The form's save, while this is its last section. */
+  readonly footer?: ReactNode;
   readonly hint?: MessageId;
   readonly linked: readonly string[];
   readonly monitors: readonly LinkableMonitor[];
@@ -336,6 +344,7 @@ export function MonitorLinks({
           </>
         )}
       </CardContent>
+      {footer}
     </Card>
   );
 }
@@ -380,30 +389,6 @@ function MonitorRow({
         <Badge variant={monitor.state}>{t(stateWords[monitor.state])}</Badge>
       ) : null}
     </li>
-  );
-}
-
-/** The status set by hand, a choice of four; greyed while monitors derive it. */
-function HandSetStatus({
-  disabled,
-  onStatus,
-  status,
-}: {
-  readonly disabled: boolean;
-  readonly onStatus: (value: unknown) => void;
-  readonly status: HandSetLevel;
-}): ReactNode {
-  const { t } = useMessages();
-  return (
-    <LevelChoice
-      disabled={disabled}
-      label={t("component_set_by_hand")}
-      levels={handSetLevels}
-      name="status"
-      onLevel={onStatus}
-      slot="component-hand-status"
-      value={status}
-    />
   );
 }
 

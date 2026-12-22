@@ -96,7 +96,7 @@ How each channel carries these notifications is in [Notifications](/en/docs/noti
 
 **Pause** stops a monitor's checks; **Resume** starts them again. Both are on the monitor's page, in the list's item menu, and in the selection bar for several monitors at once.
 
-- On the monitor's page and in the selection bar, choose how long the pause lasts: **Until resumed**, or 30 minutes, 1, 4 or 24 hours. After that the monitor resumes by itself, and until then its page shows when. **Pause** in the list's item menu lasts until resumed.
+- Choose how long the pause lasts: 30 minutes, 1, 4 or 24 hours, or **Until resumed**. After a length the monitor resumes by itself, and until then its page shows when.
 - Pausing closes the monitor's open outage at the pause time. After you resume, the monitor is due at once, and a down check opens a new outage.
 - A paused monitor is left out of its components' status. If every monitor linked to a component is paused, the component keeps the status the monitors paused last gave it.
 - A paused heartbeat monitor still stores the heartbeats it receives, but produces no checks.
@@ -104,7 +104,7 @@ How each channel carries these notifications is in [Notifications](/en/docs/noti
 
 ## Groups, tags and the list
 
-Each monitor belongs to at most one group and any number of tags. The monitors list searches by name or target, filters by **Group** and **Tag**, and sorts **By name** or **Newest first**. Select monitors to **Pause**, **Resume** or **Delete** them together, or use **Change** to add or remove a notification channel, set the group, or add or remove a tag. Deleting a monitor deletes its check history too.
+Each monitor belongs to at most one group and any number of tags. The monitors list searches by name or target and filters by **Group** and **Tag**. The monitors that are down come first, then the rest by name. Select monitors to **Pause**, **Resume** or **Delete** them together, or use **Change** to add or remove a notification channel, set the group, or add or remove a tag. Deleting a monitor deletes its check history too.
 
 ## Maintenance windows
 

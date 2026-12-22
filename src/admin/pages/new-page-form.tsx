@@ -1,5 +1,5 @@
 /**
- * The new status page: its title, its slug and its page
+ * The new status page: its title, its slug, which the title suggests, and its page
  * language, prefilled from the install language. Everything else starts at
  * its default and is edited on the page's editor, where a create lands.
  */
@@ -17,7 +17,6 @@ import { useRefusedFields } from "@/admin/shell/refused-fields.ts";
 import { useSaveFlow } from "@/admin/shell/save-flow.ts";
 import { SaveFooter } from "@/admin/shell/save-footer.tsx";
 import { isLocale, type Locale, locales } from "@/shared/i18n/locale.ts";
-import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
   PageCreateInput,
@@ -37,35 +36,41 @@ import { Input } from "@/shared/ui/input.tsx";
 import { localeNames } from "@/shared/ui/locale-switcher.tsx";
 import { Segmented, SegmentedItem } from "@/shared/ui/segmented.tsx";
 import { Token } from "@/shared/ui/token.tsx";
-import { type NewPageDraft, newPageInputOf } from "./page-draft.ts";
+import {
+  type NewPageDraft,
+  newPageInputOf,
+  suggestedSlug,
+} from "./page-draft.ts";
 import { pageRefusalWords } from "./page-words.ts";
-
-/** The new page's rules, as its save judges them. */
-function judge(
-  draft: NewPageDraft
-): Readonly<Partial<Record<"slug" | "title", MessageId>>> {
-  const parsed = newPageInputOf(draft);
-  return parsed.ok ? {} : parsed.errors;
-}
 
 export function NewPageForm({
   create,
   installLanguage,
   onCreated,
+  taken,
 }: {
   readonly create: (
     input: PageCreateInput
   ) => Promise<PageSaveResult | undefined>;
   readonly installLanguage: Locale;
   readonly onCreated: (page: PageRecord) => void;
+  /** The slugs the install's pages have. */
+  readonly taken: readonly string[];
 }): ReactNode {
   const { t } = useMessages();
   const [draft, setDraft] = useState<NewPageDraft>({
     locale: installLanguage,
-    slug: "",
+    slug: undefined,
     title: "",
   });
   const formRef = useRef<HTMLFormElement>(null);
+  const judge = useCallback(
+    (current: NewPageDraft) => {
+      const parsed = newPageInputOf(current, taken);
+      return parsed.ok ? {} : parsed.errors;
+    },
+    [taken]
+  );
   const { clear, errors, refuse } = useRefusedFields(formRef, draft, judge);
   const saving = useSaveFlow<NewPageDraft, PageRefusal>(draft);
   const { report } = saving;
@@ -87,7 +92,7 @@ export function NewPageForm({
   const onSubmit = useCallback(
     async (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const parsed = newPageInputOf(draft);
+      const parsed = newPageInputOf(draft, taken);
       if (!parsed.ok) {
         refuse(parsed.errors);
         report({ draft, kind: "failed", reason: "invalid" });
@@ -109,10 +114,12 @@ export function NewPageForm({
       report({ draft, kind: "saved" });
       onCreated(result.page);
     },
-    [clear, create, draft, onCreated, refuse, report]
+    [clear, create, draft, onCreated, refuse, report, taken]
   );
 
-  const slug = draft.slug.trim().toLowerCase();
+  const suggested =
+    draft.title.trim() === "" ? "" : suggestedSlug(draft.title, taken);
+  const slug = draft.slug?.trim().toLowerCase() || suggested;
   return (
     <Page
       parent={{ label: t("page_list_title"), to: "/admin/pages" }}
@@ -151,7 +158,8 @@ export function NewPageForm({
                 id="slug"
                 name="slug"
                 onChange={onField}
-                value={draft.slug}
+                placeholder={suggested}
+                value={draft.slug ?? suggested}
                 variant="token"
               />
               <FieldDescription>{t("page_field_slug_hint")}</FieldDescription>

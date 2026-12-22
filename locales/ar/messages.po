@@ -51,12 +51,24 @@ msgid "app_search"
 msgstr "بحث"
 
 #. js-lingui-explicit-id
+msgid "app_docs"
+msgstr "التوثيقات"
+
+#. js-lingui-explicit-id
+msgid "app_docs_for"
+msgstr "التوثيقات: {name}"
+
+#. js-lingui-explicit-id
 msgid "app_delete"
 msgstr "حذف"
 
 #. js-lingui-explicit-id
 msgid "app_form_invalid"
 msgstr "صحّح الحقول المعلّمة."
+
+#. js-lingui-explicit-id
+msgid "app_form_refused"
+msgstr "رفض راقب هذا النموذج، ولا يوضح أي حقل السبب. أعد تحميل الصفحة وحاول مجددًا."
 
 #. js-lingui-explicit-id
 msgid "setting_theme"
@@ -1205,18 +1217,6 @@ msgstr "الوسم"
 #. js-lingui-explicit-id
 msgid "monitor_filter_all_tags"
 msgstr "كل الوسوم"
-
-#. js-lingui-explicit-id
-msgid "monitor_sort"
-msgstr "الترتيب"
-
-#. js-lingui-explicit-id
-msgid "monitor_sort_name"
-msgstr "بالاسم"
-
-#. js-lingui-explicit-id
-msgid "monitor_sort_newest"
-msgstr "الأحدث أولًا"
 
 #. js-lingui-explicit-id
 msgid "monitor_no_matches"
@@ -2596,7 +2596,7 @@ msgstr "يتوقف الرابط الحالي عن العمل حين تحفظ."
 
 #. js-lingui-explicit-id
 msgid "monitor_test_title"
-msgstr "الفحص الفوري"
+msgstr "الاختبار الفوري"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_hint"
@@ -2604,15 +2604,15 @@ msgstr "يشغّل فحصًا واحدًا بما في النموذج الآن،
 
 #. js-lingui-explicit-id
 msgid "monitor_test_run"
-msgstr "افحص الآن"
+msgstr "اختبر الآن"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_running"
-msgstr "جارٍ الفحص…"
+msgstr "جارٍ الاختبار…"
 
 #. js-lingui-explicit-id
 msgid "monitor_test_unavailable"
-msgstr "تعذّر الفحص لأن الخادم لم يُجب."
+msgstr "تعذّر الاختبار لأن الخادم لم يُجب."
 
 #. js-lingui-explicit-id
 msgid "monitor_test_response_time"
@@ -3900,10 +3900,6 @@ msgid "component_status_hand_hint"
 msgstr "تظهر هذه الحالة ما دام المكوّن بلا مراقبات مرتبطة."
 
 #. js-lingui-explicit-id
-msgid "component_status_derived_hint"
-msgstr "للمكوّن مراقبات مرتبطة، فحالته مستنتجة منها ولا تُضبط يدويًا."
-
-#. js-lingui-explicit-id
 msgid "component_status_now"
 msgstr "الحالة الآن"
 
@@ -4034,6 +4030,10 @@ msgstr "أحرف لاتينية صغيرة وأرقام وشرطات، حتى 63
 #. js-lingui-explicit-id
 msgid "page_served_at"
 msgstr "تُعرض على"
+
+#. js-lingui-explicit-id
+msgid "page_served_default"
+msgstr "وكذلك، لأنها الصفحة الافتراضية، على"
 
 #. js-lingui-explicit-id
 msgid "page_field_locale"
@@ -5194,7 +5194,7 @@ msgstr "التأكيد: {value}"
 
 #. js-lingui-explicit-id
 msgid "subscription_line_stage"
-msgstr "الحالة: {value}"
+msgstr "المرحلة: {value}"
 
 #. js-lingui-explicit-id
 msgid "subscription_line_components"

@@ -334,6 +334,7 @@ function SeriesForm({
         footer={
           <SaveFooter
             pendingLabel={t("maintenance_saving")}
+            publishes
             refusals={refusalWords}
             saved="maintenance_series_saved"
             slot="save-series"

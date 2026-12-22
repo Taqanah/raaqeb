@@ -7,7 +7,14 @@
  * only: the dimmed button explains itself, so no visible line sits under it.
  */
 import { useHydrated } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Button } from "@/shared/ui/button.tsx";
@@ -20,6 +27,29 @@ export interface SaveLineProps<Refusal extends string> {
   readonly refusals: Readonly<Record<Refusal, MessageId>>;
   /** The words of a save that went through. */
   readonly saved?: MessageId;
+}
+
+/** The refusals that send the operator to the fields the form marks. */
+const pointing: ReadonlySet<MessageId> = new Set([
+  "app_form_invalid",
+  "setting_invalid",
+]);
+
+/** A refusal's words; one that points at marked fields says so plainly when the form marks none. */
+export function RefusalWords({ id }: { readonly id: MessageId }): ReactNode {
+  const { t } = useMessages();
+  const words = useRef<HTMLSpanElement>(null);
+  const [unmarked, setUnmarked] = useState(false);
+  // The marks are the form's own, drawn in the same render as these words.
+  useLayoutEffect(() => {
+    const form = words.current?.closest("form");
+    setUnmarked(
+      pointing.has(id) &&
+        form?.querySelector("[aria-invalid=true], [data-slot=field-error]") ===
+          null
+    );
+  }, [id]);
+  return <span ref={words}>{t(unmarked ? "app_form_refused" : id)}</span>;
 }
 
 /** The outcome line; present while empty, so what it says next is announced. */
@@ -54,7 +84,7 @@ export function SaveLine<Refusal extends string>({
       ) : null}
       {line.kind === "failed" ? (
         <span className="text-destructive-text">
-          {t(refusals[line.reason])}
+          <RefusalWords id={refusals[line.reason]} />
         </span>
       ) : null}
     </output>
@@ -68,6 +98,8 @@ export interface SaveButtonProps<Refusal extends string> {
   readonly fresh?: boolean;
   readonly label?: string;
   readonly pendingLabel?: string;
+  /** The save may send something to people outside the admin, so the shortcut never presses it. */
+  readonly publishes?: boolean;
   /** The button's `data-slot`, which the browser tests press. */
   readonly slot?: string;
   readonly view: SaveView<Refusal>;
@@ -99,12 +131,13 @@ async function adoptTyped(
   }
 }
 
-/** Save itself, which Ctrl or Cmd+S presses through `data-save`; a resting press does nothing, Enter in a field included. */
+/** Save itself, which Ctrl or Cmd+S presses through an empty `data-save`; a resting press does nothing, Enter in a field included. */
 export function SaveButton<Refusal extends string>({
   disabled = false,
   fresh = false,
   label,
   pendingLabel,
+  publishes = false,
   slot,
   view,
 }: SaveButtonProps<Refusal>): ReactNode {
@@ -130,7 +163,7 @@ export function SaveButton<Refusal extends string>({
     <>
       <Button
         aria-describedby={unchanged ? id : undefined}
-        data-save=""
+        data-save={publishes ? "publishes" : ""}
         data-slot={slot}
         disabled={disabled || !hydrated || !view.canSave}
         focusableWhenDisabled={hydrated}
