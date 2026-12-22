@@ -395,3 +395,40 @@ export const sampleValues: Readonly<
   webhook: { secret: `whsec_${"A".repeat(43)}=`, url: "https://example.com" },
   zulip: { url: "https://zulip.example.com/api/v1/external/slack_incoming" },
 };
+
+const namedServer = /at (new|old):/;
+
+/**
+ * An email channel's old server and its new one. Each refuses the upgrade with a reply that names
+ * both passwords; a failure masks the one the send held, so it tells which server got which.
+ */
+export function mailServers() {
+  const at = (name: string) =>
+    fakeSmtp({
+      offerAuth: true,
+      offerStartTls: true,
+      replies: { STARTTLS: `454 4.7.0 at ${name}: pass-old pass-new` },
+    });
+  const servers = { new: at("new"), old: at("old") };
+  return {
+    /** The server and the password of a send that failed, as `old old`. */
+    pairOf: (error: string | undefined) => {
+      const [, server] = error?.match(namedServer) ?? [];
+      return `${server} ${error?.includes("pass-old") ? "new" : "old"}`;
+    },
+    stop: () => {
+      servers.new.stop();
+      servers.old.stop();
+    },
+    /** The channel's values at one of the servers, with its password. */
+    values: (name: "new" | "old") => ({
+      from: "raaqeb@example.com",
+      host: "127.0.0.1",
+      password: `pass-${name}`,
+      port: String(servers[name].port),
+      security: "starttls",
+      to: "team@example.com",
+      username: "mailer",
+    }),
+  };
+}

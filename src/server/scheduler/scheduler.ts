@@ -350,11 +350,14 @@ export function createScheduler(
       // Saving the general settings moves the counter too, so a new public address is read here.
       publicAddress = await readPublicAddress(storage);
       const seen = new Set(monitors.map((monitor) => monitor.id));
-      monitors = await storage.monitors.list();
+      const read = await storage.monitors.listSealed();
+      const opened = await openAll(read.credentials);
+      // Together: a probe that asks between them would pair an address with another's secret.
+      ({ monitors } = read);
+      credentials = opened;
       const behind = [...parents.keys()].filter(parentDown);
       // A paused monitor holds nothing, and is held by nothing.
       parents = holdingParents(monitors.filter((monitor) => !monitor.paused));
-      credentials = await openAll(await storage.monitors.allCredentials());
       probeNames = new Map(
         (await storage.probes.list()).map((probe) => [probe.id, probe.name])
       );

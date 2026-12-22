@@ -1,14 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createChannel, deleteChannel } from "@/server/notify/channels.ts";
+import {
+  createChannel,
+  deleteChannel,
+  editChannel,
+} from "@/server/notify/channels.ts";
 import {
   bodyText,
   decodeWords,
   fakeSmtp,
   htmlLinks,
   htmlText,
+  mailServers,
   parse,
 } from "@/server/notify/fixture.ts";
 import { notificationHold } from "@/server/settings/hold.ts";
+import { landingAfterRead } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   accountIdOf,
@@ -444,6 +450,35 @@ describe("sending auth mail", () => {
       smtp.stop();
     }
   });
+});
+
+test("sign-in mail sent while a save moves the channel gives the old server no password typed for the new", async () => {
+  const s = await scratch();
+  const servers = mailServers();
+  const at = (name: "new" | "old") => ({
+    appliesToNew: false,
+    name: "Mail",
+    type: "email" as const,
+    values: servers.values(name),
+  });
+  try {
+    const made = await createChannel(s.storage, s.boot.installKey, at("old"));
+    const id = made.ok ? made.channel.id : "";
+    const channels = landingAfterRead(s.storage.channels, () =>
+      editChannel(s.storage, s.boot.installKey, id, at("new"))
+    );
+    const result = await sendAuthMail(
+      { ...s.storage, channels },
+      s.boot.installKey,
+      io,
+      { kind: "test", to: testEmail }
+    );
+    const failure =
+      !result.ok && result.reason === "failed" ? result.failure : undefined;
+    expect(["old old", "new new"]).toContain(servers.pairOf(failure?.error));
+  } finally {
+    servers.stop();
+  }
 });
 
 describe("the mail an instance sends", () => {

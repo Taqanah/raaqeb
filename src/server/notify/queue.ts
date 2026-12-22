@@ -195,14 +195,13 @@ export function createNotificationQueue(
   /** The attempt's outcome; a channel that cannot be read fails the attempt, which then waits like any other. */
   async function send(notification: Notification): Promise<SendOutcome> {
     try {
-      const channel = await storage.channels.find(notification.channelId);
-      if (!channel) {
+      const found = await storage.channels.findSealed(notification.channelId);
+      if (!found) {
         return { failure: unreadableSecrets, ok: false };
       }
+      const { channel, credentials } = found;
       const [values, installLocale, time] = await Promise.all([
-        storage.channels
-          .credentialsOf(channel.id)
-          .then((sealed) => channelValues(options.installKey, channel, sealed)),
+        channelValues(options.installKey, channel, credentials),
         readInstallLanguage(storage),
         readClock(storage),
       ]);

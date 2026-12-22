@@ -35,8 +35,6 @@ export interface MonitorsRepository {
   ) => Promise<number | undefined>;
   /** Attaches the tag to those of these monitors that lack it, creating it on first use; answers how many gained it, or nothing, with nothing written, when one of them already carries as many tags as a monitor may. */
   addTag: (ids: readonly string[], name: string) => Promise<number | undefined>;
-  /** Every monitor's sealed credentials by id; a monitor without any is absent. */
-  allCredentials: () => Promise<ReadonlyMap<string, string>>;
   /** Every monitor's id, name and target, in creation order: one query with no join, for the command palette. */
   choices: () => Promise<MonitorChoice[]>;
   /** How many monitors select no channel. */
@@ -61,6 +59,11 @@ export interface MonitorsRepository {
   idOfToken: (token: string) => Promise<string | undefined>;
   /** Every monitor, with its group and tags, in creation order. */
   list: () => Promise<Monitor[]>;
+  /** `list` with the sealed credentials of those that have any, by id, from the same read of each row, as in `findSealed`. */
+  listSealed: () => Promise<{
+    readonly credentials: ReadonlyMap<string, string>;
+    readonly monitors: Monitor[];
+  }>;
   /** The group and tag names in use, each list in code point order. */
   organization: () => Promise<{ groups: string[]; tags: string[] }>;
   /** Stops the checks of these monitors, for `durationMs` or, with none, until a resume; answers how many rows changed. One already paused keeps when it was paused and takes the new end. Unknown ids are skipped. */
@@ -114,6 +117,8 @@ interface MonitorRow {
   config: string;
   confirmations: number;
   created_at: number;
+  /** Read by `listSealed` alone. */
+  credentials?: string | null;
   degraded_ms: number | null;
   description: string | null;
   events: string;
@@ -163,9 +168,13 @@ export function monitorsRepository(
   } = executor.tables;
   const column = (name: string) => sql.identifier(name);
 
-  const selectMonitors = (run: Executor, where: ReturnType<typeof sql>) =>
+  const selectMonitors = (
+    run: Executor,
+    where: ReturnType<typeof sql>,
+    sealed = false
+  ) =>
     run.rows<MonitorRow>(
-      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.failureThreshold} AS failure_threshold, ${monitors.successThreshold} AS success_threshold, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
+      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.failureThreshold} AS failure_threshold, ${monitors.successThreshold} AS success_threshold, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name${sealed ? sql`, ${monitors.credentials} AS credentials` : sql``} FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
     );
 
   /** The tags of these monitors, by monitor id, in code point order. */
@@ -257,8 +266,12 @@ export function monitorsRepository(
   const read = async (
     run: Executor,
     where: ReturnType<typeof sql>
+  ): Promise<Monitor[]> => monitorsOf(run, await selectMonitors(run, where));
+
+  const monitorsOf = async (
+    run: Executor,
+    rows: readonly MonitorRow[]
   ): Promise<Monitor[]> => {
-    const rows = await selectMonitors(run, where);
     const ids = rows.map((row) => row.id);
     const [tagNames, selected, checkedFrom, dependsOn] = await Promise.all([
       tagsOf(run, ids),
@@ -491,12 +504,6 @@ export function monitorsRepository(
         );
         return count;
       }),
-    allCredentials: async () => {
-      const rows = await executor.rows<{ credentials: string; id: string }>(
-        sql`SELECT ${monitors.id} AS id, ${monitors.credentials} AS credentials FROM ${monitors} WHERE ${monitors.credentials} IS NOT NULL`
-      );
-      return new Map(rows.map((row) => [row.id, row.credentials]));
-    },
     countWithoutChannel: async () => {
       const [row] = await executor.rows<{ count: number }>(
         sql`SELECT COUNT(*) AS count FROM ${monitors} WHERE NOT EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitors.id})`
@@ -570,6 +577,17 @@ export function monitorsRepository(
       return row?.id;
     },
     list: () => read(executor, sql``),
+    listSealed: async () => {
+      const rows = await selectMonitors(executor, sql``, true);
+      return {
+        credentials: new Map(
+          rows.flatMap(({ credentials, id }) =>
+            credentials ? [[id, credentials]] : []
+          )
+        ),
+        monitors: await monitorsOf(executor, rows),
+      };
+    },
     organization: async () => {
       const [groupRows, tagRows] = await Promise.all([
         executor.rows<{ name: string }>(

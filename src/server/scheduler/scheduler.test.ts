@@ -27,7 +27,11 @@ import {
   notificationHold,
 } from "@/server/settings/hold.ts";
 import { retentionDays, sizeBudgetBytes } from "@/server/settings/retention.ts";
-import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
+import {
+  landingAfterRead,
+  runSql,
+  scratchDatabase,
+} from "@/server/storage/fixture.ts";
 import { openSqlite } from "@/server/storage/sqlite.ts";
 import {
   type DatabaseLocation,
@@ -420,7 +424,7 @@ describe("the scheduler over three monitors and a local target", () => {
   test("a monitor the operator creates runs at the next tick, and the monitors are re-read only when the operator changed something", async () => {
     const h = await harness();
     await h.storage.monitors.create(input("Site", http(h.port)));
-    const list = spyOn(h.storage.monitors, "list");
+    const list = spyOn(h.storage.monitors, "listSealed");
     const s = scheduler(h);
     await s.tick();
     await s.idle();
@@ -684,12 +688,12 @@ describe("the scheduler over three monitors and a local target", () => {
         ...h.storage,
         monitors: {
           ...h.storage.monitors,
-          list: () => {
+          listSealed: () => {
             if (failures > 0) {
               failures -= 1;
               return Promise.reject(new Error("database blip"));
             }
-            return h.storage.monitors.list();
+            return h.storage.monitors.listSealed();
           },
         },
       },
@@ -1418,6 +1422,68 @@ describe("an HTTP monitor's credentials on its scheduled checks", () => {
       await echoing.stop(true);
       await chat.stop(true);
     }
+  });
+
+  test("a save during the scheduler's read gives the old address no token typed for the new", async () => {
+    const h = await harness();
+    const at = (host: string, token: string) =>
+      input(
+        "API",
+        { ...http(h.port), url: `http://${host}:${h.port}/` },
+        bearer(token)
+      );
+    const made = await createMonitor(h.storage, key, at("127.0.0.1", "old"));
+    const id = made.ok ? made.monitor.id : "";
+    const monitors = landingAfterRead(h.storage.monitors, () =>
+      editMonitor(h.storage, key, id, at("localhost", "new"))
+    );
+    const s = createScheduler({ ...h.storage, monitors }, h.io, {
+      installKey: key,
+    });
+    await s.tick();
+    await s.idle();
+    await s.stop();
+    expect(h.seen).toHaveLength(1);
+    const [sent] = h.seen;
+    expect([
+      `Bearer old 127.0.0.1:${h.port}`,
+      `Bearer new localhost:${h.port}`,
+    ]).toContain(`${sent?.get("authorization")} ${sent?.get("host")}`);
+  });
+
+  test("a probe asking while the scheduler reads a moved monitor gets no address with the other's token", async () => {
+    const h = await harness();
+    const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+    const at = (name: string) =>
+      input(
+        "API",
+        { ...http(h.port), url: `https://${name}.example.test/` },
+        { ...bearer(name), locations: [probe.id], shareCredentials: true }
+      );
+    const made = await createMonitor(h.storage, key, at("old"));
+    const id = made.ok ? made.monitor.id : "";
+    const s = scheduler(h);
+    await s.tick();
+    await editMonitor(h.storage, key, id, at("new"));
+    const pairs = new Set<string>();
+    let ticked = false;
+    const tick = s.tick().then(() => {
+      ticked = true;
+    });
+    while (!ticked) {
+      const [assigned] = s.assignmentsOf(probe.id, true)?.monitors ?? [];
+      const auth = assigned?.credentials?.auth;
+      const token = auth?.kind === "bearer" ? auth.token : "none";
+      const { config } = assigned ?? {};
+      pairs.add(`${token} ${config?.type === "http" ? config.url : ""}`);
+      // biome-ignore lint/performance/noAwaitInLoops: one look per turn of the event loop
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await tick;
+    await s.stop();
+    expect([...pairs].sort(byText)).not.toContain(
+      "old https://new.example.test/"
+    );
   });
 
   test("an edit of the credentials is sent from the next tick", async () => {
@@ -2838,7 +2904,10 @@ describe("the notification queue beside a failing monitors read", () => {
     );
     const failing = () => Promise.reject(new Error("database gone"));
     const s = createScheduler(
-      { ...h.storage, monitors: { ...h.storage.monitors, list: failing } },
+      {
+        ...h.storage,
+        monitors: { ...h.storage.monitors, listSealed: failing },
+      },
       h.io,
       { installKey: key }
     );
@@ -5647,9 +5716,9 @@ describe("the five-minute refresh of the public figures", () => {
       ...h.storage,
       monitors: {
         ...h.storage.monitors,
-        list: () => {
+        listSealed: () => {
           reads += 1;
-          return h.storage.monitors.list();
+          return h.storage.monitors.listSealed();
         },
       },
     };

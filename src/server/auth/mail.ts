@@ -212,14 +212,15 @@ export async function sendAuthMail(
   through?: Channel
 ): Promise<AuthMailResult> {
   try {
-    const channel = through ?? (await authEmailChannelOf(storage));
-    if (!channel) {
+    const chosen = through ?? (await authEmailChannelOf(storage));
+    const found = chosen && (await storage.channels.findSealed(chosen.id));
+    if (!found) {
       return { ok: false, reason: "no_channel" };
     }
     const values: ChannelValues | undefined = await channelValues(
       key,
-      channel,
-      await storage.channels.credentialsOf(channel.id)
+      found.channel,
+      found.credentials
     );
     if (!values) {
       return { failure: unreadableSecrets, ok: false, reason: "failed" };

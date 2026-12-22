@@ -655,15 +655,16 @@ async function mailTo(
   subscription: StoredSubscription,
   links: SubscriptionLinks
 ): Promise<SendOutcome> {
-  const channel = await authEmailChannelOf(storage);
-  if (!channel) {
+  const chosen = await authEmailChannelOf(storage);
+  const found = chosen && (await storage.channels.findSealed(chosen.id));
+  if (!found) {
     return { failure: noEmailChannel, ok: false };
   }
   // A partial record, as auth mail reads it: a field that does not apply has no value.
   const values: ChannelValues | undefined = await channelValues(
     key,
-    channel,
-    await storage.channels.credentialsOf(channel.id)
+    found.channel,
+    found.credentials
   );
   if (!values) {
     return { failure: unreadableSecrets, ok: false };

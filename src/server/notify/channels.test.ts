@@ -513,6 +513,35 @@ describe("the channels module", () => {
 });
 
 describe("send test", () => {
+  test("while a save moves the channel gives the old server no token typed for the new", async () => {
+    const store = await storage();
+    const at = (host: string): ChannelInput => ({
+      ...ops,
+      type: "gotify",
+      values: { server: `https://${host}.example.test`, token: host },
+    });
+    const { id } = await created(store, at("old"));
+    const channels = landingAfterRead(store.channels, () =>
+      editChannel(store, key, id, at("new"))
+    );
+    const sent: string[] = [];
+    const recording = ((address: string | URL, init?: RequestInit) => {
+      const held = new Headers(init?.headers).get("x-gotify-key");
+      sent.push(`${held} ${new URL(address).host}`);
+      return Promise.resolve(new Response(null));
+    }) as typeof fetch;
+    await sendTest(
+      { ...store, channels },
+      key,
+      { fetch: recording, now: Date.now },
+      id
+    );
+    expect(sent).toHaveLength(1);
+    expect(["old old.example.test", "new new.example.test"]).toContain(
+      sent[0] ?? ""
+    );
+  });
+
   test("sends one signed channel.test through the channel's delivery path and records it as a sent test", async () => {
     const store = await storage();
     const channel = await created(store, {

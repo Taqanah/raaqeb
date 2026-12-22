@@ -144,7 +144,6 @@ function broken(store: Storage): Storage {
     monitors: {
       addChannel: failing,
       addTag: failing,
-      allCredentials: failing,
       choices: failing,
       countWithoutChannel: failing,
       create: failing,
@@ -154,6 +153,7 @@ function broken(store: Storage): Storage {
       heartbeatTokenOf: failing,
       idOfToken: failing,
       list: failing,
+      listSealed: failing,
       organization: failing,
       pause: failing,
       remove: failing,

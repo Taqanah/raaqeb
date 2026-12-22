@@ -2,7 +2,11 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
 import { timeZone } from "@/server/settings/clock.ts";
-import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
+import {
+  landingAfterRead,
+  runSql,
+  scratchDatabase,
+} from "@/server/storage/fixture.ts";
 import {
   type DatabaseLocation,
   openStorage,
@@ -12,6 +16,7 @@ import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import type { SubscriberPayload } from "@/shared/schemas/subscription.ts";
 import type { DeliverIo } from "./channel.ts";
+import { createChannel, editChannel } from "./channels.ts";
 import type { HostLookup } from "./destination.ts";
 import { bodyText, fakeSmtp, parse } from "./fixture.ts";
 import {
@@ -216,6 +221,30 @@ describe("the queue's drain", () => {
       status: "sent",
     });
     expect(net.seen[0]?.headers.get("webhook-id")).toBe(sent?.id ?? "");
+  });
+
+  test("a save that moves the channel during a send gives the old server no token typed for the new", async () => {
+    const store = await storage();
+    const net = network();
+    const at = (host: string) => ({
+      appliesToNew: false,
+      name: "ops",
+      type: "gotify" as const,
+      values: { server: `https://${host}.example.test`, token: host },
+    });
+    const made = await createChannel(store, key, at("old"));
+    const id = made.ok ? made.channel.id : "";
+    await queueOver(store, net.io).enqueue([id], down, t0);
+    const channels = landingAfterRead(store.channels, () =>
+      editChannel(store, key, id, at("new"))
+    );
+    await tickAt(queueOver({ ...store, channels }, net.io), net, t0);
+    expect(net.seen).toHaveLength(1);
+    const [sent] = net.seen;
+    expect([
+      "old https://old.example.test/message",
+      "new https://new.example.test/message",
+    ]).toContain(`${sent?.headers.get("x-gotify-key")} ${sent?.url}`);
   });
 
   test("a failed send retries three times with backoff, then fails for good with the last failure", async () => {

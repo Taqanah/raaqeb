@@ -601,10 +601,10 @@ describe("the fields the monitor form adds", () => {
     expect(await monitors.credentialsOf(a.id)).toBe("1.sealed-a");
     expect(await monitors.credentialsOf(b.id)).toBe(undefined);
     expect(await monitors.credentialsOf("missing")).toBe(undefined);
-    expect([...(await monitors.allCredentials())]).toEqual([
-      [a.id, "1.sealed-a"],
-    ]);
-    const reads = [a, await monitors.find(a.id), ...(await monitors.list())];
+    const sealed = await monitors.listSealed();
+    expect([...sealed.credentials]).toEqual([[a.id, "1.sealed-a"]]);
+    expect(sealed.monitors).toEqual(await monitors.list());
+    const reads = [a, await monitors.find(a.id), ...sealed.monitors];
     for (const monitor of reads) {
       expect(JSON.stringify(monitor).includes("sealed")).toBe(false);
     }
@@ -617,7 +617,7 @@ describe("the fields the monitor form adds", () => {
     expect(await monitors.credentialsOf(a.id)).toBe("1.second");
     await monitors.update(a.id, site);
     expect(await monitors.credentialsOf(a.id)).toBe(undefined);
-    expect((await monitors.allCredentials()).size).toBe(0);
+    expect((await monitors.listSealed()).credentials.size).toBe(0);
   });
 
   test("deleting a monitor deletes its sealed credentials with it", async () => {
@@ -625,7 +625,7 @@ describe("the fields the monitor form adds", () => {
     const a = await monitors.create(site, "1.sealed");
     await monitors.remove([a.id]);
     expect(await monitors.credentialsOf(a.id)).toBe(undefined);
-    expect((await monitors.allCredentials()).size).toBe(0);
+    expect((await monitors.listSealed()).credentials.size).toBe(0);
   });
 });
 

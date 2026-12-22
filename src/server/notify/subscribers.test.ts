@@ -17,6 +17,7 @@ import {
 } from "@/server/pages/fixture.ts";
 import { createPage, savePage } from "@/server/pages/pages.ts";
 import { loadCatalog } from "@/server/settings/language.ts";
+import { landingAfterRead } from "@/server/storage/fixture.ts";
 import type { StoredSubscription } from "@/server/storage/subscriptions.ts";
 import { formatDateTimeWithZone } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
@@ -40,6 +41,7 @@ import {
   subscriberWebhookSchema,
 } from "@/shared/schemas/subscription.ts";
 import type { DeliverIo } from "./channel.ts";
+import { createChannel, editChannel } from "./channels.ts";
 import type { HostLookup } from "./destination.ts";
 import {
   bodyText,
@@ -48,6 +50,7 @@ import {
   fakeSmtp,
   htmlLinks,
   htmlText,
+  mailServers,
   parse,
 } from "./fixture.ts";
 import {
@@ -1697,6 +1700,40 @@ async function publishedFor(w: Awaited<ReturnType<typeof world>>) {
 }
 
 describe("one attempt to a subscriber", () => {
+  test("an email sent while a save moves the channel gives the old server no password typed for the new", async () => {
+    const w = await world();
+    const servers = mailServers();
+    const at = (name: "new" | "old") => ({
+      appliesToNew: false,
+      name: "Mail",
+      type: "email" as const,
+      values: servers.values(name),
+    });
+    try {
+      const made = await createChannel(w.s.storage, key, at("old"));
+      const id = made.ok ? made.channel.id : "";
+      await w.s.storage.settings.set(authEmailChannel, id);
+      const reader = await subscriber(w.s, w.main, "email", "confirmed", "en");
+      const queued = queuedFor(reader.id, await publishedFor(w));
+      const channels = landingAfterRead(w.s.storage.channels, () =>
+        editChannel(w.s.storage, key, id, at("new"))
+      );
+      const outcome = await sendToSubscriber(
+        { ...w.s.storage, channels },
+        key,
+        io(fetch),
+        queued
+      );
+      const error =
+        outcome !== "dropped" && !outcome.ok
+          ? outcome.failure.error
+          : undefined;
+      expect(["old old", "new new"]).toContain(servers.pairOf(error));
+    } finally {
+      servers.stop();
+    }
+  });
+
   test("an email goes through the sign-in mail channel to the subscriber alone, with the List-Unsubscribe pair", async () => {
     const w = await world();
     const smtp = await emailChannel(w.s);

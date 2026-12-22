@@ -307,10 +307,11 @@ export async function sendTest(
   id: string
 ): Promise<ChannelTestResult> {
   try {
-    const channel = await storage.channels.find(id);
-    if (!channel) {
+    const found = await storage.channels.findSealed(id);
+    if (!found) {
       return notFound;
     }
+    const { channel, credentials } = found;
     const queuedAt = io.now();
     const payload: NotificationPayload = {
       data: { channel: { id: channel.id, name: channel.name } },
@@ -318,7 +319,7 @@ export async function sendTest(
       type: "channel.test",
     };
     const [values, locale, time] = await Promise.all([
-      storedValues(storage, key, channel),
+      channelValues(key, channel, credentials),
       readInstallLanguage(storage),
       readClock(storage),
     ]);
