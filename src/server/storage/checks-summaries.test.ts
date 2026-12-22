@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { coverageOf } from "@/shared/domain/uptime.ts";
+import {
+  coverageOf,
+  coveredFrom,
+  type GapLimits,
+  steadyLimit,
+} from "@/shared/domain/uptime.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
@@ -86,7 +91,11 @@ async function summedFrom(
   read: SummaryRead,
   to: number
 ) {
-  const rows = await checks.range(monitorId, read.from - read.limitMs, to);
+  const rows = await checks.range(
+    monitorId,
+    coveredFrom(read.from, read.gapLimits),
+    to
+  );
   const days = new Map<number, DayTally>();
   for (const row of rows.filter((each) => each.startedAt >= read.from)) {
     const at = Math.floor(row.startedAt / dayMs) * dayMs;
@@ -108,7 +117,7 @@ async function summedFrom(
   }
   const coverage = coverageOf(
     rows.map((each) => each.startedAt),
-    read.limitMs
+    read.gapLimits
   );
   return coverage ? { coverage, days } : undefined;
 }
@@ -146,7 +155,19 @@ function check(
 }
 
 describe("a summary against the monitor's checks summed one by one", () => {
-  // Six monitors of random cadences, gaps, results and sealed days, each read from a random day with a random limit.
+  const someLimit = (next: () => number) =>
+    ([20, 40, 61][Math.floor(next() * 3)] ?? 20) * minuteMs;
+  /** A random limit that changed up to five times since the first day. */
+  const changingLimits = (next: () => number, to: number): GapLimits => {
+    const changes = Array.from({ length: Math.floor(next() * 6) }, () =>
+      Math.floor(d + next() * (to - d))
+    ).toSorted((a, b) => a - b);
+    return [
+      ...changes.map((until) => ({ limitMs: someLimit(next), until })),
+      ...steadyLimit(someLimit(next)),
+    ];
+  };
+  // Six monitors of random cadences, gaps, results and sealed days, each read from a random day with random limits.
   const seeds = Array.from({ length: 8 }, (_, index) => index + 1);
   for (const seed of seeds) {
     test(`on the random history of seed ${seed}`, async () => {
@@ -178,12 +199,17 @@ describe("a summary against the monitor's checks summed one by one", () => {
         for (let day = 0; day < sealed; day += 1) {
           if (day !== skipped) {
             // biome-ignore lint/performance/noAwaitInLoops: a day after a day
-            await checks.seal(monitor.id, d + day * dayMs, 40 * minuteMs, []);
+            await checks.seal(
+              monitor.id,
+              d + day * dayMs,
+              steadyLimit(40 * minuteMs),
+              []
+            );
           }
         }
         reads.set(monitor.id, {
           from: d + (skipped === 0 && sealed > 0 ? 0 : sealed) * dayMs,
-          limitMs: ([20, 40, 61][Math.floor(next() * 3)] ?? 20) * minuteMs,
+          gapLimits: changingLimits(next, to),
         });
       }
       const got = await checks.summaries(reads, to);
@@ -216,7 +242,7 @@ async function twoDaysInTheHead(
 }
 
 describe("a day sealed while a summary reads it", () => {
-  const read = { from: d, limitMs: 2 * minuteMs };
+  const read = { from: d, gapLimits: steadyLimit(2 * minuteMs) };
   const to = d + dayMs + 600 * minuteMs;
 
   test("is read from its sums again, never check by check, and counted once", async () => {
@@ -234,7 +260,7 @@ describe("a day sealed while a summary reads it", () => {
           sealed = true;
           for (const id of ids) {
             // biome-ignore lint/performance/noAwaitInLoops: one monitor's seal after another, as the sealer runs
-            await checks.seal(id, d, 2 * minuteMs, []);
+            await checks.seal(id, d, steadyLimit(2 * minuteMs), []);
           }
         }
         return rows;
@@ -258,7 +284,7 @@ describe("a day sealed while a summary reads it", () => {
     const ids = await twoDaysInTheHead(transfer, monitors, 2);
     for (const id of ids) {
       // biome-ignore lint/performance/noAwaitInLoops: one monitor's seal after another, as the sealer runs
-      await checks.seal(id, d, 2 * minuteMs, []);
+      await checks.seal(id, d, steadyLimit(2 * minuteMs), []);
       // A check written into the sealed day, as a clock stepped back writes one: the day stays on both sides until the next pass.
       await checks.record({
         capture: undefined,
@@ -297,7 +323,7 @@ describe("a day sealed while a summary reads it", () => {
     ];
     const ids = await twoDaysInTheHead(transfer, monitors, 2 * turns.length);
     for (const [index, id] of ids.entries()) {
-      const sealing = checks.seal(id, d, 2 * minuteMs, []);
+      const sealing = checks.seal(id, d, steadyLimit(2 * minuteMs), []);
       // On SQLite a summary's reads share the seal's connection and see its open transaction: only a seal that never yields to the event loop keeps them out of it.
       for (let turn = 0; turn <= index / turns.length; turn += 1) {
         // biome-ignore lint/performance/noAwaitInLoops: one turn of the event loop after another
@@ -331,8 +357,8 @@ describe("a head row this version cannot read", () => {
       [a.id, d + minuteMs]
     );
     const reads = new Map<string, SummaryRead>([
-      [a.id, { from: d, limitMs: 2 * minuteMs }],
-      [b.id, { from: d, limitMs: 2 * minuteMs }],
+      [a.id, { from: d, gapLimits: steadyLimit(2 * minuteMs) }],
+      [b.id, { from: d, gapLimits: steadyLimit(2 * minuteMs) }],
     ]);
     await expect(checks.summaries(reads, d + dayMs)).rejects.toMatchObject({
       monitorId: a.id,
@@ -340,12 +366,14 @@ describe("a head row this version cannot read", () => {
       startedAt: d + minuteMs,
     });
     // The monitor with only readable rows is read whole.
-    const readable = new Map([[b.id, { from: d, limitMs: 2 * minuteMs }]]);
+    const readable = new Map([
+      [b.id, { from: d, gapLimits: steadyLimit(2 * minuteMs) }],
+    ]);
     expect((await checks.summaries(readable, d + dayMs)).get(b.id)).toEqual(
       await summedFrom(
         checks,
         b.id,
-        { from: d, limitMs: 2 * minuteMs },
+        { from: d, gapLimits: steadyLimit(2 * minuteMs) },
         d + dayMs
       )
     );
@@ -366,7 +394,7 @@ describe("a head row this version cannot read", () => {
     );
     await expect(
       checks.summaries(
-        new Map([[a.id, { from: d, limitMs: minuteMs }]]),
+        new Map([[a.id, { from: d, gapLimits: steadyLimit(minuteMs) }]]),
         d + dayMs
       )
     ).rejects.toMatchObject({ monitorId: a.id, name: "CheckShapeError" });
@@ -390,15 +418,17 @@ describe("the cost of a summary at 200 monitors with a day of one-minute checks"
     if (location.backend === "postgres") {
       await runSql(location, "ANALYZE checks");
     }
-    const limitMs = 3 * minuteMs;
+    const gapLimits = steadyLimit(3 * minuteMs);
     const to = today + dayMs;
     const timed = async (work: () => Promise<unknown>): Promise<number> => {
       const start = performance.now();
       await work();
       return performance.now() - start;
     };
-    const ranges = new Map(ids.map((id) => [id, today - limitMs]));
-    const reads = new Map(ids.map((id) => [id, { from: today, limitMs }]));
+    const ranges = new Map(
+      ids.map((id) => [id, coveredFrom(today, gapLimits)])
+    );
+    const reads = new Map(ids.map((id) => [id, { from: today, gapLimits }]));
     // One run each to warm the plans, then the ones measured.
     await checks.ranges(ranges, to);
     await checks.summaries(reads, to);

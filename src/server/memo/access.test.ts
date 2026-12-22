@@ -17,6 +17,7 @@ import {
 } from "@/server/pages/access.ts";
 import { createComponent } from "@/server/pages/components.ts";
 import {
+  must,
   type PagesScratch,
   publish,
   scratchPages,
@@ -46,14 +47,6 @@ async function installKey(): Promise<InstallKey> {
     throw new Error("no key");
   }
   return key;
-}
-
-function must<T extends { ok: boolean }>(
-  result: T
-): asserts result is T & { ok: true } {
-  if (!result.ok) {
-    throw new Error(JSON.stringify(result));
-  }
 }
 
 /** Two published pages showing one component with one incident and one window: the default page at the bare host, and the shop page at its custom domain. */

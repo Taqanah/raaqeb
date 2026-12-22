@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
   coverageOf,
+  coveredFrom,
   displayedUptime,
   downtimeWithin,
+  type GapLimits,
+  isGap,
   type ObservedHour,
   observedSpans,
   rawFromOf,
   rawWindowMs,
   spansLength,
+  steadyLimit,
   uptimeReadings,
   uptimeWindowMs,
   without,
@@ -17,7 +21,8 @@ const t0 = 1_700_000_000_000;
 const minute = 60_000;
 const hour = 3_600_000;
 const day = 86_400_000;
-const limit = 2 * minute;
+const limitMs = 2 * minute;
+const limit = steadyLimit(limitMs);
 
 describe("observed time", () => {
   test("a monitor checked on time is observed from its first check to now", () => {
@@ -60,19 +65,19 @@ describe("observed time", () => {
   test("the time since the last check is observed while it is within the gap limit, and none of it once it is longer", () => {
     const window = { from: t0, to: t0 + hour };
     const recent = observedSpans(
-      { first: t0, gaps: [], last: t0 + hour - limit },
+      { first: t0, gaps: [], last: t0 + hour - limitMs },
       window,
       limit,
       []
     );
     expect(spansLength(recent)).toBe(hour);
     const silent = observedSpans(
-      { first: t0, gaps: [], last: t0 + hour - limit - 1 },
+      { first: t0, gaps: [], last: t0 + hour - limitMs - 1 },
       window,
       limit,
       []
     );
-    expect(spansLength(silent)).toBe(hour - limit - 1);
+    expect(spansLength(silent)).toBe(hour - limitMs - 1);
   });
 
   test("a check before the window covers the window's start, so a window edge is not a gap", () => {
@@ -242,7 +247,7 @@ describe("the four windows", () => {
     const readings = uptimeReadings({
       coverage: { first: now - 10 * day, gaps: [], last: now - minute },
       excluded: [],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: [],
       now,
       outages: [{ endedAt: now - 2 * day + hour, startedAt: now - 2 * day }],
@@ -274,9 +279,44 @@ describe("the four windows", () => {
   });
 });
 
+describe("a silence under gap limits that changed", () => {
+  // Ten minutes until 1:00, then one minute.
+  const limits: GapLimits = [
+    { limitMs: 10 * minute, until: t0 + hour },
+    ...steadyLimit(minute),
+  ];
+  const cases: [string, number, number, boolean][] = [
+    ["at the limit it was under", 40, 50, false],
+    ["longer than the limit it was under", 40, 51, true],
+    ["at the limit that followed", 70, 71, false],
+    ["longer than the limit that followed", 70, 72, true],
+    ["ending at the change, at the old limit", 50, 60, false],
+    ["starting at the change, longer than the new limit", 60, 62, true],
+    ["over the change, each part within its own limit", 50, 61, false],
+    ["over the change, the old limit's part too long", 49, 60.5, true],
+    ["over the change, the new limit's part too long", 59, 62, true],
+  ];
+  for (const [title, from, to, gap] of cases) {
+    test(`${title}: ${gap ? "a gap" : "observed"}`, () => {
+      expect(
+        isGap({ from: t0 + from * minute, to: t0 + to * minute }, limits)
+      ).toBe(gap);
+    });
+  }
+
+  test("a check covers a time from as far back as each limit on the way allows", () => {
+    const at = (minutes: number) => coveredFrom(t0 + minutes * minute, limits);
+    expect(at(40)).toBe(t0 + 30 * minute);
+    expect(at(60)).toBe(t0 + 50 * minute);
+    expect(at(60.5)).toBe(t0 + 50 * minute);
+    expect(at(61)).toBe(t0 + 60 * minute);
+    expect(at(90)).toBe(t0 + 89 * minute);
+  });
+});
+
 describe("the coverage of check times", () => {
   test("names the first and the last check and only the gaps longer than the limit", () => {
-    expect(coverageOf([0, 10, 20, 100, 110, 200], 30)).toEqual({
+    expect(coverageOf([0, 10, 20, 100, 110, 200], steadyLimit(30))).toEqual({
       first: 0,
       gaps: [
         { from: 20, to: 100 },
@@ -287,7 +327,7 @@ describe("the coverage of check times", () => {
   });
 
   test("a gap of exactly the limit is observed; only a longer one is not", () => {
-    expect(coverageOf([0, 30, 60], 30)).toEqual({
+    expect(coverageOf([0, 30, 60], steadyLimit(30))).toEqual({
       first: 0,
       gaps: [],
       last: 60,
@@ -295,7 +335,7 @@ describe("the coverage of check times", () => {
   });
 
   test("a time read twice is one check, and no times is no coverage", () => {
-    expect(coverageOf([0, 10, 10, 20], 5)).toEqual({
+    expect(coverageOf([0, 10, 10, 20], steadyLimit(5))).toEqual({
       first: 0,
       gaps: [
         { from: 0, to: 10 },
@@ -303,7 +343,7 @@ describe("the coverage of check times", () => {
       ],
       last: 20,
     });
-    expect(coverageOf([], 5)).toBeUndefined();
+    expect(coverageOf([], steadyLimit(5))).toBeUndefined();
   });
 });
 
@@ -327,7 +367,7 @@ describe("uptime beyond the raw window", () => {
     const readings = uptimeReadings({
       coverage: { first: now - 31 * day, gaps: [], last: now - minute },
       excluded: [],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: hours(now - 90 * day, 60 * 24, 30 * minute),
       now,
       outages: [],
@@ -345,7 +385,7 @@ describe("uptime beyond the raw window", () => {
     const [reading] = uptimeReadings({
       coverage: undefined,
       excluded: [],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: [
         { at: rawFrom - 10 * hour, observedMs: 20 * minute },
         { at: rawFrom - 5 * hour, observedMs: hour },
@@ -376,7 +416,7 @@ describe("uptime beyond the raw window", () => {
     const [reading] = uptimeReadings({
       coverage: undefined,
       excluded: [],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: [
         { at: edge, observedMs: hour },
         { at: edge + hour, observedMs: 40 * minute },
@@ -396,7 +436,7 @@ describe("uptime beyond the raw window", () => {
     const readings = uptimeReadings({
       coverage: undefined,
       excluded: [],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: [
         { at: rawFrom - 2 * hour, observedMs: hour },
         { at: rawFrom - 30 * minute, observedMs: hour },
@@ -416,7 +456,7 @@ describe("uptime beyond the raw window", () => {
     const [reading] = uptimeReadings({
       coverage: undefined,
       excluded: [],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: [
         { at: edge, observedMs: 3_599_000 },
         { at: edge + hour, observedMs: hour },
@@ -495,7 +535,7 @@ describe("an outage inside a maintenance window beyond the raw window", () => {
     const readings = uptimeReadings({
       coverage: undefined,
       excluded: [{ from: hourAt, to: hourAt + 30 * minute }],
-      gapLimitMs: limit,
+      gapLimits: limit,
       hours: [{ at: hourAt, observedMs: 30 * minute }],
       now,
       outages: [{ endedAt: hourAt + 30 * minute, startedAt: hourAt }],

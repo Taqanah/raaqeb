@@ -358,6 +358,7 @@ describe("what an upgrade may change in the export", () => {
     paused: 0,
     pausedAt: null,
     resumeAt: null,
+    pastGapLimits: "[]",
     reminderMs: null,
     retentionDays: null,
     retries: 0,

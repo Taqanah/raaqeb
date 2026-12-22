@@ -55,6 +55,7 @@ const monitor: Configuration["monitors"][number] = {
   paused: 1,
   pausedAt: Date.UTC(2026, 8, 2),
   resumeAt: 1_726_100_000_000,
+  pastGapLimits: '[{"limitMs":600000,"until":1726000000000}]',
   reminderMs: null,
   retentionDays: null,
   retries: 0,

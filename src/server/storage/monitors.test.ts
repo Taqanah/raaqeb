@@ -203,12 +203,75 @@ describe("editing a monitor", () => {
       ...mail,
       createdAt: 1_700_000_000_000,
       id: "id-001",
+      pastGapLimits: [{ limitMs: 120_000, until: clock }],
       paused: true,
       pausedAt: 1_700_000_000_000,
       target: "mail.example.test:25",
       updatedAt: clock,
     });
     expect(await monitors.find("id-001")).toEqual(edited);
+  });
+
+  test("a changed interval or heartbeat schedule keeps the gap limit the monitor had", async () => {
+    const { monitors } = await repository();
+    const { id } = await monitors.create(site);
+    const past = async () => (await monitors.find(id))?.pastGapLimits;
+    await monitors.update(id, { ...site, name: "Renamed" });
+    expect(await past()).toBeUndefined();
+    const start = clock;
+    clock = start + 1000;
+    await monitors.update(id, { ...site, intervalMs: 300_000 });
+    clock = start + 2000;
+    // An hourly job with ten minutes of grace: 70 minutes between two evaluations at most.
+    await monitors.update(id, {
+      ...site,
+      config: {
+        graceMs: 600_000,
+        schedule: { everyMs: 3_600_000, kind: "every" },
+        type: "heartbeat",
+      },
+    });
+    clock = start + 3000;
+    await monitors.update(id, site);
+    expect(await past()).toEqual([
+      { limitMs: 120_000, until: start + 1000 },
+      { limitMs: 600_000, until: start + 2000 },
+      { limitMs: 8_400_000, until: start + 3000 },
+    ]);
+  });
+
+  test("keeps the hundred latest gap limits it had", async () => {
+    const { monitors } = await repository();
+    const { id } = await monitors.create(site);
+    const start = clock;
+    for (let edit = 1; edit <= 102; edit += 1) {
+      clock = start + edit;
+      // biome-ignore lint/performance/noAwaitInLoops: one edit after another
+      await monitors.update(id, {
+        ...site,
+        intervalMs: edit % 2 === 1 ? 30_000 : 60_000,
+      });
+    }
+    const past = (await monitors.find(id))?.pastGapLimits ?? [];
+    expect(past).toHaveLength(100);
+    expect(past[0]).toEqual({ limitMs: 120_000, until: start + 3 });
+    expect(past.at(-1)).toEqual({ limitMs: 60_000, until: start + 102 });
+  });
+
+  test("a gap limit that ended in the future, the clock set back: forgotten", async () => {
+    const { monitors } = await repository();
+    const { id } = await monitors.create(site);
+    const start = clock;
+    clock = start + 86_400_000;
+    await monitors.update(id, { ...site, intervalMs: 30_000 });
+    expect((await monitors.find(id))?.pastGapLimits).toHaveLength(1);
+    clock = start + 1000;
+    expect((await monitors.find(id))?.pastGapLimits).toBeUndefined();
+    await monitors.update(id, { ...site, intervalMs: 90_000 });
+    clock = start + 2 * 86_400_000;
+    expect((await monitors.find(id))?.pastGapLimits).toEqual([
+      { limitMs: 60_000, until: start + 1000 },
+    ]);
   });
 
   test("the last monitor to leave a group or drop a tag removes it, so the filters never offer an empty one", async () => {

@@ -8,6 +8,7 @@ import {
   scratchPages,
   site,
 } from "@/server/pages/fixture.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { dayView, readMonitorDays } from "./days.ts";
 
@@ -58,7 +59,7 @@ describe("a monitor's own days for the list's bar", () => {
     const { storage } = scratch;
     const monitor = await storage.monitors.create(site);
     await checksEveryMinute(storage, monitor, d0, d0 + 2 * hour, "up");
-    await storage.checks.seal(monitor.id, d0, 40 * 60_000, []);
+    await storage.checks.seal(monitor.id, d0, steadyLimit(40 * 60_000), []);
     await checksEveryMinute(storage, monitor, today, noon, "down");
     const days = await readMonitorDays(storage, [monitor], {
       days: 2,

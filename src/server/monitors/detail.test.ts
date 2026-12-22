@@ -10,6 +10,7 @@ import {
   openStorage,
   type Storage,
 } from "@/server/storage/storage.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Check, CheckOutcome } from "@/shared/schemas/check.ts";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
@@ -156,7 +157,7 @@ async function sealClosedDays(
     before
   )) {
     // biome-ignore lint/performance/noAwaitInLoops: one day at a time, oldest first, as the job seals
-    await store.checks.seal(monitorId, sealed, gapLimit, []);
+    await store.checks.seal(monitorId, sealed, steadyLimit(gapLimit), []);
   }
 }
 
@@ -673,7 +674,7 @@ describe("the monitor detail's read", () => {
     expect(day24.detail.chart).toMatchObject({
       bucketMs: 5 * minute,
       from: now - day,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       range: "24h",
       to: now,
     });

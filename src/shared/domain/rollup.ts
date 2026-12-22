@@ -8,7 +8,13 @@
 import type { CheckResult } from "@/shared/schemas/check.ts";
 import type { ResponseBucket } from "@/shared/schemas/detail.ts";
 import { type Rollup, rollupSpanMs } from "@/shared/schemas/rollup.ts";
-import { coverageOf, observedSpans, type Span, spansLength } from "./uptime.ts";
+import {
+  coverageOf,
+  type GapLimits,
+  observedSpans,
+  type Span,
+  spansLength,
+} from "./uptime.ts";
 
 /** What summing reads of a check. */
 export interface CheckPoint {
@@ -37,10 +43,10 @@ export function rollupsOfDay(input: {
   readonly day: number;
   /** The spans maintenance windows covered the monitor, which leave its observed time. */
   readonly excluded: readonly Span[];
-  readonly gapLimitMs: number;
+  readonly gapLimits: GapLimits;
   readonly monitorId: string;
 }): DayRollups {
-  const { checks, day, gapLimitMs, monitorId } = input;
+  const { checks, day, gapLimits, monitorId } = input;
   const times = checks.map((check) => check.startedAt);
   const observed = observedSpans(
     coverageOf(
@@ -49,10 +55,10 @@ export function rollupsOfDay(input: {
         ...times,
         ...(input.after === undefined ? [] : [input.after]),
       ],
-      gapLimitMs
+      gapLimits
     ),
     { from: day, to: day + rollupSpanMs.day },
-    gapLimitMs,
+    gapLimits,
     input.excluded
   );
   const hourly: Rollup[] = [];

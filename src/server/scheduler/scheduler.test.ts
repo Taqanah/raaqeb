@@ -33,6 +33,7 @@ import {
   type Storage,
 } from "@/server/storage/storage.ts";
 import { askedCheckLanded } from "@/shared/domain/checks.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
 import type { HttpConfig, MonitorInput } from "@/shared/schemas/monitor.ts";
@@ -1949,7 +1950,7 @@ describe("retention and the reserve on the scheduler's loop", () => {
         },
         detail: undefined,
       });
-      await h.storage.checks.seal(monitor.id, day, 2 * dayMs, []);
+      await h.storage.checks.seal(monitor.id, day, steadyLimit(2 * dayMs), []);
     }
     return monitor;
   }

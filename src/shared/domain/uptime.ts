@@ -12,6 +12,7 @@
  * Pure: `now` and every record are parameters.
  */
 
+import type { GapLimit } from "@/shared/schemas/monitor.ts";
 import { utcDayStart } from "./retention.ts";
 
 /** A span of time, `from` included and `to` not, in UTC milliseconds. */
@@ -20,7 +21,44 @@ export interface Span {
   readonly to: number;
 }
 
-/** What the checks say about one monitor over a range: the first and last check, and every gap between two consecutive checks longer than the gap limit. */
+/** The gap limits a monitor had, oldest first; the last holds without end. A silence is judged by the limit in force at the time, never by the present one alone. */
+export type GapLimits = readonly GapLimit[];
+
+/** The gap limits of a monitor whose limit never changed. */
+export function steadyLimit(limitMs: number): GapLimits {
+  return [{ limitMs, until: Number.POSITIVE_INFINITY }];
+}
+
+/** Whether the silence between two consecutive checks is a gap: the part of it under one gap limit is longer than that limit. */
+export function isGap(silence: Span, limits: GapLimits): boolean {
+  let { from } = silence;
+  for (const { limitMs, until } of limits) {
+    if (until > from) {
+      if (Math.min(silence.to, until) - from > limitMs) {
+        return true;
+      }
+      from = until;
+    }
+  }
+  return false;
+}
+
+/** The earliest a check can have run and still cover `at`: the start of the longest silence up to `at` that is no gap. */
+export function coveredFrom(at: number, limits: GapLimits): number {
+  let from = at;
+  for (const [index, { limitMs }] of [...limits.entries()].toReversed()) {
+    const since = limits[index - 1]?.until ?? Number.NEGATIVE_INFINITY;
+    if (since < from) {
+      if (from - limitMs >= since) {
+        return from - limitMs;
+      }
+      from = since;
+    }
+  }
+  return from;
+}
+
+/** What the checks say about one monitor over a range: the first and last check, and every gap between two consecutive checks. */
 export interface CheckCoverage {
   readonly first: number;
   /** Each from one check to the next, oldest first. */
@@ -85,10 +123,10 @@ export interface DisplayedUptime {
   readonly percent: number;
 }
 
-/** The coverage of check times sorted oldest first, duplicates allowed: the first, the last and every gap between two consecutive ones longer than the gap limit; nothing without a check. */
+/** The coverage of check times sorted oldest first, duplicates allowed: the first, the last and every gap between two consecutive ones; nothing without a check. */
 export function coverageOf(
   startedAt: Float64Array | readonly number[],
-  gapLimitMs: number
+  gapLimits: GapLimits
 ): CheckCoverage | undefined {
   const [first] = startedAt;
   const last = startedAt.at(-1);
@@ -99,31 +137,27 @@ export function coverageOf(
   for (let index = 1; index < startedAt.length; index += 1) {
     const from = startedAt[index - 1] ?? first;
     const to = startedAt[index] ?? last;
-    if (to - from > gapLimitMs) {
+    if (isGap({ from, to }, gapLimits)) {
       gaps.push({ from, to });
     }
   }
   return { first, gaps, last };
 }
 
-/**
- * The observed spans of a window: from the first check to the last, less
- * the long gaps, plus the time since the last check while it is no longer
- * than the gap limit; clipped to the window, with the excluded spans (the
- * maintenance windows covering the monitor) cut out. Sorted and disjoint.
- */
+/** Sorted and disjoint. The time since the last check counts as observed while it is no gap. */
 export function observedSpans(
   coverage: CheckCoverage | undefined,
   window: Span,
-  gapLimitMs: number,
+  gapLimits: GapLimits,
   excluded: readonly Span[]
 ): Span[] {
   if (!coverage) {
     return [];
   }
   // The time since the last check is a gap like any other: observed while short, none of it once long.
-  const end =
-    window.to - coverage.last <= gapLimitMs ? window.to : coverage.last;
+  const end = isGap({ from: coverage.last, to: window.to }, gapLimits)
+    ? coverage.last
+    : window.to;
   return without(
     without([{ from: coverage.first, to: end }], coverage.gaps),
     excluded
@@ -187,10 +221,10 @@ export function spansLength(spans: readonly Span[]): number {
  * observed time, and an hour the window cuts counts in proportion.
  */
 export function uptimeReadings(input: {
-  /** The checks from one gap limit before `rawFrom` to `now`. */
+  /** The checks from the one that may cover `rawFrom` (`coveredFrom`) to `now`. */
   readonly coverage: CheckCoverage | undefined;
   readonly excluded: readonly Span[];
-  readonly gapLimitMs: number;
+  readonly gapLimits: GapLimits;
   /** The hourly rollups; only the part before `rawFrom` counts. */
   readonly hours: readonly ObservedHour[];
   readonly now: number;
@@ -203,7 +237,7 @@ export function uptimeReadings(input: {
     const observed = observedSpans(
       input.coverage,
       { from: Math.max(from, input.rawFrom), to: input.now },
-      input.gapLimitMs,
+      input.gapLimits,
       input.excluded
     );
     const rolled = rolledUp(

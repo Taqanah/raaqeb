@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { coverageOf } from "@/shared/domain/uptime.ts";
+import {
+  coverageOf,
+  coveredFrom,
+  steadyLimit,
+} from "@/shared/domain/uptime.ts";
 import type { Check, CheckOutcome } from "@/shared/schemas/check.ts";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
@@ -346,7 +350,9 @@ describe("the detail page's reads of the head table", () => {
       minutes.map((minute) => up(a.id, t0 + minute * 60_000))
     );
     await recorded(checks, [up(b.id, t0 + 5 * 60_000)]);
-    expect(await checks.coverage(a.id, t0, t0 + 60 * 60_000, 120_000)).toEqual({
+    expect(
+      await checks.coverage(a.id, t0, t0 + 60 * 60_000, steadyLimit(120_000))
+    ).toEqual({
       first: t0,
       gaps: [
         { from: t0 + 2 * 60_000, to: t0 + 10 * 60_000 },
@@ -356,7 +362,12 @@ describe("the detail page's reads of the head table", () => {
     });
     // A gap exactly at the limit is not a gap; the range's ends are inclusive and exclusive.
     expect(
-      await checks.coverage(a.id, t0 + 60_000, t0 + 31 * 60_000, 8 * 60_000)
+      await checks.coverage(
+        a.id,
+        t0 + 60_000,
+        t0 + 31 * 60_000,
+        steadyLimit(8 * 60_000)
+      )
     ).toEqual({
       first: t0 + 60_000,
       gaps: [{ from: t0 + 11 * 60_000, to: t0 + 30 * 60_000 }],
@@ -367,7 +378,9 @@ describe("the detail page's reads of the head table", () => {
   test("a range with no check has nothing to observe", async () => {
     const { checks, monitors } = await repositories();
     const a = await monitors.create(site);
-    expect(await checks.coverage(a.id, t0, t0 + 1, 1)).toBeUndefined();
+    expect(
+      await checks.coverage(a.id, t0, t0 + 1, steadyLimit(1))
+    ).toBeUndefined();
   });
 
   test("the recent checks are the newest first, at most the limit, of one monitor", async () => {
@@ -470,7 +483,7 @@ describe("sealed days", () => {
   const dayMs = 86_400_000;
   const hourMs = 3_600_000;
   const minuteMs = 60_000;
-  const limit = 40 * minuteMs;
+  const limit = steadyLimit(40 * minuteMs);
 
   /** One check every `stepMs` from `from`, `count` of them; every tenth is down and every seventh degraded. */
   function every(
@@ -647,7 +660,7 @@ describe("sealed days", () => {
       ...sealedRows.slice(70).toReversed(),
     ]);
     expect(
-      await checks.coverage(a.id, d, d + 2 * dayMs, 25 * minuteMs)
+      await checks.coverage(a.id, d, d + 2 * dayMs, steadyLimit(25 * minuteMs))
     ).toEqual({
       first: d,
       gaps: [{ from: d + 71 * 20 * minuteMs, to: d + dayMs + 10 * minuteMs }],
@@ -836,14 +849,18 @@ describe("sealed days", () => {
     expect(await checks.ranges(new Map(), d + dayMs)).toEqual(new Map());
   });
 
-  /** What `summaries` must answer for one monitor, summed from its checks the plain way: the coverage from `limitMs` before `from`, the day tallies from `from`. */
+  /** What `summaries` must answer for one monitor, summed from its checks the plain way: the coverage from the check that covers `from`, the day tallies from `from`. */
   async function summedFrom(
     checks: ChecksRepository,
     monitorId: string,
     read: SummaryRead,
     to: number
   ): Promise<CheckSummary | undefined> {
-    const rows = await checks.range(monitorId, read.from - read.limitMs, to);
+    const rows = await checks.range(
+      monitorId,
+      coveredFrom(read.from, read.gapLimits),
+      to
+    );
     const days = new Map<number, DayTally>();
     for (const row of rows.filter((each) => each.startedAt >= read.from)) {
       const at = Math.floor(row.startedAt / dayMs) * dayMs;
@@ -865,7 +882,7 @@ describe("sealed days", () => {
     }
     const coverage = coverageOf(
       rows.map((each) => each.startedAt),
-      read.limitMs
+      read.gapLimits
     );
     return coverage ? { coverage, days } : undefined;
   }
@@ -888,20 +905,20 @@ describe("sealed days", () => {
     await checks.seal(a.id, d, limit, []);
     const to = d + dayMs + 6 * hourMs;
     const reads = new Map<string, SummaryRead>([
-      [a.id, { from: d + dayMs, limitMs: limit }],
-      [b.id, { from: d + dayMs, limitMs: 40 * minuteMs }],
-      [quiet.id, { from: d, limitMs: limit }],
+      [a.id, { from: d + dayMs, gapLimits: limit }],
+      [b.id, { from: d + dayMs, gapLimits: steadyLimit(40 * minuteMs) }],
+      [quiet.id, { from: d, gapLimits: limit }],
     ]);
     const read = await checks.summaries(reads, to);
     expect([...read.keys()].toSorted()).toEqual([a.id, b.id].toSorted());
     expect(read.get(a.id)).toEqual(
-      await summedFrom(checks, a.id, { from: d + dayMs, limitMs: limit }, to)
+      await summedFrom(checks, a.id, { from: d + dayMs, gapLimits: limit }, to)
     );
     expect(read.get(b.id)).toEqual(
       await summedFrom(
         checks,
         b.id,
-        { from: d + dayMs, limitMs: 40 * minuteMs },
+        { from: d + dayMs, gapLimits: steadyLimit(40 * minuteMs) },
         to
       )
     );
@@ -911,6 +928,86 @@ describe("sealed days", () => {
     );
     expect(read.get(a.id)?.coverage?.gaps).toHaveLength(1);
     expect(await checks.summaries(new Map(), to)).toEqual(new Map());
+  });
+
+  test("a silence that ends as its limit changes, or starts where the read does: still a gap", async () => {
+    const { checks, monitors } = await repositories();
+    const a = await monitors.create(site);
+    const b = await monitors.create({ ...site, name: "Other" });
+    await recorded(checks, [
+      up(a.id, d),
+      up(a.id, d + hourMs),
+      up(b.id, d - 30 * minuteMs),
+      up(b.id, d + 10 * minuteMs),
+    ]);
+    const halfHour = steadyLimit(30 * minuteMs);
+    const read = await checks.summaries(
+      new Map([
+        [
+          a.id,
+          {
+            from: d,
+            gapLimits: [
+              { limitMs: 30 * minuteMs, until: d + hourMs },
+              ...steadyLimit(2 * hourMs),
+            ],
+          },
+        ],
+        [b.id, { from: d, gapLimits: halfHour }],
+      ]),
+      d + 2 * hourMs
+    );
+    expect(read.get(a.id)?.coverage?.gaps).toEqual([
+      { from: d, to: d + hourMs },
+    ]);
+    expect(read.get(b.id)?.coverage?.gaps).toEqual([
+      { from: d - 30 * minuteMs, to: d + 10 * minuteMs },
+    ]);
+  });
+
+  test("a read that starts past its end, the clock set back: nothing, and the others keep theirs", async () => {
+    const { checks, monitors } = await repositories();
+    const a = await monitors.create(site);
+    const b = await monitors.create({ ...site, name: "Other" });
+    await recorded(checks, [up(a.id, d), up(b.id, d)]);
+    const past = { from: d + dayMs, gapLimits: limit };
+    const read = { from: d, gapLimits: limit };
+    expect(await checks.summaries(new Map([[a.id, past]]), d + hourMs)).toEqual(
+      new Map()
+    );
+    const both = await checks.summaries(
+      new Map([
+        [a.id, past],
+        [b.id, read],
+      ]),
+      d + hourMs
+    );
+    expect([...both.keys()]).toEqual([b.id]);
+  });
+
+  test("monitors whose gap limits changed a hundred times each are all read, past what one statement can ask", async () => {
+    const { checks, monitors } = await repositories();
+    const reads = new Map<string, SummaryRead>();
+    for (let index = 0; index < 11; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+      const { id } = await monitors.create({ ...site, name: `M${index}` });
+      await recorded(checks, [up(id, d), up(id, d + (2 + index) * hourMs)]);
+      reads.set(id, {
+        from: d,
+        gapLimits: [
+          ...Array.from({ length: 100 }, (_, change) => ({
+            limitMs: hourMs + change,
+            until: d + (change + 1) * minuteMs + index,
+          })),
+          ...steadyLimit(hourMs),
+        ],
+      });
+    }
+    const read = await checks.summaries(reads, d + dayMs);
+    // Each limit in the first two hours held for a minute: only the time under the last one is a gap.
+    expect(
+      [...reads.keys()].map((id) => read.get(id)?.coverage?.gaps.length)
+    ).toEqual([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
   });
 
   test("two monitors checked at the same times keep each its own gap limit", async () => {
@@ -924,8 +1021,8 @@ describe("sealed days", () => {
     ]);
     const read = await checks.summaries(
       new Map([
-        [a.id, { from: d, limitMs: 20 * minuteMs }],
-        [b.id, { from: d, limitMs: 30 * minuteMs }],
+        [a.id, { from: d, gapLimits: steadyLimit(20 * minuteMs) }],
+        [b.id, { from: d, gapLimits: steadyLimit(30 * minuteMs) }],
       ]),
       d + hourMs
     );
@@ -949,7 +1046,7 @@ describe("sealed days", () => {
     ]);
     await checks.seal(a.id, d, limit, []);
     await checks.seal(b.id, d, limit, []);
-    const read = { from: d + dayMs, limitMs: limit };
+    const read = { from: d + dayMs, gapLimits: limit };
     const to = d + dayMs + hourMs;
     const summaries = await checks.summaries(
       new Map([
@@ -979,7 +1076,7 @@ describe("sealed days", () => {
         up(a.id, d + dayMs + minute * minuteMs)
       )
     );
-    const read = { from: d + dayMs, limitMs: 20 * minuteMs };
+    const read = { from: d + dayMs, gapLimits: steadyLimit(20 * minuteMs) };
     const summary = (
       await checks.summaries(new Map([[a.id, read]]), d + 2 * dayMs)
     ).get(a.id);
@@ -1011,8 +1108,8 @@ describe("sealed days", () => {
     await recorded(checks, [up(b.id, d + 21 * hourMs, 777)]);
     const to = d + 3 * dayMs;
     const reads = {
-      a: { from: d, limitMs: 2 * hourMs },
-      b: { from: d, limitMs: 2 * hourMs },
+      a: { from: d, gapLimits: steadyLimit(2 * hourMs) },
+      b: { from: d, gapLimits: steadyLimit(2 * hourMs) },
     };
     const read = await checks.summaries(
       new Map([
@@ -1038,7 +1135,9 @@ describe("sealed days", () => {
       made.flatMap((monitor, index) => [up(monitor.id, d + index * minuteMs)])
     );
     const read = await checks.summaries(
-      new Map(made.map((monitor) => [monitor.id, { from: d, limitMs: limit }])),
+      new Map(
+        made.map((monitor) => [monitor.id, { from: d, gapLimits: limit }])
+      ),
       d + dayMs
     );
     expect(read.size).toBe(260);
@@ -1086,7 +1185,7 @@ describe("sealed days", () => {
     // With the day after sealed and a 35-minute limit, the 40 minutes from 23:50 to 00:30 are no data.
     await checks.seal(a.id, d + dayMs, limit, []);
     await recorded(checks, [up(a.id, d + 5 * minuteMs)]);
-    await checks.seal(a.id, d, 35 * minuteMs, []);
+    await checks.seal(a.id, d, steadyLimit(35 * minuteMs), []);
     const [rerun] = await checks.rollups(a.id, "day", d, d + dayMs);
     expect(rerun?.observedMs).toBe(dayMs - 10 * minuteMs);
   });
@@ -1197,7 +1296,7 @@ describe("sealed days", () => {
       statusCode: undefined,
     }));
     await recorded(checks, beats);
-    await checks.seal(a.id, d, 2 * hourMs, []);
+    await checks.seal(a.id, d, steadyLimit(2 * hourMs), []);
     expect(await checks.range(a.id, d, d + dayMs)).toEqual(beats);
     const [daily] = await checks.rollups(a.id, "day", d, d + dayMs);
     expect(daily).toMatchObject({
@@ -1319,7 +1418,7 @@ describe("sealed days", () => {
     }
     const a = await monitors.create(site);
     await recorded(checks, every(a.id, d, 6, 20 * minuteMs));
-    const read = { from: d, limitMs: limit };
+    const read = { from: d, gapLimits: limit };
     const seal = () => checks.seal(a.id, d, limit, []);
     const during = await midRead(executor(open.connection), seal).summaries(
       new Map([[a.id, read]]),

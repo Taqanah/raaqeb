@@ -12,7 +12,7 @@
  * never throws.
  */
 
-import { gapLimitMs } from "@/server/checks/heartbeat.ts";
+import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import type {
   CheckRequests,
@@ -29,6 +29,7 @@ import type { Storage } from "@/server/storage/storage.ts";
 import { zoomedChart } from "@/shared/domain/chart.ts";
 import { retentionBounds } from "@/shared/domain/retention.ts";
 import {
+  coveredFrom,
   rawFromOf,
   rawWindowMs,
   uptimeReadings,
@@ -126,7 +127,7 @@ export async function readMonitorDetail(
       return { ok: false, reason: "not_found" };
     }
     const { timeZone } = await readClock(storage);
-    const limit = gapLimitMs(monitor, now, timeZone);
+    const gapLimits = gapLimitsOf(monitor, now, timeZone);
     const since = now - longestWindow;
     const rawStart = now - rawWindowMs;
     // A span the operator zoomed into is read in its own, finer points; a span too narrow to show is the range.
@@ -157,8 +158,13 @@ export async function readMonitorDetail(
       rawStartsAt,
       zoomedChecks,
     ] = await Promise.all([
-      // A check just before the raw window covers its start, so the read reaches one gap limit further back.
-      storage.checks.coverage(id, rawStart - limit, now, limit),
+      // A check just before the raw window covers its start, so the read reaches further back.
+      storage.checks.coverage(
+        id,
+        coveredFrom(rawStart, gapLimits),
+        now,
+        gapLimits
+      ),
       // An hour the longest window's start cuts counts in part, so the read starts an hour early; it runs to now, since a size-budget delete may have left only rollups inside the raw window.
       storage.checks.rollups(id, "hour", since - 3_600_000, now),
       storage.outages.list(id, since),
@@ -197,7 +203,7 @@ export async function readMonitorDetail(
           bucketMs,
           buckets,
           from: chartFrom,
-          gapLimitMs: limit,
+          gapLimits,
           range,
           to: chartTo,
         },
@@ -220,7 +226,7 @@ export async function readMonitorDetail(
         uptime: uptimeReadings({
           coverage,
           excluded: coveredSpans(windows, components, now).get(id) ?? [],
-          gapLimitMs: limit,
+          gapLimits,
           hours,
           now,
           outages,

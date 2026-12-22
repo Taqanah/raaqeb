@@ -21,6 +21,7 @@ import { probeStateOf } from "@/shared/domain/probes.ts";
 import { isDay, reportPeriod } from "@/shared/domain/report.ts";
 import { brokenRule, type RuleIssue } from "@/shared/schemas/broken-rule.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
+import type { Monitor } from "@/shared/schemas/monitor.ts";
 import { defaultUptimeTarget, reportMaxDays } from "@/shared/schemas/report.ts";
 import {
   createChannelFn,
@@ -195,6 +196,11 @@ const ids = (input: Input, name: string) => [param(input, name)];
 const queryOf = (input: Input) =>
   Object.fromEntries(new URL(input.request.url).searchParams);
 
+/** A monitor as the document names it: what Raaqeb keeps to judge its past checks by stays inside. */
+function monitorRecord({ pastGapLimits: _, ...monitor }: Monitor) {
+  return monitor;
+}
+
 /** Why two days that were read make no range: one is no day of the calendar, the first is after today, or the last is before the first or too far after it. */
 function daysRefused(days: { from: string; to: string }): Issue[] {
   const unreal = (["from", "to"] as const).filter((each) => !isDay(days[each]));
@@ -220,7 +226,7 @@ async function monitorRead(id: string): Promise<Outcome> {
   }
   return found(
     result.monitor && {
-      ...result.monitor,
+      ...monitorRecord(result.monitor),
       credentials: result.credentials,
       heartbeat: result.heartbeat,
     }
@@ -237,7 +243,7 @@ const calls: {
     const result = await readMonitorList();
     return answered(result, (done) =>
       done.monitors.map((monitor) => ({
-        ...monitor,
+        ...monitorRecord(monitor),
         state: monitor.paused ? null : (done.states[monitor.id] ?? null),
       }))
     );

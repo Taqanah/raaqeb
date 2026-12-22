@@ -462,6 +462,20 @@ const series = (componentId: string) => ({
 });
 
 const makeMonitor = () => made("createMonitor", monitor());
+/** A monitor that keeps the gap limit of the interval it had. */
+const monitorWithNewInterval = async () => {
+  const monitorId = await makeMonitor();
+  const response = await ask(
+    managementOperations.editMonitor,
+    { body: { ...monitor(), intervalMs: 30_000 }, params: { monitorId } },
+    "owner"
+  );
+  expect(response.status).toBe(200);
+  expect((await storage.monitors.find(monitorId))?.pastGapLimits).toHaveLength(
+    1
+  );
+  return monitorId;
+};
 const makeComponent = () => made("createComponent", component);
 const makeIncident = async () =>
   made("createIncident", incident(await makeComponent()));
@@ -562,6 +576,7 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
   listMonitors: {
     accepted: async () => {
       await made("createMonitor", await fullMonitor());
+      await monitorWithNewInterval();
       return { query: { limit: "100" } };
     },
     invalid: { at: ["limit"], code: "too_small", query: { limit: "0" } },
@@ -589,6 +604,11 @@ const rows: { readonly [Name in ManagementOperationName]: Row } = {
       params: { monitorId: await made("createMonitor", await fullMonitor()) },
     }),
     more: {
+      "a monitor whose interval changed": {
+        call: async () => ({
+          params: { monitorId: await monitorWithNewInterval() },
+        }),
+      },
       "a heartbeat monitor": {
         call: () =>
           called(heartbeat, "heartbeat", { exitCode: 2, message: "disk full" }),

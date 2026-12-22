@@ -241,6 +241,8 @@ export const monitors = sqliteTable(
     pausedAt: integer("paused_at"),
     /** When a pause with an end resumes the monitor by itself; null while it runs and for a pause with none. */
     resumeAt: integer("resume_at"),
+    /** The gap limits it had before its present one, as a JSON array. */
+    pastGapLimits: text("past_gap_limits").notNull().default("[]"),
     groupId: text("group_id").references(() => groups.id, {
       onDelete: "set null",
     }),

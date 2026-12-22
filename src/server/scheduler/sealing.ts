@@ -8,7 +8,7 @@
  * scheduler stops. A day that fails is logged and left for the next pass.
  */
 
-import { gapLimitMs } from "@/server/checks/heartbeat.ts";
+import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { coveredSpans } from "@/server/status/maintenance.ts";
 import type { ChecksRepository } from "@/server/storage/checks.ts";
@@ -28,7 +28,7 @@ export interface SealingOptions {
   readonly cutoff: number;
   /** Whether the scheduler has stopped; the pass ends at the next monitor. */
   readonly isStopped: () => boolean;
-  /** Every monitor as the scheduler last read it; a monitor's gap limit reads its schedule. */
+  /** Every monitor as the scheduler last read it; a monitor's gap limits read its schedule. */
   readonly monitors: readonly Monitor[];
   readonly now: number;
   /** The install time zone a heartbeat monitor's cron schedule is read in. */
@@ -85,14 +85,14 @@ export async function sealClosedDays(
       );
       continue;
     }
-    const limit = gapLimitMs(monitor, options.now, options.timeZone);
+    const gapLimits = gapLimitsOf(monitor, options.now, options.timeZone);
     for (const day of days) {
       try {
         // biome-ignore lint/performance/noAwaitInLoops: oldest day first, since each day reads the one before it
         await storage.checks.seal(
           monitorId,
           day,
-          limit,
+          gapLimits,
           covered.get(monitorId) ?? []
         );
         sealed += 1;

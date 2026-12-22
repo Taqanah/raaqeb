@@ -8,8 +8,12 @@
  * is a `Monitor` of shared/schemas.
  */
 import { inArray, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
+import { gapLimitMs } from "@/server/checks/heartbeat.ts";
 import { targetOf } from "@/shared/domain/monitors.ts";
 import {
+  type GapLimit,
+  gapLimitSchema,
   isCalled,
   type Monitor,
   type MonitorChoice,
@@ -17,6 +21,7 @@ import {
   mainLocation,
   monitorConfigSchema,
   monitorFieldsSchema,
+  pastGapLimitsKept,
   tagsMax,
 } from "@/shared/schemas/monitor.ts";
 import type { Executor } from "./connection.ts";
@@ -65,21 +70,27 @@ export interface MonitorsRepository {
     name: string | undefined,
     existing?: boolean
   ) => Promise<number | undefined>;
-  /** Replaces every field of the monitor and its sealed credentials (none clears them), keeping its id and paused state; nothing when the id is unknown. A heartbeat or webhook monitor keeps its token unless asked to renew it, gets one when it had none, and any other check type has none. */
+  /**
+   * Replaces every field but the paused state; credentials left out are cleared. A changed gap limit
+   * is kept, read in `timeZone`.
+   */
   update: (
     id: string,
     input: MonitorFields,
     credentials?: string,
-    options?: { readonly renewHeartbeatToken?: boolean }
+    options?: {
+      readonly renewHeartbeatToken?: boolean;
+      readonly timeZone?: string;
+    }
   ) => Promise<Monitor | undefined>;
 }
 
-/** Thrown by a read when a stored config or events list no longer fits the schema; the message names the monitor, never the text. */
+/** Thrown by a read when a stored config, events list or list of past gap limits no longer fits the schema; the message names the monitor, never the text. */
 export class MonitorShapeError extends Error {
   readonly monitorId: string;
   constructor(id: string) {
     super(
-      `the stored config or events of the monitor ${id} do not fit their schema`
+      `the stored config, events or past gap limits of the monitor ${id} do not fit their schema`
     );
     this.name = "MonitorShapeError";
     this.monitorId = id;
@@ -100,6 +111,7 @@ interface MonitorRow {
   id: string;
   interval_ms: number;
   name: string;
+  past_gap_limits: string;
   paused: number;
   paused_at: number | null;
   reminder_ms: number | null;
@@ -140,7 +152,7 @@ export function monitorsRepository(
 
   const selectMonitors = (run: Executor, where: ReturnType<typeof sql>) =>
     run.rows<MonitorRow>(
-      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
+      sql`SELECT ${monitors.id} AS id, ${monitors.name} AS name, ${monitors.description} AS description, ${monitors.checkType} AS check_type, ${monitors.target} AS target, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.timeoutMs} AS timeout_ms, ${monitors.retries} AS retries, ${monitors.degradedMs} AS degraded_ms, ${monitors.retentionDays} AS retention_days, ${monitors.events} AS events, ${monitors.reminderMs} AS reminder_ms, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.fromMain} AS from_main, ${monitors.confirmations} AS confirmations, ${monitors.shareCredentials} AS share_credentials, ${monitors.createdAt} AS created_at, ${monitors.updatedAt} AS updated_at, ${monitors.pastGapLimits} AS past_gap_limits, ${groups.name} AS group_name FROM ${monitors} LEFT JOIN ${groups} ON ${groups.id} = ${monitors.groupId} ${where} ORDER BY ${monitors.createdAt}, ${monitors.id}`
     );
 
   /** The tags of these monitors, by monitor id, in code point order. */
@@ -248,7 +260,8 @@ export function monitorsRepository(
           row,
           tagNames.get(row.id) ?? [],
           selected.get(row.id) ?? [],
-          checkedFrom.get(row.id) ?? []
+          checkedFrom.get(row.id) ?? [],
+          now()
         ),
         // Absent when it depends on none, as the schema reads it.
         ...(named && { dependsOn: named }),
@@ -608,8 +621,12 @@ export function monitorsRepository(
       }),
     update: (id, input, credentials, options) =>
       executor.transaction(async (tx) => {
-        const [existing] = await tx.rows<{ token: string | null }>(
-          sql`SELECT ${monitors.heartbeatToken} AS token FROM ${monitors} WHERE ${monitors.id} = ${id}`
+        const [existing] = await tx.rows<
+          Pick<MonitorRow, "config" | "interval_ms" | "past_gap_limits"> & {
+            token: string | null;
+          }
+        >(
+          sql`SELECT ${monitors.heartbeatToken} AS token, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.pastGapLimits} AS past_gap_limits FROM ${monitors} WHERE ${monitors.id} = ${id}`
         );
         if (!existing) {
           return;
@@ -624,8 +641,15 @@ export function monitorsRepository(
         }
         const groupId = await groupIdFor(tx, input.group);
         const placed = placementOf(input);
+        const time = now();
+        const past = pastGapLimitsAfter(
+          existing,
+          input,
+          time,
+          options?.timeZone ?? "UTC"
+        );
         await tx.run(
-          sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("updated_at")} = ${now()} WHERE ${monitors.id} = ${id}`
+          sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
         );
         await linkTags(tx, id, input.tags);
         await linkChannels(tx, id, input.channels);
@@ -669,17 +693,50 @@ function locationsFrom(
   return fromMain ? [mainLocation, ...probeIds] : [...probeIds];
 }
 
+/** A stored list of past gap limits, but those a clock since set back ended after `now`, which would hold over the checks to come; nothing for text that is no such list. */
+function pastGapLimitsFrom(text: string, now: number): GapLimit[] | undefined {
+  return z
+    .array(gapLimitSchema)
+    .safeParse(parseJson(text))
+    .data?.filter((each) => each.until <= now);
+}
+
+/** The past gap limits of a monitor saved with these fields at `now`: the one it had joins them when it changes. */
+function pastGapLimitsAfter(
+  row: Pick<MonitorRow, "config" | "interval_ms" | "past_gap_limits">,
+  input: Pick<MonitorFields, "config" | "intervalMs">,
+  now: number,
+  timeZone: string
+): GapLimit[] {
+  const past = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
+  const config = monitorConfigSchema.safeParse(parseJson(row.config));
+  if (!config.success) {
+    // How long its checks were apart is not known; the save is how an operator repairs it.
+    return past;
+  }
+  const limitMs = gapLimitMs(
+    { config: config.data, intervalMs: row.interval_ms },
+    now,
+    timeZone
+  );
+  return limitMs === gapLimitMs(input, now, timeZone)
+    ? past
+    : [...past, { limitMs, until: now }].slice(-pastGapLimitsKept);
+}
+
 function toMonitor(
   row: MonitorRow,
   tagNames: string[],
   channelIds: string[],
-  probeIds: string[]
+  probeIds: string[],
+  now: number
 ): Monitor {
   const config = monitorConfigSchema.safeParse(parseJson(row.config));
   const events = monitorFieldsSchema.shape.events.safeParse(
     parseJson(row.events)
   );
-  if (!(config.success && events.success)) {
+  const pastGapLimits = pastGapLimitsFrom(row.past_gap_limits, now);
+  if (!(config.success && events.success && pastGapLimits)) {
     throw new MonitorShapeError(row.id);
   }
   return {
@@ -694,6 +751,7 @@ function toMonitor(
     intervalMs: row.interval_ms,
     locations: locationsFrom(row.from_main !== 0, probeIds),
     name: row.name,
+    pastGapLimits: pastGapLimits.length === 0 ? undefined : pastGapLimits,
     paused: row.paused !== 0,
     pausedAt: row.paused_at ?? undefined,
     reminderMs: row.reminder_ms ?? undefined,

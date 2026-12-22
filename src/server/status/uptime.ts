@@ -16,6 +16,7 @@
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import {
   type CheckCoverage,
+  type GapLimits,
   type OutageSpan,
   observedSpans,
   type Span,
@@ -44,10 +45,8 @@ export interface ObservedDay {
 }
 
 /**
- * One monitor's observed time by UTC day start over `[from, now)`: the
- * daily rollups where a day is sealed, and the checks' coverage from
- * `coverageFrom` on (the day after the last sealed one), read with the
- * monitor's gap limit as its uptime reads it.
+ * One monitor's observed time by UTC day start over `[from, now)`: from the daily rollups before
+ * `coverageFrom`, from the checks' coverage after.
  */
 export function monitorObservedDays(input: {
   readonly coverage: CheckCoverage | undefined;
@@ -56,7 +55,7 @@ export function monitorObservedDays(input: {
   /** The spans windows covered the monitor (`coveredSpans`); sealed days left them out when they were sealed. */
   readonly excluded: readonly Span[];
   readonly from: number;
-  readonly gapLimitMs: number;
+  readonly gapLimits: GapLimits;
   readonly now: number;
 }): Map<number, number> {
   const observed = new Map<number, number>();
@@ -72,7 +71,7 @@ export function monitorObservedDays(input: {
   const spans = observedSpans(
     input.coverage,
     { from: Math.max(input.from, input.coverageFrom), to: input.now },
-    input.gapLimitMs,
+    input.gapLimits,
     input.excluded
   );
   for (const span of spans) {

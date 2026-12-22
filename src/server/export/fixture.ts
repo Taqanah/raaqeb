@@ -30,6 +30,7 @@ import {
   openStorage,
   type Storage,
 } from "@/server/storage/storage.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { CheckResult } from "@/shared/schemas/check.ts";
 import {
   type MonitorFields,
@@ -377,7 +378,7 @@ export async function sourceInstall(): Promise<Install & { ids: SourceIds }> {
   await checksEvery(storage, api.id, today - 3 * day, now, 20 * minute);
   for (const sealed of [today - 3 * day, today - 2 * day]) {
     // biome-ignore lint/performance/noAwaitInLoops: oldest day first, as the sealing job seals
-    await storage.checks.seal(api.id, sealed, 40 * minute, []);
+    await storage.checks.seal(api.id, sealed, steadyLimit(40 * minute), []);
   }
   await checksEvery(storage, dns.id, today - 5 * minute, now, 5 * minute);
   // Two days whose checks are gone and whose hourly rollups stay, and one day with its daily rollup alone.

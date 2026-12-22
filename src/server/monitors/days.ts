@@ -6,7 +6,7 @@
  * Throws what the storage throws, except that a monitor's own days read a
  * record this version cannot read as none.
  */
-import { gapLimitMs } from "@/server/checks/heartbeat.ts";
+import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import { coveredSpans } from "@/server/status/maintenance.ts";
 import {
@@ -23,7 +23,11 @@ import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
-import { displayedUptime, type Span } from "@/shared/domain/uptime.ts";
+import {
+  displayedUptime,
+  type GapLimits,
+  type Span,
+} from "@/shared/domain/uptime.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { OverviewDay } from "@/shared/schemas/overview.ts";
@@ -70,11 +74,11 @@ export async function readMonitorHistories(
       Math.min(firstUnsealed.get(each.monitorId) ?? each.day, each.day)
     );
   }
-  const limits = new Map<string, number>();
+  const limits = new Map<string, GapLimits>();
   const coverageFroms = new Map<string, number>();
   for (const monitor of monitors) {
     const lastSealed = rollups.get(monitor.id)?.at(-1)?.at;
-    limits.set(monitor.id, gapLimitMs(monitor, now, timeZone));
+    limits.set(monitor.id, gapLimitsOf(monitor, now, timeZone));
     // The checks take over the day after the last sealed one, or at a closed day left unsealed; a check just before covers its start.
     coverageFroms.set(
       monitor.id,
@@ -93,7 +97,7 @@ export async function readMonitorHistories(
         monitor.id,
         {
           from: coverageFroms.get(monitor.id) ?? from,
-          limitMs: limits.get(monitor.id) ?? 0,
+          gapLimits: limits.get(monitor.id) ?? [],
         },
       ])
     ),
@@ -101,7 +105,6 @@ export async function readMonitorHistories(
   );
   const read = new Map<string, MonitorDays>();
   for (const monitor of monitors) {
-    const limit = limits.get(monitor.id) ?? 0;
     const coverageFrom = coverageFroms.get(monitor.id) ?? from;
     const days = rollups.get(monitor.id) ?? [];
     const summary = summaries.get(monitor.id);
@@ -112,7 +115,7 @@ export async function readMonitorHistories(
       days,
       excluded,
       from,
-      gapLimitMs: limit,
+      gapLimits: limits.get(monitor.id) ?? [],
       now,
     });
     const daily = dailyOf(days, summary?.days, coverageFrom, observed);

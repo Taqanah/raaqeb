@@ -4,6 +4,7 @@
 // no range is refused in words.
 
 import { type Cookie, type Page, request } from "@playwright/test";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { expect, expectPath, test } from "./support/fixtures.ts";
@@ -69,7 +70,7 @@ test.beforeAll(async () => {
       }
       for (let at = start; at < start + 8 * day; at += day) {
         // biome-ignore lint/performance/noAwaitInLoops: each day is sealed after the one before, as the nightly job does
-        await storage.checks.seal(monitor.id, at, 2 * hour, []);
+        await storage.checks.seal(monitor.id, at, steadyLimit(2 * hour), []);
       }
       await storage.outages.open(
         monitor.id,

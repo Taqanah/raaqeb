@@ -1,11 +1,8 @@
 /**
- * The response-time chart's geometry: inline SVG written
- * here, no chart library. Time reads in the reading direction, so the
- * chart is a pure mirror: in Arabic the oldest point is at the right edge
- * and now at the left, with the value axis on the right; in English the
- * reverse. Points further apart than the gap limit are not joined, since
- * the gap is no data. Pure: the series and the size are parameters.
+ * Time runs in the reading direction: in Arabic the oldest point is at the right edge and the value
+ * axis on the right.
  */
+import { isGap } from "@/shared/domain/uptime.ts";
 import type { Direction } from "@/shared/i18n/locale.ts";
 import { zoneOffsetMs } from "@/shared/i18n/timezone.ts";
 import type { ChartSpan, ResponseSeries } from "@/shared/schemas/detail.ts";
@@ -69,6 +66,11 @@ export function niceTop(maxMs: number): number {
   return step * power;
 }
 
+/** Whether the time between two points held checks: it is no longer than one bucket, or no gap. */
+function joined(series: ResponseSeries, from: number, to: number): boolean {
+  return to - from <= series.bucketMs || !isGap({ from, to }, series.gapLimits);
+}
+
 export function chartGeometry(
   series: ResponseSeries,
   degradedMs: number | undefined,
@@ -83,8 +85,6 @@ export function chartGeometry(
   const yOf = (ms: number) => chartHeight - (ms / topMs) * chartHeight;
   const middle = (at: number) =>
     xOf(at + series.bucketMs / 2, series, direction);
-  // Two points join when no more than the gap limit, or one bucket, lies between their starts.
-  const reach = Math.max(series.bucketMs, series.gapLimitMs);
   const runs: ChartPoint[][] = [];
   let previous: number | undefined;
   for (const bucket of drawn) {
@@ -94,7 +94,7 @@ export function chartGeometry(
       y: yOf(bucket.averageMs ?? 0),
     };
     const run = runs.at(-1);
-    if (run && previous !== undefined && bucket.at - previous <= reach) {
+    if (run && previous !== undefined && joined(series, previous, bucket.at)) {
       run.push(point);
     } else {
       runs.push([point]);
@@ -156,8 +156,8 @@ export function areaOf(run: readonly ChartPoint[]): string {
 
 /**
  * The index in `series.buckets` of the bucket whose middle is nearest the
- * drawing's `x`; nothing when the nearest is further than the gap limit, or
- * one bucket, from it, since that time held no check.
+ * drawing's `x`; nothing when a gap longer than one bucket lies between them,
+ * since that time held no check.
  */
 export function nearestBucket(
   series: ResponseSeries,
@@ -167,10 +167,14 @@ export function nearestBucket(
   const share = direction === "rtl" ? 1 - x / chartWidth : x / chartWidth;
   const at = series.from + share * (series.to - series.from);
   let nearest: number | undefined;
-  let distance = Math.max(series.bucketMs, series.gapLimitMs);
+  let distance = Number.POSITIVE_INFINITY;
   for (const [index, bucket] of series.buckets.entries()) {
-    const away = Math.abs(bucket.at + series.bucketMs / 2 - at);
-    if (away <= distance) {
+    const middle = bucket.at + series.bucketMs / 2;
+    const away = Math.abs(middle - at);
+    if (
+      away <= distance &&
+      joined(series, Math.min(middle, at), Math.max(middle, at))
+    ) {
       nearest = index;
       distance = away;
     }

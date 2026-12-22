@@ -24,9 +24,11 @@ import { impactLevelSchema, incidentStageSchema } from "./incident.ts";
 import { maintenanceStageSchema, recurrenceSchema } from "./maintenance.ts";
 import {
   checkTypeSchema,
+  gapLimitSchema,
   monitorConfigSchema,
   monitorEventKinds,
   monitorFieldsSchema,
+  pastGapLimitsKept,
 } from "./monitor.ts";
 import {
   pageAccessModeSchema,
@@ -188,6 +190,10 @@ export const configurationSchema = z.object({
       pausedAt: timeCodec.nullable(),
       // A file written before a pause could end has none.
       resumeAt: timeCodec.nullable().default(null),
+      // A file written before Raaqeb kept them has none: its checks are judged by the monitor's present interval.
+      pastGapLimits: jsonTextCodec(
+        z.array(gapLimitSchema).max(pastGapLimitsKept)
+      ).default("[]"),
       groupId: id.nullable(),
       createdAt: timeCodec,
       updatedAt: timeCodec,

@@ -14,6 +14,9 @@ import { bucketsOf, rollupsOfDay } from "@/shared/domain/rollup.ts";
 import {
   type CheckCoverage,
   coverageOf,
+  coveredFrom,
+  type GapLimits,
+  isGap,
   type Span,
 } from "@/shared/domain/uptime.ts";
 import {
@@ -70,10 +73,10 @@ export interface UnsealedDay {
 
 /** What one monitor's read of `summaries` asks. */
 export interface SummaryRead {
-  /** The UTC day the day tallies start at; the coverage reads from `limitMs` before it, so a check just before covers its start. */
+  /** The UTC day the day tallies start at; the coverage reads from before it (`coveredFrom`), so a check just before covers its start. */
   readonly from: number;
-  /** The gap limit: a gap between two consecutive checks longer than this is no data. */
-  readonly limitMs: number;
+  /** The gap limits the coverage judges its silences by. */
+  readonly gapLimits: GapLimits;
 }
 
 /** A UTC day's checks summed: how many, how many degraded and down, and the response times of the others. */
@@ -99,12 +102,12 @@ export interface ChecksRepository {
     monitorId: string,
     startedAt: number
   ) => Promise<Capture | undefined>;
-  /** The first and last check of one monitor with `from <= startedAt < to`, head rows and sealed days alike, and every gap between two consecutive ones longer than `longerThanMs`; nothing without a check. */
+  /** The first and last check of one monitor with `from <= startedAt < to`, head rows and sealed days alike, and every gap between two consecutive ones; nothing without a check. */
   coverage: (
     monitorId: string,
     from: number,
     to: number,
-    longerThanMs: number
+    gapLimits: GapLimits
   ) => Promise<CheckCoverage | undefined>;
   /** The UTC days one monitor has checks on with `from <= day < to`, sealed or in the head, oldest first; `from` is a UTC day's start. */
   days: (monitorId: string, from: number, to: number) => Promise<number[]>;
@@ -166,7 +169,7 @@ export interface ChecksRepository {
   seal: (
     monitorId: string,
     day: number,
-    gapLimitMs: number,
+    gapLimits: GapLimits,
     excluded: readonly Span[]
   ) => Promise<number>;
   /** The checks of one monitor with `from <= startedAt < to` summed into buckets of `bucketMs` from `from`, oldest first, a bucket without a check left out: from every check on the raw tier, and on the hourly tier from the hourly rollups where a day is sealed. */
@@ -273,12 +276,37 @@ interface RollupRow {
 
 const dayMs = rollupSpanMs.day;
 
-/** The monitors one read of `ranges` takes: SQLite's expression depth is 1000, and each adds one OR. */
+/** The monitors one read of `ranges` takes, or the gap limits one of `summaries` does: SQLite's expression depth is 1000 and each monitor adds one OR, and a statement binds 65,535 values on Postgres and each limit is four. */
 const rangesPerRead = 250;
 
 /** The start of the UTC day `at` falls in. */
 function dayOf(at: number): number {
   return Math.floor(at / dayMs) * dayMs;
+}
+
+/** Where a read's checks start: the earliest that may cover its first day. */
+function startOf(read: SummaryRead): number {
+  return coveredFrom(read.from, read.gapLimits);
+}
+
+/** One gap limit of a monitor within a read: it judges the checks after `after` and up to `until`. */
+interface LimitSpan {
+  readonly after: number;
+  readonly limitMs: number;
+  readonly until: number;
+}
+
+/** The gap limits a read's checks before `to` were made under; none when it starts past `to`. */
+function limitSpansOf(read: SummaryRead, to: number): LimitSpan[] {
+  let after = startOf(read) - 1;
+  const spans: LimitSpan[] = [];
+  for (const { limitMs, until } of read.gapLimits) {
+    if (until > after && after < to - 1) {
+      spans.push({ after, limitMs, until: Math.min(until, to - 1) });
+      after = until;
+    }
+  }
+  return spans;
 }
 
 export function checksRepository(executor: Executor): ChecksRepository {
@@ -426,38 +454,38 @@ export function checksRepository(executor: Executor): ChecksRepository {
     return read;
   };
 
-  /** The checks that follow a gap, on SQLite, with the check before each: a check with none within its monitor's limit before it, the previous one looked up for those few rows alone. A `LAG` over every row ran twice as slow here, and the same `NOT EXISTS` is a hash anti join on Postgres, quadratic in the day's rows. */
-  const gapEndsSqlite = (
-    where: SQL,
-    batch: readonly (readonly [string, SummaryRead])[]
-  ): SQL => {
+  /** The gap limits of a batch's monitors as a table to join: an OR of one term each is tested against every row, seconds once each monitor's interval changed at a moment of its own. */
+  const limitsTable = (
+    batch: readonly (readonly [string, SummaryRead])[],
+    to: number
+  ) =>
+    sql`(SELECT column1 AS monitor_id, column2 AS after_at, column3 AS until_at, column4 AS limit_ms FROM (VALUES ${sql.join(
+      batch.flatMap(([id, read]) =>
+        limitSpansOf(read, to).map(
+          ({ after, limitMs, until }) =>
+            sql`(${id}, CAST(${after} AS BIGINT), CAST(${until} AS BIGINT), CAST(${limitMs} AS BIGINT))`
+        )
+      ),
+      sql`, `
+    )}) AS limits) AS spans`;
+
+  /**
+   * Answers more than the gaps, for `isGap` to judge. The CROSS JOIN makes each limit seek its own
+   * checks. A `LAG` runs twice as slow on SQLite, and this `NOT EXISTS` is quadratic on Postgres.
+   */
+  const gapEndsSqlite = (limits: SQL): SQL => {
     const near = sql.identifier("near");
     const earlier = sql.identifier("earlier");
     const started = sql.identifier("started_at");
     const monitor = sql.identifier("monitor_id");
-    const afterGap = perValue(
-      checks.monitorId,
-      batch.map(([id, read]) => [id, read.limitMs]),
-      (limit) =>
-        sql`NOT EXISTS (SELECT 1 FROM ${checks} AS ${near} WHERE ${near}.${monitor} = ${checks.monitorId} AND ${near}.${started} < ${checks.startedAt} AND ${near}.${started} >= ${checks.startedAt} - CAST(${limit} AS BIGINT))`
-    );
-    return sql`SELECT ${checks.monitorId} AS monitor_id, ${checks.startedAt} AS started_at, (SELECT MAX(${earlier}.${started}) FROM ${checks} AS ${earlier} WHERE ${earlier}.${monitor} = ${checks.monitorId} AND ${earlier}.${started} < ${checks.startedAt}) AS prev_at FROM ${checks} WHERE ${where} AND (${afterGap}) ORDER BY ${checks.monitorId}, ${checks.startedAt}`;
+    return sql`SELECT ${checks.monitorId} AS monitor_id, ${checks.startedAt} AS started_at, (SELECT MAX(${earlier}.${started}) FROM ${checks} AS ${earlier} WHERE ${earlier}.${monitor} = ${checks.monitorId} AND ${earlier}.${started} < ${checks.startedAt}) AS prev_at FROM ${limits} CROSS JOIN ${checks} WHERE ${checks.monitorId} = spans.monitor_id AND ${checks.startedAt} > after_at AND ${checks.startedAt} <= until_at AND NOT EXISTS (SELECT 1 FROM ${checks} AS ${near} WHERE ${near}.${monitor} = ${checks.monitorId} AND ${near}.${started} < ${checks.startedAt} AND ${near}.${started} >= MAX(${checks.startedAt} - limit_ms, after_at)) ORDER BY ${checks.monitorId}, ${checks.startedAt}`;
   };
 
   /** The same on Postgres: a `LAG` over the primary key's order, one ordered pass. */
-  const gapEndsPostgres = (
-    where: SQL,
-    batch: readonly (readonly [string, SummaryRead])[]
-  ): SQL => {
-    const longer = perValue(
-      sql`monitor_id`,
-      batch.map(([id, read]) => [id, read.limitMs]),
-      (limit) => sql`started_at - prev_at > CAST(${limit} AS BIGINT)`
-    );
-    return sql`SELECT monitor_id, prev_at, started_at FROM (SELECT ${checks.monitorId} AS monitor_id, ${checks.startedAt} AS started_at, LAG(${checks.startedAt}) OVER (PARTITION BY ${checks.monitorId} ORDER BY ${checks.startedAt}) AS prev_at FROM ${checks} WHERE ${where}) AS spaced WHERE prev_at IS NOT NULL AND (${longer}) ORDER BY monitor_id, started_at`;
-  };
+  const gapEndsPostgres = (limits: SQL, where: SQL): SQL =>
+    sql`SELECT spaced.monitor_id, prev_at, started_at FROM (SELECT ${checks.monitorId} AS monitor_id, ${checks.startedAt} AS started_at, LAG(${checks.startedAt}) OVER (PARTITION BY ${checks.monitorId} ORDER BY ${checks.startedAt}) AS prev_at FROM ${checks} WHERE ${where}) AS spaced JOIN ${limits} ON spans.monitor_id = spaced.monitor_id AND started_at > after_at AND started_at <= until_at WHERE started_at - prev_at > limit_ms OR prev_at < after_at ORDER BY spaced.monitor_id, started_at`;
 
-  /** The monitors' head rows of the batch summed: per UTC day the counts and the response times, and the gaps between consecutive checks longer than each monitor's limit. */
+  /** The monitors' head rows of the batch summed: per UTC day the counts and the response times, and the gaps between consecutive checks. */
   const headSummariesOf = async (
     batch: readonly (readonly [string, SummaryRead])[],
     to: number
@@ -465,7 +493,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
     const where = sql`(${startsOf(
       checks.monitorId,
       checks.startedAt,
-      batch.map(([id, read]) => [id, read.from - read.limitMs])
+      batch.map(([id, read]) => [id, startOf(read)])
     )}) AND ${checks.startedAt} < ${to}`;
     const day = sql`(${checks.startedAt} / CAST(${dayMs} AS BIGINT)) * CAST(${dayMs} AS BIGINT)`;
     const failed = resultCode("down");
@@ -481,16 +509,13 @@ export function checksRepository(executor: Executor): ChecksRepository {
     const tallies = await executor.rows<TallyRow>(
       sql`SELECT ${checks.monitorId} AS monitor_id, ${day} AS ${sql.identifier("day")}, COUNT(*) AS check_count, SUM(CASE WHEN ${checks.result} = ${slow} THEN 1 ELSE 0 END) AS degraded_count, SUM(CASE WHEN ${checks.result} = ${failed} THEN 1 ELSE 0 END) AS down_count, COUNT(CASE WHEN ${checks.result} <> ${failed} THEN ${checks.responseMs} END) AS timed_count, COALESCE(SUM(CASE WHEN ${checks.result} <> ${failed} THEN ${checks.responseMs} END), 0) AS total_ms, MIN(${checks.startedAt}) AS first_at, MAX(${checks.startedAt}) AS last_at, MIN(CASE WHEN ${unknown} THEN ${checks.startedAt} END) AS unknown_at FROM ${checks} WHERE ${where} GROUP BY ${checks.monitorId}, ${sql.identifier("day")}`
     );
+    const limits = limitsTable(batch, to);
     const gaps = await executor.rows<GapRow>(
       executor.backend === "sqlite"
-        ? gapEndsSqlite(where, batch)
-        : gapEndsPostgres(where, batch)
+        ? gapEndsSqlite(limits)
+        : gapEndsPostgres(limits, where)
     );
-    return headSummaryOf(
-      tallies,
-      gaps,
-      new Map(batch.map(([id, read]) => [id, read.from - read.limitMs]))
-    );
+    return headSummaryOf(tallies, gaps, new Map(batch));
   };
 
   /** The summaries of a batch of monitors: the head rows summed in the database, the sealed days' few checks near the start summed here. `before` is how many monitors the previous pass left apart. */
@@ -502,7 +527,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
     // The head first, as in `mergedOf`.
     const head = await headSummariesOf(batch, to);
     const sealed = await sealedChecksOf(
-      batch.map(([id, read]) => [id, read.from - read.limitMs]),
+      batch.map(([id, read]) => [id, startOf(read)]),
       to
     );
     // A monitor whose sealed days reach past its first head row (a closed day left unsealed while a later one was sealed, or a day sealed between the two reads) is apart: the head's sums can neither order nor dedupe them.
@@ -539,9 +564,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
     reads: ReadonlyMap<string, SummaryRead>,
     to: number
   ): Promise<Map<string, CheckSummary>> => {
-    const starts = new Map(
-      [...reads].map(([id, read]) => [id, read.from - read.limitMs])
-    );
+    const starts = new Map([...reads].map(([id, read]) => [id, startOf(read)]));
     const summaries = new Map<string, CheckSummary>();
     for (const [id, each] of await rangesOf(starts, to)) {
       const read = reads.get(id);
@@ -549,7 +572,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
         summaries.set(id, {
           coverage: coverageOf(
             each.map((check) => check.startedAt),
-            read.limitMs
+            read.gapLimits
           ),
           days: tallyDays(each, read.from),
         });
@@ -619,7 +642,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
       );
       return rows.map((row) => Number(row.day));
     },
-    coverage: async (monitorId, from, to, longerThanMs) => {
+    coverage: async (monitorId, from, to, gapLimits) => {
       // The head first, as in `merged`: a time read twice is one check to `coverageOf`.
       const head = await executor.rows<{ started_at: number }>(
         sql`SELECT ${checks.startedAt} AS started_at FROM ${checks} WHERE ${checks.monitorId} = ${monitorId} AND ${checks.startedAt} >= ${from} AND ${checks.startedAt} < ${to}`
@@ -643,7 +666,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
         times[length] = row.started_at;
         length += 1;
       }
-      return coverageOf(times.subarray(0, length).sort(), longerThanMs);
+      return coverageOf(times.subarray(0, length).sort(), gapLimits);
     },
     detail: async (monitorId, startedAt) => {
       const [row] = await executor.rows<DetailRow>(
@@ -809,7 +832,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
       (await rollupsOf([monitorId], span, from, to)).get(monitorId) ?? [],
     rollupsOf: (monitorIds, span, from, to) =>
       rollupsOf(monitorIds, span, from, to),
-    seal: (monitorId, day, gapLimitMs, excluded) =>
+    seal: (monitorId, day, gapLimits, excluded) =>
       // Nothing in here may yield to the event loop: on SQLite a read outside it shares the connection and would find the day on neither side.
       executor.transaction(async (tx) => {
         const end = day + dayMs;
@@ -832,7 +855,7 @@ export function checksRepository(executor: Executor): ChecksRepository {
           checks: sealed,
           day,
           excluded,
-          gapLimitMs,
+          gapLimits,
           monitorId,
         });
         const chunk = encodeChunk(day, sealed);
@@ -883,15 +906,24 @@ export function checksRepository(executor: Executor): ChecksRepository {
       });
     },
     summaries: async (reads, to) => {
-      const all = [...reads];
+      const batches: [string, SummaryRead][][] = [];
+      let terms = rangesPerRead;
+      for (const each of reads) {
+        const own = limitSpansOf(each[1], to).length;
+        // It starts past `to`, as after the clock was set back into a day already sealed: no check to read.
+        if (own === 0) {
+          continue;
+        }
+        if (terms + own > rangesPerRead) {
+          batches.push([]);
+          terms = 0;
+        }
+        batches.at(-1)?.push(each);
+        terms += own;
+      }
       const read = new Map<string, CheckSummary>();
-      for (let index = 0; index < all.length; index += rangesPerRead) {
-        // biome-ignore lint/performance/noAwaitInLoops: one batch after another holds one connection, not the pool
-        const batch = await summarisedOf(
-          all.slice(index, index + rangesPerRead),
-          to
-        );
-        for (const [id, each] of batch) {
+      for (const batch of batches) {
+        for (const [id, each] of await summarisedOf(batch, to)) {
           read.set(id, each);
         }
       }
@@ -1038,11 +1070,11 @@ interface HeadSummary {
   readonly last: number;
 }
 
-/** The head rows' sums of each monitor, by monitor id; `starts` is where each monitor's read starts. */
+/** The head rows' sums of each monitor, by monitor id. */
 function headSummaryOf(
   tallies: readonly TallyRow[],
   gaps: readonly GapRow[],
-  starts: ReadonlyMap<string, number>
+  reads: ReadonlyMap<string, SummaryRead>
 ): Map<string, HeadSummary> {
   const read = new Map<string, HeadSummary>();
   for (const row of tallies) {
@@ -1068,10 +1100,17 @@ function headSummaryOf(
     });
   }
   for (const row of gaps) {
+    const asked = reads.get(row.monitor_id);
     // The read's first check has no check before it within the read, or none at all: no gap.
-    const from = row.prev_at === null ? undefined : Number(row.prev_at);
-    if (from !== undefined && from >= (starts.get(row.monitor_id) ?? from)) {
-      read.get(row.monitor_id)?.gaps.push({ from, to: Number(row.started_at) });
+    if (row.prev_at === null || !asked) {
+      continue;
+    }
+    const silence = {
+      from: Number(row.prev_at),
+      to: Number(row.started_at),
+    };
+    if (silence.from >= startOf(asked) && isGap(silence, asked.gapLimits)) {
+      read.get(row.monitor_id)?.gaps.push(silence);
     }
   }
   return read;
@@ -1084,21 +1123,19 @@ function summaryOf(
   read: SummaryRead
 ): CheckSummary | undefined {
   const times = Float64Array.from(sealed, (check) => check.startedAt).sort();
-  const before = coverageOf(times, read.limitMs);
+  const before = coverageOf(times, read.gapLimits);
   const days = tallyDays(sealed, read.from);
   if (!head) {
     return before && { coverage: before, days };
   }
   for (const [at, tally] of head.days) {
-    // The head also holds the checks within the limit before `from`, which only the coverage reads.
+    // The head also holds the checks just before `from`, which only the coverage reads.
     if (at >= read.from) {
       addTally(days, at, tally);
     }
   }
-  const bridge =
-    before && head.first - before.last > read.limitMs
-      ? [{ from: before.last, to: head.first }]
-      : [];
+  const between = before && { from: before.last, to: head.first };
+  const bridge = between && isGap(between, read.gapLimits) ? [between] : [];
   return {
     coverage: {
       first: before?.first ?? head.first,

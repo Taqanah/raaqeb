@@ -8,7 +8,7 @@ import type { UptimeReading } from "@/shared/domain/uptime.ts";
 import type { CertificateRecord } from "./certificate.ts";
 import type { CaptureHeader, Check, CheckResult } from "./check.ts";
 import type { HeartbeatView } from "./heartbeat.ts";
-import type { Assertion, Monitor } from "./monitor.ts";
+import type { Assertion, GapLimit, Monitor } from "./monitor.ts";
 import type { Outage } from "./outage.ts";
 import type { OverviewDay } from "./overview.ts";
 import type { LocationState } from "./probe.ts";
@@ -62,8 +62,8 @@ export interface ResponseSeries {
   readonly bucketMs: number;
   readonly buckets: readonly ResponseBucket[];
   readonly from: number;
-  /** Two points further apart than this are not joined: the gap is no data (CONTEXT.md "Observed time"). */
-  readonly gapLimitMs: number;
+  /** Two points with a gap between them are not joined: it is no data. */
+  readonly gapLimits: readonly GapLimit[];
   readonly range: ChartRange;
   readonly to: number;
 }

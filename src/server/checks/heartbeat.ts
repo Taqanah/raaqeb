@@ -9,6 +9,7 @@
  * that follows the expected time. Pure: `now` and the latest heartbeat are
  * parameters.
  */
+import { type GapLimits, steadyLimit } from "@/shared/domain/uptime.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
 import type {
@@ -75,11 +76,8 @@ export function evaluationAt(
 export const windowSampleFires = 512;
 
 /**
- * The longest window of a heartbeat monitor, its period plus grace period:
- * for "every N", N plus the grace; for a cron expression, the longest gap
- * between two fires over the next `windowSampleFires` fires, plus the grace
- * that gap gets. Twice this is the gap limit of observed time (CONTEXT.md
- * "Observed time"). Nothing when the schedule never fires.
+ * The longest period plus grace period between two evaluations; a cron expression's is looked for
+ * over its next `windowSampleFires` fires. Nothing when the schedule never fires.
  */
 export function longestWindowMs(
   config: HeartbeatConfig,
@@ -111,11 +109,8 @@ export function longestWindowMs(
 }
 
 /**
- * The gap limit of a monitor's observed time (CONTEXT.md "Observed time"):
- * twice its interval, or for a heartbeat monitor twice its longest window,
- * its expected period plus grace period. A heartbeat
- * schedule that never fires has no window; its limit is twice the interval.
- * The detail read and the sealing pass both judge observed time by it.
+ * The present gap limit alone: a reader of past checks takes `gapLimitsOf`, or a change of the
+ * interval rewrites the past.
  */
 export function gapLimitMs(
   monitor: Pick<Monitor, "config" | "intervalMs">,
@@ -127,6 +122,18 @@ export function gapLimitMs(
       ? longestWindowMs(monitor.config, now, timeZone)
       : undefined;
   return 2 * (window ?? monitor.intervalMs);
+}
+
+/** The gap limits a monitor's observed time is judged by: the ones it had, then its present one. */
+export function gapLimitsOf(
+  monitor: Pick<Monitor, "config" | "intervalMs" | "pastGapLimits">,
+  now: number,
+  timeZone: string
+): GapLimits {
+  return [
+    ...(monitor.pastGapLimits ?? []),
+    ...steadyLimit(gapLimitMs(monitor, now, timeZone)),
+  ];
 }
 
 /** Whether the schedule fires at all, in this time zone, after `now`: a cron expression for 30 February parses and never does. */

@@ -3,6 +3,7 @@ import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { HistoryRecord } from "@/shared/schemas/export.ts";
 import {
   pageCustomizationSchema,
@@ -96,7 +97,7 @@ async function variedMonitor(
   }
   for (let sealed = today - 4 * day; sealed < today; sealed += day) {
     // biome-ignore lint/performance/noAwaitInLoops: oldest day first, as the sealing job seals
-    await storage.checks.seal(monitor.id, sealed, 10 * minute, []);
+    await storage.checks.seal(monitor.id, sealed, steadyLimit(10 * minute), []);
   }
 }
 

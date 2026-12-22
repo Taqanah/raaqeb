@@ -36,6 +36,15 @@ export async function publish(
   await storage.bump();
 }
 
+/** Fails the test on a refused setup write or read. */
+export function must<T extends { readonly ok: boolean }>(
+  result: T
+): asserts result is Extract<T, { readonly ok: true }> {
+  if (!result.ok) {
+    throw new Error(`refused: ${JSON.stringify(result)}`);
+  }
+}
+
 /** The public address the scratch install stores. */
 export const testAddress = "https://status.raaqeb.test";
 

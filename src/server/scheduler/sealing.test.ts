@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { ChecksRepository, UnsealedDay } from "@/server/storage/checks.ts";
 import { ComponentShapeError } from "@/server/storage/components.ts";
 import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
+import { type GapLimits, steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Monitor, MonitorConfig } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { sealClosedDays } from "./sealing.ts";
@@ -52,7 +53,7 @@ const noWindows = {
 
 interface Seal {
   day: number;
-  gapLimitMs: number;
+  gapLimits: GapLimits;
   monitorId: string;
   /** Whether a task queued before the pass had run by this seal. */
   timerFired: boolean;
@@ -70,8 +71,8 @@ function stores(
     timerFired = true;
   });
   const checks: Pick<ChecksRepository, "seal" | "unsealed"> = {
-    seal: (monitorId, day, gapLimitMs) => {
-      const seal = { day, gapLimitMs, monitorId, timerFired };
+    seal: (monitorId, day, gapLimits) => {
+      const seal = { day, gapLimits, monitorId, timerFired };
       seals.push(seal);
       // The error names no monitor, so the log line must name it.
       return fail(seal)
@@ -111,15 +112,11 @@ describe("the sealing job's pass", () => {
     );
     expect(pass).toEqual({ failed: 0, sealed: 3 });
     expect(
-      seals.map(({ day, gapLimitMs, monitorId }) => [
-        monitorId,
-        day,
-        gapLimitMs,
-      ])
+      seals.map(({ day, gapLimits, monitorId }) => [monitorId, day, gapLimits])
     ).toEqual([
-      ["a", d - dayMs, 120_000],
-      ["a", d, 120_000],
-      ["b", d - dayMs, 2 * (hourMs + 5 * 60_000)],
+      ["a", d - dayMs, steadyLimit(120_000)],
+      ["a", d, steadyLimit(120_000)],
+      ["b", d - dayMs, steadyLimit(2 * (hourMs + 5 * 60_000))],
     ]);
   });
 
@@ -199,7 +196,7 @@ describe("the sealing pass under maintenance windows", () => {
   test("each seal leaves out the time windows covered its monitor, through the components linked to it now", async () => {
     const excluded: [string, readonly unknown[]][] = [];
     const checks: Pick<ChecksRepository, "seal" | "unsealed"> = {
-      seal: (monitorId, _day, _gapLimitMs, spans) => {
+      seal: (monitorId, _day, _gapLimits, spans) => {
         excluded.push([monitorId, spans]);
         return Promise.resolve(1);
       },
@@ -281,7 +278,7 @@ describe("sealing a day with a window or component this version cannot read", ()
     ]) {
       const excluded: unknown[] = [];
       const checks: Pick<ChecksRepository, "seal" | "unsealed"> = {
-        seal: (_monitorId, _day, _gapLimitMs, spans) => {
+        seal: (_monitorId, _day, _gapLimits, spans) => {
           excluded.push(spans);
           return Promise.resolve(1);
         },

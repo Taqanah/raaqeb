@@ -288,6 +288,29 @@ describe("an import", () => {
     );
   });
 
+  test("carries the gap limits a monitor had, so its checks are judged as they were", async () => {
+    const from = await source();
+    const into = await target();
+    const api = await from.storage.monitors.find(from.ids.api);
+    if (!api) {
+      throw new Error("the fixture's API monitor is missing");
+    }
+    await from.storage.monitors.update(api.id, { ...api, intervalMs: minute });
+    await importInstall(
+      into.storage,
+      into.key,
+      fileOf(await exportLines(from)),
+      now
+    );
+    const imported = await into.storage.monitors.find(api.id);
+    expect(imported?.pastGapLimits).toEqual([
+      { limitMs: 40 * minute, until: expect.any(Number) },
+    ]);
+    expect(await into.storage.monitors.list()).toEqual(
+      await from.storage.monitors.list()
+    );
+  });
+
   test("carries an HTTP monitor's own proxy, its user name and password in clear in the file and sealed again with this install's key", async () => {
     const from = await source();
     const api = await from.storage.monitors.find(from.ids.api);
@@ -824,10 +847,14 @@ describe("an import", () => {
     const lines = await exportLines(from, "configuration");
     const header = JSON.parse(lines[0] ?? "{}");
     header.version = 2;
-    // Version 2 wrote no pause end.
+    // Version 2 wrote no pause end and no past gap limits.
     expect(header.configuration.monitors[0]).toHaveProperty("resumeAt");
     header.configuration.monitors = header.configuration.monitors.map(
-      ({ resumeAt: _, ...monitor }: Record<string, unknown>) => monitor
+      ({
+        pastGapLimits: _limits,
+        resumeAt: _,
+        ...monitor
+      }: Record<string, unknown>) => monitor
     );
     expect(
       await importInstall(
@@ -840,6 +867,27 @@ describe("an import", () => {
     expect(await into.storage.monitors.list()).toEqual(
       await from.storage.monitors.list()
     );
+  });
+
+  test("of a monitor with more past gap limits than Raaqeb keeps: refused, with as many as it keeps taken", async () => {
+    const from = await source();
+    const header = JSON.parse(
+      (await exportLines(from, "configuration"))[0] ?? "{}"
+    );
+    const withLimits = (length: number) => {
+      header.configuration.monitors[0].pastGapLimits = Array.from(
+        { length },
+        (_, index) => ({ limitMs: minute, until: index })
+      );
+      return fileOf([JSON.stringify(header)]);
+    };
+    const into = await target();
+    expect(
+      await importInstall(into.storage, into.key, withLimits(101), now)
+    ).toEqual({ line: 1, ok: false, reason: "invalid" });
+    expect(
+      await importInstall(into.storage, into.key, withLimits(100), now)
+    ).toMatchObject({ ok: true });
   });
 
   test("of a file of another version is refused as such", async () => {

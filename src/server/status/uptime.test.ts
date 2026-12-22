@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type {
   Incident,
   IncidentStage,
@@ -29,7 +30,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + 50 * minute + 30_000,
     });
     expect(days.get(d1)).toBe(50 * minute + 30_000);
@@ -42,7 +43,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + 2 * hour,
     });
     expect(days.get(d1)).toBe(10 * minute);
@@ -59,7 +60,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + 3 * hour,
     });
     expect(days.get(d1)).toBe(2 * hour);
@@ -72,7 +73,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + hour,
     });
     expect(days.get(d0)).toBe(hour);
@@ -86,7 +87,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [{ at: d0, observedMs: day }],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + hour,
     });
     expect([...days.entries()].toSorted(([a], [b]) => a - b)).toEqual([
@@ -102,7 +103,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [{ at: d0, observedMs: 10 * hour }],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + hour,
     });
     expect(days.get(d0)).toBe(10 * hour);
@@ -116,7 +117,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [{ at: d1, observedMs: 5 * hour }],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + hour,
     });
     expect(days.get(d1)).toBe(hour);
@@ -129,7 +130,7 @@ describe("a monitor's observed time per UTC day", () => {
       days: [{ at: d0 - day, observedMs: day }],
       excluded: [],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + hour,
     });
     expect([...days.entries()]).toEqual([[d0, hour]]);
@@ -522,7 +523,7 @@ describe("maintenance on a component's days", () => {
       days: [],
       excluded: [{ from: d1 + 2 * hour, to: d1 + 5 * hour }],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + 10 * hour,
     });
     expect(days.get(d1)).toBe(7 * hour);
@@ -535,7 +536,7 @@ describe("maintenance on a component's days", () => {
       days: [{ at: d0, observedMs: 20 * hour }],
       excluded: [{ from: d0 + 2 * hour, to: d0 + 6 * hour }],
       from: d0,
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       now: d1 + hour,
     });
     expect(days.get(d0)).toBe(20 * hour);

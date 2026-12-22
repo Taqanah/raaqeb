@@ -52,6 +52,7 @@ import {
 import {
   d0,
   hour,
+  must,
   type PagesScratch,
   scratchPages,
   site,
@@ -82,15 +83,6 @@ interface World {
   readonly s: PagesScratch;
   readonly updateId: string;
   readonly windowId: string;
-}
-
-/** Fails the test on a refused setup write. */
-function must<T extends { readonly ok: boolean }>(
-  result: T
-): asserts result is Extract<T, { readonly ok: true }> {
-  if (!result.ok) {
-    throw new Error(`a setup write was refused: ${JSON.stringify(result)}`);
-  }
 }
 
 async function world(): Promise<World> {

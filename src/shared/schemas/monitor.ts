@@ -1035,9 +1035,21 @@ function refuseLocations(
 }
 
 /** A monitor as the list and the detail read it. */
+/** The longest silence between two checks that is still observed time, and until when it held for the monitor. */
+export const gapLimitSchema = z.object({
+  limitMs: z.number().int().positive(),
+  until: z.number().int(),
+});
+export type GapLimit = z.infer<typeof gapLimitSchema>;
+
+/** A monitor keeps this many of its past gap limits: 50 days of an interval changed twice a day, and at most 5 KB. Checks older than the oldest kept are judged by it. */
+export const pastGapLimitsKept = 100;
+
 export interface Monitor extends MonitorFields {
   readonly createdAt: number;
   readonly id: string;
+  /** The gap limits it had before its present one, oldest first; nothing when they never changed. */
+  readonly pastGapLimits?: readonly GapLimit[];
   readonly paused: boolean;
   /** When it was paused; nothing while it runs. A component whose linked monitors are all paused keeps the status the ones paused last derive. */
   readonly pausedAt?: number;

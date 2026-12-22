@@ -157,7 +157,7 @@ Open a monitor from the list to see:
 
 A monitor's uptime over a window is one minus its downtime divided by its observed time.
 
-- **Observed time** is the part of the window Raaqeb had checks for. A check covers the time up to the next one. A gap longer than twice the interval is no data, and so is time a maintenance window covered. For a heartbeat monitor, the limit is twice its expected period plus grace period.
+- **Observed time** is the part of the window Raaqeb had checks for. A check covers the time up to the next one. A gap longer than twice the interval is no data, and so is time a maintenance window covered. For a heartbeat monitor, the limit is twice its expected period plus grace period. Each gap is judged by the interval the monitor had then, so changing the interval leaves earlier figures as they were.
 - **Downtime** is outage time that falls inside observed time.
 
 A window with no observed time shows **No data**. Uptime is rounded down, so any outage keeps it under 100%.

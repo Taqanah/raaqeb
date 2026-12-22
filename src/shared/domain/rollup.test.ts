@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { CheckResult } from "@/shared/schemas/check.ts";
 import type { Rollup } from "@/shared/schemas/rollup.ts";
 import {
@@ -53,7 +54,7 @@ describe("the rollups of a sealed day", () => {
       checks: hourly(range(0, 24)),
       day,
       excluded: [{ from: day + 2 * hour, to: day + 3 * hour + 30 * minute }],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(daily.observedMs).toBe(dayMs - 90 * minute);
@@ -80,7 +81,7 @@ describe("the rollups of a sealed day", () => {
       ],
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(hours[0]).toEqual({
@@ -103,7 +104,7 @@ describe("the rollups of a sealed day", () => {
       checks: [point(day, "up", 100), point(day + minute, "up", 101)],
       day,
       excluded: [],
-      gapLimitMs: 2 * minute,
+      gapLimits: steadyLimit(2 * minute),
       monitorId: "m",
     });
     expect(daily.averageMs).toBe(101);
@@ -120,7 +121,7 @@ describe("the rollups of a sealed day", () => {
       ],
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(hours[0]).toMatchObject({
@@ -142,7 +143,7 @@ describe("the rollups of a sealed day", () => {
       ),
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(daily.observedMs).toBe(dayMs);
@@ -159,7 +160,7 @@ describe("the rollups of a sealed day", () => {
       ),
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(daily.observedMs).toBe(dayMs - 30 * minute);
@@ -172,7 +173,7 @@ describe("the rollups of a sealed day", () => {
       checks: hourly([...range(0, 6), ...range(10, 24)]),
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(daily.observedMs).toBe(5 * hour + 14 * hour);
@@ -190,7 +191,7 @@ describe("the rollups of a sealed day", () => {
       checks: hourly(range(0, 24)),
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(within.daily.observedMs).toBe(dayMs);
@@ -200,7 +201,7 @@ describe("the rollups of a sealed day", () => {
       checks: hourly(range(0, 21)),
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(beyond.daily.observedMs).toBe(20 * hour);
@@ -213,7 +214,7 @@ describe("the rollups of a sealed day", () => {
       checks: hourly(range(0, 24)),
       day,
       excluded: [],
-      gapLimitMs: 65 * minute,
+      gapLimits: steadyLimit(65 * minute),
       monitorId: "m",
     });
     expect(daily.observedMs).toBe(dayMs - hour);
@@ -226,7 +227,7 @@ describe("the rollups of a sealed day", () => {
       checks: hourly(range(0, 8).map((index) => index * 3)),
       day,
       excluded: [],
-      gapLimitMs: 6 * hour,
+      gapLimits: steadyLimit(6 * hour),
       monitorId: "m",
     });
     expect(hours).toHaveLength(24);
@@ -256,7 +257,7 @@ describe("the rollups of a sealed day", () => {
       ],
       day,
       excluded: [],
-      gapLimitMs: 2 * hour,
+      gapLimits: steadyLimit(2 * hour),
       monitorId: "m",
     });
     expect(daily).toEqual({

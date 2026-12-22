@@ -402,6 +402,7 @@ export async function editMonitor(
         ? sealedBefore
         : await sealCredentials(key, credentials);
     const before = await findLenient(storage.monitors, id);
+    const { timeZone } = await readClock(storage);
     // A new host, port or scheme, or the expiry option switched off, makes the record stale; without one the reader is due at once. Dropped before the write, so a write that fails costs a re-read, never a stale record.
     if (before && certificateHost(before) !== certificateHost(input)) {
       await storage.certificates.remove(id);
@@ -426,6 +427,7 @@ export async function editMonitor(
       sealed,
       {
         renewHeartbeatToken: options.renewHeartbeatUrl,
+        timeZone,
       }
     );
     if (!monitor) {

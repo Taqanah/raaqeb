@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { installLanguage } from "@/server/settings/language.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { RuleCode } from "@/shared/schemas/broken-rule.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
@@ -236,7 +237,7 @@ describe("the component list", () => {
     const { at, location, storage } = await opened();
     const monitor = await storage.monitors.create(site);
     await checksEveryMinute(storage, monitor, d0, d0 + 6 * hour, "up");
-    await storage.checks.seal(monitor.id, d0, 2 * minute, []);
+    await storage.checks.seal(monitor.id, d0, steadyLimit(2 * minute), []);
     // A rollup's observed time is the sealed day's truth, even where the checks would say otherwise.
     await runSql(
       location,
@@ -291,7 +292,12 @@ describe("the component list", () => {
       "up"
     );
     // The first day stays in the head, as when its seal keeps failing; the next one seals.
-    await storage.checks.seal(monitor.id, d0 + day, 2 * minute, []);
+    await storage.checks.seal(
+      monitor.id,
+      d0 + day,
+      steadyLimit(2 * minute),
+      []
+    );
     at(d0 + 1);
     await createComponent(storage, { ...input, monitorIds: [monitor.id] });
     const days = await readComponentDays(

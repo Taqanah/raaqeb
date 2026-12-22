@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import { MessagesProvider } from "@/shared/i18n/react.tsx";
@@ -28,7 +29,7 @@ const series: ResponseSeries = {
     minMs: 100,
   })),
   from: t0,
-  gapLimitMs: 120_000,
+  gapLimits: steadyLimit(120_000),
   range: "24h",
   to: t0 + 288 * bucketMs,
 };

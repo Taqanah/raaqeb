@@ -9,6 +9,7 @@ import {
   site,
 } from "@/server/pages/fixture.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { contentType } from "./exposition.ts";
 import { readSamples, scrape } from "./scrape.ts";
@@ -155,7 +156,7 @@ describe("the samples a scrape reads", () => {
     const bad = await storage.monitors.create(site);
     const good = await storage.monitors.create({ ...site, name: "Good" });
     await checksEveryMinute(storage, bad, d0, d0 + 2 * hour, "up");
-    await storage.checks.seal(bad.id, d0, 40 * 60_000, []);
+    await storage.checks.seal(bad.id, d0, steadyLimit(40 * 60_000), []);
     await checksEveryMinute(storage, bad, today, noon, "up");
     await checksEveryMinute(storage, good, today, noon, "up");
     await runSql(

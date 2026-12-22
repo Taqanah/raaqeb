@@ -1,0 +1,1 @@
+ALTER TABLE `monitors` ADD `past_gap_limits` text DEFAULT '[]' NOT NULL;

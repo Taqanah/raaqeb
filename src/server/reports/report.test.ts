@@ -17,6 +17,7 @@ import {
 } from "@/server/pages/fixture.ts";
 import { createPage, savePage } from "@/server/pages/pages.ts";
 import { runSql } from "@/server/storage/fixture.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
@@ -85,7 +86,7 @@ async function monitor(
     await s.storage.checks.seal(
       created.id,
       at,
-      2 * hour,
+      steadyLimit(2 * hour),
       options.excluded ?? []
     );
   }
@@ -290,7 +291,7 @@ describe("the report of a monitor", () => {
     );
     for (const at of [d0, d0 + day, d0 + 2 * day]) {
       // biome-ignore lint/performance/noAwaitInLoops: each day is sealed after the one before
-      await s.storage.checks.seal(created.id, at, 2 * hour, []);
+      await s.storage.checks.seal(created.id, at, steadyLimit(2 * hour), []);
     }
     const { subject } = await report(s, query("monitor", created.id));
     expect(subject.figures.downtimeMs).toBe(0);
@@ -908,7 +909,7 @@ describe("a report's outages and the observed time", () => {
     );
     for (const at of [d0, d0 + day]) {
       // biome-ignore lint/performance/noAwaitInLoops: each day is sealed after the one before
-      await s.storage.checks.seal(stops.id, at, 2 * hour, []);
+      await s.storage.checks.seal(stops.id, at, steadyLimit(2 * hour), []);
     }
     await outage(s, stops, 24 * hour + 2 * hour, undefined);
     const made = await report(s, query("monitor", stops.id));

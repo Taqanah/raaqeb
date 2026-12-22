@@ -263,6 +263,8 @@ export const monitors = pgTable(
     pausedAt: bigint("paused_at", { mode: "number" }),
     /** When a pause with an end resumes the monitor by itself; null while it runs and for a pause with none. */
     resumeAt: bigint("resume_at", { mode: "number" }),
+    /** The gap limits it had before its present one, as a JSON array. */
+    pastGapLimits: text("past_gap_limits").notNull().default("[]"),
     groupId: text("group_id").references(() => groups.id, {
       onDelete: "set null",
     }),

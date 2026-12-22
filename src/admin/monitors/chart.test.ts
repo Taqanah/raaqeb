@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { wallTime } from "@/shared/i18n/timezone.ts";
 import type {
   ResponseBucket,
@@ -21,7 +22,8 @@ import {
 const t0 = 1_700_000_000_000;
 // A wall time on a whole hour that 4 divides.
 const everyFourthHour = /T(00|04|08|12|16|20):00$/;
-const bucketMs = 300_000;
+const minuteMs = 60_000;
+const bucketMs = 5 * minuteMs;
 
 function bucket(
   index: number,
@@ -45,7 +47,7 @@ function series(buckets: ResponseBucket[]): ResponseSeries {
     bucketMs,
     buckets,
     from: t0,
-    gapLimitMs: 120_000,
+    gapLimits: steadyLimit(120_000),
     range: "24h",
     to: t0 + 288 * bucketMs,
   };
@@ -107,11 +109,27 @@ describe("the chart's points", () => {
   test("a gap limit wider than a bucket joins buckets it spans", () => {
     const wide = { ...series([bucket(0, 100), bucket(3, 120)]) };
     const geometry = chartGeometry(
-      { ...wide, gapLimitMs: 4 * bucketMs },
+      { ...wide, gapLimits: steadyLimit(4 * bucketMs) },
       undefined,
       "ltr"
     );
     expect(geometry.runs.map((run) => run.length)).toEqual([2]);
+  });
+
+  test("points from before the interval was shortened: still joined and still pointed at", () => {
+    const shortened = {
+      ...series([bucket(0, 100), bucket(12, 120), bucket(24, 90)]),
+      gapLimits: [
+        { limitMs: 24 * bucketMs, until: t0 + 25 * bucketMs },
+        ...steadyLimit(minuteMs),
+      ],
+    };
+    expect(
+      chartGeometry(shortened, undefined, "ltr").runs.map((run) => run.length)
+    ).toEqual([3]);
+    expect(
+      nearestBucket(shortened, xOf(t0 + 4 * bucketMs, shortened, "ltr"), "ltr")
+    ).toBe(0);
   });
 
   test("a bucket where every check was down has no point but a down band across its time; a partly down bucket has both", () => {

@@ -4,6 +4,7 @@ import type { DroppedDay, HistoryTier } from "@/server/storage/checks.ts";
 import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
 import type { Setting, SettingsRepository } from "@/server/storage/settings.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
+import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import {
@@ -440,7 +441,7 @@ describe("the reserve on a nearly full file system", () => {
         detail: undefined,
       });
       if (at < today) {
-        await store.checks.seal(monitor.id, at, 120_000, []);
+        await store.checks.seal(monitor.id, at, steadyLimit(120_000), []);
       }
     }
     const counter = await store.changeCounter();
@@ -513,7 +514,7 @@ describe("what the size budget keeps", () => {
         detail: undefined,
       });
       if (at < today) {
-        await store.checks.seal(monitor.id, at, 120_000, []);
+        await store.checks.seal(monitor.id, at, steadyLimit(120_000), []);
       }
     }
     const registration = {
