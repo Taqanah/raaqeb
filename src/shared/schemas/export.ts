@@ -545,9 +545,23 @@ export const recordSchema = z.discriminatedUnion("kind", [
     reason: reasonNameSchema,
     // An export written before Raaqeb kept it has none: the outage reads as not acknowledged.
     acknowledgedAt: timeCodec.nullable().default(null),
+    announcedAt: timeCodec.nullable(),
   }),
 ]);
 export type ExportRecord = z.output<typeof recordSchema>;
+
+/** An outage from a file older than announcements was told when it opened; a null is one nobody was told of yet. */
+export function fromEarlierRecord(record: unknown): unknown {
+  const outage = earlierOutageSchema.safeParse(record);
+  return outage.success
+    ? { ...outage.data, announcedAt: outage.data.startedAt }
+    : record;
+}
+const earlierOutageSchema = z.looseObject({
+  announcedAt: z.undefined().optional(),
+  kind: z.literal("outage"),
+  startedAt: z.string(),
+});
 /** A line of history: every record but a page image. */
 export type HistoryRecord = Exclude<ExportRecord, { kind: "image" }>;
 

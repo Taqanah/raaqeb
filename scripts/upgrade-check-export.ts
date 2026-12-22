@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import {
+  fromEarlierRecord,
   fromEarlierVersion,
   headerSchema,
   recordSchema,
@@ -183,7 +184,7 @@ function readNow(lines: readonly ExportLine[]): ExportLine[] {
   return [
     asWritten(headerSchema.encode(header.data)),
     ...history.map((line, index) => {
-      const record = recordSchema.safeParse(line);
+      const record = recordSchema.safeParse(fromEarlierRecord(line));
       if (!record.success) {
         throw new Error(
           `the new version cannot read line ${index + 2} of the old export`

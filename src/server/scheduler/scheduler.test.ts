@@ -3,6 +3,9 @@ import { authEmailChannel } from "@/server/auth/mail.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
 import { type LiveIo, liveIo } from "@/server/checks/io.ts";
+import { exportInstall } from "@/server/export/export.ts";
+import { fileOf, linesOf, targetInstall } from "@/server/export/fixture.ts";
+import { importInstall } from "@/server/export/import.ts";
 import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { sealCredentials } from "@/server/monitors/credentials.ts";
@@ -3321,6 +3324,88 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       ["monitor.recovered", new Date(recoveredAt).toISOString()],
     ]);
     await now.s.stop();
+  });
+
+  /** Runs `before` on one install and `after` on another that imported its export; answers what each sent. */
+  async function moved(before: string, after: string, older = false) {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        ...threeTwo,
+        channels: [channel],
+        retries: 0,
+      })
+    );
+    const types = async (storage: Storage) =>
+      (await storage.notifications.recent(channel, 50))
+        .toReversed()
+        .map(({ payload }) => payload.type);
+    const run = async (s: ReturnType<typeof scheduler>, checks: string) => {
+      for (const check of checks) {
+        h.setMode(check === "x" ? "error" : "ok");
+        h.advance(20_000);
+        // biome-ignore lint/performance/noAwaitInLoops: one check after another
+        await s.tick();
+        await s.idle();
+      }
+      await s.stop();
+    };
+    const first = scheduler(h);
+    await first.tick();
+    await run(first, before);
+    const file = await exportInstall(h.storage, key, "full", h.io.now());
+    if (!file.ok) {
+      throw new Error(file.reason);
+    }
+    const lines = (await linesOf(file.body)).map((line) =>
+      JSON.stringify(older ? { ...line, announcedAt: undefined } : line)
+    );
+    // Read before the import: on Postgres both installs use one database, emptied for the second.
+    const sent = await types(h.storage);
+    const target = await targetInstall();
+    target.at(h.io.now());
+    try {
+      expect(
+        await importInstall(
+          target.storage,
+          target.key,
+          fileOf(lines),
+          h.io.now()
+        )
+      ).toMatchObject({ ok: true });
+      await run(
+        createScheduler(target.storage, h.io, {
+          installKey: target.key,
+          refreshPeriodMs: Number.POSITIVE_INFINITY,
+        }),
+        after
+      );
+      return [sent, await types(target.storage)];
+    } finally {
+      await target.cleanup();
+    }
+  }
+
+  test("an outage exported before it was announced: told once on the new install", async () => {
+    expect(await moved("xx", "xx..")).toEqual([
+      [],
+      ["monitor.down", "monitor.recovered"],
+    ]);
+  });
+
+  test("an outage exported after it was announced: only its recovered on the new install", async () => {
+    expect(await moved("xxx", "xx..")).toEqual([
+      ["monitor.down"],
+      ["monitor.recovered"],
+    ]);
+  });
+
+  test("an outage from a file older than announcements: read as announced", async () => {
+    expect(await moved("xxx", "xx..", true)).toEqual([
+      ["monitor.down"],
+      ["monitor.recovered"],
+    ]);
   });
 
   test("the late down says what the check that let it go saw", async () => {

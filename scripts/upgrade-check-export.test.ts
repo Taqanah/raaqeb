@@ -449,7 +449,7 @@ describe("what an upgrade may change in the export", () => {
     return [
       JSON.parse(JSON.stringify(first)),
       record,
-      { ...outage, acknowledgedAt: null },
+      { ...outage, acknowledgedAt: null, announcedAt: outage.startedAt },
     ];
   }
 
@@ -513,7 +513,7 @@ describe("what an upgrade may change in the export", () => {
       allowed: [
         "the header's version changed: what the new version reads into the old file",
         "monitors m1 changed: confirmations, events, failureThreshold, fromMain, shareCredentials, successThreshold: what the new version reads into the old file",
-        "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt: what the new version reads into the old file",
+        "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt, announcedAt: what the new version reads into the old file",
         "operatorAccounts a1 appeared: the old file does not carry operatorAccounts",
         "auditEntries e1 appeared: the old file does not carry auditEntries",
       ],
@@ -544,7 +544,7 @@ describe("what an upgrade may change in the export", () => {
       allowed: [
         "the header's version changed: what the new version reads into the old file",
         "monitors m1 changed: confirmations, events, failureThreshold, fromMain, shareCredentials, successThreshold: what the new version reads into the old file",
-        "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt: what the new version reads into the old file",
+        "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt, announcedAt: what the new version reads into the old file",
       ],
       found: [
         "monitors m1 changed: legacyField when the new version reads the old file",

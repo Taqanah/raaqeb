@@ -418,6 +418,7 @@ function nameOf(
 function outageRecord(outage: Outage): HistoryRecord {
   return {
     acknowledgedAt: outage.acknowledgedAt ?? null,
+    announcedAt: outage.announcedAt ?? null,
     endedAt: outage.endedAt ?? null,
     kind: "outage",
     monitor: outage.monitorId,

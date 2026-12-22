@@ -536,8 +536,7 @@ export function transferRepository(executor: Executor): TransferRepository {
         ["ended_at", (outage) => outage.endedAt ?? null],
         ["reason", (outage) => outage.reason],
         ["acknowledged_at", (outage) => outage.acknowledgedAt ?? null],
-        // The export does not carry it: an imported outage counts as announced, so it sends no second down notification and its recovered one still goes.
-        ["announced_at", (outage) => outage.announcedAt ?? outage.startedAt],
+        ["announced_at", (outage) => outage.announcedAt ?? null],
       ];
       const names = sql.join(
         fields.map(([name]) => column(name)),

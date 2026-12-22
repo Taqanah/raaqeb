@@ -429,6 +429,7 @@ describe("the transfer repository", () => {
     const into = await target();
     await into.storage.transfer.restore(await withImages(from.storage));
     const outage = {
+      announcedAt: now - 2 * hour + 1000,
       endedAt: now - hour,
       monitorId: from.ids.api,
       reason: reasons.timeout,
@@ -438,10 +439,7 @@ describe("the transfer repository", () => {
     await into.storage.transfer.writeOutages([
       { ...outage, endedAt: undefined },
     ]);
-    // The export carries no announcement: an imported outage counts as announced when it opened.
-    expect(await into.storage.outages.list(from.ids.api)).toEqual([
-      { ...outage, announcedAt: outage.startedAt },
-    ]);
+    expect(await into.storage.outages.list(from.ids.api)).toEqual([outage]);
   });
 
   test("writes outages past the parameters one statement may bind, counting the five each carries", async () => {

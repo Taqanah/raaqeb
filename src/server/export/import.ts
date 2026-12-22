@@ -49,6 +49,7 @@ import type { Check } from "@/shared/schemas/check.ts";
 import {
   type Configuration,
   type ExportRecord,
+  fromEarlierRecord,
   fromEarlierVersion,
   type HistoryRecord,
   headerSchema,
@@ -303,7 +304,7 @@ async function importOnce(
     let records = 0;
     // biome-ignore lint/performance/noAwaitInLoops: the file is read one line after another, each record written before the next is read
     for (let text = await next(); text !== undefined; text = await next()) {
-      const record = recordSchema.safeParse(parseJson(text));
+      const record = recordSchema.safeParse(fromEarlierRecord(parseJson(text)));
       if (record.data?.kind === "image") {
         await writeImage(storage, record.data, pages, line);
         continue;
@@ -378,6 +379,17 @@ interface HistoryOptions {
   readonly timeZone: string;
 }
 
+function outageOf(record: Extract<HistoryRecord, { kind: "outage" }>): Outage {
+  return {
+    acknowledgedAt: record.acknowledgedAt ?? undefined,
+    announcedAt: record.announcedAt ?? undefined,
+    endedAt: record.endedAt ?? undefined,
+    monitorId: record.monitor,
+    reason: reasons[record.reason],
+    startedAt: record.startedAt,
+  };
+}
+
 /**
  * Writes the records a batch at a time. When a monitor's records end, its
  * batches are written, a day it received as hours alone gets its daily
@@ -443,13 +455,7 @@ function historyWriter(storage: Storage, options: HistoryOptions) {
           statusCode: record.statusCode ?? undefined,
         });
       } else if (record.kind === "outage") {
-        outages.push({
-          acknowledgedAt: record.acknowledgedAt ?? undefined,
-          endedAt: record.endedAt ?? undefined,
-          monitorId: record.monitor,
-          reason: reasons[record.reason],
-          startedAt: record.startedAt,
-        });
+        outages.push(outageOf(record));
       } else {
         const rollup: Rollup = {
           at: record.at,

@@ -3,6 +3,7 @@ import {
   type Configuration,
   configurationSchema,
   exportFileName,
+  fromEarlierRecord,
   fromEarlierVersion,
   headerSchema,
   recordSchema,
@@ -374,13 +375,15 @@ describe("the export file's format", () => {
       true
     );
     expect(
-      recordSchema.safeParse({
-        endedAt: null,
-        kind: "outage",
-        monitor: "m",
-        reason: "dns_failed",
-        startedAt: "2026-09-28T11:55:00.000Z",
-      }).success
+      recordSchema.safeParse(
+        fromEarlierRecord({
+          endedAt: null,
+          kind: "outage",
+          monitor: "m",
+          reason: "dns_failed",
+          startedAt: "2026-09-28T11:55:00.000Z",
+        })
+      ).success
     ).toBe(true);
     expect(recordSchema.safeParse({ ...rollup, kind: "weekly" }).success).toBe(
       false
@@ -395,12 +398,19 @@ describe("the export file's format", () => {
       reason: "dns_failed",
       startedAt: "2026-09-28T11:55:00.000Z",
     };
-    expect(recordSchema.parse(outage)).toMatchObject({ acknowledgedAt: null });
+    expect(recordSchema.parse(fromEarlierRecord(outage))).toMatchObject({
+      acknowledgedAt: null,
+      announcedAt: Date.parse(outage.startedAt),
+    });
     expect(
       recordSchema.parse({
         ...outage,
         acknowledgedAt: "2026-09-28T12:00:00.000Z",
+        announcedAt: null,
       })
-    ).toMatchObject({ acknowledgedAt: Date.parse("2026-09-28T12:00:00.000Z") });
+    ).toMatchObject({
+      acknowledgedAt: Date.parse("2026-09-28T12:00:00.000Z"),
+      announcedAt: null,
+    });
   });
 });
