@@ -73,7 +73,7 @@ The types and what they add to `data`:
 | `monitor.recovered` | `downtimeMs`, how long the outage lasted; `down`, only when your receiver had not taken the outage's `monitor.down` before the monitor recovered, with its `reason` and the values the check expected and saw, and no `monitor.down` follows. With [thresholds](/en/docs/monitors) above 1, this and `downForMs` count from the first outage the down notification spoke for. |
 | `monitor.degraded_started` | `reason`, always `slow`; `observedMs`, the response time, and `limitMs`, the degraded threshold. |
 | `monitor.degraded_ended` | Nothing. |
-| `monitor.certificate_expiring` | `certificate`: `daysLeft`, whole days left rounded down, so 1 with 35 hours left and 0 under a day, and `notAfter`, the expiry instant, for anything finer. |
+| `monitor.certificate_expiring` | `certificate`: `daysLeft`, whole days left rounded down, so 1 with 35 hours left and 0 under a day; `notAfter`, the expiry instant, for anything finer; and `intermediate`, the name of the intermediate certificate it is about, absent when it is the monitor's own. |
 | `monitor.domain_expiring` | `domain`: `name`, the registered domain; `daysLeft`, whole days left rounded down; and `expiresAt`, the instant the registration ends. |
 | `channel.test` | `channel`: the channel's `id` and `name`. No `monitor`. |
 

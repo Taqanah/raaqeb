@@ -3179,6 +3179,10 @@ msgid "monitor_certificate_names"
 msgstr "الأسماء"
 
 #. js-lingui-explicit-id
+msgid "monitor_certificate_intermediate"
+msgstr "الشهادة الوسيطة"
+
+#. js-lingui-explicit-id
 msgid "monitor_certificate_fingerprint"
 msgstr "البصمة"
 
@@ -3339,6 +3343,10 @@ msgid "channel_subject_degraded_ended"
 msgstr "انتهاء التعثّر: {monitor}"
 
 #. js-lingui-explicit-id
+msgid "channel_subject_intermediate_expiring"
+msgstr "قرب انتهاء شهادة وسيطة: {monitor}"
+
+#. js-lingui-explicit-id
 msgid "channel_subject_certificate_expiring"
 msgstr "قرب انتهاء الشهادة: {monitor}"
 
@@ -3351,12 +3359,32 @@ msgid "channel_subject_test"
 msgstr "رسالة تجريبية من راقب"
 
 #. js-lingui-explicit-id
+msgid "channel_subject_certificate_expired"
+msgstr "انتهاء صلاحية الشهادة: {monitor}"
+
+#. js-lingui-explicit-id
+msgid "channel_subject_intermediate_expired"
+msgstr "انتهاء صلاحية شهادة وسيطة: {monitor}"
+
+#. js-lingui-explicit-id
+msgid "channel_text_intermediate_expired"
+msgstr "انتهت صلاحية شهادة وسيطة يرسلها الخادم، وبعض العملاء يرفضون الاتصال."
+
+#. js-lingui-explicit-id
+msgid "channel_text_intermediate_expiring"
+msgstr "شهادة وسيطة يرسلها الخادم على وشك الانتهاء، وعندها سيرفض بعض العملاء الاتصال."
+
+#. js-lingui-explicit-id
 msgid "channel_text_test"
 msgstr "هذه رسالة تجريبية من راقب. وصولها يعني أن القناة تعمل."
 
 #. js-lingui-explicit-id
 msgid "channel_line_target"
 msgstr "الهدف: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_certificate"
+msgstr "الشهادة: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_reason_status"

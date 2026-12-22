@@ -6,6 +6,7 @@
 import type {
   CertificateRecord,
   CertificateWarning,
+  IntermediateCertificate,
 } from "@/shared/schemas/certificate.ts";
 import type {
   HttpConfig,
@@ -31,41 +32,77 @@ export function expiryDaysOf(config: MonitorConfig): number | undefined {
 /** From when to when a certificate is valid, UTC milliseconds. */
 export type CertificateLife = Pick<CertificateRecord, "validFrom" | "validTo">;
 
-/** How long before expiry a certificate warns when asked to at `days`: that long, or the last quarter of its life when that is shorter, so one renewed in time never does. */
+/** A quarter: a server's certificate is renewed with a third of its life left. */
+const ownShare = 1 / 4;
+/** An eighth: a private CA replaces its intermediate late, Caddy's with a fifth of its week left. */
+export const intermediateShare = 1 / 8;
+
+/** How long before expiry a certificate warns when asked to at `days`: that long, or the last share of its life when that is shorter, so one renewed in time never does. */
 export function expiryWarningMs(
   { validFrom, validTo }: CertificateLife,
-  days: number
+  days: number,
+  share = ownShare
 ): number {
-  return Math.min(days * 86_400_000, (validTo - validFrom) / 4);
+  return Math.min(days * 86_400_000, (validTo - validFrom) * share);
 }
 
 /** Whether the certificate is due the warning asked for at `days`, or has expired. */
 export function certificateExpiresWithin(
   certificate: CertificateLife,
   days: number,
-  now: number
+  now: number,
+  share?: number
 ): boolean {
-  return certificate.validTo - now <= expiryWarningMs(certificate, days);
+  return certificate.validTo - now <= expiryWarningMs(certificate, days, share);
 }
 
 /** The warning due at `now`, or nothing. Each goes once for a certificate, and none for the threshold follows the last day's. */
 export function certificateWarningDue(
-  record: CertificateLife & Pick<CertificateRecord, "warned">,
+  record: CertificateLife & {
+    readonly warned?: CertificateWarning | undefined;
+  },
   thresholdDays: number,
-  now: number
+  now: number,
+  share?: number
 ): CertificateWarning | undefined {
   if (record.warned === "last_day") {
     return;
   }
-  if (certificateExpiresWithin(record, 1, now)) {
+  if (certificateExpiresWithin(record, 1, now, share)) {
     return "last_day";
   }
   if (
     record.warned === undefined &&
-    certificateExpiresWithin(record, thresholdDays, now)
+    certificateExpiresWithin(record, thresholdDays, now, share)
   ) {
     return "threshold";
   }
+}
+
+/** A warning due, with the intermediate it is about; none is the monitor's own certificate. */
+export interface DueWarning {
+  readonly intermediate?: IntermediateCertificate | undefined;
+  readonly validTo: number;
+  readonly warning: CertificateWarning;
+}
+
+/** Every warning due at `now`: the certificate's own, and its intermediate's, each remembered apart so neither silences the other. */
+export function certificateWarningsDue(
+  record: CertificateRecord,
+  thresholdDays: number,
+  now: number
+): DueWarning[] {
+  const { intermediate, validTo } = record;
+  const own = certificateWarningDue(record, thresholdDays, now);
+  const other =
+    intermediate &&
+    certificateWarningDue(intermediate, thresholdDays, now, intermediateShare);
+  return [
+    ...(own ? [{ validTo, warning: own }] : []),
+    ...(other
+      ? [{ intermediate, validTo: intermediate.validTo, warning: other }]
+      : []),
+  ];
 }
 
 /** Whole days left before expiry, rounded down; negative once expired. */

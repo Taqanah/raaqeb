@@ -11,8 +11,10 @@ import {
 } from "react";
 import { useCan } from "@/admin/shell/role.tsx";
 import {
+  type CertificateLife,
   certificateExpiresWithin,
   expiryDaysOf,
+  intermediateShare,
 } from "@/shared/domain/certificates.ts";
 import { dayZoom, zoomedChart } from "@/shared/domain/chart.ts";
 import { spanChecksShown } from "@/shared/domain/checks.ts";
@@ -1245,19 +1247,20 @@ function CertificateCard({
   const days =
     (isReadable(monitor) ? expiryDaysOf(monitor.config) : undefined) ??
     tlsExpiryDefaultDays;
-  let warning: ReactNode = null;
-  if (record.validTo <= now) {
-    warning = <Badge variant="down">{t("monitor_certificate_expired")}</Badge>;
-  } else if (certificateExpiresWithin(record, days, now)) {
-    warning = (
+  const warningOf = (life: CertificateLife, share?: number): ReactNode => {
+    if (life.validTo <= now) {
+      return <Badge variant="down">{t("monitor_certificate_expired")}</Badge>;
+    }
+    return certificateExpiresWithin(life, days, now, share) ? (
       <Badge variant="degraded">{t("monitor_certificate_expiring")}</Badge>
-    );
-  }
+    ) : null;
+  };
+  const { intermediate } = record;
   return (
     <Card data-slot="certificate">
       <CardHeader className="flex flex-row flex-wrap items-center gap-3">
         <CardTitle>{t("monitor_certificate_title")}</CardTitle>
-        {warning}
+        {warningOf(record)}
       </CardHeader>
       <CardContent>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
@@ -1280,6 +1283,19 @@ function CertificateCard({
               ))}
             </span>
           </Pair>
+          {/* The one that expires first, which some clients need to trust the server's own. */}
+          {intermediate ? (
+            <Pair label={t("monitor_certificate_intermediate")}>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Token>{intermediate.subject}</Token>
+                <span>
+                  {t("monitor_certificate_valid_to")}{" "}
+                  {formatDateTimeWithZone(locale, intermediate.validTo, clock)}
+                </span>
+                {warningOf(intermediate, intermediateShare)}
+              </span>
+            </Pair>
+          ) : null}
           <Pair label={t("monitor_certificate_fingerprint")}>
             <Token className="break-all">{record.fingerprint}</Token>
           </Pair>

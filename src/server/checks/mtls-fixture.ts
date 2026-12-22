@@ -28,7 +28,7 @@ export interface MutualTls {
   readonly server: PemPair;
 }
 
-function openssl(cwd: string, ...args: string[]): void {
+export function openssl(cwd: string, ...args: string[]): void {
   const result = Bun.spawnSync(["openssl", ...args], { cwd, stderr: "pipe" });
   if (result.exitCode !== 0) {
     throw new Error(`openssl ${args.join(" ")}: ${result.stderr.toString()}`);

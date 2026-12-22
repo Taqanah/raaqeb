@@ -16,6 +16,7 @@ import {
 import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
 import { createMessages, type MessageId } from "@/shared/i18n/messages.ts";
 import type { NotificationLink } from "@/shared/schemas/channel.ts";
+import type { NotificationPayload } from "@/shared/schemas/notification.ts";
 import { limitOf, reasonMessageId } from "@/shared/schemas/reason.ts";
 import type { ChannelPayload } from "./channel.ts";
 
@@ -44,6 +45,14 @@ type Told =
       Extract<Payload, { type: "monitor.recovered" }>["data"]["down"]
     >;
 
+/** Whether a certificate warning is about an intermediate the server sends, not the monitor's own certificate. */
+export function isIntermediate(notification: NotificationPayload): boolean {
+  return (
+    notification.type === "monitor.certificate_expiring" &&
+    notification.data.certificate.intermediate !== undefined
+  );
+}
+
 const subjects: Readonly<
   Record<Exclude<Payload["type"], "channel.test">, MessageId>
 > = {
@@ -62,6 +71,46 @@ const subjects: Readonly<
   "probe.reporting": "channel_subject_probe_reporting",
   "probe.silent": "channel_subject_probe_silent",
 };
+
+/** The monitor notifications whose subject leaves something to explain, and what a certificate's says when it has expired or is an intermediate. */
+function wordsOf(
+  notification: Exclude<
+    Payload,
+    {
+      type:
+        | "channel.test"
+        | "checks.failing"
+        | "checks.recovered"
+        | "probe.reporting"
+        | "probe.silent";
+    }
+  >
+): { readonly sentence?: MessageId | undefined; readonly subject: MessageId } {
+  if (notification.type !== "monitor.certificate_expiring") {
+    return {
+      sentence: settingsSentences[notification.type],
+      subject: subjectOf(notification),
+    };
+  }
+  const { intermediate, notAfter } = notification.data.certificate;
+  const expired = Date.parse(notAfter) <= Date.parse(notification.timestamp);
+  if (intermediate === undefined) {
+    return {
+      subject: expired
+        ? "channel_subject_certificate_expired"
+        : subjects[notification.type],
+    };
+  }
+  return expired
+    ? {
+        sentence: "channel_text_intermediate_expired",
+        subject: "channel_subject_intermediate_expired",
+      }
+    : {
+        sentence: "channel_text_intermediate_expiring",
+        subject: "channel_subject_intermediate_expiring",
+      };
+}
 
 /** What would break a line in two or turn its direction: a target's answer is quoted in one. */
 const lineBreaking = /[\p{Cc}\s\u2028-\u202E\u2066-\u2069]+/gu;
@@ -209,6 +258,37 @@ const subjectOf = (
     ? subjects[notification.type]
     : "channel_subject_was_down";
 
+/** What expires, the time it has left and when, for a certificate or a domain. */
+function expiryLines(
+  { locale, notification }: ChannelPayload,
+  line: (label: MessageId, value: string) => string,
+  when: (iso: string) => string
+): string[] {
+  const lines: string[] = [];
+  /** What has expired has no time left to give. */
+  const timeLeft = (endsAt: string) => {
+    const left = Date.parse(endsAt) - Date.parse(notification.timestamp);
+    if (left > 0) {
+      lines.push(line("channel_line_time_left", formatTimeLeft(locale, left)));
+    }
+  };
+  if ("certificate" in notification.data) {
+    const { intermediate, notAfter } = notification.data.certificate;
+    if (intermediate !== undefined) {
+      lines.push(line("channel_line_certificate", intermediate));
+    }
+    timeLeft(notAfter);
+    lines.push(line("channel_line_expires_at", when(notAfter)));
+  }
+  if ("domain" in notification.data) {
+    const { expiresAt, name } = notification.data.domain;
+    lines.push(line("channel_line_domain", name));
+    timeLeft(expiresAt);
+    lines.push(line("channel_line_registration_expires", when(expiresAt)));
+  }
+  return lines;
+}
+
 /** What the install says of itself, about no monitor and no probe. */
 type InstallNotification = Extract<
   ChannelPayload["notification"],
@@ -330,24 +410,7 @@ export async function notificationText(
     lines.push(...failureLines(notification.data.failure, line));
   }
   lines.push(...durationLines(notification, locale, line));
-  /** What has expired has no time left to give. */
-  const timeLeft = (endsAt: string) => {
-    const left = Date.parse(endsAt) - Date.parse(notification.timestamp);
-    if (left > 0) {
-      lines.push(line("channel_line_time_left", formatTimeLeft(locale, left)));
-    }
-  };
-  if ("certificate" in notification.data) {
-    const { notAfter } = notification.data.certificate;
-    timeLeft(notAfter);
-    lines.push(line("channel_line_expires_at", when(notAfter)));
-  }
-  if ("domain" in notification.data) {
-    const { expiresAt, name } = notification.data.domain;
-    lines.push(line("channel_line_domain", name));
-    timeLeft(expiresAt);
-    lines.push(line("channel_line_registration_expires", when(expiresAt)));
-  }
+  lines.push(...expiryLines(payload, line, when));
   lines.push(line("channel_line_time", when(notification.timestamp)));
   // The operator's own words come last, so a channel's length cut takes them before the reason.
   const description =
@@ -399,13 +462,13 @@ export async function notificationText(
       ? messages._("channel_reason_status", { value })
       : messages._("channel_reason_seen", { reason: words, value });
   };
-  const sentence = settingsSentences[notification.type];
+  const { sentence, subject } = wordsOf(notification);
   return {
     description,
     lines,
     links,
     ...(sentence && { sentence: messages._(sentence) }),
-    subject: messages._(subjectOf(notification), {
+    subject: messages._(subject, {
       monitor: monitor.name,
       reason: why(),
     }),

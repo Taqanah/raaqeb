@@ -3179,6 +3179,10 @@ msgid "monitor_certificate_names"
 msgstr "Names"
 
 #. js-lingui-explicit-id
+msgid "monitor_certificate_intermediate"
+msgstr "Intermediate certificate"
+
+#. js-lingui-explicit-id
 msgid "monitor_certificate_fingerprint"
 msgstr "Fingerprint"
 
@@ -3339,6 +3343,10 @@ msgid "channel_subject_degraded_ended"
 msgstr "{monitor} is no longer degraded"
 
 #. js-lingui-explicit-id
+msgid "channel_subject_intermediate_expiring"
+msgstr "{monitor}: an intermediate certificate expires soon"
+
+#. js-lingui-explicit-id
 msgid "channel_subject_certificate_expiring"
 msgstr "{monitor}: the certificate expires soon"
 
@@ -3351,12 +3359,32 @@ msgid "channel_subject_test"
 msgstr "Test message from Raaqeb"
 
 #. js-lingui-explicit-id
+msgid "channel_subject_certificate_expired"
+msgstr "{monitor}: the certificate has expired"
+
+#. js-lingui-explicit-id
+msgid "channel_subject_intermediate_expired"
+msgstr "{monitor}: an intermediate certificate has expired"
+
+#. js-lingui-explicit-id
+msgid "channel_text_intermediate_expired"
+msgstr "An intermediate certificate the server sends has expired, and some clients refuse the connection."
+
+#. js-lingui-explicit-id
+msgid "channel_text_intermediate_expiring"
+msgstr "An intermediate certificate the server sends expires soon, and some clients will then refuse the connection."
+
+#. js-lingui-explicit-id
 msgid "channel_text_test"
 msgstr "This is a test message from Raaqeb. Its arrival means the channel works."
 
 #. js-lingui-explicit-id
 msgid "channel_line_target"
 msgstr "Target: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_certificate"
+msgstr "Certificate: {value}"
 
 #. js-lingui-explicit-id
 msgid "channel_reason_status"

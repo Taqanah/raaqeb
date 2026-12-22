@@ -6,6 +6,7 @@ import {
 } from "@/shared/schemas/monitor.ts";
 import { reasonName } from "@/shared/schemas/reason.ts";
 import { readCertificate } from "./certificate.ts";
+import { type OldChain, oldChain } from "./chain-fixture.ts";
 import { liveIo } from "./io.ts";
 import { type MutualTls, mutualTls } from "./mtls-fixture.ts";
 import { runCheck } from "./run.ts";
@@ -355,6 +356,69 @@ describe("the certificate record of a TCP monitor over TLS", () => {
       names: ["localhost", "127.0.0.1"],
       subject: "C=SA, O=Raaqeb tests, CN=localhost",
     });
+  });
+});
+
+describe("the intermediates a server sends", () => {
+  const crossed = {
+    subject: "CN=Modern Root",
+    validFrom: Date.UTC(2000, 4, 30),
+    validTo: Date.UTC(2020, 4, 30, 10, 48, 38),
+  };
+  let chain: OldChain;
+  beforeAll(async () => {
+    chain = await oldChain();
+  });
+
+  for (const startTls of [undefined, ...startTlsProtocols]) {
+    test(`the record names the expired one of a chain sent ${startTls ? `after ${startTls} STARTTLS` : "from the first byte"}`, async () => {
+      const port = startTls
+        ? serving(startTls, chain.sent)
+        : tlsServer(chain.sent);
+      const record = await readCertificate(
+        { config: configOf({ port, startTls, tlsExpiryDays: 14 }), id: "m1" },
+        liveIo()
+      );
+      expect(record).toMatchObject({
+        intermediate: crossed,
+        subject: "CN=localhost",
+      });
+    });
+  }
+
+  test("a server that sends its certificate alone has none", async () => {
+    const port = tlsServer(valid);
+    const record = await readCertificate(
+      { config: configOf({ port, tlsExpiryDays: 14 }), id: "m1" },
+      liveIo()
+    );
+    expect(record?.subject).toBe("C=SA, O=Raaqeb tests, CN=localhost");
+    expect(record?.intermediate).toBeUndefined();
+  });
+
+  test("an expired one never makes a check down: a client that trusts the modern root connects", async () => {
+    const server = Bun.serve({
+      fetch: () => new Response("ok"),
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: chain.sent,
+    });
+    servers.push({ port: server.port ?? 0, stop: () => server.stop(true) });
+    const outcome = await runCheck(
+      {
+        config: monitorConfigSchema.parse({
+          caCertificates: chain.ca.trim(),
+          type: "http",
+          url: `https://127.0.0.1:${server.port}/`,
+        }),
+        degradedMs: undefined,
+        id: "m1",
+        retries: 0,
+        timeoutMs: 2000,
+      },
+      liveIo()
+    );
+    expect(outcome?.check.result).toBe("up");
   });
 });
 

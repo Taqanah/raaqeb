@@ -370,7 +370,8 @@ const eventWords: Readonly<Record<MonitorEvent["kind"], string>> = {
 export function eventLine(event: MonitorEvent): string {
   const line = `monitor ${event.monitorId} ${eventWords[event.kind]}`;
   if (event.kind === "certificate_expiring") {
-    return `${line} at ${new Date(event.validTo).toISOString()}`;
+    const name = event.intermediate ? `: ${event.intermediate}` : "";
+    return `${line}${name} at ${new Date(event.validTo).toISOString()}`;
   }
   if (event.kind === "domain_expiring") {
     return `${line}: ${event.domain} at ${new Date(event.expiresAt).toISOString()}`;

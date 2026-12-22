@@ -103,22 +103,33 @@ function stores(records: CertificateRecord[] = []) {
       return Promise.resolve();
     },
     replace: (r) => {
-      // The warning already sent stays while the fingerprint is the same, as the repository keeps it.
+      // Each warning already sent stays while its certificate is the same, as the repository keeps it.
       const kept = rows.get(r.monitorId);
-      rows.set(
-        r.monitorId,
-        kept?.fingerprint === r.fingerprint && kept.warned
-          ? { ...r, warned: kept.warned }
-          : r
-      );
+      const other = kept?.intermediate;
+      rows.set(r.monitorId, {
+        ...r,
+        ...(kept?.fingerprint === r.fingerprint &&
+          kept.warned && { warned: kept.warned }),
+        ...(r.intermediate &&
+          other?.subject === r.intermediate.subject &&
+          other.validTo === r.intermediate.validTo && { intermediate: other }),
+      });
       return Promise.resolve();
     },
-    warned: (id, fingerprint, warning) => {
+    warned: (id, certificate, warning) => {
       const row = rows.get(id);
-      if (row?.fingerprint !== fingerprint) {
+      if (!row) {
         return Promise.resolve(false);
       }
-      rows.set(id, { ...row, warned: warning });
+      if ("fingerprint" in certificate) {
+        if (row.fingerprint !== certificate.fingerprint) {
+          return Promise.resolve(false);
+        }
+        rows.set(id, { ...row, warned: warning });
+      } else if (row.intermediate?.subject === certificate.subject) {
+        const intermediate = { ...row.intermediate, warned: warning };
+        rows.set(id, { ...row, intermediate });
+      }
       return Promise.resolve(true);
     },
   };
@@ -535,6 +546,142 @@ describe("the certificate warnings the pass raises", () => {
     ]);
     expect(w.raised).toMatchObject([
       { kind: "certificate_expiring", monitorId: "m1", warning: "threshold" },
+    ]);
+  });
+
+  test("an expired intermediate warns once by its name, and the certificate's own warning still comes", async () => {
+    const intermediate = {
+      subject: "CN=R3",
+      validFrom: now - 1000 * day,
+      validTo: now - day,
+    };
+    const fine = { ...record, intermediate, validTo: now + 60 * day };
+    const w = warning([fine]);
+    const monitors = [monitorOf("m1", https)];
+    w.pass.run(now, monitors);
+    await w.pass.idle();
+    w.pass.run(w.at(now + 60_000), monitors);
+    await w.pass.idle();
+    const named = {
+      intermediate: "CN=R3",
+      validTo: now - day,
+      warning: "last_day",
+    };
+    expect(w.raised).toMatchObject([named]);
+    // Read again, the server still sends it: nothing new to say, until its own certificate is due.
+    w.rows.set("m1", {
+      ...fine,
+      intermediate: { ...intermediate, warned: "last_day" },
+      lastSeenAt: now + 50 * day,
+    });
+    w.pass.run(w.at(now + 50 * day), monitors);
+    await w.pass.idle();
+    expect(w.raised).toMatchObject([
+      named,
+      { validTo: now + 60 * day, warning: "threshold" },
+    ]);
+    expect(w.raised[1]?.intermediate).toBeUndefined();
+  });
+
+  /** The certificates a server has at a time, each given from when to when it is valid. */
+  type Served = (at: number) => {
+    readonly intermediate: readonly [number, number];
+    readonly leaf: readonly [number, number];
+  };
+
+  /** The warnings raised over `length`, a pass every `step`, for a monitor with 14 days over that server. */
+  async function over(length: number, step: number, served: Served) {
+    let clock = now;
+    const link = (
+      cn: string,
+      issuer: string,
+      [from, to]: readonly [number, number]
+    ): PeerCertificate => ({
+      fingerprint256: `${cn} ${from}`,
+      issuer: { CN: issuer },
+      subject: { CN: cn },
+      valid_from: new Date(from).toUTCString(),
+      valid_to: new Date(to).toUTCString(),
+    });
+    const raised: Expiring[] = [];
+    const pass = createCertificatePass(
+      { certificates: stores().certificates },
+      {
+        now: () => clock,
+        readTls: () => {
+          const { intermediate, leaf } = served(clock);
+          return Promise.resolve({
+            ...link("example.test", "Intermediate", leaf),
+            issuerCertificate: link("Intermediate", "Root", intermediate),
+          });
+        },
+      },
+      {
+        ...everyPass,
+        onExpiring: (event) => {
+          raised.push(event);
+          return Promise.resolve();
+        },
+      }
+    );
+    for (; clock <= now + length; clock += step) {
+      pass.run(clock, [monitorOf("m1", https)]);
+      // biome-ignore lint/performance/noAwaitInLoops: one pass after the other, as the scheduler runs them
+      await pass.idle();
+    }
+    return raised.map((event) => ({
+      intermediate: event.intermediate,
+      leftMs: event.validTo - now,
+      warning: event.warning,
+    }));
+  }
+  /** When the certificate in use at `at` was issued, when a new one comes every `period`. */
+  const issued = (at: number, period: number) =>
+    now + Math.floor((at - now) / period) * period;
+  const hour = 3_600_000;
+
+  test("a private CA renewed on time, as Caddy's is with a fifth of its week left: no warning in 60 days", async () => {
+    // Caddy's intermediate lives 7 days, and its certificate 12 hours, renewed with a third left.
+    const caddy: Served = (at) => {
+      const leaf = issued(at, 8 * hour);
+      const intermediate = issued(leaf, 7 * day * (4 / 5));
+      return {
+        intermediate: [intermediate, intermediate + 7 * day],
+        leaf: [leaf, leaf + 12 * hour],
+      };
+    };
+    expect(await over(60 * day, 10 * 60_000, caddy)).toEqual([]);
+  });
+
+  test("a public CA's intermediate of three years, left behind a year early: no warning in four years", async () => {
+    const publicCa: Served = (at) => {
+      const leaf = issued(at, 60 * day);
+      const intermediate = issued(leaf, 2 * 365 * day);
+      return {
+        intermediate: [intermediate, intermediate + 3 * 365 * day],
+        leaf: [leaf, leaf + 90 * day],
+      };
+    };
+    expect(await over(4 * 365 * day, 12 * hour, publicCa)).toEqual([]);
+  });
+
+  test("an intermediate nobody replaces: warned of by the days, or an eighth of its life when shorter", async () => {
+    const stuck =
+      (life: number): Served =>
+      (at) => ({
+        intermediate: [now, now + life],
+        leaf: [issued(at, 60 * day), issued(at, 60 * day) + 90 * day],
+      });
+    const named = { intermediate: "CN=Intermediate" };
+    const year = 365 * day;
+    expect(await over(year, 12 * hour, stuck(year))).toEqual([
+      { ...named, leftMs: year, warning: "threshold" },
+      { ...named, leftMs: year, warning: "last_day" },
+    ]);
+    const week = 7 * day;
+    expect(await over(week - 22 * hour, hour, stuck(week))).toEqual([]);
+    expect(await over(week, hour, stuck(week))).toEqual([
+      { ...named, leftMs: week, warning: "last_day" },
     ]);
   });
 

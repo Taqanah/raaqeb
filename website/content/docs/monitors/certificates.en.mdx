@@ -29,6 +29,7 @@ The **Certificate record** card on the monitor's page shows:
 | **Valid from** | The start of its validity. |
 | **Valid until** | Its expiry. |
 | **Names** | The DNS names and IP addresses it covers. |
+| **Intermediate certificate** | Of the intermediates the server sends beside it, the one that expires first, and when. Not there when the server sends none. |
 | **Fingerprint** | Its SHA-256 fingerprint. |
 | **Last read** | When Raaqeb last read it. |
 
@@ -55,6 +56,14 @@ The certificate expiring event goes at most twice for each certificate:
 A certificate first seen already within a day of expiry gets only the second warning. A renewed certificate has a new fingerprint and starts over.
 
 A warning is sent only when the monitor is not paused, the **Certificate expiring** event is on, and at least one selected notification channel takes the event. One that could not go for those reasons is not counted as sent, so turning the event on or selecting a channel later still sends it. While a maintenance window covers the monitor, the warning waits for the window's end.
+
+### Intermediate certificates
+
+A server sends intermediate certificates beside its own, so that a client can follow them to a root it trusts. When one of them expires and the server goes on sending it, new clients often find another way and old ones refuse the connection, so the checks stay up while some of your visitors are turned away. That is what happened to many sites when the old version of Let's Encrypt's R3 expired in September 2021.
+
+So the event also goes for the intermediate that expires first, by its name, once within the days set and once more on its last day. One that lives for a week, as a private CA's may, warns in the last eighth of its life instead, since such a CA replaces it late. The two are counted apart: a warning for an intermediate never takes the place of the one for your own certificate. The warning never makes a check down. The certificate can: when there is no other way to a trusted root, Raaqeb refuses the chain as every client does, and the check is down.
+
+Raaqeb follows the chain from your certificate to the root and leaves the root out, since every client uses its own copy of it. So a private root that is about to expire gives no warning first: note its date yourself. A certificate the server sends that is not on that way is not seen.
 
 ## The record and the check
 

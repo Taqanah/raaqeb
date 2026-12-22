@@ -175,6 +175,26 @@ describe("the PagerDuty channel", () => {
     expect(await postedAll(recovered)).toHaveLength(1);
   });
 
+  test("an intermediate certificate's warning: opens an alert apart from the certificate's own", async () => {
+    const other: NotificationPayload = {
+      ...certificate,
+      data: {
+        certificate: {
+          daysLeft: 3,
+          intermediate: "CN=R3",
+          notAfter: "2026-09-28T18:49:00.000Z",
+        },
+        monitor: sampleMonitor,
+      },
+    };
+    expect((await posted(certificate)).body.dedup_key).toBe(
+      "raaqeb:0199:certificate"
+    );
+    expect((await posted(other)).body.dedup_key).toBe(
+      "raaqeb:0199:intermediate"
+    );
+  });
+
   test("a probe gone silent is a warning under the probe's own dedup key, and reporting again resolves it", async () => {
     const silent: NotificationPayload = {
       data: {

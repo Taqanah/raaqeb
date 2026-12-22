@@ -142,6 +142,13 @@ function withinTimeout<T>(
   });
 }
 
+/** The leaf certificate with each issuer after it. Bun answers the leaf alone unless it is told `false`, an argument its types leave out. */
+function chainOf(socket: Bun.Socket<unknown>): PeerCertificate {
+  const read: (leafAlone: boolean) => PeerCertificate =
+    socket.getPeerCertificate.bind(socket);
+  return read(false);
+}
+
 /** The system's resolver through Bun, which answers an address of the other version when asked for one of an address, so those are left out. */
 export const resolveAddress: ResolveAddress = async (host, ipVersion) => {
   const answers = await Bun.dns
@@ -251,7 +258,7 @@ export function openConnection(
         },
         // A leaf that arrived is the target's to judge, whatever the verification said; no leaf means the handshake did not happen, as on a port that speaks no TLS (probed on Bun 1.5.0).
         handshake: (opened, success, authorizationError) => {
-          peer = opened.getPeerCertificate();
+          peer = chainOf(opened);
           const refused = peer?.fingerprint256
             ? target.tls?.refuses({
                 peer,
@@ -332,7 +339,7 @@ export function openConnection(
   );
 }
 
-/** Completes a TLS handshake whatever the certificate is and answers the leaf; rejects on a connection error or the timeout. */
+/** Completes a TLS handshake whatever the certificate is and answers the leaf with its chain; rejects on a connection error or the timeout. */
 export async function readPeerCertificate(
   { startTls, ...target }: TlsTarget,
   connect: SocketOpener

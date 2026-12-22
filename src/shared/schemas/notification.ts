@@ -247,9 +247,15 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
           .describe(
             "Whole days left, rounded down: 1 with 35 hours left, 0 under a day. `notAfter` holds the instant."
           ),
+        intermediate: z
+          .string()
+          .optional()
+          .describe(
+            "The name of the intermediate certificate that expires, which the monitor's server sends beside its own. Left out when it is the server's own certificate."
+          ),
         notAfter: instant.describe("When the certificate expires, in UTC."),
       })
-      .describe("The monitor's certificate."),
+      .describe("The certificate that expires."),
   }),
   event("monitor.domain_expiring", {
     domain: z

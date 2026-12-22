@@ -73,7 +73,7 @@ webhook-signature: v1,8PeWdxmX+fJQRRAbLOThcQlTNI0WDEvi1GLDaXp4kRE=
 | `monitor.recovered` | `downtimeMs`، مدة الانقطاع؛ و`down`، حين تتعافى المراقبة قبل أن يقبل المستقبل `monitor.down` لهذا الانقطاع، وفيه `reason` وما توقعه الفحص وما رصده، ولا يأتي بعده `monitor.down`. وإذا زاد [الحدّان](/docs/monitors) على 1، حُسبت هي و`downForMs` من أول انقطاع تكلّم عنه إشعار التعطّل. |
 | `monitor.degraded_started` | `reason`، وهو `slow` دائمًا؛ و`observedMs`، مدة الاستجابة، و`limitMs`، حد التعثّر. |
 | `monitor.degraded_ended` | لا شيء. |
-| `monitor.certificate_expiring` | `certificate`: فيه `daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، فهي 1 حين تبقى 35 ساعة و0 حين يبقى أقل من يوم، و`notAfter`، لحظة انتهاء الصلاحية، لما هو أدق. |
+| `monitor.certificate_expiring` | `certificate`: فيه `daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، فهي 1 حين تبقى 35 ساعة و0 حين يبقى أقل من يوم، و`notAfter`، لحظة انتهاء الصلاحية، لما هو أدق، و`intermediate`، اسم الشهادة الوسيطة التي يخصها، ويغيب حين تكون شهادة المراقبة نفسها. |
 | `monitor.domain_expiring` | `domain`: فيه `name`، النطاق المسجّل، و`daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، و`expiresAt`، لحظة انتهاء التسجيل. |
 | `channel.test` | `channel`: فيه `id` القناة و`name`. ولا `monitor` فيه. |
 

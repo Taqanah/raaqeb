@@ -222,6 +222,7 @@ export function notificationOf(
         data: {
           certificate: {
             daysLeft: daysLeft(event.validTo, event.at),
+            intermediate: event.intermediate,
             notAfter: iso(event.validTo),
           },
           monitor: named,

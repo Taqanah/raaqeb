@@ -342,6 +342,8 @@ export type MonitorEvent =
     }
   | {
       readonly at: number;
+      /** The name of the intermediate it is about; absent, it is the monitor's own certificate. */
+      readonly intermediate?: string | undefined;
       readonly kind: "certificate_expiring";
       readonly monitorId: string;
       readonly validTo: number;

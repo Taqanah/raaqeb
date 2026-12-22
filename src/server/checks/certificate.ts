@@ -6,12 +6,16 @@ import {
   type CertificateLife,
   expiryDaysOf,
 } from "@/shared/domain/certificates.ts";
-import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
+import type {
+  CertificateRecord,
+  IntermediateCertificate,
+} from "@/shared/schemas/certificate.ts";
 import type {
   IpVersion,
   Monitor,
   StartTlsProtocol,
 } from "@/shared/schemas/monitor.ts";
+import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import { aboutCertificate } from "./errors.ts";
 
 /** Where a certificate is read; `startTls` is the protocol asked to upgrade a plain connection first. */
@@ -34,6 +38,8 @@ export interface PeerCertificate {
   /** Upper-case hex pairs joined by colons. */
   readonly fingerprint256: string;
   readonly issuer: DistinguishedName;
+  /** The next certificate of the chain, as the server sent it or as the platform found its root. */
+  readonly issuerCertificate?: PeerCertificate | undefined;
   readonly subject: DistinguishedName;
   /** `DNS:a.example, IP Address:192.0.2.1`; absent when the certificate has none. */
   readonly subjectaltname?: string | undefined;
@@ -70,7 +76,7 @@ export function certificateError(
     : verifyError;
 }
 
-/** Connects with TLS, completes the handshake without verifying, and answers the peer's leaf certificate; rejects with the runtime error. */
+/** Connects with TLS, completes the handshake without verifying, and answers the peer's leaf certificate with its chain; rejects with the runtime error. */
 export type ReadTls = (target: TlsTarget) => Promise<PeerCertificate>;
 
 /** The I/O the reader borrows; tests hand in fakes. */
@@ -140,8 +146,10 @@ export function certificateRecordOf(
   peer: PeerCertificate,
   now: number
 ): CertificateRecord {
+  const intermediate = firstIntermediateToExpire(peer);
   return {
     fingerprint: peer.fingerprint256,
+    ...(intermediate && { intermediate }),
     issuer: textOfName(peer.issuer),
     lastSeenAt: now,
     monitorId,
@@ -150,6 +158,36 @@ export function certificateRecordOf(
     validFrom: Date.parse(peer.valid_from),
     validTo: Date.parse(peer.valid_to),
   };
+}
+
+/** The certificate that expires first between the leaf and the root. A root is self-signed and left out: a client trusts its own copy and never looks at the one sent. One signed by another root, which a newer client may skip and an older one cannot, counts. */
+function firstIntermediateToExpire(
+  leaf: PeerCertificate
+): IntermediateCertificate | undefined {
+  const seen = new Set([leaf.fingerprint256]);
+  let first: IntermediateCertificate | undefined;
+  for (
+    let next = leaf.issuerCertificate;
+    next && !seen.has(next.fingerprint256);
+    next = next.issuerCertificate
+  ) {
+    seen.add(next.fingerprint256);
+    const subject = textOfName(next.subject);
+    const validFrom = Date.parse(next.valid_from);
+    const validTo = Date.parse(next.valid_to);
+    if (
+      validFrom < validTo &&
+      subject !== textOfName(next.issuer) &&
+      validTo < (first?.validTo ?? Number.POSITIVE_INFINITY)
+    ) {
+      first = {
+        subject: subject.slice(0, observedMaxLength),
+        validFrom,
+        validTo,
+      };
+    }
+  }
+  return first;
 }
 
 /** `C=US, O=Example, CN=status.raaqeb.dev`, in the certificate's own order; a repeated attribute repeats its key. */

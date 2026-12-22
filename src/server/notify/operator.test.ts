@@ -342,6 +342,24 @@ describe("what a monitor event sends", () => {
     });
   });
 
+  test("an intermediate's expiry names it", () => {
+    const sent = notificationOf(
+      {
+        at: t0,
+        intermediate: "CN=R3",
+        kind: "certificate_expiring",
+        monitorId: "0199",
+        validTo: t0 + day,
+        warning: "last_day",
+      },
+      monitor(),
+      address
+    );
+    expect(sent).toMatchObject({
+      data: { certificate: { daysLeft: 1, intermediate: "CN=R3" } },
+    });
+  });
+
   test("domain expiring sends the registered domain, the whole days left, rounded down, and when it expires", () => {
     const site = monitor({
       config: registeredSite,

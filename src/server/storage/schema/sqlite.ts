@@ -354,8 +354,12 @@ export const certificateRecords = sqliteTable("certificate_records", {
   names: text().notNull(),
   fingerprint: text().notNull(),
   lastSeenAt: integer("last_seen_at").notNull(),
-  /** The last warning sent for this certificate: 0 none, 1 at the threshold, 2 at 1 day. A new fingerprint starts at 0. */
+  /** The last warning sent for this certificate: 0 none, 1 at the threshold, 2 at 1 day; plus 3 times the same for the intermediate, 0 to 8 in all. A new certificate starts its own part at 0. */
   warned: integer().notNull().default(0),
+  /** The intermediate certificate sent beside it that expires first; none when the server sends none. */
+  intermediateSubject: text("intermediate_subject"),
+  intermediateValidFrom: integer("intermediate_valid_from"),
+  intermediateValidTo: integer("intermediate_valid_to"),
 });
 
 /** What Raaqeb knows about the registration of the domain an HTTP, TCP or DNS monitor's host is in (CONTEXT.md "Domain registration"): one row per monitor, replaced at each read. */

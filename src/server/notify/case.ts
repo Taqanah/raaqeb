@@ -14,7 +14,7 @@ import {
   type NotificationChannel,
   StatusError,
 } from "./channel.ts";
-import { notificationText, plainText } from "./text.ts";
+import { isIntermediate, notificationText, plainText } from "./text.ts";
 
 export type CaseSeverity = "critical" | "info" | "warning";
 
@@ -140,7 +140,8 @@ function updateOf(
   const { action, kind, severity } = updates[notification.type];
   return {
     action,
-    key: `raaqeb:${monitor.id}:${kind}`,
+    // An intermediate's alert is its own: joined to an open one, the later warning of the monitor's own certificate would page nobody.
+    key: `raaqeb:${monitor.id}:${isIntermediate(notification) ? "intermediate" : kind}`,
     severity,
     source: monitor.target ?? monitor.name,
   };

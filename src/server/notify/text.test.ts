@@ -597,6 +597,57 @@ describe("a notification as text", () => {
     expect(text.lines).toContain("تنتهي في: 8 أكتوبر 2026، 3:00 م (غرينتش+3)");
   });
 
+  test("an intermediate's warning: names it, where the monitor's own certificate goes without a name", async () => {
+    const about = (intermediate?: string) =>
+      notificationText(
+        sent(
+          {
+            data: {
+              certificate: {
+                daysLeft: 13,
+                intermediate,
+                notAfter: "2026-10-08T12:00:00.000Z",
+              },
+              monitor,
+            },
+            timestamp,
+            type: "monitor.certificate_expiring",
+          },
+          "en",
+          utc
+        )
+      );
+    const [own, other] = await Promise.all([about(), about("CN=R3")]);
+    expect(other.lines).toContain("Certificate: CN=R3");
+    expect(other.sentence).not.toBe(own.sentence);
+    expect(other.subject).not.toBe(own.subject);
+    expect(own.lines.some((each) => each.startsWith("Certificate"))).toBe(
+      false
+    );
+  });
+
+  test("a certificate already expired, the monitor's own or an intermediate: said so, never as soon", async () => {
+    const about = async (notAfter: string, intermediate?: string) => {
+      const certificate = { daysLeft: 0, intermediate, notAfter };
+      const data = { certificate, monitor };
+      const type = "monitor.certificate_expiring";
+      const { sentence, subject } = await notificationText(
+        sent({ data, timestamp, type }, "en", utc)
+      );
+      return `${subject} ${sentence}`;
+    };
+    const later = new Date(Date.parse(timestamp) + 1000).toISOString();
+    for (const intermediate of [undefined, "CN=R3"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one certificate after the other
+      expect(await about(timestamp, intermediate)).not.toContain("soon");
+      expect(await about(timestamp, intermediate)).toContain("has expired");
+      expect(await about(later, intermediate)).toContain("soon");
+      expect((await about(later, intermediate)).includes("intermediate")).toBe(
+        intermediate !== undefined
+      );
+    }
+  });
+
   test("a certificate with under two days left: the hours, as the form words them, then the minutes", async () => {
     const left = async (daysLeft: number, notAfter: string) => {
       const data = { certificate: { daysLeft, notAfter }, monitor };

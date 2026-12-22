@@ -171,6 +171,66 @@ describe("the record a leaf certificate makes", () => {
   });
 });
 
+describe("the intermediate a record keeps", () => {
+  let made = 0;
+  /** A certificate named and signed as given, and the rest of the chain after it. */
+  const link = (
+    name: string,
+    issuer: string,
+    validTo: string,
+    issuerCertificate?: PeerCertificate
+  ): PeerCertificate => {
+    made += 1;
+    return {
+      ...peer,
+      fingerprint256: `F${made}`,
+      issuer: { CN: issuer },
+      issuerCertificate,
+      subject: { CN: name },
+      valid_from: "Jan  1 00:00:00 2020 GMT",
+      valid_to: validTo,
+    };
+  };
+  const kept = (chain: PeerCertificate | undefined) =>
+    certificateRecordOf("m1", { ...peer, issuerCertificate: chain }, now)
+      .intermediate;
+  const early = "Jan  1 00:00:00 2025 GMT";
+  const late = "Jan  1 00:00:00 2029 GMT";
+
+  test("several intermediates: the one that expires first, wherever it stands in the chain", () => {
+    const first = {
+      subject: "CN=B",
+      validFrom: Date.UTC(2020, 0, 1),
+      validTo: Date.UTC(2025, 0, 1),
+    };
+    expect(kept(link("A", "B", late, link("B", "R", early)))).toEqual(first);
+    expect(kept(link("B", "A", early, link("A", "R", late)))).toEqual(first);
+  });
+
+  test("a root sent beside the chain: never kept, however soon it expires", () => {
+    const root = link("R", "R", early);
+    expect(kept(root)).toBeUndefined();
+    expect(kept(link("A", "R", late, root))?.subject).toBe("CN=A");
+  });
+
+  test("a certificate that is its own issuer, or a date that does not read: no intermediate", () => {
+    expect(kept(peer)).toBeUndefined();
+    expect(kept(link("A", "B", "soon"))).toBeUndefined();
+    const undated = { ...link("A", "B", late), valid_from: "once" };
+    expect(kept(undated)).toBeUndefined();
+    const circle: { issuerCertificate?: PeerCertificate } & PeerCertificate =
+      link("A", "B", late);
+    expect(kept({ ...circle, issuerCertificate: circle })?.subject).toBe(
+      "CN=A"
+    );
+  });
+
+  test("keeps at most 200 characters of a name the server chose", () => {
+    const name = kept(link("x".repeat(500), "B", late))?.subject;
+    expect(name).toHaveLength(200);
+  });
+});
+
 /** A fake TLS read: the peer to answer, or an error to throw, per call; the targets asked. */
 function tlsIo(answers: (PeerCertificate | Error)[], clock = now) {
   const targets: TlsTarget[] = [];

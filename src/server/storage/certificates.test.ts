@@ -175,15 +175,23 @@ describe("the warnings a certificate got", () => {
     const a = await monitors.create(site);
     await certificates.replace(record(a.id));
     expect((await certificates.find(a.id))?.warned).toBeUndefined();
-    expect(await certificates.warned(a.id, "61:53:A9:6F", "threshold")).toBe(
-      true
-    );
+    expect(
+      await certificates.warned(
+        a.id,
+        { fingerprint: "61:53:A9:6F" },
+        "threshold"
+      )
+    ).toBe(true);
     expect(await certificates.find(a.id)).toEqual(
       record(a.id, { warned: "threshold" })
     );
-    expect(await certificates.warned(a.id, "61:53:A9:6F", "last_day")).toBe(
-      true
-    );
+    expect(
+      await certificates.warned(
+        a.id,
+        { fingerprint: "61:53:A9:6F" },
+        "last_day"
+      )
+    ).toBe(true);
     expect((await certificates.list())[0]?.warned).toBe("last_day");
   });
 
@@ -191,7 +199,11 @@ describe("the warnings a certificate got", () => {
     const { certificates, monitors } = await repositories();
     const a = await monitors.create(site);
     await certificates.replace(record(a.id));
-    await certificates.warned(a.id, "61:53:A9:6F", "threshold");
+    await certificates.warned(
+      a.id,
+      { fingerprint: "61:53:A9:6F" },
+      "threshold"
+    );
     await certificates.replace(record(a.id, { lastSeenAt: now + 1 }));
     expect(await certificates.find(a.id)).toEqual(
       record(a.id, { lastSeenAt: now + 1, warned: "threshold" })
@@ -202,7 +214,7 @@ describe("the warnings a certificate got", () => {
     const { certificates, monitors } = await repositories();
     const a = await monitors.create(site);
     await certificates.replace(record(a.id));
-    await certificates.warned(a.id, "61:53:A9:6F", "last_day");
+    await certificates.warned(a.id, { fingerprint: "61:53:A9:6F" }, "last_day");
     await certificates.replace(record(a.id, { fingerprint: "AA:BB" }));
     expect(await certificates.find(a.id)).toEqual(
       record(a.id, { fingerprint: "AA:BB" })
@@ -212,16 +224,60 @@ describe("the warnings a certificate got", () => {
   test("a warning for a certificate that is no longer the monitor's is not recorded", async () => {
     const { certificates, monitors } = await repositories();
     const a = await monitors.create(site);
-    expect(await certificates.warned(a.id, "61:53:A9:6F", "threshold")).toBe(
-      false
-    );
+    expect(
+      await certificates.warned(
+        a.id,
+        { fingerprint: "61:53:A9:6F" },
+        "threshold"
+      )
+    ).toBe(false);
     await certificates.replace(record(a.id, { fingerprint: "AA:BB" }));
-    expect(await certificates.warned(a.id, "61:53:A9:6F", "threshold")).toBe(
-      false
-    );
+    expect(
+      await certificates.warned(
+        a.id,
+        { fingerprint: "61:53:A9:6F" },
+        "threshold"
+      )
+    ).toBe(false);
     expect(await certificates.find(a.id)).toEqual(
       record(a.id, { fingerprint: "AA:BB" })
     );
+  });
+
+  test("a certificate's warning and its intermediate's: kept apart, each until its certificate changes", async () => {
+    const { certificates, monitors } = await repositories();
+    const a = await monitors.create(site);
+    const r3 = { subject: "CN=R3", validFrom: now - 1, validTo: now + 1 };
+    const read = (
+      fingerprint: string,
+      intermediate: CertificateRecord["intermediate"]
+    ) =>
+      certificates.replace(
+        record(a.id, { fingerprint, ...(intermediate && { intermediate }) })
+      );
+    const kept = async () => {
+      const found = await certificates.find(a.id);
+      return [found?.warned, found?.intermediate?.warned];
+    };
+    await read("AA", r3);
+    expect((await certificates.find(a.id))?.intermediate).toEqual(r3);
+    expect(await certificates.warned(a.id, r3, "last_day")).toBe(true);
+    expect(await kept()).toEqual([undefined, "last_day"]);
+    await certificates.warned(a.id, { fingerprint: "AA" }, "threshold");
+    expect(await kept()).toEqual(["threshold", "last_day"]);
+    await certificates.warned(a.id, { fingerprint: "AA" }, "last_day");
+    expect(await kept()).toEqual(["last_day", "last_day"]);
+    await certificates.warned(a.id, r3, "threshold");
+    expect(await kept()).toEqual(["last_day", "threshold"]);
+    // A renewed certificate under the same intermediate, then a new intermediate under that certificate.
+    await read("BB", r3);
+    expect(await kept()).toEqual([undefined, "threshold"]);
+    await certificates.warned(a.id, { fingerprint: "BB" }, "threshold");
+    await read("BB", { ...r3, validTo: now + 2 });
+    expect(await kept()).toEqual(["threshold", undefined]);
+    expect(await certificates.warned(a.id, r3, "threshold")).toBe(false);
+    await read("BB", undefined);
+    expect((await certificates.find(a.id))?.intermediate).toBeUndefined();
   });
 
   test("a stored warning this version does not know throws a shape error naming the monitor", async () => {
@@ -231,7 +287,7 @@ describe("the warnings a certificate got", () => {
     await runSql(
       location,
       "UPDATE certificate_records SET warned = ? WHERE monitor_id = ?",
-      [7, a.id]
+      [9, a.id]
     );
     await expect(certificates.find(a.id)).rejects.toMatchObject({
       monitorId: a.id,

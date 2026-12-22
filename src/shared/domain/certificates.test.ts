@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   certificateExpiresWithin,
   certificateWarningDue,
+  certificateWarningsDue,
   daysLeft,
 } from "./certificates.ts";
 
@@ -131,6 +132,45 @@ describe("a certificate's warning over its life, asked for 14 days before expiry
     expect(dueAt(day, 0)).toBeUndefined();
     expect(dueAt(day, 18 * hour - 1)).toBeUndefined();
     expect(dueAt(day, 18 * hour)).toBe("last_day");
+  });
+});
+
+describe("every warning due", () => {
+  const own = {
+    fingerprint: "AA",
+    issuer: "CN=R3",
+    lastSeenAt: now,
+    monitorId: "m1",
+    names: [],
+    subject: "CN=example.test",
+    validFrom: now - 76 * day,
+    validTo: now + 14 * day,
+  };
+  const r3 = {
+    subject: "CN=R3",
+    validFrom: now - 1000 * day,
+    validTo: now + 10 * day,
+  };
+
+  test("an intermediate within the monitor's days: warns by name, and silences no other warning", () => {
+    const both = { ...own, intermediate: r3 };
+    expect(certificateWarningsDue(both, 14, now)).toEqual([
+      { validTo: own.validTo, warning: "threshold" },
+      { intermediate: r3, validTo: r3.validTo, warning: "threshold" },
+    ]);
+    const told = { ...r3, validTo: now - day, warned: "last_day" } as const;
+    expect(
+      certificateWarningsDue({ ...own, intermediate: told }, 14, now)
+    ).toEqual([{ validTo: own.validTo, warning: "threshold" }]);
+  });
+
+  test("one long before its days, and a server that sends none, warn of nothing", () => {
+    const fine = { ...own, validTo: now + 60 * day };
+    expect(certificateWarningsDue(fine, 14, now)).toEqual([]);
+    const later = { ...r3, validTo: now + 14 * day + 1 };
+    expect(
+      certificateWarningsDue({ ...fine, intermediate: later }, 14, now)
+    ).toEqual([]);
   });
 });
 

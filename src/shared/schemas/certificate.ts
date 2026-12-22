@@ -9,9 +9,23 @@ import { z } from "zod";
 export const certificateWarnings = ["threshold", "last_day"] as const;
 export type CertificateWarning = (typeof certificateWarnings)[number];
 
+/** An intermediate certificate, which some clients need to trust the server's own. */
+export interface IntermediateCertificate {
+  /** The subject's distinguished name as text. */
+  readonly subject: string;
+  /** UTC milliseconds. */
+  readonly validFrom: number;
+  /** UTC milliseconds. */
+  readonly validTo: number;
+  /** The last warning sent for this intermediate; absent when none was. */
+  readonly warned?: CertificateWarning;
+}
+
 export interface CertificateRecord {
   /** The SHA-256 fingerprint as the platform prints it: upper-case hex pairs joined by colons. */
   readonly fingerprint: string;
+  /** The intermediate certificate the server sends beside it that expires first; absent when it sends none. */
+  readonly intermediate?: IntermediateCertificate;
   /** The issuer's distinguished name as text, in the certificate's order. */
   readonly issuer: string;
   /** UTC milliseconds of the read that last saw this certificate. */

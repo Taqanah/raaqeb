@@ -13,13 +13,11 @@ import {
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { CertificatesRepository } from "@/server/storage/certificates.ts";
 import {
-  certificateWarningDue,
+  certificateWarningsDue,
+  type DueWarning,
   expiryDaysOf,
 } from "@/shared/domain/certificates.ts";
-import type {
-  CertificateRecord,
-  CertificateWarning,
-} from "@/shared/schemas/certificate.ts";
+import type { CertificateRecord } from "@/shared/schemas/certificate.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
 import type { MonitorEvent } from "./schedule.ts";
 
@@ -27,7 +25,7 @@ import type { MonitorEvent } from "./schedule.ts";
 export interface CertificatePassStorage {
   readonly certificates: Pick<
     CertificatesRepository,
-    "list" | "replace" | "warned"
+    "find" | "list" | "replace" | "warned"
   >;
 }
 
@@ -113,14 +111,11 @@ export function createCertificatePass(
       } finally {
         write = undefined;
       }
-      // The repository keeps the warning sent while the fingerprint is the same; so does this pass's copy.
-      const previous = seen.get(monitor.id);
-      seen.set(
-        monitor.id,
-        previous?.fingerprint === record.fingerprint && previous.warned
-          ? { ...record, warned: previous.warned }
-          : record
-      );
+      // Read back with the warnings the repository kept; none when the monitor was deleted meanwhile.
+      const stored = await storage.certificates.find(monitor.id);
+      if (stored) {
+        seen.set(monitor.id, stored);
+      }
     }
     await warnDue(now, monitors, seen);
   }
@@ -138,35 +133,53 @@ export function createCertificatePass(
     for (const monitor of monitors) {
       const record = seen.get(monitor.id);
       // A covered monitor's warning is neither raised nor remembered, so it goes once the window ends.
-      const warning =
+      const due =
         record && !options.covers?.(monitor.id)
-          ? warningOf(monitor, record, now)
-          : undefined;
+          ? warningsOf(monitor, record, now)
+          : [];
       if (
-        !(record && warning) ||
-        // biome-ignore lint/performance/noAwaitInLoops: a warning is rare, and each is remembered before the next
-        (await options.takes?.(monitor.channels)) === false ||
-        options.isStopped()
+        !record ||
+        due.length === 0 ||
+        // biome-ignore lint/performance/noAwaitInLoops: asked only where a warning is due, which is rare
+        (await options.takes?.(monitor.channels)) === false
       ) {
         continue;
       }
-      const event = {
-        at: now,
-        kind: "certificate_expiring",
-        monitorId: monitor.id,
-        validTo: record.validTo,
-        warning,
-      } as const;
-      if ((await raised(onExpiring, event)) && !options.isStopped()) {
-        write = storage.certificates
-          .warned(monitor.id, record.fingerprint, warning)
-          .then(() => undefined);
-        try {
-          await write;
-        } finally {
-          write = undefined;
-        }
+      for (const each of due) {
+        // biome-ignore lint/performance/noAwaitInLoops: each is remembered before the next
+        await warn(onExpiring, record, each, now);
       }
+    }
+  }
+
+  /** Raises one warning and remembers it; neither once the scheduler has stopped. */
+  async function warn(
+    onExpiring: NonNullable<CertificatePassOptions["onExpiring"]>,
+    { fingerprint, monitorId }: CertificateRecord,
+    { intermediate, validTo, warning }: DueWarning,
+    at: number
+  ): Promise<void> {
+    if (options.isStopped()) {
+      return;
+    }
+    const event = {
+      at,
+      intermediate: intermediate?.subject,
+      kind: "certificate_expiring",
+      monitorId,
+      validTo,
+      warning,
+    } as const;
+    if (!(await raised(onExpiring, event)) || options.isStopped()) {
+      return;
+    }
+    write = storage.certificates
+      .warned(monitorId, intermediate ?? { fingerprint }, warning)
+      .then(() => undefined);
+    try {
+      await write;
+    } finally {
+      write = undefined;
     }
   }
 
@@ -213,12 +226,12 @@ async function raised(
   }
 }
 
-/** The warning due for an unpaused monitor with the expiry option, with the event on and a channel selected, at its own threshold; nothing for any other. */
-function warningOf(
+/** The warnings due for an unpaused monitor with the expiry option, with the event on and a channel selected, at its own threshold; nothing for any other. */
+function warningsOf(
   monitor: CertificateMonitor,
   record: CertificateRecord,
   now: number
-): CertificateWarning | undefined {
+): DueWarning[] {
   const days = expiryDaysOf(monitor.config);
   // A warning switched off, or with no channel to take it, is neither raised nor remembered, so switching it on or selecting a channel later still sends it.
   if (
@@ -227,9 +240,9 @@ function warningOf(
     monitor.channels.length === 0 ||
     days === undefined
   ) {
-    return;
+    return [];
   }
-  return certificateWarningDue(record, days, now);
+  return certificateWarningsDue(record, days, now);
 }
 
 function triedLately(triedAt: number | undefined, now: number): boolean {
