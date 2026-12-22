@@ -939,6 +939,10 @@ msgid "app_managed_by_environment_hint"
 msgstr "Set by an environment variable at boot; not edited here."
 
 #. js-lingui-explicit-id
+msgid "setting_my_account"
+msgstr "My account"
+
+#. js-lingui-explicit-id
 msgid "setting_general"
 msgstr "General"
 

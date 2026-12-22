@@ -84,6 +84,8 @@
 @custom-variant data-vertical (&:where([data-orientation="vertical"]));
 /* A short screen, such as a laptop's 720 px: the sidebar tightens so its whole navigation fits. */
 @custom-variant short (@media (max-height: 760px));
+/* Where the settings' longest group of pages fits one row of tabs; `settings-frame` sets the em. */
+@custom-variant tabs (@container settings (min-width: 20em));
 
 /*
  * The appearance scales. Font size scales the type scale only;
@@ -425,5 +427,42 @@
   }
   @page {
     margin: 14mm;
+  }
+}
+
+/*
+ * 20em is the width the longest row of settings tabs needs at every look; a phone never reaches it.
+ * When a tab's words change, raise --words until e2e/settings-groups.spec.ts passes.
+ */
+@utility settings-frame {
+  --words: 38.5rem;
+  --paddings: 14.125rem;
+  container: settings / inline-size;
+  font-size: calc(
+    max(
+      40rem,
+      var(--words) *
+      var(--scale-font) +
+      var(--paddings) *
+      var(--scale-space)
+    ) /
+    20
+  );
+  &:lang(ar) {
+    --words: 29.5rem;
+  }
+  /* An admin's six tabs, then the three of a role that opens its own pages alone. */
+  &[data-tabs="6"] {
+    --words: 24.75rem;
+    --paddings: 11.375rem;
+  }
+  &[data-tabs="6"]:lang(ar) {
+    --words: 17rem;
+  }
+  &[data-tabs="3"] {
+    --words: 0rem;
+  }
+  & > * {
+    @apply text-sm;
   }
 }

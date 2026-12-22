@@ -939,6 +939,10 @@ msgid "app_managed_by_environment_hint"
 msgstr "حُدّد بمتغير بيئة عند التشغيل، ولا يُعدَّل هنا."
 
 #. js-lingui-explicit-id
+msgid "setting_my_account"
+msgstr "حسابي"
+
+#. js-lingui-explicit-id
 msgid "setting_general"
 msgstr "عام"
 

@@ -48,7 +48,9 @@ test("the setup check lists what the server can judge, each passed or not: a tru
 }) => {
   await signIn(page, englishOrigin);
   await page.goto(`${englishOrigin}/admin/settings`);
-  await page.click("a[href='/admin/settings/setup-check']");
+  await page.click(
+    "[data-slot=settings-pages] a[href='/admin/settings/setup-check']"
+  );
   await expectPath(page, "/admin/settings/setup-check");
   const check = (selector: string) =>
     page.locator(`[data-slot=setup-check] ${selector}`);
@@ -216,7 +218,9 @@ test.describe("on an install of its own", () => {
     await page.reload();
     await expect(releaseCheck).toHaveAttribute("aria-checked", "false");
 
-    await page.click("a[href='/admin/settings/account']");
+    await page.click(
+      "[data-slot=settings-groups] a[href='/admin/settings/account']"
+    );
     await expectPath(page, "/admin/settings/account");
     const overrides = "[data-slot=overrides-form]";
     await page.click(`${overrides} [data-slot=time-zone-picker]`);

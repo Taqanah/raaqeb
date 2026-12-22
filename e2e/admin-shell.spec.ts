@@ -144,7 +144,9 @@ test("an unknown settings address keeps the settings title and its row of pages,
   await page.goto(`${englishOrigin}/admin/settings/no-such-page`);
   await expect(page.locator("[data-slot=page-missing]")).toBeVisible();
   await expect(
-    page.locator('a[href="/admin/settings/appearance"]')
+    page.locator(
+      "[data-slot=settings-pages] a[href='/admin/settings/appearance']"
+    )
   ).toBeVisible();
   await expect(page.locator("[data-slot=page]")).toHaveCount(1);
   await expect(page.locator("[data-slot=page] h1")).toHaveCount(1);
@@ -452,7 +454,9 @@ test("a click between settings pages on a slow network, before their skeletons h
   await slowNetwork(page);
   await page.goto(`${englishOrigin}/admin/settings`);
   const frames = await watchNavigation(page);
-  await page.click("a[href='/admin/settings/storage']");
+  await page.click(
+    "[data-slot=settings-pages] a[href='/admin/settings/storage']"
+  );
   await expectPath(page, "/admin/settings/storage");
   await expect(page.locator("[data-slot=used-size]")).toBeVisible();
   expect(await frames()).not.toContain("no page");
@@ -599,7 +603,9 @@ test("a click to the export page after the session ended lands on sign-in", asyn
   await signIn(page);
   await page.goto(`${englishOrigin}/admin/settings`);
   await context.clearCookies();
-  await page.click("a[href='/admin/settings/export']");
+  await page.click(
+    "[data-slot=settings-pages] a[href='/admin/settings/export']"
+  );
   await expectPath(page, "/sign-in");
 });
 
@@ -676,7 +682,9 @@ test.describe("the settings saves, on an install of their own", () => {
   }) => {
     await signIn(page, origin);
     await page.goto(`${origin}/admin/settings`);
-    await page.click("a[href='/admin/settings/storage']");
+    await page.click(
+      "[data-slot=settings-pages] a[href='/admin/settings/storage']"
+    );
     await expectPath(page, "/admin/settings/storage");
     await expect(page.locator("[data-slot=used-size]")).toHaveCount(1);
     await expect(page.locator("[data-slot=free-disk]")).toHaveCount(1);
