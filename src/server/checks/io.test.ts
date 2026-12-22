@@ -80,7 +80,7 @@ function opener(
     setTimeout(() => {
       handlers.open?.(socket);
       if (script.peer) {
-        // With verification off the platform reports success and still names the authorization error (probed on Bun 1.4.5).
+        // With verification off the platform reports success and still names the authorization error (probed on Bun 1.5.0).
         handlers.handshake?.(socket, true, new Error("self signed"));
       }
     }, script.afterMs ?? 0);
@@ -692,7 +692,7 @@ describe("the live bundle", () => {
   });
 
   test(
-    "a DNS query waits its whole timeout for a resolver that never answers, past the runtime's own five-second cap",
+    "a DNS query waits its whole timeout for a resolver that never answers, past its first five-second try",
     async () => {
       const server = await Bun.udpSocket({
         hostname: "127.0.0.1",
@@ -714,6 +714,38 @@ describe("the live bundle", () => {
       }
     },
     { timeout: 8000 }
+  );
+
+  test(
+    "a DNS query whose first packet is lost asks again within its timeout",
+    async () => {
+      let packets = 0;
+      const server = await Bun.udpSocket({
+        hostname: "127.0.0.1",
+        socket: {
+          data(socket, query, port, address) {
+            packets += 1;
+            if (packets > 1) {
+              socket.send(answered(query), port, address);
+            }
+          },
+        },
+      });
+      try {
+        expect(
+          await liveIo().resolve({
+            name: "example.test",
+            recordType: "A",
+            resolver: `127.0.0.1:${server.port}`,
+            timeoutMs: 7000,
+          })
+        ).toEqual(["192.0.2.1"]);
+        expect(packets).toBe(2);
+      } finally {
+        server.close();
+      }
+    },
+    { timeout: 9000 }
   );
 
   test("a TCP monitor whose host is the IPv6 loopback is up while it listens", async () => {
@@ -883,3 +915,14 @@ describe("asking a WHOIS server", () => {
     ).rejects.toMatchObject({ code: "ECONNREFUSED" });
   });
 });
+
+/** A DNS answer to a query for one A record: its question back, then 192.0.2.1. */
+function answered(query: Buffer): Buffer {
+  // The header is 12 bytes; the question ends with the name's zero byte, a type and a class.
+  const question = query.subarray(12, query.indexOf(0, 12) + 5);
+  const header = Buffer.from([0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+  const record = Buffer.from([
+    0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1,
+  ]);
+  return Buffer.concat([query.subarray(0, 2), header, question, record]);
+}

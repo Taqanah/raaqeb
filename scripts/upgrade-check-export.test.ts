@@ -723,6 +723,185 @@ describe("what an upgrade may change in the export", () => {
     ).toEqual([]);
   });
 
+  test("a series whose next occurrence came within a week may have it scheduled, exactly as its recurrence and its text say, and nothing else of it may differ", () => {
+    const day = 24 * hour;
+    // Tuesday noon UTC: the coming Tuesday's occurrence, 03:00 in Riyadh, is less than a week away.
+    const tuesday = Date.UTC(2026, 8, 29, 12);
+    const at = tuesday + 60_000;
+    const series: Configuration["maintenanceSeries"][number] = {
+      createdAt: tuesday - 30 * day,
+      id: "r1",
+      message: '{"ar":"ترقية","en":"Upgrade"}',
+      recurrence:
+        '{"days":{"repeat":"weekly","weekdays":[2,4]},"minutes":90,"time":"03:00","timeZone":"Asia/Riyadh"}',
+      scheduledUntil: Date.UTC(2026, 9, 3),
+      skippedStarts: "[]",
+      title: '{"ar":"ترقية","en":"Upgrade"}',
+      updatedAt: tuesday - 30 * day,
+    };
+    // An occurrence the old version scheduled, which stands on both sides.
+    const standing: typeof window = {
+      ...window,
+      endsAt: Date.UTC(2026, 9, 1, 1, 30),
+      id: "o0",
+      seriesId: "r1",
+      seriesStartsAt: Date.UTC(2026, 9, 1),
+      startsAt: Date.UTC(2026, 9, 1),
+    };
+    const covers = { componentId: "c1", windowId: "o0" };
+    const install = {
+      ...configuration,
+      maintenanceComponents: [covers],
+      maintenanceSeries: [series],
+      maintenanceSeriesComponents: [{ componentId: "c1", seriesId: "r1" }],
+      maintenanceWindows: [standing],
+    };
+    const occurrence: typeof window = {
+      ...window,
+      createdAt: at,
+      endsAt: Date.UTC(2026, 9, 6, 1, 30),
+      id: "o1",
+      seriesId: "r1",
+      seriesStartsAt: Date.UTC(2026, 9, 6),
+      startsAt: Date.UTC(2026, 9, 6),
+      updatedAt: at,
+    };
+    const upgraded = {
+      ...install,
+      maintenanceComponents: [covers, { componentId: "c1", windowId: "o1" }],
+      maintenanceSeries: [{ ...series, scheduledUntil: at + 7 * day + 1 }],
+      maintenanceWindows: [standing, occurrence],
+    };
+    const compared = (is: Configuration, was: Configuration = install) =>
+      upgradeDifferences(written(was, tuesday), written(is, tuesday + hour));
+    expect(compared(upgraded)).toEqual({
+      allowed: [
+        "maintenanceSeries r1 changed: scheduledUntil: its next occurrence came within a week between the two exports",
+        "maintenanceWindows o1 appeared: an occurrence of the series r1, scheduled between the two exports",
+      ],
+      found: [],
+    });
+
+    const wrong: Record<string, Configuration> = {
+      "a second occurrence": {
+        ...upgraded,
+        maintenanceWindows: [standing, occurrence, { ...occurrence, id: "o2" }],
+      },
+      "another end": {
+        ...upgraded,
+        maintenanceWindows: [
+          standing,
+          { ...occurrence, endsAt: occurrence.endsAt + 1 },
+        ],
+      },
+      "another start": {
+        ...upgraded,
+        maintenanceWindows: [
+          standing,
+          { ...occurrence, startsAt: occurrence.startsAt + hour },
+        ],
+      },
+      "another text": {
+        ...upgraded,
+        maintenanceWindows: [
+          standing,
+          { ...occurrence, title: '{"ar":"أ","en":"A"}' },
+        ],
+      },
+      "made before the old export": {
+        ...upgraded,
+        maintenanceWindows: [
+          standing,
+          { ...occurrence, createdAt: tuesday, updatedAt: tuesday },
+        ],
+      },
+      "no component": { ...upgraded, maintenanceComponents: [covers] },
+      "no occurrence": {
+        ...upgraded,
+        maintenanceComponents: [covers],
+        maintenanceWindows: [standing],
+      },
+      "scheduled before the old export": {
+        ...upgraded,
+        maintenanceSeries: [
+          { ...series, scheduledUntil: tuesday + 7 * day + 1 },
+        ],
+      },
+      "scheduled after the new export": {
+        ...upgraded,
+        maintenanceSeries: [
+          { ...series, scheduledUntil: tuesday + hour + 7 * day + 2 },
+        ],
+      },
+      "the series changed too": {
+        ...upgraded,
+        maintenanceSeries: [
+          {
+            ...series,
+            scheduledUntil: at + 7 * day + 1,
+            title: '{"ar":"أ","en":"A"}',
+          },
+        ],
+      },
+    };
+    for (const [name, is] of Object.entries(wrong)) {
+      expect([name, compared(is).found]).not.toEqual([name, []]);
+    }
+    // Scheduled at the very moment of the new export.
+    const last = tuesday + hour;
+    expect(
+      compared({
+        ...upgraded,
+        maintenanceSeries: [{ ...series, scheduledUntil: last + 7 * day + 1 }],
+        maintenanceWindows: [
+          standing,
+          { ...occurrence, createdAt: last, updatedAt: last },
+        ],
+      }).found
+    ).toEqual([]);
+    // An occurrence the operator cancelled on its own stays cancelled.
+    const skipped = {
+      ...install,
+      maintenanceSeries: [
+        { ...series, skippedStarts: `[${occurrence.startsAt}]` },
+      ],
+    };
+    const skippedSince = skipped.maintenanceSeries.map((each) => ({
+      ...each,
+      scheduledUntil: at + 7 * day + 1,
+    }));
+    expect(
+      compared({ ...skipped, maintenanceSeries: skippedSince }, skipped).found
+    ).toEqual([]);
+    expect(
+      compared({ ...upgraded, maintenanceSeries: skippedSince }, skipped).found
+    ).not.toEqual([]);
+  });
+
+  test("an operator's account may carry the time the check's own sign-in stamped after the old export, and nothing else of it may differ", () => {
+    const account = { ...owner, updatedAt: exportedAt - hour };
+    const foundFor = (is: Partial<typeof account>) =>
+      upgradeDifferences(
+        written({ ...configuration, operatorAccounts: [account] }, exportedAt),
+        written({
+          ...configuration,
+          operatorAccounts: [{ ...account, ...is }],
+        })
+      );
+    expect(foundFor({ updatedAt: exportedAt + 1 })).toEqual({
+      allowed: [
+        "operatorAccounts a1 changed: updatedAt: the check signed in after the old export",
+      ],
+      found: [],
+    });
+    expect(foundFor({ updatedAt: exportedAt }).found).toEqual([
+      "operatorAccounts a1 changed: updatedAt",
+    ]);
+    expect(
+      foundFor({ name: "Other", updatedAt: exportedAt + 1 }).found
+    ).toEqual(["operatorAccounts a1 changed: name, updatedAt"]);
+  });
+
   test("a pending subscription whose link ran out between the two exports may be gone; a confirmed one, or one whose link still runs, may not", () => {
     const subscription = (
       id: string,

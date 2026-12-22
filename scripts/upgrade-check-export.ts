@@ -6,10 +6,15 @@
  */
 import { z } from "zod";
 import {
+  occurrencesBetween,
+  scheduledUntilAt,
+} from "@/shared/domain/series.ts";
+import {
   fromEarlierVersion,
   headerSchema,
   recordSchema,
 } from "@/shared/schemas/export.ts";
+import { recurrenceSchema } from "@/shared/schemas/maintenance.ts";
 import { confirmationLifetimeMs } from "@/shared/schemas/subscription.ts";
 
 /** One line of an export file, parsed. */
@@ -206,9 +211,11 @@ export interface UpgradeDifferences {
  * same install, once the old one is read as the new version imports it. What
  * reading adds to the old file and the format's named rewrites are allowed,
  * and so are the rows of a table the old file does not carry, the audit
- * entries made after the old export (the check's own sign-ins), and what the
- * clock did between the two exports (a window's start or end, a pending
- * subscription's expired link); each is named with its reason, as is the time
+ * entries made after the old export and the time they stamp on their account
+ * (the check's own sign-ins), and what the
+ * clock did between the two exports (a window's start or end, a series'
+ * occurrences scheduled a week ahead, a pending subscription's expired
+ * link); each is named with its reason, as is the time
  * the new version recorded a row reading adds.
  * What reading loses of the old file, and anything else, is found. `read` is
  * the old file as the new version reads it, given only by a test.
@@ -227,6 +234,12 @@ export function upgradeDifferences(
   const [first, ...history] = after;
   const header = objectSchema.catch({}).parse(first);
   const exportedAfter = Date.parse(String(header.exportedAt));
+  const scheduled = scheduledBetween(
+    given,
+    tablesOf(after),
+    exportedAt,
+    exportedAfter
+  );
   const configuration = Object.fromEntries(
     Object.entries(objectSchema.catch({}).parse(header.configuration)).map(
       ([table, rows]) => [
@@ -250,11 +263,34 @@ export function upgradeDifferences(
               );
               return false;
             }
-            return true;
+            if (
+              table === "maintenanceWindows" &&
+              scheduled.windows.has(rowName(row))
+            ) {
+              into.allowed.push(
+                `${table} ${rowName(row)} appeared: an occurrence of the series ${String(row.seriesId)}, scheduled between the two exports`
+              );
+              return false;
+            }
+            // The components of such an occurrence, compared with its series' there.
+            return !(
+              table === "maintenanceComponents" &&
+              scheduled.windows.has(String(row.windowId))
+            );
           })
           .map((row) => {
             const name = rowName(row);
             const stand = given.get(table)?.get(name);
+            if (
+              table === "maintenanceSeries" &&
+              stand !== undefined &&
+              scheduled.series.has(name)
+            ) {
+              into.allowed.push(
+                `${table} ${name} changed: scheduledUntil: its next occurrence came within a week between the two exports`
+              );
+              return { ...row, scheduledUntil: stand.scheduledUntil };
+            }
             if (
               table === "maintenanceWindows" &&
               stand !== undefined &&
@@ -264,6 +300,17 @@ export function upgradeDifferences(
                 `${table} ${name} changed: stage, updatedAt: its start or end came between the two exports`
               );
               return { ...row, stage: stand.stage, updatedAt: stand.updatedAt };
+            }
+            if (
+              table === "operatorAccounts" &&
+              stand !== undefined &&
+              changedFields(stand, row).join() === "updatedAt" &&
+              Date.parse(String(row.updatedAt)) > exportedAt
+            ) {
+              into.allowed.push(
+                `${table} ${name} changed: updatedAt: the check signed in after the old export`
+              );
+              return { ...row, updatedAt: stand.updatedAt };
             }
             return stand === undefined || was.get(table)?.has(name)
               ? row
@@ -311,6 +358,93 @@ function advancedBetween(
     is.stage === stage &&
     changedFields(was, is).join() === "stage,updatedAt"
   );
+}
+
+type Tables = ReturnType<typeof tablesOf>;
+
+/** The components a row of a link table names for one window or series, sorted. */
+function componentsOf(
+  tables: Tables,
+  table: string,
+  field: string,
+  owner: string
+): string {
+  return [...(tables.get(table)?.values() ?? [])]
+    .filter((row) => row[field] === owner)
+    .map((row) => String(row.componentId))
+    .toSorted((a, b) => a.localeCompare(b))
+    .join();
+}
+
+/** The series the new version scheduled further as the scheduler does, between the two exports, and the occurrences it added: a series only with exactly the occurrences its recurrence names, each with the series' text and components. */
+function scheduledBetween(
+  was: Tables,
+  is: Tables,
+  oldAt: number,
+  newAt: number
+): { readonly series: Set<string>; readonly windows: Set<string> } {
+  const allowed = { series: new Set<string>(), windows: new Set<string>() };
+  const between = (at: number) => at > oldAt && at <= newAt;
+  for (const [id, row] of is.get("maintenanceSeries") ?? []) {
+    const stand = was.get("maintenanceSeries")?.get(id);
+    const until = Date.parse(String(row.scheduledUntil));
+    const at = until - scheduledUntilAt(0);
+    if (
+      !(stand && between(at)) ||
+      changedFields(stand, row).join() !== "scheduledUntil"
+    ) {
+      continue;
+    }
+    const skipped = z.array(z.number()).parse(stand.skippedStarts);
+    const expected = occurrencesBetween(
+      recurrenceSchema.parse(stand.recurrence),
+      Math.max(Date.parse(String(stand.scheduledUntil)), at),
+      until
+    ).filter(({ startsAt }) => !skipped.includes(startsAt));
+    const added = [...(is.get("maintenanceWindows") ?? [])]
+      .filter(
+        ([name, window]) =>
+          window.seriesId === id && !was.get("maintenanceWindows")?.has(name)
+      )
+      .toSorted(([, a], [, b]) =>
+        String(a.startsAt).localeCompare(String(b.startsAt))
+      );
+    const components = componentsOf(
+      is,
+      "maintenanceSeriesComponents",
+      "seriesId",
+      id
+    );
+    const asScheduled = expected.every(({ endsAt, startsAt }, index) => {
+      const [name, window] = added[index] ?? [];
+      return (
+        name !== undefined &&
+        window !== undefined &&
+        between(Date.parse(String(window.createdAt))) &&
+        changedFields(window, {
+          createdAt: window.createdAt,
+          endsAt: new Date(endsAt).toISOString(),
+          id: name,
+          message: stand.message,
+          seriesId: id,
+          seriesStartsAt: new Date(startsAt).toISOString(),
+          stage: "scheduled",
+          startsAt: new Date(startsAt).toISOString(),
+          title: stand.title,
+          updatedAt: window.createdAt,
+        }).length === 0 &&
+        componentsOf(is, "maintenanceComponents", "windowId", name) ===
+          components
+      );
+    });
+    if (asScheduled && added.length === expected.length) {
+      allowed.series.add(id);
+      for (const [name] of added) {
+        allowed.windows.add(name);
+      }
+    }
+  }
+  return allowed;
 }
 
 /** The old file without the pending subscriptions the new version no longer holds because their confirmation link ran out before its export, each allowed with its reason. */

@@ -274,7 +274,7 @@ describe.if(postgresUrl !== undefined)(
               ? "no answer"
               : failure.status
           )
-        ).toEqual(Array.from({ length: 6 }, () => "no answer"));
+        ).toEqual(Array.from({ length: 6 }, () => "no answer" as const));
         // A cancel reaches the server on a connection of its own, within milliseconds; a second covers a loaded machine.
         const deadline = Date.now() + 1000;
         let left = await waiting();

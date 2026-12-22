@@ -523,8 +523,9 @@ describe("a target that echoes the credentials it got", () => {
   const echoing: CheckIo = {
     fetch: ((_input: string | URL | Request, init?: RequestInit) => {
       const sent = new Headers(init?.headers);
-      // The User-Agent every check sends is no credential; the masks are pinned on the rest.
+      // The User-Agent and the encodings every check sends are no credentials; the masks are pinned on the rest.
       sent.delete("user-agent");
+      sent.delete("accept-encoding");
       return Promise.resolve(
         new Response(JSON.stringify(Object.fromEntries(sent)), {
           headers: { "x-echo": sent.get("authorization") ?? "" },
@@ -918,6 +919,21 @@ describe("following redirects", () => {
     expect(outcome.check.result).toBe("up");
     expect(seen[0]?.headers.has("x-api-key")).toBe(false);
     expect(seen[0]?.headers.get("user-agent")).toMatch(versioned);
+  });
+
+  test("every hop asks for a compressed answer, and a header the operator set for it wins on the first origin", async () => {
+    const other = "https://other.example.test/next";
+    const own = { headers: [{ name: "Accept-Encoding", value: "identity" }] };
+    const asked = async (credentials: HttpMonitor["credentials"]) =>
+      (await carried("https://example.test/health", [other], credentials)).map(
+        (headers) => headers.get("accept-encoding")
+      );
+    const every = "gzip, deflate, br, zstd";
+    expect(await asked(sealedHeaders)).toEqual([every, every]);
+    expect(await asked({ auth: undefined, ...own })).toEqual([
+      "identity",
+      every,
+    ]);
   });
 
   test("a hop to another host, port or scheme drops the sealed headers, and the first origin's own hops keep them", async () => {

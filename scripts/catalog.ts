@@ -305,7 +305,8 @@ function compile(root: string): number {
     ["bun", "--bun", `${root}/node_modules/.bin/lingui`, "compile", "--strict"],
     { cwd: root, stdio: ["inherit", "inherit", "inherit"] }
   );
-  return run.exitCode;
+  // Null when a signal ended it.
+  return run.exitCode ?? 1;
 }
 
 async function main(command: string | undefined): Promise<number> {

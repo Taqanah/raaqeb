@@ -131,7 +131,7 @@ const rdapRequest = (): RequestInit => ({
 });
 
 async function jsonOf(response: Response): Promise<unknown> {
-  const body = await readBody(response, { read: 0 }, answerBytes);
+  const body = await readBody(response.body, { read: 0 }, answerBytes);
   return JSON.parse(new TextDecoder().decode(body));
 }
 

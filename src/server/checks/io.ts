@@ -243,7 +243,7 @@ export function handshakeTls(
     const secure: Handlers = {
       ...failures,
       data: () => undefined,
-      // A leaf that arrived is the answer whatever the verification said (a name mismatch fails it with a readable leaf); no leaf means the handshake did not happen, as on a port that speaks no TLS (probed on Bun 1.4.5).
+      // A leaf that arrived is the answer whatever the verification said (a name mismatch fails it with a readable leaf); no leaf means the handshake did not happen, as on a port that speaks no TLS (probed on Bun 1.5.0).
       handshake: (opened, _success, authorizationError) => {
         const peer: PeerCertificate | undefined = opened.getPeerCertificate();
         const settled = peer?.fingerprint256
@@ -587,15 +587,15 @@ export async function resolveRecords(
   return textOfRecords(query.recordType, records);
 }
 
-/** Bun's resolver ends a try after at most five seconds, whatever `timeout` asks. */
-const resolverTryCapMs = 5000;
+/** How long one try waits for its answer: a query or an answer lost on the way is asked for again after it. */
+const resolverTryMs = 5000;
 
 /** A `node:dns` resolver that keeps asking until the timeout, which the query's own timer then enforces; each record type through its own typed query. */
 function nodeResolver(timeoutMs: number): RecordResolver {
-  // Enough capped tries to outlast the timeout, so a slow resolver gets all of it.
+  // Enough tries to outlast the timeout, so a slow resolver gets all of it.
   const resolver = new Resolver({
-    timeout: Math.min(timeoutMs, resolverTryCapMs),
-    tries: Math.ceil(timeoutMs / resolverTryCapMs),
+    timeout: Math.min(timeoutMs, resolverTryMs),
+    tries: Math.ceil(timeoutMs / resolverTryMs),
   });
   const queries: Record<DnsRecordType, (name: string) => Promise<DnsRecords>> =
     {

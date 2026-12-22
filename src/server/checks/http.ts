@@ -22,6 +22,7 @@ import {
   maskCredentialText,
 } from "./capture.ts";
 import { certificateDates, datesProblem } from "./client-certificate.ts";
+import { decodedBody } from "./decode.ts";
 import { reasonForError, urlTarget } from "./errors.ts";
 import {
   dropToken,
@@ -180,7 +181,7 @@ async function attemptOnce(
       // The target refused a token that may have been revoked: the next attempt asks for another.
       dropToken(io.tokens, monitor.id);
     }
-    const body = await readBody(response, progress);
+    const body = await readBody(decodedBody(response), progress);
     const responseMs = elapsed();
     // Only a proxy asks for its own sign-in; through one, that answer is the proxy's, whatever the assertions say.
     if (statusCode === 407 && proxied()) {
@@ -260,7 +261,7 @@ const wildcardPrefix = /^\*?\./;
 const entryPort = /^(.*[^:]):(\d+)$/;
 const brackets = /^\[|\]$/g;
 
-/** Whether `NO_PROXY` exempts the URL as Bun 1.4.5 reads it: `*`; an address range; or the host, or a domain it is under (a leading `.` or `*.` optional), in any case, at the entry's port when it names one. */
+/** Whether `NO_PROXY` exempts the URL as Bun 1.5.0 reads it: `*`; an address range; or the host, or a domain it is under (a leading `.` or `*.` optional), in any case, at the entry's port when it names one. */
 function exempt(url: URL, noProxy: string | undefined): boolean {
   const host = url.hostname.replace(brackets, "");
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
@@ -312,7 +313,7 @@ const proxyVariables = [
   "all_proxy",
 ];
 
-/** The sign-in each proxy of the environment sends, as Bun 1.4.5 sends it: the Basic pair of the percent-decoded user and password, the decoded password, and the password as written. Empty values are left out. */
+/** The sign-in each proxy of the environment sends, as Bun 1.5.0 sends it: the Basic pair of the percent-decoded user and password, the decoded password, and the password as written. Empty values are left out. */
 export function environmentProxySecrets(
   env: Readonly<Record<string, string | undefined>>
 ): string[] {
@@ -416,6 +417,8 @@ function requestInit(
   const bodyless = config.method === "GET" || config.method === "HEAD";
   return {
     body: bodyless ? undefined : config.body,
+    // The check decodes the answer itself (decodedBody), so one cut short fails.
+    decompress: false,
     headers: requestHeaders(credentials, token),
     method: config.method,
     // The monitor's own proxy; without one the option is left out, so Bun reads the proxy environment at each request.
@@ -428,7 +431,7 @@ function requestInit(
 }
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
-/** What fetch takes off a request when a redirect leaves the origin (probed on Bun 1.4.5), and what the check takes off besides: every header the operator sealed. */
+/** What fetch takes off a request when a redirect leaves the origin (probed on Bun 1.5.0), and what the check takes off besides: every header the operator sealed. */
 const crossOriginHeaders = ["authorization", "cookie", "proxy-authorization"];
 /** The headers that describe a body, dropped with it (Fetch standard, HTTP-redirect fetch). */
 const bodyHeaders = [
@@ -516,9 +519,7 @@ function nextHop(
       headers.delete(name);
     }
     // A sealed User-Agent goes too; the check's own stands in, as on the first request.
-    if (!headers.has("user-agent")) {
-      headers.set("user-agent", userAgent);
-    }
+    setDefaults(headers);
   }
   const init = crossOrigin
     ? { ...from, tls: tlsAcrossOrigins(from.tls) }
@@ -536,6 +537,19 @@ function nextHop(
   return { ...init, body: undefined, headers, method: "GET" };
 }
 
+/** The headers a check sends of its own, each where the operator set none: a User-Agent, since many firewalls refuse Bun's, and the encodings `decodedBody` reads, which fetch no longer asks for once it does not decode. */
+function setDefaults(headers: Headers): void {
+  const defaults = {
+    "accept-encoding": "gzip, deflate, br, zstd",
+    "user-agent": userAgent,
+  };
+  for (const [name, value] of Object.entries(defaults)) {
+    if (!headers.has(name)) {
+      headers.set(name, value);
+    }
+  }
+}
+
 /** The custom headers, then the auth field's Authorization, which wins over a custom one. A value the platform refuses fails the attempt with an error that never repeats it: the platform's own message quotes the value. */
 function requestHeaders(
   credentials: Credentials | undefined,
@@ -543,10 +557,7 @@ function requestHeaders(
 ): Headers {
   try {
     const headers = buildHeaders(credentials, token);
-    // Without this Bun sends its own, which many firewalls refuse; a custom header wins.
-    if (!headers.has("user-agent")) {
-      headers.set("user-agent", userAgent);
-    }
+    setDefaults(headers);
     return headers;
   } catch {
     // biome-ignore lint/style/useErrorCause: the platform's error quotes the header's value, a credential that must not reach the failure detail

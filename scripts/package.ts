@@ -21,7 +21,7 @@ export interface Target {
 /**
  * The four Linux targets, macOS on Apple Silicon only (Intel Macs are no
  * longer sold and no hardware tests them), and Windows on x64 and arm64. Bun
- * 1.4.5 has one x64 build, which picks its CPU paths at runtime (its
+ * 1.5.0 has one x64 build, which picks its CPU paths at runtime (its
  * `-baseline` archives hold the same binary), so there is no baseline target.
  * Bun signs the macOS binary ad hoc as it compiles it, which Apple Silicon
  * needs.
@@ -176,7 +176,7 @@ export function compileArgs(target: Target, outfile: string): string[] {
     "--no-compile-autoload-bunfig",
     // Runs only the code inside the binary: no eval, no new Function, no written file, no BUN_OPTIONS preload. Zod falls back from its compiled parsers.
     "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
-    // Bun compiles for development unless told, which bundles React's development build.
+    // Bun's own default since 1.5, stated so that React's development build never comes back with a changed one.
     '--define=process.env.NODE_ENV="production"',
     // No --bytecode: with --splitting it needs --format esm, and the floor is measured without it.
     // Minified, the binary measured 4 to 7 MB less RSS in one run each.

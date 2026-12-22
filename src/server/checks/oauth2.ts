@@ -224,7 +224,7 @@ async function ask(
     );
   }
   const text = new TextDecoder().decode(
-    await readBody(response, { read: 0 }, tokenBodyMaxBytes)
+    await readBody(response.body, { read: 0 }, tokenBodyMaxBytes)
   );
   const { status } = response;
   if (status < 200 || status > 299) {

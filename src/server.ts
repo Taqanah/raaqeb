@@ -285,14 +285,13 @@ export async function main(
 const cannotListen =
   "cannot listen: RAAQEB_HOST and RAAQEB_PORT name an address that is not available";
 
-/** Whether the address can be listened on now: bound and let go at once, with `reusePort` off as `serve` has it, so it refuses what `serve` would. */
+/** Whether the address can be listened on now: bound and let go at once, so it refuses what `serve` would. */
 function portIsFree(settings: BootSettings): boolean {
   try {
     Bun.serve({
       fetch: () => new Response(),
       hostname: settings.host,
       port: settings.port,
-      reusePort: false,
     }).stop(true);
     return true;
   } catch {
@@ -1219,9 +1218,6 @@ export function serve(
     // An import streams its upload, so only Bun's own limit bounds it; every other body stops at its limit in `oversized`.
     maxRequestBodySize: uploadLimitBytes,
     port: settings.port,
-    // With development false Bun sets SO_REUSEPORT unless told not to, and a
-    // second raaqeb would share the port silently.
-    reusePort: false,
     routes,
   });
   return server;

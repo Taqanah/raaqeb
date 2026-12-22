@@ -41,7 +41,11 @@ export async function requestDocker(
       ? Object.assign(new Error(`connect ${code} ${endpoint}`), { code })
       : error;
   }
-  const body = await readBody(response, { read: 0 }, dockerAnswerMaxBytes + 1);
+  const body = await readBody(
+    response.body,
+    { read: 0 },
+    dockerAnswerMaxBytes + 1
+  );
   if (body.byteLength > dockerAnswerMaxBytes) {
     throw new Error("the Docker endpoint's answer is larger than 4 MB");
   }
