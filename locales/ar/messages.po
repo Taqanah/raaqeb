@@ -1171,6 +1171,18 @@ msgid "setting_request_log_hint"
 msgstr "يكتب الخادم في سجله سطرًا لكل طلب صفحة أو طلب للواجهة البرمجية، فيه رمز الحالة ومدة الاستجابة وعنوان الزائر ومتصفحه."
 
 #. js-lingui-explicit-id
+msgid "setting_outgoing_heartbeat"
+msgstr "رابط النبضة الصادرة"
+
+#. js-lingui-explicit-id
+msgid "setting_outgoing_heartbeat_hint"
+msgstr "يستدعيه راقب كل دقيقة ما دام يسجّل فحوصه، فانقطاعه يعني أنه توقف."
+
+#. js-lingui-explicit-id
+msgid "setting_outgoing_heartbeat_stop"
+msgstr "إيقاف الإرسال"
+
+#. js-lingui-explicit-id
 msgid "setting_database"
 msgstr "نوع قاعدة البيانات"
 

@@ -11,6 +11,24 @@ When the server's clock is set, back or on, the checks go on at their intervals.
 
 When the scheduler has not ticked for five minutes, Raaqeb exits with code 1, and `Restart=on-failure`, OpenRC's `supervise-daemon`, launchd's `KeepAlive`, the Windows task's start every minute or Docker's `restart: unless-stopped` starts it again. To be told when it stops for good, [let something outside wait for its calls](/en/docs/monitors/recipes#raaqeb).
 
+## Watch Raaqeb from elsewhere [#watched]
+
+Raaqeb cannot tell you that its own host is down. Something elsewhere can, if it expects a call from Raaqeb and says so when none comes.
+
+Set **Outgoing heartbeat URL** on the general settings page. Raaqeb then sends a `GET` to it once a minute, only while its checks are being recorded, or while none has been due since it started: a stopped install, a dead host, a cut link and a database that refuses writes all go silent the same way. So does an install with no monitor running. On an install that only watches jobs, writes refused right after a restart are noticed later, by the job's **Longest run**. Raaqeb follows no redirect, waits 10 seconds for an answer, and writes a failed call to its log at most once an hour.
+
+**Two installs that watch each other.** Put them on different hosts, on different networks if you can:
+
+1. On install B, add a [heartbeat monitor](/en/docs/monitors/heartbeat) with a fixed period of 2 minutes and a grace period of 3 minutes, and choose its notification channels.
+2. Copy its heartbeat URL into **Outgoing heartbeat URL** on install A.
+3. Do the same the other way round.
+
+When A goes silent, B's monitor goes down within ten minutes and B notifies you.
+
+**A ping service.** Any service that gives you an address to call and alerts when the calls stop works as well: paste that address instead. Allow it a few missed minutes, since one lost call is no outage.
+
+The URL is a secret, because whoever has it can keep the alarm quiet. It is encrypted with the install key, never shown again, and never in an export, so an imported copy does not call in the original's name. A copy of the data directory does carry it: select **Stop sending** in the copy.
+
 Raaqeb logs one plain line per event to standard output, errors to standard error, each starting `raaqeb: `. It never logs a credential or a boot setting's value.
 
 - systemd: `journalctl -u raaqeb`

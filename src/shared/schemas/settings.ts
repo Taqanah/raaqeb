@@ -15,6 +15,7 @@ import {
   clockSchema,
   timeZoneSchema,
 } from "./clock.ts";
+import { calledUrlSchema } from "./credentials.ts";
 import { retentionDaysMax, retentionDaysMin } from "./monitor.ts";
 import type { SendFailure } from "./notification.ts";
 import type { AccountSession } from "./team.ts";
@@ -33,6 +34,8 @@ export interface GeneralSettings {
   readonly installLanguage: Locale;
   /** The signed-in operator's own language, nothing while it follows the install's: a change of the install language previews only then. */
   readonly operatorLanguage: Locale | undefined;
+  /** An outgoing heartbeat's URL is stored; the URL itself never leaves the server. */
+  readonly outgoingHeartbeatStored: boolean;
   readonly publicAddress: string;
   readonly releaseCheck: boolean;
   readonly requestLog: boolean;
@@ -51,6 +54,8 @@ export const generalSettingsSchema = z.object({
   calendar: calendarSchema,
   clock: clockSchema,
   installLanguage: localeSchema,
+  /** The outgoing heartbeat's URL; absent keeps the stored one, null forgets it. The name says it is a secret, so the audit log leaves it out. */
+  outgoingHeartbeatSecret: calledUrlSchema.nullable().optional(),
   publicAddress: publicAddressSchema,
   releaseCheck: z.boolean(),
   requestLog: z.boolean(),

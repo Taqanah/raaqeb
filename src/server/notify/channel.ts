@@ -99,10 +99,10 @@ export interface Transport {
     request: {
       /** The address checked before the POST, which it connects to; the URL's host still names the server, in the Host header and the certificate. */
       readonly address?: string;
-      readonly body: string;
+      readonly body?: string;
       readonly headers: Readonly<Record<string, string>>;
-      /** Matrix takes a message only as a PUT; every other receiver takes a POST. */
-      readonly method?: "PUT";
+      /** Matrix takes a message only as a PUT, and the outgoing heartbeat is a GET with no body; every other receiver takes a POST. */
+      readonly method?: "GET" | "PUT";
     }
   ) => Promise<void>;
   /** Resolves once the server accepted the message; rejects with what refused it. Certificates are always verified. */

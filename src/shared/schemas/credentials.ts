@@ -48,8 +48,8 @@ export const oauthMethods = ["basic", "body"] as const;
 export const oauthMethodSchema = z.enum(oauthMethods);
 export type OAuthMethod = z.infer<typeof oauthMethodSchema>;
 
-/** The token endpoint: an http or https address with no user name or password in it. */
-const tokenUrl = z
+/** An http or https address Raaqeb calls, with no user name or password in it: a token endpoint, the outgoing heartbeat's receiver. */
+export const calledUrlSchema = z
   .url({ error: rule("http_url"), protocol: /^https?$/ })
   .max(tokenUrlMaxLength)
   .refine((url) => {
@@ -65,7 +65,7 @@ const oauthFields = {
   clientId: z.string().trim().min(1).max(clientIdMaxLength),
   method: oauthMethodSchema.default("basic"),
   scope: z.string().trim().min(1).max(oauthTextMaxLength).optional(),
-  tokenUrl,
+  tokenUrl: calledUrlSchema,
 };
 /** A private key in PEM, encrypted or not; the key's own parsing is the server's. */
 const privateKeyPattern = /^-----BEGIN [A-Z ]*PRIVATE KEY-----/;

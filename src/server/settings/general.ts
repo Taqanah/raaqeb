@@ -1,11 +1,4 @@
-/**
- * The general settings page: the install language,
- * time zone, clock format, calendar, public address, the trusted proxies (managed by
- * environment when `RAAQEB_TRUSTED_PROXIES` is set), the release check
- * switch and the request log switch, plus the database backend as a read-only row, managed by
- * environment when `DATABASE_URL` is set. Every function answers a result
- * and never throws.
- */
+/** Every function answers a result and never throws. */
 
 import { isProxyEntry } from "@/server/boot/proxies.ts";
 import type { BootSettings } from "@/server/boot/settings.ts";
@@ -23,6 +16,10 @@ import type {
 import { publicAddress } from "./address.ts";
 import { calendar, clock, readClock, readSetting, timeZone } from "./clock.ts";
 import { installLanguage, readInstallLanguage } from "./language.ts";
+import {
+  outgoingHeartbeatUrl,
+  saveOutgoingHeartbeat,
+} from "./outgoing-heartbeat.ts";
 import { trustedProxies } from "./proxies.ts";
 import { requestLogEnabled } from "./request-log.ts";
 
@@ -33,15 +30,23 @@ export async function readGeneralSettings(
   ownLanguage: Locale | undefined
 ): Promise<GeneralSettings> {
   const managed = boot.trustedProxies.length > 0;
-  const [language, clockSettings, address, releaseCheck, requestLog, proxies] =
-    await Promise.all([
-      readInstallLanguage(storage),
-      readClock(storage),
-      readSetting(storage, publicAddress, ""),
-      readSetting(storage, releaseCheckEnabled, true),
-      readSetting(storage, requestLogEnabled, false),
-      managed ? boot.trustedProxies : readSetting(storage, trustedProxies, []),
-    ]);
+  const [
+    language,
+    clockSettings,
+    address,
+    releaseCheck,
+    requestLog,
+    heartbeat,
+    proxies,
+  ] = await Promise.all([
+    readInstallLanguage(storage),
+    readClock(storage),
+    readSetting(storage, publicAddress, ""),
+    readSetting(storage, releaseCheckEnabled, true),
+    readSetting(storage, requestLogEnabled, false),
+    readSetting(storage, outgoingHeartbeatUrl, ""),
+    managed ? boot.trustedProxies : readSetting(storage, trustedProxies, []),
+  ]);
   return {
     calendar: clockSettings.calendar,
     clock: clockSettings.clock,
@@ -53,6 +58,7 @@ export async function readGeneralSettings(
     hostTimeZone: hostTimeZone(),
     installLanguage: language,
     operatorLanguage: ownLanguage,
+    outgoingHeartbeatStored: heartbeat !== "",
     publicAddress: address,
     releaseCheck,
     requestLog,
@@ -117,7 +123,7 @@ async function movesSecurity(
 export async function saveGeneralSettings(
   storage: Pick<Storage, "bump" | "pages" | "settings">,
   input: GeneralSettingsInput,
-  boot: Pick<BootSettings, "trustedProxies">,
+  boot: Pick<BootSettings, "installKey" | "trustedProxies">,
   /** The signed-in operator's role: the public address and the trusted proxies are an owner's to change. */
   role: Role
 ): Promise<GeneralSaveResult> {
@@ -144,6 +150,13 @@ export async function saveGeneralSettings(
     await storage.settings.set(publicAddress, input.publicAddress);
     await storage.settings.set(releaseCheckEnabled, input.releaseCheck);
     await storage.settings.set(requestLogEnabled, input.requestLog);
+    if (input.outgoingHeartbeatSecret !== undefined) {
+      await saveOutgoingHeartbeat(
+        storage,
+        boot.installKey,
+        input.outgoingHeartbeatSecret
+      );
+    }
     if (proxies !== undefined) {
       await storage.settings.set(trustedProxies, proxies);
     }

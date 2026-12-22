@@ -32,6 +32,8 @@ export interface Recording {
   readonly now: () => CheckRecording;
   /** A check was recorded; `at` is the time of day. */
   readonly recorded: (at: number, monotonicNow: number) => void;
+  /** Whether this run recorded a check no longer than `ms` ago. */
+  readonly recordedWithin: (ms: number, monotonicNow: number) => boolean;
   /** The last check recorded before this run, as the database holds it. */
   readonly seed: (at: number) => void;
   /** On the tick: tells what changed. Never waits and never throws. */
@@ -58,6 +60,8 @@ export function createRecording(
 ): Recording {
   let failing = false;
   let lastRecordedAt: number | undefined;
+  /** The same on the monotonic clock, for this run's checks alone. */
+  let lastRecordedOn = Number.NEGATIVE_INFINITY;
   /** The last check recorded before the failing spell, which both its notifications name. */
   let recordedBefore: number | undefined;
   /** The latest checks that were all recorded, or all refused: from the first to the last, on the monotonic clock. */
@@ -125,7 +129,9 @@ export function createRecording(
     recorded: (at, monotonicNow) => {
       note(true, monotonicNow);
       lastRecordedAt = at;
+      lastRecordedOn = monotonicNow;
     },
+    recordedWithin: (ms, monotonicNow) => monotonicNow - lastRecordedOn <= ms,
     seed: (at) => {
       lastRecordedAt ??= at;
     },

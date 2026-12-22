@@ -29,6 +29,7 @@ import {
   endNotificationHold,
   notificationHold,
 } from "@/server/settings/hold.ts";
+import { saveOutgoingHeartbeat } from "@/server/settings/outgoing-heartbeat.ts";
 import { retentionDays, sizeBudgetBytes } from "@/server/settings/retention.ts";
 import {
   landingAfterRead,
@@ -8284,5 +8285,342 @@ describe("checks the database refuses", () => {
       lastRecordedAt: before,
     });
     await hook.stop();
+  });
+});
+
+describe("the heartbeat Raaqeb sends out", () => {
+  const minute = 60_000;
+
+  /** A service that watches the install: the calls it got, and how it answers. */
+  function watcher(answer: () => Response | Promise<Response>) {
+    const calls: { method: string; path: string }[] = [];
+    const server = Bun.serve({
+      fetch: async (request) => {
+        const { pathname, search } = new URL(request.url);
+        calls.push({ method: request.method, path: pathname + search });
+        return await answer();
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    return {
+      calls,
+      stop: () => server.stop(true),
+      url: `http://127.0.0.1:${server.port}/ping/a-secret-token`,
+    };
+  }
+
+  /** A monitor checked every minute and the URL stored; `tick` is one tick after `ms`, answering what it wrote to standard error. */
+  async function watchedFromOutside(
+    answer: () => Response | Promise<Response> = () => new Response("ok")
+  ) {
+    const h = await harness();
+    const service = watcher(answer);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: minute })
+    );
+    await saveOutgoingHeartbeat(h.storage, key, service.url);
+    const s = scheduler(h);
+    const tick = async (ms: number) => {
+      h.advance(ms);
+      const written: string[] = [];
+      const stderr = spyOn(process.stderr, "write").mockImplementation(
+        (text) => {
+          written.push(String(text));
+          return true;
+        }
+      );
+      try {
+        await s.tick();
+        await s.idle();
+      } finally {
+        stderr.mockRestore();
+      }
+      return written.join("");
+    };
+    return { h, id, s, service, tick };
+  }
+
+  test("goes as one GET a minute while checks are recorded, and not before the first one is", async () => {
+    const { service, tick } = await watchedFromOutside();
+    await tick(0);
+    expect(service.calls).toEqual([]);
+    await tick(1000);
+    expect(service.calls).toEqual([
+      { method: "GET", path: "/ping/a-secret-token" },
+    ]);
+    await tick(minute - 1);
+    expect(service.calls).toHaveLength(1);
+    await tick(1);
+    expect(service.calls).toHaveLength(2);
+    await service.stop();
+  });
+
+  test("stops once no check was recorded for as long as a gap may last, and goes on once one is", async () => {
+    const { h, service, tick } = await watchedFromOutside();
+    await tick(0);
+    await tick(1000);
+    const accept = await refuseWrites(h, ["checks"]);
+    for (let index = 0; index < 4; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await tick(minute);
+    }
+    const sent = service.calls.length;
+    await tick(5 * minute);
+    await tick(5 * minute);
+    expect(service.calls).toHaveLength(sent);
+    await accept();
+    await tick(minute);
+    await tick(1000);
+    expect(service.calls).toHaveLength(sent + 1);
+    await service.stop();
+  });
+
+  test("with every monitor checked once an hour it still goes each minute between two checks", async () => {
+    const h = await harness();
+    const service = watcher(() => new Response("ok"));
+    await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: 60 * minute })
+    );
+    await saveOutgoingHeartbeat(h.storage, key, service.url);
+    const s = scheduler(h);
+    for (let index = 0; index <= 30; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await s.tick();
+      await s.idle();
+      h.advance(minute);
+    }
+    expect(service.calls).toHaveLength(30);
+    await service.stop();
+  });
+
+  /** An install with only what `prepare` makes and the URL stored; `pass` ticks each minute. */
+  async function quiet(prepare: (h: Harness) => Promise<unknown>) {
+    const h = await harness();
+    const service = watcher(() => new Response("ok"));
+    await prepare(h);
+    await saveOutgoingHeartbeat(h.storage, key, service.url);
+    const s = scheduler(h);
+    const pass = async (minutes: number) => {
+      const stderr = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      try {
+        for (let index = 0; index < minutes; index += 1) {
+          // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+          await s.tick();
+          await s.idle();
+          h.advance(minute);
+        }
+      } finally {
+        stderr.mockRestore();
+      }
+    };
+    return { h, pass, s, service };
+  }
+
+  test("a probe that went silent beside an hourly monitor: the calls go on, since the install is well", async () => {
+    const { pass, service } = await quiet(async (h) => {
+      const probe = await h.storage.probes.create("Frankfurt", "f".repeat(64));
+      await h.storage.monitors.create(
+        input("Hourly", http(h.port), { intervalMs: 60 * minute })
+      );
+      await h.storage.monitors.create(
+        input("Afar", http(h.port), {
+          intervalMs: minute,
+          locations: [probe.id],
+        })
+      );
+    });
+    await pass(120);
+    expect(service.calls.length).toBeGreaterThanOrEqual(118);
+    await service.stop();
+  });
+
+  const daily = {
+    schedule: { everyMs: 24 * 60 * minute, kind: "every" },
+    type: "heartbeat",
+  } as const;
+
+  test("an install that watches a daily job alone calls from its start, before anything is due", async () => {
+    const { pass, service } = await quiet((h) =>
+      h.storage.monitors.create(input("Backup", daily))
+    );
+    await pass(30);
+    expect(service.calls).toHaveLength(30);
+    await service.stop();
+  });
+
+  test("a job that runs longer than its window records nothing meanwhile: the calls go on", async () => {
+    const { h, pass, service } = await quiet((made) =>
+      made.storage.monitors.create(
+        input("Job", {
+          graceMs: minute,
+          maxRunMs: 120 * minute,
+          schedule: { everyMs: 10 * minute, kind: "every" },
+          type: "heartbeat",
+        })
+      )
+    );
+    const [job] = await h.storage.monitors.list();
+    const token = await h.storage.monitors.heartbeatTokenOf(job?.id ?? "");
+    await pass(5);
+    await h.storage.heartbeats.record(token ?? "", h.io.now(), undefined);
+    await pass(10);
+    await h.storage.heartbeats.start(token ?? "", h.io.now());
+    const sent = service.calls.length;
+    await pass(100);
+    expect(service.calls).toHaveLength(sent + 100);
+    await service.stop();
+  });
+
+  test("the first job after a restart runs past its window: the calls go on", async () => {
+    const { h, pass, service } = await quiet((made) =>
+      made.storage.monitors.create(
+        input("Job", {
+          graceMs: 10 * minute,
+          maxRunMs: 180 * minute,
+          schedule: { everyMs: 60 * minute, kind: "every" },
+          type: "heartbeat",
+        })
+      )
+    );
+    const [job] = await h.storage.monitors.list();
+    const token = await h.storage.monitors.heartbeatTokenOf(job?.id ?? "");
+    await pass(2);
+    await h.storage.heartbeats.start(token ?? "", h.io.now());
+    await pass(178);
+    expect(service.calls).toHaveLength(180);
+    await service.stop();
+  });
+
+  test("before anything is due it does not call while the database gives no answer", async () => {
+    const { h, pass, service } = await quiet((made) =>
+      made.storage.monitors.create(input("Backup", daily))
+    );
+    await pass(5);
+    spyOn(h.storage, "changeCounter").mockImplementation(() =>
+      Promise.reject(new Error("no answer"))
+    );
+    await pass(5);
+    expect(service.calls).toHaveLength(5);
+    await service.stop();
+  });
+
+  test("a first check that was due and not recorded ends the calls of the start", async () => {
+    const { h, pass, service } = await quiet((made) =>
+      made.storage.monitors.create(
+        input("Job", {
+          schedule: { everyMs: 10 * minute, kind: "every" },
+          type: "heartbeat",
+        })
+      )
+    );
+    await refuseWrites(h, ["checks"]);
+    await pass(60);
+    const sent = service.calls.length;
+    expect(sent).toBeGreaterThanOrEqual(10);
+    // The job's window and its grace period, and no call for a later window.
+    expect(sent).toBeLessThanOrEqual(20);
+    await h.storage.bump();
+    await pass(5);
+    expect(service.calls).toHaveLength(sent);
+    await service.stop();
+  });
+
+  test("a receiver that fails is one log line an hour, which names why and never the address", async () => {
+    const { service, tick } = await watchedFromOutside(
+      () => new Response("a-secret-token is unknown", { status: 404 })
+    );
+    await tick(0);
+    const first = await tick(1000);
+    expect(first).toContain("unexpected_status");
+    let later = "";
+    for (let index = 0; index < 59; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      later += await tick(minute);
+    }
+    expect(service.calls).toHaveLength(60);
+    expect(later).toBe("");
+    const again = await tick(minute);
+    expect(again).toContain("unexpected_status");
+    for (const written of [first, again]) {
+      expect(written).not.toContain("a-secret-token");
+      expect(written).not.toContain("127.0.0.1");
+    }
+    await service.stop();
+  });
+
+  test("a redirect is not followed, so the token in the path goes nowhere else", async () => {
+    const other = watcher(() => new Response("ok"));
+    const { service, tick } = await watchedFromOutside(
+      () =>
+        new Response(null, { headers: { location: other.url }, status: 307 })
+    );
+    await tick(0);
+    await tick(1000);
+    expect(service.calls).toHaveLength(1);
+    expect(other.calls).toEqual([]);
+    await service.stop();
+    await other.stop();
+  });
+
+  test("a receiver that does not answer holds no tick, and one call is out at a time", async () => {
+    const hold = Promise.withResolvers<Response>();
+    const { h, id, s, service, tick } = await watchedFromOutside(
+      () => hold.promise
+    );
+    await tick(0);
+    h.advance(1000);
+    await s.tick();
+    for (let index = 0; index < 3; index += 1) {
+      h.advance(minute);
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+      await s.tick();
+      // biome-ignore lint/performance/noAwaitInLoops: until the check beside the held call is recorded
+      while ((await h.count(id)) < index + 2) {
+        await Bun.sleep(1);
+      }
+    }
+    expect(service.calls).toHaveLength(1);
+    hold.resolve(new Response("ok"));
+    await s.idle();
+    await service.stop();
+  });
+
+  test("with every monitor paused nothing is recorded, and it stops at once", async () => {
+    const { h, id, service, tick } = await watchedFromOutside();
+    await tick(0);
+    await tick(1000);
+    await pauseMonitors(h.storage, [id]);
+    await tick(minute);
+    expect(service.calls).toHaveLength(1);
+    await service.stop();
+  });
+
+  test("sealed with another install key, it is said once and nothing is sent", async () => {
+    const { h, service, tick } = await watchedFromOutside();
+    await saveOutgoingHeartbeat(
+      h.storage,
+      await scratchInstallKey(),
+      service.url
+    );
+    const said = await tick(0);
+    expect(said).toContain("cannot be opened with this install key");
+    await tick(minute);
+    expect(service.calls).toEqual([]);
+    await service.stop();
+  });
+
+  test("forgotten, it stops at the next tick", async () => {
+    const { h, service, tick } = await watchedFromOutside();
+    await tick(0);
+    await tick(1000);
+    await saveOutgoingHeartbeat(h.storage, key, null);
+    await h.storage.bump();
+    await tick(minute);
+    await tick(minute);
+    expect(service.calls).toHaveLength(1);
+    await service.stop();
   });
 });

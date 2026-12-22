@@ -146,6 +146,42 @@ test.describe("on an install of its own", () => {
   const saveGeneral = `${general} button[type=submit]`;
   const savedGeneral = `${general} [data-slot=save-outcome][data-state=saved]`;
 
+  test("the outgoing heartbeat's URL: never shown again, kept by other saves, forgotten when asked", async ({
+    page,
+  }) => {
+    await open(page, "/admin/settings");
+    const url = page.locator("input#outgoingHeartbeat");
+    const forget = page.locator("[data-slot=forget-outgoing-heartbeat]");
+    await expect(forget).toHaveCount(0);
+    await page.locator("input#publicAddress").fill(origin);
+    await url.fill("ping.example.test/a-secret-token");
+    await page.click(saveGeneral);
+    await expectRefused(page, general, ["outgoingHeartbeat"]);
+    await url.fill("https://ping.example.test/a-secret-token");
+    await page.click(saveGeneral);
+    await expect(page.locator(savedGeneral)).toHaveCount(1);
+    await expect(url).toHaveValue("");
+    await expect(forget).toHaveCount(1);
+    await page.reload();
+    await expect(forget).toHaveCount(1);
+    expect(await page.content()).not.toContain("a-secret-token");
+    // Another field's save says nothing of it, so it stays.
+    const requestLog = page.locator("[aria-labelledby=requestLog-label]");
+    await requestLog.click();
+    await page.click(saveGeneral);
+    await expect(page.locator(savedGeneral)).toHaveCount(1);
+    await page.reload();
+    await forget.click();
+    await expect(forget).toHaveCount(0);
+    // Off again, as the tests after this one find it.
+    await requestLog.click();
+    await page.click(saveGeneral);
+    await expect(page.locator(savedGeneral)).toHaveCount(1);
+    await page.reload();
+    await expect(url).toHaveValue("");
+    await expect(forget).toHaveCount(0);
+  });
+
   test("the install language the general page saves is the admin's language, and back", async ({
     page,
   }) => {

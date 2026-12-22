@@ -9,6 +9,7 @@ import {
 } from "./server/auth/invitation.ts";
 import { knownBrowsersOf } from "./server/auth/known-browsers.ts";
 import { authEmailChannel, authEmailChannelOf } from "./server/auth/mail.ts";
+import { scratchInstallKey } from "./server/boot/fixture.ts";
 import { generateInstallKey } from "./server/boot/installkey.ts";
 import { resolveBootSettings } from "./server/boot/settings.ts";
 import { heartbeatBodyReadBytes } from "./server/monitors/heartbeat.ts";
@@ -5058,7 +5059,7 @@ describe("the trusted proxies saved on the general page", () => {
             timeZone: "UTC",
             trustedProxies: ["127.0.0.1"],
           },
-          { trustedProxies: [] },
+          { installKey: await scratchInstallKey(), trustedProxies: [] },
           "owner"
         )
       ).toEqual({ ok: true });

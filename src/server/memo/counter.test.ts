@@ -390,7 +390,7 @@ const writes: readonly (readonly [string, Write, Setup?])[] = [
           requestLog: false,
           timeZone: "Asia/Riyadh",
         },
-        { trustedProxies: [] },
+        { installKey: w.key, trustedProxies: [] },
         "owner"
       ),
   ],

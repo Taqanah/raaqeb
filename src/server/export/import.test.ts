@@ -11,6 +11,10 @@ import { publicAddress } from "@/server/settings/address.ts";
 import { calendar, timeZone } from "@/server/settings/clock.ts";
 import { readNotificationHold } from "@/server/settings/hold.ts";
 import { installLanguage } from "@/server/settings/language.ts";
+import {
+  outgoingHeartbeatUrl,
+  saveOutgoingHeartbeat,
+} from "@/server/settings/outgoing-heartbeat.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import {
   intervalMaxMs,
@@ -450,6 +454,23 @@ describe("an import", () => {
     expect(await into.storage.settings.get(calendar)).toBe("hijri");
     expect(await into.storage.settings.get(publicAddress)).toBe(
       "https://target.example.test"
+    );
+  });
+
+  test("carries no outgoing heartbeat, which a copy would send in the stopped original's place", async () => {
+    const from = await source();
+    await saveOutgoingHeartbeat(
+      from.storage,
+      from.key,
+      "https://ping.example.test/a-secret-token"
+    );
+    const into = await target();
+    const lines = await exportLines(from);
+    expect(lines.join("\n")).toContain("install_language");
+    expect(lines.join("\n")).not.toContain("heartbeat_url");
+    await importInstall(into.storage, into.key, fileOf(lines), now);
+    expect(await into.storage.settings.get(outgoingHeartbeatUrl)).toBe(
+      undefined
     );
   });
 

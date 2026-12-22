@@ -1,11 +1,4 @@
-/**
- * The general settings page: install language, time
- * zone with the host's named, clock format, calendar, public address, the trusted
- * proxies, locked when `RAAQEB_TRUSTED_PROXIES` set them, the release check
- * and request log switches, and the database row, locked when `DATABASE_URL` set it.
- * A saved language reloads the document, since the catalog is inlined per
- * document.
- */
+/** A saved language reloads the document, since the catalog is inlined per document. */
 import {
   type ChangeEvent,
   type ReactNode,
@@ -30,6 +23,7 @@ import {
   calendars,
   clocks,
 } from "@/shared/schemas/clock.ts";
+import { calledUrlSchema } from "@/shared/schemas/credentials.ts";
 import {
   type GeneralSaveRefusal,
   type GeneralSettings,
@@ -54,6 +48,7 @@ import { Token } from "@/shared/ui/token.tsx";
 import { CalendarChoice } from "./calendar-choice.tsx";
 import { ClockChoice } from "./clock-choice.tsx";
 import { LockedField } from "./locked-field.tsx";
+import { OutgoingHeartbeatField } from "./outgoing-heartbeat-field.tsx";
 import { TimeNow } from "./time-now.tsx";
 import { TimeZonePicker } from "./time-zone-picker.tsx";
 import { type Rejection, type SaveCall, useDraftSave } from "./use-save.ts";
@@ -105,6 +100,8 @@ export function GeneralForm({
   const [installLanguage, setInstallLanguage] = useState(
     settings.installLanguage
   );
+  const [outgoingHeartbeat, setOutgoingHeartbeat] = useState("");
+  const [forgetsHeartbeat, setForgetsHeartbeat] = useState(false);
   const proxies = settings.trustedProxies.entries.join(", ");
   // Reset links and invitations are built on the address, and sign-in limits read the client behind the proxies: an owner's to change.
   const owner = useCan("security");
@@ -116,7 +113,9 @@ export function GeneralForm({
     () => ({
       calendar,
       clock,
+      forgetsHeartbeat,
       installLanguage,
+      outgoingHeartbeat,
       releaseCheck,
       requestLog,
       timeZone,
@@ -125,19 +124,34 @@ export function GeneralForm({
     [
       calendar,
       clock,
+      forgetsHeartbeat,
       installLanguage,
+      outgoingHeartbeat,
       releaseCheck,
       requestLog,
       timeZone,
       typed,
     ]
   );
-  const saving = useDraftSave(save, draft, { onSaved });
+  // Saved, the secret leaves the field and is only known to be stored.
+  const emptied = { forgetsHeartbeat: false, outgoingHeartbeat: "" };
+  const saving = useDraftSave(save, draft, {
+    emptied: { ...draft, ...emptied },
+    onSaved: (input) => {
+      setOutgoingHeartbeat(emptied.outgoingHeartbeat);
+      setForgetsHeartbeat(emptied.forgetsHeartbeat);
+      onSaved(input);
+    },
+  });
   const { fail, line, submit } = saving;
   // A refusal marks the field it is about, beside the footer's line, until the next change.
   const refusal = line.kind === "failed" ? line.reason : undefined;
   const addressRefusal = addressRefusalOf(refusal, typed.publicAddress);
   const proxiesRefused = refusal === "trusted_proxy_invalid";
+  const heartbeatRefused =
+    refusal === "invalid" &&
+    outgoingHeartbeat !== "" &&
+    !calledUrlSchema.safeParse(outgoingHeartbeat.trim()).success;
   const formRef = useRef<HTMLFormElement>(null);
   useFocusRefused(formRef, line);
   // Where the browser is, which auth origin checks stop accepting once another address is saved; read after mount (ADR-0006).
@@ -148,6 +162,12 @@ export function GeneralForm({
   const onTyped = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.currentTarget;
     setTyped((current) => ({ ...current, [name]: value }));
+  }, []);
+  const onHeartbeat = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setOutgoingHeartbeat(event.currentTarget.value);
+  }, []);
+  const onForgetHeartbeat = useCallback(() => {
+    setForgetsHeartbeat(true);
   }, []);
   // The install language shows on the operator's screens only while they follow it.
   const onLanguage = useCallback(
@@ -188,6 +208,9 @@ export function GeneralForm({
         calendar: form.get("calendar"),
         clock: form.get("clock"),
         installLanguage: form.get("installLanguage"),
+        // Typed wins over forgotten; neither keeps the stored one.
+        outgoingHeartbeatSecret:
+          outgoingHeartbeat.trim() || (forgetsHeartbeat ? null : undefined),
         publicAddress: String(form.get("publicAddress") ?? "").trim(),
         releaseCheck,
         requestLog,
@@ -203,7 +226,15 @@ export function GeneralForm({
       }
       submit(parsed.data);
     },
-    [fail, releaseCheck, requestLog, settings.trustedProxies, submit]
+    [
+      fail,
+      forgetsHeartbeat,
+      outgoingHeartbeat,
+      releaseCheck,
+      requestLog,
+      settings.trustedProxies,
+      submit,
+    ]
   );
   return (
     <form
@@ -384,6 +415,13 @@ export function GeneralForm({
                 </FieldDescription>
               </div>
             </Field>
+            <OutgoingHeartbeatField
+              onForget={onForgetHeartbeat}
+              onTyped={onHeartbeat}
+              refused={heartbeatRefused}
+              stored={settings.outgoingHeartbeatStored && !forgetsHeartbeat}
+              value={outgoingHeartbeat}
+            />
             <LockedField
               hint={t("setting_database_hint")}
               id="database"

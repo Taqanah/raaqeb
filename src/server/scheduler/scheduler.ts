@@ -7,6 +7,7 @@ import { purgeAudit } from "@/server/audit/audit.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import {
   evaluateHeartbeat,
+  gapLimitMs,
   heartbeatsKept,
 } from "@/server/checks/heartbeat.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
@@ -23,9 +24,11 @@ import {
 } from "@/server/notify/subscribers.ts";
 import { readPublicAddress } from "@/server/settings/address.ts";
 import { readClock } from "@/server/settings/clock.ts";
+import { readOutgoingHeartbeat } from "@/server/settings/outgoing-heartbeat.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { MonitorShapeError } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { longestCheckMs } from "@/shared/domain/checks.ts";
 import { holdingParents } from "@/shared/domain/dependencies.ts";
 import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import type {
@@ -72,6 +75,7 @@ import {
 } from "./locations.ts";
 import { createMaintenancePass } from "./maintenance.ts";
 import { createNightlyJob } from "./nightly.ts";
+import { createOutgoingHeartbeat } from "./outgoing-heartbeat.ts";
 import { createRecording } from "./recording.ts";
 import { createRegistrationPass } from "./registrations.ts";
 import {
@@ -275,6 +279,15 @@ export interface Scheduler
   watch: () => void;
 }
 
+/** Those of monitors the install checks itself, or all of them when each is checked from probes alone. */
+function ownOrAll<T>(
+  each: readonly T[],
+  monitorOf: (one: T) => Monitor
+): readonly T[] {
+  const own = each.filter((one) => !probesOnly(monitorOf(one)));
+  return own.length > 0 ? own : each;
+}
+
 export function createScheduler(
   storage: SchedulerStorage,
   io: LiveIo,
@@ -296,6 +309,10 @@ export function createScheduler(
   let monitorsRead = false;
   /** The stored public address the notifications' links point at, as last read with the monitors. */
   let publicAddress: string | undefined;
+  /** The outgoing heartbeat's URL, and how long ago the last check may have been recorded for it to go; as last read with the monitors. */
+  let outgoing: { readonly url: string; readonly withinMs: number } | undefined;
+  /** When this run's first check is due, its job's longest run included, on the monotonic clock; nothing once it was. Until then none recorded is no fault. */
+  let firstDueOn: number | undefined = Number.POSITIVE_INFINITY;
   /** The change counter as the scheduler last saw it; a value it did not expect means the operator changed something. */
   let known: number | undefined;
   /** On the monotonic clock. */
@@ -378,6 +395,7 @@ export function createScheduler(
       const behind = [...parents.keys()].filter(parentDown);
       // A paused monitor holds nothing, and is held by nothing.
       parents = holdingParents(monitors.filter((monitor) => !monitor.paused));
+      outgoing = await readOutgoing(now);
       probeNames = new Map(
         (await storage.probes.list()).map((probe) => [probe.id, probe.name])
       );
@@ -396,6 +414,7 @@ export function createScheduler(
       schedule = schedule
         ? reconcileSchedule(schedule, monitors, now, timeZone)
         : spreadFirstRuns(monitors, now, timeZone);
+      findFirstDue(schedule, now);
       for (const id of behind) {
         // A parent paused, edited, deleted or no longer depended on stops holding as one that recovered does.
         if (!parentDown(id)) {
@@ -415,6 +434,40 @@ export function createScheduler(
       }
       return settled;
     }
+  }
+
+  function findFirstDue(each: Schedule, now: number): void {
+    if (firstDueOn !== undefined) {
+      const due = ownOrAll([...each.values()], ({ monitor }) => monitor);
+      // A first job that runs holds its window open, as in readOutgoing.
+      const first = Math.min(
+        ...due.map(
+          ({ monitor, nextDueAt }) => nextDueAt + (maxRunOf(monitor) ?? 0)
+        )
+      );
+      firstDueOn = first - now + monotonic();
+    }
+  }
+
+  /**
+   * It goes for as long after a check as the most often checked monitor's history may have a gap. One
+   * checked from probes alone sets that only when no other runs: a silent probe is not this install's.
+   */
+  async function readOutgoing(now: number): Promise<typeof outgoing> {
+    const url = await readOutgoingHeartbeat(storage, options.installKey);
+    const gaps = ownOrAll(
+      monitors.filter((monitor) => !monitor.paused),
+      (monitor) => monitor
+    ).map(
+      (monitor) =>
+        gapLimitMs(monitor, now, timeZone) +
+        longestCheckMs(monitor) +
+        // Its window waits for a job that runs, and nothing is recorded meanwhile.
+        (maxRunOf(monitor) ?? 0)
+    );
+    return url === undefined || gaps.length === 0
+      ? undefined
+      : { url, withinMs: Math.min(...gaps) };
   }
 
   /** Drops the results of locations a monitor is no longer checked from, and of monitors gone or checked from the main location alone. */
@@ -730,6 +783,8 @@ export function createScheduler(
     channels: () => channelsOf(monitors.filter((each) => !each.paused)),
     isStopped,
   });
+
+  const outgoingHeartbeat = createOutgoingHeartbeat(io);
 
   /** The monitor events' notifications and the reminders while a monitor stays down, none while a window covers it or a monitor it depends on is down. */
   const operator = createOperatorNotifications(storage, queue, {
@@ -1526,6 +1581,21 @@ export function createScheduler(
     }
   }
 
+  /** Sends the heartbeat out, while checks are recorded, and from a start until the first is due if they could be; `able` is whether the tick could read the database. */
+  function sendHeartbeat(able: boolean): void {
+    const on = monotonic();
+    if (firstDueOn !== undefined && on >= firstDueOn) {
+      firstDueOn = undefined;
+    }
+    if (
+      outgoing &&
+      ((able && firstDueOn !== undefined) ||
+        recording.recordedWithin(outgoing.withinMs, on))
+    ) {
+      outgoingHeartbeat.run(outgoing.url, on);
+    }
+  }
+
   async function tick(): Promise<void> {
     if (stopped) {
       return;
@@ -1550,6 +1620,7 @@ export function createScheduler(
       recording.missed(monotonic());
     }
     recording.watch(now, monotonic());
+    sendHeartbeat(starts);
     if (!(starts && schedule)) {
       return;
     }
@@ -1662,6 +1733,7 @@ export function createScheduler(
         operator.idle(),
         subscribers.idle(),
         recording.idle(),
+        outgoingHeartbeat.idle(),
         queue.idle(),
         telling,
       ]);

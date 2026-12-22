@@ -108,6 +108,10 @@ The part of a window in which there were checks to judge a monitor by. Maintenan
 Arabic: انقطاع
 The recorded span of one monitor being down, opened and closed by its checks. An incident is what a human writes about a problem.
 
+**Outgoing heartbeat**:
+Arabic: نبضة صادرة
+The call Raaqeb itself makes each minute while its checks are recorded, so another service notices when it stops. A heartbeat is the call that comes in.
+
 **Paused**:
 Arabic: مُعلَّق
 A monitor that runs no checks until it is resumed. An operator account that cannot sign in is deactivated, an unpublished page is not shown, and withheld notifications are a notification hold.

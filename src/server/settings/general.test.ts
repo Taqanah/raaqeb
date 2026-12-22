@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { releaseCheckEnabled } from "@/server/release/release.ts";
 import { fixtureBackend, scratchDatabase } from "@/server/storage/fixture.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
+import { detailOf } from "@/shared/domain/audit.ts";
 import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
+import { generalSettingsSchema } from "@/shared/schemas/settings.ts";
 import { publicAddress } from "./address.ts";
 import { calendar, clock, timeZone } from "./clock.ts";
 import {
@@ -12,6 +15,10 @@ import {
   savePublicAddress,
 } from "./general.ts";
 import { installLanguage } from "./language.ts";
+import {
+  outgoingHeartbeatUrl,
+  readOutgoingHeartbeat,
+} from "./outgoing-heartbeat.ts";
 import { trustedProxies } from "./proxies.ts";
 import { requestLogEnabled } from "./request-log.ts";
 
@@ -35,7 +42,12 @@ afterEach(async () => {
   }
 });
 
-const boot = { databaseUrlFromEnvironment: false, trustedProxies: [] };
+const installKey = await scratchInstallKey();
+const boot = {
+  databaseUrlFromEnvironment: false,
+  installKey,
+  trustedProxies: [],
+};
 const input = {
   calendar: "hijri",
   clock: "24h",
@@ -103,6 +115,7 @@ describe("the general settings page", () => {
       hostTimeZone: hostTimeZone(),
       installLanguage: "ar",
       operatorLanguage: undefined,
+      outgoingHeartbeatStored: false,
       publicAddress: "",
       releaseCheck: true,
       requestLog: false,
@@ -360,7 +373,7 @@ describe("the trusted proxies on the general page", () => {
   test("while RAAQEB_TRUSTED_PROXIES manages the field, a save that carries trusted proxies leaves the stored ones untouched and saves the rest", async () => {
     const store = await storage();
     await store.settings.set(trustedProxies, ["10.0.0.1"]);
-    const managed = { trustedProxies: ["172.31.253.2"] };
+    const managed = { installKey, trustedProxies: ["172.31.253.2"] };
     expect(
       await saveGeneralSettings(
         store,
@@ -423,5 +436,44 @@ describe("the public address alone, as set-address stores it", () => {
     expect(
       await savePublicAddress(store, "https://status.example.test")
     ).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("the outgoing heartbeat's URL", () => {
+  const url = "https://ping.example.test/ping/a-secret-token";
+  const save = (store: Storage, outgoingHeartbeatSecret?: string | null) =>
+    saveGeneralSettings(
+      store,
+      { ...input, outgoingHeartbeatSecret },
+      boot,
+      "admin"
+    );
+
+  test("a stored URL: sealed, never shown, kept by a save that says nothing of it, forgotten when asked", async () => {
+    const store = await storage();
+    await store.settings.set(publicAddress, input.publicAddress);
+    expect(await save(store, url)).toEqual({ ok: true });
+    const stored = await store.settings.get(outgoingHeartbeatUrl);
+    expect(stored).toBeDefined();
+    expect(stored).not.toContain("a-secret-token");
+    const shown = await readGeneralSettings(store, boot, undefined);
+    expect(shown.outgoingHeartbeatStored).toBe(true);
+    expect(JSON.stringify(shown)).not.toContain("a-secret-token");
+    await save(store);
+    expect(await readOutgoingHeartbeat(store, installKey)).toBe(url);
+    await save(store, null);
+    expect(await readOutgoingHeartbeat(store, installKey)).toBeUndefined();
+    expect(
+      (await readGeneralSettings(store, boot, undefined))
+        .outgoingHeartbeatStored
+    ).toBe(false);
+  });
+
+  test("the URL stays out of the audit log's detail", () => {
+    const detail = detailOf(
+      generalSettingsSchema.parse({ ...input, outgoingHeartbeatSecret: url })
+    );
+    expect(detail.publicAddress).toBe(input.publicAddress);
+    expect(JSON.stringify(detail)).not.toContain("a-secret-token");
   });
 });

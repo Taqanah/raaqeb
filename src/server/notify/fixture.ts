@@ -177,7 +177,7 @@ export function recordPosts(now = Date.parse("2026-09-25T18:49:05.000Z")): {
   const transport: Transport = {
     now: () => now,
     post: (url, request) => {
-      posts.push({ ...request, url });
+      posts.push({ ...request, body: request.body ?? "", url });
       return Promise.resolve();
     },
     smtp: () => Promise.reject(new Error("a chat channel sends no mail")),
