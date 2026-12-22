@@ -269,12 +269,12 @@ async function lacks(
     case "incidents":
       return (
         (await storage.incidents.find(item)) === undefined ||
-        nothingAt(await readIncidentView(storage, pageId, item))
+        nothingAt(await readIncidentView(storage, pageId, item, now))
       );
     case "maintenance":
       return (
         (await storage.maintenance.find(item)) === undefined ||
-        nothingAt(await readMaintenanceView(storage, pageId, item))
+        nothingAt(await readMaintenanceView(storage, pageId, item, now))
       );
     case "history": {
       const month = monthSchema.safeParse(item);

@@ -36,6 +36,7 @@ describe("a status page's favicon", () => {
   const documentOf = (page: OverviewPage): OverviewDocument => ({
     calendar: september.calendar,
     clock: september.clock,
+    confirmedAt: september.confirmedAt,
     incidents: [],
     items: [],
     level: "operational",
@@ -68,6 +69,7 @@ describe("a not-found view's favicon", () => {
         frame: {
           calendar: september.calendar,
           clock: september.clock,
+          confirmedAt: september.confirmedAt,
           page,
           timeZone: september.timeZone,
         },
@@ -112,6 +114,7 @@ describe("a not-found view's title in the document's language", () => {
         frame: {
           calendar: september.calendar,
           clock: september.clock,
+          confirmedAt: september.confirmedAt,
           page,
           timeZone: september.timeZone,
         },
@@ -128,6 +131,7 @@ describe("a status page's link preview", () => {
   const documentOf = (page: OverviewPage): OverviewDocument => ({
     calendar: september.calendar,
     clock: september.clock,
+    confirmedAt: september.confirmedAt,
     incidents: [],
     items: [],
     level: "operational",

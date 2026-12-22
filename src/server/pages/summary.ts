@@ -36,7 +36,7 @@ import type {
 } from "@/shared/schemas/summary.ts";
 import { readComponentStatuses } from "./components.ts";
 import type { OverviewStorage } from "./overview.ts";
-import type { ViewResult } from "./views.ts";
+import { publicResponse, type ViewResult } from "./views.ts";
 
 export type SummaryStorage = OverviewStorage;
 
@@ -354,6 +354,17 @@ export async function readSummary(
   } catch {
     return { ok: false, reason: "unavailable" };
   }
+}
+
+/** The summary's public answer: the JSON with `Cache-Control: public`, 404 for no such page, 503 with no database. */
+export function summaryResponse(
+  result: ViewResult<SummaryDocument> | undefined
+): Response {
+  return publicResponse(
+    result,
+    "application/json; charset=utf-8",
+    JSON.stringify
+  );
 }
 
 /** What an event carries of one page: the page as Statuspage names it with its title and plain address, and the incident or window as far as the page's components reach. */

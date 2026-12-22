@@ -3,7 +3,7 @@ import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { calendar, clock, timeZone } from "@/server/settings/clock.ts";
 import type { IncidentCreateInput } from "@/shared/schemas/incident.ts";
-import { publicPolicy } from "@/shared/schemas/overview.ts";
+import { viewPolicy } from "@/shared/schemas/overview.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
 import {
   historyDocumentSchema,
@@ -329,7 +329,7 @@ describe("a month of a page's history", () => {
 describe("one incident as the page shows it", () => {
   test("a resolved incident with its impact, stage, times, the page's components it affects and every update newest first, never its author", async () => {
     const w = await world();
-    const result = await readIncidentView(w.s.storage, w.pageId, w.both);
+    const result = await readIncidentView(w.s.storage, w.pageId, w.both, now);
     if (!result.ok) {
       throw new Error(result.reason);
     }
@@ -359,7 +359,7 @@ describe("one incident as the page shows it", () => {
 
   test("an open incident has its latest stage and no resolve time", async () => {
     const w = await world();
-    const result = await readIncidentView(w.s.storage, w.pageId, w.open);
+    const result = await readIncidentView(w.s.storage, w.pageId, w.open, now);
     if (!result.ok) {
       throw new Error(result.reason);
     }
@@ -371,7 +371,7 @@ describe("one incident as the page shows it", () => {
     const w = await world();
     for (const id of [w.elsewhere, "nope"]) {
       // biome-ignore lint/performance/noAwaitInLoops: one incident at a time
-      const result = await readIncidentView(w.s.storage, w.pageId, id);
+      const result = await readIncidentView(w.s.storage, w.pageId, id, now);
       if (result.ok || result.reason !== "not_found") {
         throw new Error(`${id} was not answered not found`);
       }
@@ -386,7 +386,8 @@ describe("one maintenance window as the page shows it", () => {
     const result = await readMaintenanceView(
       w.s.storage,
       w.pageId,
-      w.maintained
+      w.maintained,
+      now
     );
     if (!result.ok) {
       throw new Error(result.reason);
@@ -404,7 +405,12 @@ describe("one maintenance window as the page shows it", () => {
 
   test("a window still to come is shown at its stage", async () => {
     const w = await world();
-    const result = await readMaintenanceView(w.s.storage, w.pageId, w.coming);
+    const result = await readMaintenanceView(
+      w.s.storage,
+      w.pageId,
+      w.coming,
+      now
+    );
     if (!result.ok) {
       throw new Error(result.reason);
     }
@@ -422,7 +428,7 @@ describe("one maintenance window as the page shows it", () => {
     );
     for (const id of [other, "nope"]) {
       // biome-ignore lint/performance/noAwaitInLoops: one window at a time
-      const result = await readMaintenanceView(w.s.storage, w.pageId, id);
+      const result = await readMaintenanceView(w.s.storage, w.pageId, id, now);
       if (result.ok || result.reason !== "not_found") {
         throw new Error(`${id} was not answered not found`);
       }
@@ -494,31 +500,34 @@ describe("the page's frame", () => {
     );
   });
 
-  test("every view carries it", async () => {
+  test("every view carries it, with the time its document was made", async () => {
     const w = await world();
     const frame = await readViewFrame(w.s.storage, w.pageId);
     const reads = await Promise.all([
       readHistory(w.s.storage, w.pageId, undefined, now),
-      readIncidentView(w.s.storage, w.pageId, w.both),
-      readMaintenanceView(w.s.storage, w.pageId, w.maintained),
+      readIncidentView(w.s.storage, w.pageId, w.both, now),
+      readMaintenanceView(w.s.storage, w.pageId, w.maintained, now),
     ]);
     for (const result of reads) {
       if (!(result.ok && frame.ok)) {
         throw new Error("a read failed");
       }
-      expect(result.document).toMatchObject(frame.document);
+      expect(result.document).toMatchObject({
+        ...frame.document,
+        confirmedAt: iso(now),
+      });
     }
   });
 });
 
 describe("a view document's public answer", () => {
-  test("is the JSON with Cache-Control public, so the memo keeps it", async () => {
+  test("a view's document: JSON under a policy the memo keeps", async () => {
     const w = await world();
     const response = viewResponse(
-      await readIncidentView(w.s.storage, w.pageId, w.both)
+      await readIncidentView(w.s.storage, w.pageId, w.both, now)
     );
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe(publicPolicy);
+    expect(response.headers.get("cache-control")).toBe(viewPolicy);
     expect(response.headers.get("content-type")).toBe(
       "application/json; charset=utf-8"
     );
@@ -554,8 +563,8 @@ describe("a view document's public answer", () => {
     };
     for (const read of [
       readHistory(broken, w.pageId, undefined, now),
-      readIncidentView(broken, w.pageId, w.both),
-      readMaintenanceView(broken, w.pageId, w.maintained),
+      readIncidentView(broken, w.pageId, w.both, now),
+      readMaintenanceView(broken, w.pageId, w.maintained, now),
       readViewFrame(broken, w.pageId),
     ]) {
       // biome-ignore lint/performance/noAwaitInLoops: one read at a time

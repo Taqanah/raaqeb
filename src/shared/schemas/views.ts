@@ -31,6 +31,11 @@ export const viewFrameSchema = overviewDocumentSchema.pick({
 });
 export type ViewFrame = z.infer<typeof viewFrameSchema>;
 
+/** What every view but the overview adds its own part to: the page's frame and when the document was made. */
+const viewDocumentSchema = viewFrameSchema.extend(
+  overviewDocumentSchema.pick({ confirmedAt: true }).shape
+);
+
 /** A component a view names: one the page shows, in the page's order. */
 export const viewComponentSchema = z.object({
   id: z.string().describe("The component's id."),
@@ -64,7 +69,7 @@ export const historyEntrySchema = z.discriminatedUnion("kind", [
 ]);
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
-export const historyDocumentSchema = viewFrameSchema.extend({
+export const historyDocumentSchema = viewDocumentSchema.extend({
   entries: z
     .array(historyEntrySchema)
     .describe(
@@ -82,7 +87,7 @@ export const historyDocumentSchema = viewFrameSchema.extend({
 });
 export type HistoryDocument = z.infer<typeof historyDocumentSchema>;
 
-export const incidentDocumentSchema = viewFrameSchema.extend({
+export const incidentDocumentSchema = viewDocumentSchema.extend({
   incident: z
     .object({
       components: affected,
@@ -110,7 +115,7 @@ export const incidentDocumentSchema = viewFrameSchema.extend({
 });
 export type IncidentDocument = z.infer<typeof incidentDocumentSchema>;
 
-export const maintenanceDocumentSchema = viewFrameSchema.extend({
+export const maintenanceDocumentSchema = viewDocumentSchema.extend({
   window: z
     .object({
       components: affected,

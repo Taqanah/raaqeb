@@ -31,7 +31,7 @@ const anyWord = /\S/;
 /** The subscribe button's tag in a page's HTML. */
 const submitButton = /<button[^>]*data-slot="subscribe-submit"[^>]*>/;
 
-/** The noscript block of a page's HTML. */
+/** The first noscript block of a part of a page's HTML. */
 const noscriptBlock = /<noscript>([\s\S]*?)<\/noscript>/;
 
 const pageOf = (token: string) => `${englishOrigin}/subscriptions/${token}`;
@@ -49,7 +49,8 @@ test("the overview carries the subscribe form, and without JavaScript its noscri
 }) => {
   const html = await (await request.get(`${englishOrigin}/`)).text();
   expect(html).toContain('data-slot="subscribe-form"');
-  const noscript = noscriptBlock.exec(html)?.[1] ?? "";
+  const [, form = ""] = html.split('data-slot="subscribe-form"');
+  const noscript = noscriptBlock.exec(form)?.[1] ?? "";
   expect(noscript).toContain('href="/feed.atom"');
   expect(noscript).toContain('data-slot="subscribe-noscript"');
   // Without JavaScript the form cannot post, so its button waits for hydration.

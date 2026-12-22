@@ -4917,6 +4917,34 @@ msgid "public_banner_major_outage"
 msgstr "Major outage on some components"
 
 #. js-lingui-explicit-id
+msgid "public_banner_all_under_maintenance"
+msgstr "Maintenance in progress"
+
+#. js-lingui-explicit-id
+msgid "public_banner_all_degraded_performance"
+msgstr "Degraded performance"
+
+#. js-lingui-explicit-id
+msgid "public_banner_all_partial_outage"
+msgstr "Partial outage"
+
+#. js-lingui-explicit-id
+msgid "public_banner_all_major_outage"
+msgstr "Major outage"
+
+#. js-lingui-explicit-id
+msgid "public_last_confirmed"
+msgstr "Last confirmed at"
+
+#. js-lingui-explicit-id
+msgid "public_detected"
+msgstr "Detected automatically at"
+
+#. js-lingui-explicit-id
+msgid "public_detected_next"
+msgstr "Updates will appear here."
+
+#. js-lingui-explicit-id
 msgid "public_preview_banner"
 msgstr "Not published: only you see this page, while signed in."
 

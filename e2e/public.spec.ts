@@ -7,6 +7,8 @@ import type { APIRequestContext } from "@playwright/test";
 import { expect, expectPath, test } from "./support/fixtures.ts";
 import { englishOrigin, publicPage } from "./support/servers.ts";
 
+const isoTime = /^\d{4}-\d{2}-\d{2}T/;
+const overviewDocument = /\/api\/pages\/[^/]+\/overview$/;
 /** The first time element of a served document and its text. */
 const servedTime = /<time dateTime="[^"]+" title="[^"]+">([^<]+)<\/time>/;
 
@@ -176,7 +178,7 @@ test("a second visit with no change is a 304 from the memo, for the page and its
   const first = await page.request.get(`${englishOrigin}/`);
   expect(first.status()).toBe(200);
   expect(first.headers()["cache-control"]).toBe(
-    "public, max-age=0, must-revalidate"
+    "public, max-age=0, stale-if-error=3600"
   );
   expect(first.headers().etag ?? "").not.toBe("");
   await expect
@@ -290,4 +292,67 @@ test("a day's card opened low on a phone's screen sits above the bar, not at the
   const card = await page.locator("[data-slot=day-card]").boundingBox();
   const cells = await bar.boundingBox();
   expect(card && cells && card.y + card.height).toBeCloseTo(cells?.y ?? 0, 0);
+});
+
+test("a failed refresh: the live banner says when the page was last confirmed until the next answer", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto(`${englishOrigin}/`);
+  const banner = page.locator("[data-slot=page-banner][role=status]");
+  const confirmed = banner.locator("[data-slot=last-confirmed]");
+  await expect(banner).toBeVisible();
+  await expect(confirmed).toHaveCount(0);
+  const documentUrl = `**/api/pages/${await page
+    .locator("[data-slot=status-page]")
+    .getAttribute("data-page")}/overview`;
+  // A live region is heard only while it stays the same element.
+  await banner.evaluate((element) => element.setAttribute("data-kept", ""));
+
+  await page.route(documentUrl, (route) => route.abort());
+  await page.clock.fastForward(60_000);
+  await expect(confirmed.locator("time")).toHaveAttribute("datetime", isoTime);
+  await expect(page.locator("[data-kept]")).toHaveCount(1);
+  // It stays through the next failure, and what the page showed stays with it.
+  await page.clock.fastForward(60_000);
+  await expect(confirmed).toBeVisible();
+  await expect(page.locator("[data-slot=page-component]")).toHaveCount(2);
+
+  await page.unroute(documentUrl);
+  await page.clock.fastForward(60_000);
+  await expect(confirmed).toHaveCount(0);
+  await expect(page.locator("[data-kept]")).toHaveCount(1);
+
+  // An answer that is no document the page can read confirms nothing either, and the next one mends it.
+  await page.route(documentUrl, (route) => route.fulfill({ json: {} }));
+  await page.clock.fastForward(60_000);
+  await expect(confirmed).toBeVisible();
+  await expect(page.locator("[data-slot=page-component]")).toHaveCount(2);
+  await page.unroute(documentUrl);
+  await page.clock.fastForward(60_000);
+  await expect(confirmed).toHaveCount(0);
+});
+
+test("a document over ten minutes old: the server's clock decides, not a visitor's an hour fast", async ({
+  page,
+}) => {
+  await page.clock.install({ time: Date.now() + 3_600_000 });
+  const answered = page.waitForResponse(overviewDocument);
+  await page.goto(`${englishOrigin}/`);
+  // The fast clock makes the page ask again at once, and the answer's own clock settles it.
+  await (await answered).finished();
+  const confirmed = page.locator("[data-slot=last-confirmed]");
+  await expect(page.locator("[data-slot=page-banner]")).toBeVisible();
+  await expect(confirmed).toHaveCount(0);
+
+  const old = new Date(Date.now() - 11 * 60_000).toISOString();
+  await page.route(overviewDocument, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      json: { ...(await response.json()), confirmedAt: old },
+      response,
+    });
+  });
+  await page.clock.fastForward(60_000);
+  await expect(confirmed.locator("time")).toHaveAttribute("datetime", old);
 });

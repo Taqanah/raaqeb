@@ -88,11 +88,13 @@ The summary carries machine values and your own text, never interface words, so 
 
 Each view of a status page renders from one JSON document and nothing else, and the document is public. The overview document holds the page's status level, its open incidents, its maintenance windows in progress or scheduled, and its components with their status, day bar and uptime unless the page hides them. Each day of a bar carries its downtime, observed time, mean response time, and the incidents and maintenance windows that ran on it.
 
-A document is the same in both languages: it carries the page's text in each language, its images and customization, and the install's clock and calendar.
+A document is the same in both languages: it carries the page's text in each language, its images and customization, and the install's clock and calendar, and `confirmedAt`, the time it was made. The overview carries `detectedAt` too while [an outage no one has written about](/en/docs/status-pages#detected-automatically) is open.
 
 ## Caching and errors
 
-Every output carries an `ETag` and `Cache-Control: public, max-age=0, must-revalidate`. Send `If-None-Match` with the ETag you hold and an unchanged output answers `304` with no body. An output changes when anything it shows changes, and at most five minutes after the clock moves today's figures.
+Every output carries an `ETag` and is revalidated on every visit: the badge, feed and summary with `Cache-Control: public, max-age=0, must-revalidate`, the views and their documents with `Cache-Control: public, max-age=0, stale-if-error=3600`. Send `If-None-Match` with the ETag you hold and an unchanged output answers `304` with no body. An output changes when anything it shows changes, and at most five minutes after the clock moves today's figures.
+
+`stale-if-error` lets a CDN in front of Raaqeb answer with its last copy of a view for up to an hour while the install does not answer; the copy then [says when it was last confirmed](/en/docs/status-pages#last-confirmed). A CDN keeps pages only where you turn that on, and Cloudflare follows the directive only with Always Online off. The badge, feed and summary cannot say how old they are, so they are never answered from an old copy.
 
 | Status | Meaning |
 | --- | --- |

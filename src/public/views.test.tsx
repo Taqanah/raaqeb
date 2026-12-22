@@ -44,6 +44,7 @@ describe("a maintenance window's view", () => {
         document={{
           calendar: september.calendar,
           clock: september.clock,
+          confirmedAt: september.confirmedAt,
           page: september.page,
           timeZone: september.timeZone,
           window: {

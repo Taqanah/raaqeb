@@ -247,6 +247,14 @@ export const overviewDocumentSchema = z.object({
   clock: clockSchema.describe(
     "The install's clock, 12-hour or 24-hour, which visitors read times in."
   ),
+  confirmedAt: timestampSchema.describe(
+    "When the install last confirmed what the document says, in UTC: the time it was made."
+  ),
+  detectedAt: timestampSchema
+    .optional()
+    .describe(
+      "When the oldest open outage behind a component that no open incident names was detected, in UTC; absent when every component that is down has an incident, and when none is down."
+    ),
   incidents: z
     .array(overviewIncidentSchema)
     .describe("Open incidents touching the page's components, newest first."),
@@ -281,6 +289,9 @@ export type OverviewDocument = z.infer<typeof overviewDocumentSchema>;
 
 /** What a public response carries, so the memo keeps it and a browser revalidates it on every visit. */
 export const publicPolicy = "public, max-age=0, must-revalidate";
+
+/** Lets a shared cache answer for an install that is down, for an hour. Views alone: they say when they were confirmed, while an old badge or summary would read as the present. */
+export const viewPolicy = "public, max-age=0, stale-if-error=3600";
 
 /** Where a browser fetches a page's overview document. */
 export function overviewUrl(pageId: string): string {

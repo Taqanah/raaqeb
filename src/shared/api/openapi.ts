@@ -659,7 +659,7 @@ const pageOverview = {
         "application/json": { schema: refTo(overviewDocumentSchema) },
       },
       description:
-        "The overview: the page's status level, its open incidents, its maintenance windows in progress or scheduled, and its components with their bars and uptime; each day of a bar carries its downtime, observed time and mean response time, and the incidents and maintenance windows that ran on it. It carries an ETag and `Cache-Control: public, max-age=0, must-revalidate`; it changes when anything it shows changes, and at most five minutes after the clock moves today's figures. A HEAD gets no body.",
+        "The overview: the page's status level, its open incidents, its maintenance windows in progress or scheduled, and its components with their bars and uptime; each day of a bar carries its downtime, observed time and mean response time, and the incidents and maintenance windows that ran on it. It carries an ETag and `Cache-Control: public, max-age=0, stale-if-error=3600`; it changes when anything it shows changes, and at most five minutes after the clock moves today's figures. A HEAD gets no body.",
     },
     304: { description: "The ETag the request holds is still the document's." },
     403: privatePage,
@@ -682,7 +682,7 @@ function viewDocument(
     responses: {
       200: {
         content: { "application/json": { schema: refTo(schema) } },
-        description: `${description} It carries the page's own content in each locale, images and customization and the install's clock and calendar, an ETag, and \`Cache-Control: public, max-age=0, must-revalidate\`. A HEAD gets no body.`,
+        description: `${description} It carries the page's own content in each locale, images and customization and the install's clock and calendar, when it was made, an ETag, and \`Cache-Control: public, max-age=0, stale-if-error=3600\`. A HEAD gets no body.`,
       },
       304: {
         description: "The ETag the request holds is still the document's.",

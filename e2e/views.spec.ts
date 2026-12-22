@@ -477,7 +477,7 @@ test("each view and its document are a 304 from the memo on a second visit with 
     const first = await request.get(`${englishOrigin}${path}`);
     expect(first.status(), path).toBe(200);
     expect(first.headers()["cache-control"], path).toBe(
-      "public, max-age=0, must-revalidate"
+      "public, max-age=0, stale-if-error=3600"
     );
     await expect
       .poll(() => heldStatus(request, `${englishOrigin}${path}`))
@@ -561,6 +561,7 @@ test("a failed refresh keeps the view it showed, and the next one mends it", asy
   });
   await page.clock.fastForward(60_000);
   await expect.poll(() => failed).toBe(1);
+  await expect(page.locator("[data-slot=last-confirmed]")).toBeVisible();
   await page.clock.fastForward(60_000);
   await expect.poll(() => failed).toBe(2);
   await expect(page.locator("[data-slot=incident-view]")).toBeVisible();
@@ -572,7 +573,15 @@ test("a failed refresh keeps the view it showed, and the next one mends it", asy
   const before = served;
   await page.clock.fastForward(60_000);
   await expect.poll(() => served).toBeGreaterThan(before);
+  await expect(page.locator("[data-slot=last-confirmed]")).toHaveCount(0);
   await expect(page.locator("[data-slot=incident-view]")).toBeVisible();
+
+  // An answer that the incident is gone is no failure: the view says so.
+  await page.route(url, (route) =>
+    route.fulfill({ body: "Not Found", status: 404 })
+  );
+  await page.clock.fastForward(60_000);
+  await expect(page.locator("[data-slot=view-missing]")).toBeVisible();
 });
 
 test("the public page and its views load no admin code", async ({ page }) => {

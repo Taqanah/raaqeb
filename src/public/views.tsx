@@ -14,13 +14,16 @@ import type { ImpactLevel, IncidentStage } from "@/shared/schemas/incident.ts";
 import type { MaintenanceStage } from "@/shared/schemas/maintenance.ts";
 import type { PublicView } from "@/shared/schemas/overview.ts";
 import type { PageAccessMode } from "@/shared/schemas/page.ts";
-import type {
-  HistoryDocument,
-  HistoryEntry,
-  IncidentDocument,
-  MaintenanceDocument,
-  ViewComponent,
-  ViewFrame,
+import {
+  type HistoryDocument,
+  type HistoryEntry,
+  historyUrl,
+  type IncidentDocument,
+  incidentUrl,
+  type MaintenanceDocument,
+  maintenanceUrl,
+  type ViewComponent,
+  type ViewFrame,
 } from "@/shared/schemas/views.ts";
 import { Badge, type BadgeProps } from "@/shared/ui/badge.tsx";
 import { buttonVariants } from "@/shared/ui/button.tsx";
@@ -32,7 +35,8 @@ import { ChevronEndIcon, LockIcon } from "@/shared/ui/icons.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { Paragraphs, WindowMessage } from "./cards.tsx";
 import { quietLink, ViewLink } from "./link.tsx";
-import { PageFrame, useViewTime } from "./overview.tsx";
+import { useLiveRefresh } from "./live.ts";
+import { LastConfirmed, PageFrame, useViewTime } from "./overview.tsx";
 import { Prose } from "./prose.tsx";
 import { type TimeContext, When } from "./when.tsx";
 
@@ -114,11 +118,13 @@ function Components({
   );
 }
 
-/** Where the view sits on the page: the overview, then the history, then an incident or a window, each above a link to it. */
+/** The live region stands before its line does, or a screen reader would not hear the line. */
 function ViewNav({
+  children,
   current,
   view,
 }: {
+  readonly children: ReactNode;
   readonly current: "history" | "incident" | "maintenance";
   readonly view: PublicView;
 }): ReactNode {
@@ -129,41 +135,48 @@ function ViewNav({
     </li>
   );
   return (
-    <nav aria-label={t("public_view_nav")} data-slot="view-nav">
-      <ol className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-sm [&>li]:inline-flex [&>li]:items-center">
-        <li>
-          <ViewLink
-            className={quietLink}
-            slot="view-overview"
-            suffix=""
-            view={view}
-          >
-            {t("public_current_status")}
-          </ViewLink>
-        </li>
-        <Separator />
-        {current === "history" ? (
-          here("public_history")
-        ) : (
-          <>
-            <li>
-              <ViewLink
-                className={quietLink}
-                slot="view-history"
-                suffix="/history"
-                view={view}
-              >
-                {t("public_history")}
-              </ViewLink>
-            </li>
-            <Separator />
-            {here(
-              current === "incident" ? "public_incident" : "public_maintenance"
-            )}
-          </>
-        )}
-      </ol>
-    </nav>
+    <div>
+      <nav aria-label={t("public_view_nav")} data-slot="view-nav">
+        <ol className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-sm [&>li]:inline-flex [&>li]:items-center">
+          <li>
+            <ViewLink
+              className={quietLink}
+              slot="view-overview"
+              suffix=""
+              view={view}
+            >
+              {t("public_current_status")}
+            </ViewLink>
+          </li>
+          <Separator />
+          {current === "history" ? (
+            here("public_history")
+          ) : (
+            <>
+              <li>
+                <ViewLink
+                  className={quietLink}
+                  slot="view-history"
+                  suffix="/history"
+                  view={view}
+                >
+                  {t("public_history")}
+                </ViewLink>
+              </li>
+              <Separator />
+              {here(
+                current === "incident"
+                  ? "public_incident"
+                  : "public_maintenance"
+              )}
+            </>
+          )}
+        </ol>
+      </nav>
+      <div className="[&>p]:mt-2" role="status">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -255,6 +268,10 @@ export function History({
 }): ReactNode {
   const { locale, t } = useMessages();
   const time = useViewTime(document);
+  const stale = useLiveRefresh({
+    confirmedAt: document.confirmedAt,
+    url: historyUrl(document.page.id, document.month),
+  });
   // Earlier points back toward the start side, later on toward the end.
   const month = (step: string, slot: string, words: MessageId) => (
     <ViewLink
@@ -276,7 +293,9 @@ export function History({
       suffix={`/history/${document.month}`}
       view={view}
     >
-      <ViewNav current="history" view={view} />
+      <ViewNav current="history" view={view}>
+        <LastConfirmed at={document.confirmedAt} stale={stale} time={time} />
+      </ViewNav>
       <section
         className="flex flex-col gap-4"
         data-month={document.month}
@@ -337,6 +356,10 @@ export function IncidentView({
 }): ReactNode {
   const { t } = useMessages();
   const time = useViewTime(document);
+  const stale = useLiveRefresh({
+    confirmedAt: document.confirmedAt,
+    url: incidentUrl(document.page.id, document.incident.id),
+  });
   const { incident } = document;
   return (
     <PageFrame
@@ -344,7 +367,9 @@ export function IncidentView({
       suffix={incidentPath(incident.id)}
       view={view}
     >
-      <ViewNav current="incident" view={view} />
+      <ViewNav current="incident" view={view}>
+        <LastConfirmed at={document.confirmedAt} stale={stale} time={time} />
+      </ViewNav>
       <article
         className="flex flex-col gap-4"
         data-incident={incident.id}
@@ -424,6 +449,10 @@ export function MaintenanceView({
 }): ReactNode {
   const { t } = useMessages();
   const time = useViewTime(document);
+  const stale = useLiveRefresh({
+    confirmedAt: document.confirmedAt,
+    url: maintenanceUrl(document.page.id, document.window.id),
+  });
   const { window } = document;
   return (
     <PageFrame
@@ -431,7 +460,9 @@ export function MaintenanceView({
       suffix={maintenancePath(window.id)}
       view={view}
     >
-      <ViewNav current="maintenance" view={view} />
+      <ViewNav current="maintenance" view={view}>
+        <LastConfirmed at={document.confirmedAt} stale={stale} time={time} />
+      </ViewNav>
       <Card
         as="article"
         className="gap-3 px-(--card-spacing)"

@@ -14,6 +14,7 @@ import {
   getGlobalStartContext,
 } from "@tanstack/react-start";
 import { z } from "zod";
+import { askDocument } from "@/public/live.ts";
 import { themeScript } from "@/public/theme.tsx";
 import { readOverview } from "@/server/pages/overview.ts";
 import {
@@ -34,9 +35,9 @@ import {
   overviewDocumentSchema,
   overviewUrl,
   type PublicView,
-  publicPolicy,
   publicViewSchema,
   viewPath,
+  viewPolicy,
 } from "@/shared/schemas/overview.ts";
 import {
   type PageAccessMode,
@@ -112,12 +113,12 @@ const readView = createIsomorphicFn()
         );
       case "incident":
         return answerOf(
-          await readIncidentView(storage, pageId, request.id),
+          await readIncidentView(storage, pageId, request.id, now),
           (document: IncidentDocument) => ({ document, kind: "incident" })
         );
       default:
         return answerOf(
-          await readMaintenanceView(storage, pageId, request.id),
+          await readMaintenanceView(storage, pageId, request.id, now),
           (document: MaintenanceDocument) => ({
             document,
             kind: "maintenance",
@@ -128,9 +129,7 @@ const readView = createIsomorphicFn()
   .client(async (pageId: string, request: ViewRequest): Promise<ViewAnswer> => {
     const get = async (url: string): Promise<unknown> => {
       // The browser's cache sends the ETag it holds; the memo answers 304 while nothing changed.
-      const response = await fetch(url, {
-        headers: { accept: "application/json" },
-      });
+      const response = await askDocument(url);
       if (response.status === 404) {
         return;
       }
@@ -352,7 +351,7 @@ export async function loadMaintenance(
 
 /** A view's response headers: public, so the memo keeps it, and revalidated on every visit; and the status page it drew, so its custom CSS may load from https. */
 export function publicHeaders(): Record<string, string> {
-  return { "cache-control": publicPolicy, [statusPageHeader]: "1" };
+  return { "cache-control": viewPolicy, [statusPageHeader]: "1" };
 }
 
 const missingDataSchema = z.object({

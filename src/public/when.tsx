@@ -6,7 +6,11 @@
  * The absolute form stays on hover.
  */
 import { type ReactNode, useEffect, useState } from "react";
-import { formatDateTimeWithZone, relativeTime } from "@/shared/i18n/format.ts";
+import {
+  clockTimeOn,
+  formatDateTimeWithZone,
+  relativeTime,
+} from "@/shared/i18n/format.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { Calendar, Clock } from "@/shared/schemas/clock.ts";
 
@@ -41,11 +45,14 @@ export interface TimeContext {
 
 export function When({
   at,
+  clockOnly = false,
   relative = false,
   time,
 }: {
   /** An ISO 8601 time from the view's document. */
   readonly at: string;
+  /** Whether to show the time of day alone once mounted, while it is still the visitor's day. */
+  readonly clockOnly?: boolean;
   /** Whether to show it relative to now under a day once mounted. */
   readonly relative?: boolean;
   readonly time: TimeContext;
@@ -53,17 +60,19 @@ export function When({
   const { locale } = useMessages();
   const ms = Date.parse(at);
   const zone = time.visitor?.timeZone ?? time.timeZone;
-  const absolute = heldTogether(
-    formatDateTimeWithZone(locale, ms, {
-      calendar: time.calendar,
-      clock: time.clock,
-      timeZone: zone,
-    })
-  );
-  const shown =
-    relative && time.visitor
-      ? (relativeTime(locale, ms, time.visitor.now) ?? absolute)
-      : absolute;
+  const options = {
+    calendar: time.calendar,
+    clock: time.clock,
+    timeZone: zone,
+  };
+  const absolute = heldTogether(formatDateTimeWithZone(locale, ms, options));
+  let short: string | undefined;
+  if (relative && time.visitor) {
+    short = relativeTime(locale, ms, time.visitor.now);
+  } else if (clockOnly && time.visitor) {
+    short = clockTimeOn(locale, ms, time.visitor.now, options);
+  }
+  const shown = short ?? absolute;
   return (
     <time
       dateTime={at}

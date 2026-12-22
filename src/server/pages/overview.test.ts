@@ -4,7 +4,7 @@ import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { createSeries } from "@/server/maintenance/series.ts";
-import { createMonitor } from "@/server/monitors/monitors.ts";
+import { createMonitor, pauseMonitors } from "@/server/monitors/monitors.ts";
 import { calendar, clock, timeZone } from "@/server/settings/clock.ts";
 import type { RecurrenceDays } from "@/shared/schemas/maintenance.ts";
 import { overviewDocumentSchema } from "@/shared/schemas/overview.ts";
@@ -538,6 +538,14 @@ describe("the overview document", () => {
     expect(overviewDocumentSchema.parse(document)).toEqual(document);
   });
 
+  test("carries the time it was made, which it is confirmed at", async () => {
+    const s = await opened();
+    const pageId = await page(s, []);
+    expect((await overview(s, pageId)).confirmedAt).toBe(
+      "2026-09-11T12:00:00.000Z"
+    );
+  });
+
   test("an unknown page is not found", async () => {
     const s = await opened();
     expect(await readOverview(s.storage, "nope", now)).toEqual({
@@ -563,8 +571,146 @@ describe("the overview document", () => {
   });
 });
 
+/** A monitor named `name` whose checks fail from `since` on, with the outage they opened, linked to a component of its own. */
+async function downSince(
+  s: PagesScratch,
+  name: string,
+  since: number
+): Promise<{ readonly componentId: string; readonly monitorId: string }> {
+  const created = await createMonitor(s.storage, await scratchInstallKey(), {
+    ...site,
+    name,
+  });
+  if (!created.ok) {
+    throw new Error(created.reason);
+  }
+  const { monitor } = created;
+  await checksEveryMinute(
+    s.storage,
+    monitor,
+    since,
+    since + 3 * minute,
+    "down"
+  );
+  expect(await s.storage.outages.open(monitor.id, since, reasons.timeout)).toBe(
+    true
+  );
+  return {
+    componentId: await component(s, `مكوّن ${name}`, {
+      monitorIds: [monitor.id],
+    }),
+    monitorId: monitor.id,
+  };
+}
+
+describe("an outage no one has written about", () => {
+  const start = (ms: number) => new Date(ms).toISOString();
+
+  test("several open outages: the oldest start is told, with no monitor and no reason", async () => {
+    const s = await opened();
+    const later = await downSince(s, "probe-later", now - 20 * minute);
+    const older = await downSince(s, "probe-older", now - 40 * minute);
+    const hidden = await downSince(s, "probe-hidden", now - 3 * hour);
+    const both = await page(s, [
+      { componentId: later.componentId, kind: "component" },
+      { componentIds: [older.componentId], kind: "group", name: { ar: "ج" } },
+    ]);
+    const document = await overview(s, both);
+    expect(document.detectedAt).toBe(start(now - 40 * minute));
+    const text = JSON.stringify(document);
+    expect(text).toContain(older.componentId);
+    for (const secret of [
+      older.monitorId,
+      "timeout",
+      hidden.componentId,
+      hidden.monitorId,
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  test("an open incident naming the component: the start is gone until the incident is resolved", async () => {
+    const s = await opened();
+    const first = await downSince(s, "a", now - 40 * minute);
+    const second = await downSince(s, "b", now - 20 * minute);
+    const pageId = await page(s, [
+      { componentId: first.componentId, kind: "component" },
+      { componentId: second.componentId, kind: "component" },
+    ]);
+    const write = async (componentId: string) => {
+      const created = await createIncident(
+        s.storage,
+        {
+          impact: "minor",
+          message: { ar: "نتحرّى." },
+          stage: "investigating",
+          statuses: [{ componentId, status: "degraded_performance" }],
+          title: { ar: "بطء" },
+        },
+        "owner@example.com"
+      );
+      if (!created.ok) {
+        throw new Error(created.reason);
+      }
+      return created.incident.id;
+    };
+    const incident = await write(first.componentId);
+    expect((await overview(s, pageId)).detectedAt).toBe(
+      start(now - 20 * minute)
+    );
+    await write(second.componentId);
+    const covered = await overview(s, pageId);
+    expect(covered.level).toBe("major_outage");
+    expect(covered.detectedAt).toBeUndefined();
+    await postUpdate(
+      s.storage,
+      incident,
+      { keep: false, message: { ar: "حُلّت." }, stage: "resolved" },
+      "owner@example.com"
+    );
+    expect((await overview(s, pageId)).detectedAt).toBe(
+      start(now - 40 * minute)
+    );
+  });
+
+  test("a running maintenance window: the start is not told", async () => {
+    const s = await opened();
+    const { componentId } = await downSince(s, "a", now - 40 * minute);
+    const pageId = await page(s, [{ componentId, kind: "component" }]);
+    expect((await overview(s, pageId)).detectedAt).toBe(
+      start(now - 40 * minute)
+    );
+    await s.storage.maintenance.create({
+      componentIds: [componentId],
+      endsAt: now + hour,
+      message: {},
+      startsAt: now - minute,
+      title: { ar: "ترقية" },
+    });
+    await s.storage.maintenance.advance(now);
+    const maintained = await overview(s, pageId);
+    expect(maintained.level).toBe("under_maintenance");
+    expect(maintained.detectedAt).toBeUndefined();
+  });
+
+  test("a monitor paused while down: the start is not told, and the component stays down", async () => {
+    const s = await opened();
+    const { componentId, monitorId } = await downSince(
+      s,
+      "a",
+      now - 40 * minute
+    );
+    const pageId = await page(s, [{ componentId, kind: "component" }]);
+    s.at(now);
+    expect((await pauseMonitors(s.storage, [monitorId])).ok).toBe(true);
+    const paused = await overview(s, pageId);
+    expect(paused.level).toBe("major_outage");
+    expect(paused.detectedAt).toBeUndefined();
+  });
+});
+
 describe("the overview document's public answer", () => {
-  test("is the document as JSON with Cache-Control public, so the memo keeps it", async () => {
+  test("the overview document: JSON a shared cache may answer with for an hour while the install is down", async () => {
     const s = await opened();
     const pageId = await page(s, []);
     const response = await overviewResponse(s.storage, pageId, now);
@@ -573,7 +719,7 @@ describe("the overview document's public answer", () => {
       "application/json; charset=utf-8"
     );
     expect(response.headers.get("cache-control")).toBe(
-      "public, max-age=0, must-revalidate"
+      "public, max-age=0, stale-if-error=3600"
     );
     expect(await response.json()).toEqual(await overview(s, pageId));
   });

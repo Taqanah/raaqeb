@@ -20,7 +20,11 @@ import {
   affectedComponents,
   incidentStage,
 } from "@/shared/domain/incidents.ts";
-import { type OverviewPage, publicPolicy } from "@/shared/schemas/overview.ts";
+import {
+  type OverviewPage,
+  publicPolicy,
+  viewPolicy,
+} from "@/shared/schemas/overview.ts";
 import {
   componentsOf,
   type PageImage,
@@ -239,6 +243,7 @@ export function readHistory(
     }
     return {
       ...frame,
+      confirmedAt: iso(now),
       entries: entries
         .filter((each) => monthOf(each.start) === place.month)
         .toSorted((a, b) => b.start - a.start)
@@ -268,7 +273,8 @@ export function readHistoryFirst(
 export function readIncidentView(
   storage: ViewStorage,
   pageId: string,
-  incidentId: string
+  incidentId: string,
+  now: number
 ): Promise<ViewResult<IncidentDocument>> {
   return readView(storage, pageId, async ({ frame, named }) => {
     const incident = await storage.incidents.find(incidentId);
@@ -278,6 +284,7 @@ export function readIncidentView(
     }
     return {
       ...frame,
+      confirmedAt: iso(now),
       incident: {
         components,
         id: incident.id,
@@ -303,7 +310,8 @@ export function readIncidentView(
 export function readMaintenanceView(
   storage: ViewStorage,
   pageId: string,
-  windowId: string
+  windowId: string,
+  now: number
 ): Promise<ViewResult<MaintenanceDocument>> {
   return readView(storage, pageId, async ({ frame, named }) => {
     const window = await storage.maintenance.find(windowId);
@@ -313,6 +321,7 @@ export function readMaintenanceView(
     }
     return {
       ...frame,
+      confirmedAt: iso(now),
       window: {
         components,
         endsAt: iso(window.endsAt),
@@ -373,18 +382,23 @@ export function publicResponse<Document>(
   }
   return new Response(body(result.document), {
     headers: {
-      ...headers,
       "cache-control": publicPolicy,
       "content-type": type,
+      ...headers,
     },
   });
 }
 
-/** A view document's public answer: the JSON with `Cache-Control: public`, 404 when there is nothing at the address, 503 with no database or when it did not answer. */
+/** A view document's public answer: the JSON under the views' own policy, 404 when there is nothing at the address, 503 with no database or when it did not answer. */
 export function viewResponse<Document>(
   result: ViewResult<Document> | undefined
 ): Response {
-  return publicResponse(result, "application/json; charset=utf-8", (document) =>
-    JSON.stringify(document)
+  return publicResponse(
+    result,
+    "application/json; charset=utf-8",
+    JSON.stringify,
+    {
+      "cache-control": viewPolicy,
+    }
   );
 }

@@ -1,15 +1,6 @@
 /**
- * A status page's frame and its overview (ADR-0006, ADR-0009).
- * The frame is what every view shows around itself: the page's name, the
- * language switcher, the footer with its links and the theme, and the
- * page's own style; it refreshes the view's document while the tab is
- * visible. The overview inside it is the banner with the page's status
- * level, the open incident and maintenance cards, its components in its
- * order with their bars and uptime, and the link to its history. Each
- * renders from its view's JSON document and nothing else, on the server
- * and in the browser. Calmer than the console, from the same design
- * language; the page's status colours, brand colour and custom CSS come
- * last, so they win.
+ * Each view renders from its JSON document and nothing else, on the server and in the browser
+ * (ADR-0006, ADR-0009). The page's own colours and custom CSS come last, so they win.
  */
 import { useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -26,6 +17,7 @@ import {
   type OverviewComponent,
   type OverviewDocument,
   type OverviewPage,
+  overviewUrl,
   type PublicView,
   viewPath,
 } from "@/shared/schemas/overview.ts";
@@ -59,7 +51,7 @@ import {
   SubscribeForm,
 } from "./subscribe.tsx";
 import { ThemeSwitch } from "./theme.tsx";
-import { type TimeContext, useVisitorClock } from "./when.tsx";
+import { type TimeContext, useVisitorClock, When } from "./when.tsx";
 
 const bannerWords: Readonly<Record<StatusLevel, MessageId>> = {
   degraded_performance: "public_banner_degraded_performance",
@@ -67,6 +59,14 @@ const bannerWords: Readonly<Record<StatusLevel, MessageId>> = {
   operational: "public_banner_operational",
   partial_outage: "public_banner_partial_outage",
   under_maintenance: "public_banner_under_maintenance",
+};
+
+const bannerWordsOfAll: Readonly<Record<StatusLevel, MessageId>> = {
+  degraded_performance: "public_banner_all_degraded_performance",
+  major_outage: "public_banner_all_major_outage",
+  operational: "public_banner_operational",
+  partial_outage: "public_banner_all_partial_outage",
+  under_maintenance: "public_banner_all_under_maintenance",
 };
 
 /** The status family's variable each level takes its colour from. */
@@ -197,35 +197,99 @@ function Header({
   );
 }
 
-/** The page's level as its sentence on no box, then its open incidents as rows of one card. */
+/** Without JavaScript nothing ever refreshes, so the line always shows there. */
+export function LastConfirmed({
+  at,
+  stale,
+  time,
+}: {
+  readonly at: string;
+  readonly stale: boolean;
+  readonly time: TimeContext;
+}): ReactNode {
+  const { t } = useMessages();
+  const line = (
+    <p className="text-muted-foreground text-sm" data-slot="last-confirmed">
+      {t("public_last_confirmed")} <When at={at} clockOnly time={time} />
+    </p>
+  );
+  return stale ? line : <noscript>{line}</noscript>;
+}
+
+/** Never says which monitor or why: the visitor may be anyone. */
+function DetectedRow({
+  at,
+  level,
+  time,
+}: {
+  readonly at: string;
+  readonly level: StatusLevel;
+  readonly time: TimeContext;
+}): ReactNode {
+  const { t } = useMessages();
+  return (
+    <div
+      className="flex gap-3 border-inherit border-t bg-card px-4 py-4"
+      data-slot="detected-outage"
+    >
+      <StatusLevelIcon level={level} />
+      <p className="text-sm">
+        {t("public_detected")} <When at={at} clockOnly time={time} />
+        {". "}
+        <span className="text-muted-foreground">
+          {t("public_detected_next")}
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** The page's level as its sentence on no box, which loses its colour once nothing confirms it; then its open incidents and an outage no one has written about as rows of one card. */
 function StatusCard({
+  confirmedAt,
+  detectedAt,
+  everyComponent,
   incidents,
   label,
   level,
   names,
+  stale,
   time,
   view,
 }: {
+  readonly confirmedAt: string;
+  readonly detectedAt: string | undefined;
+  /** Whether every component the page shows is at its level. */
+  readonly everyComponent: boolean;
   readonly incidents: OverviewDocument["incidents"];
   readonly label: string | undefined;
   readonly level: StatusLevel;
   readonly names: ReadonlyMap<string, Content>;
+  readonly stale: boolean;
   readonly time: TimeContext;
   readonly view: PublicView;
 }): ReactNode {
   const { t } = useMessages();
   return (
     <section className="flex flex-col gap-4" data-slot="page-status">
+      {/* A live region, so a screen reader hears the level change. */}
       <div
-        className="flex items-center gap-3"
+        className="flex flex-col gap-0.5"
         data-level={level}
         data-slot="page-banner"
+        role="status"
       >
-        <p className={cn("font-semibold text-lg", bannerText[level])}>
-          {label ?? t(bannerWords[level])}
+        <p
+          className={cn(
+            "font-semibold text-lg",
+            stale ? "text-muted-foreground" : bannerText[level]
+          )}
+        >
+          {label ?? t((everyComponent ? bannerWordsOfAll : bannerWords)[level])}
         </p>
+        <LastConfirmed at={confirmedAt} stale={stale} time={time} />
       </div>
-      {incidents.length > 0 ? (
+      {incidents.length > 0 || detectedAt ? (
         <div className="overflow-hidden rounded-xl bg-card ring-line [&>*:first-child]:border-t-0">
           {incidents.map((incident) => (
             <IncidentRow
@@ -237,6 +301,9 @@ function StatusCard({
               view={view}
             />
           ))}
+          {detectedAt ? (
+            <DetectedRow at={detectedAt} level={level} time={time} />
+          ) : null}
         </div>
       ) : null}
     </section>
@@ -511,20 +578,14 @@ function Footer({
   );
 }
 
-/** The names of every component the page shows, for the cards' chips. */
-function namesOf(document: OverviewDocument): Map<string, Content> {
-  const names = new Map<string, Content>();
-  for (const item of document.items) {
-    for (const component of item.kind === "component"
-      ? [item.component]
-      : item.components) {
-      names.set(component.id, component.name);
-    }
-  }
-  return names;
+/** Every component the page shows, a group's among them, in its order. */
+function componentsShown(document: OverviewDocument): OverviewComponent[] {
+  return document.items.flatMap((item) =>
+    item.kind === "component" ? [item.component] : item.components
+  );
 }
 
-/** Every view's frame: the page's header, the view, the footer and the page's own style; the view's document refreshes while the tab is visible. `suffix` is the view's own part of its address, for the language switch; a subscription's page, which has one language, passes none. */
+/** Every view's frame: the page's header, the view, the footer and the page's own style. `suffix` is the view's own part of its address, for the language switch; a subscription's page, which has one language, passes none. */
 export function PageFrame({
   action,
   children,
@@ -543,7 +604,6 @@ export function PageFrame({
   readonly view: PublicView;
 }): ReactNode {
   const { locale, t } = useMessages();
-  useLiveRefresh(!still);
   const style = pageStyle(page);
   // The render's nonce, which the answer's policy names; the browser hides it once parsed, so it differs in hydration alone.
   const nonce = useRouter().options.ssr?.nonce;
@@ -616,7 +676,14 @@ export function Overview({
 }): ReactNode {
   const { locale, t } = useMessages();
   const time = useViewTime(document);
-  const names = namesOf(document);
+  const stale = useLiveRefresh({
+    confirmedAt: document.confirmedAt,
+    url: overviewUrl(document.page.id),
+  });
+  // For the cards' chips.
+  const names = new Map(
+    componentsShown(document).map((each) => [each.id, each.name])
+  );
   return (
     <PageFrame
       action={<SubscribeButton />}
@@ -625,10 +692,16 @@ export function Overview({
       view={view}
     >
       <StatusCard
+        confirmedAt={document.confirmedAt}
+        detectedAt={document.detectedAt}
+        everyComponent={componentsShown(document).every(
+          (component) => component.status === document.level
+        )}
         incidents={document.incidents}
         label={statusNamesIn(document.page.labels, locale)[document.level]}
         level={document.level}
         names={names}
+        stale={stale}
         time={time}
         view={view}
       />

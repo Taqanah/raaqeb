@@ -8,7 +8,7 @@
 import type { RequestContext } from "@/handler.ts";
 import { badgeResponse, readBadge } from "@/server/pages/badge.ts";
 import { feedResponse, readFeed } from "@/server/pages/feed.ts";
-import { readSummary } from "@/server/pages/summary.ts";
+import { readSummary, summaryResponse } from "@/server/pages/summary.ts";
 import { viewResponse } from "@/server/pages/views.ts";
 
 /** The answer to a GET or HEAD of a page's badge, feed or summary; a route's path and the resolver's always name the same one. */
@@ -30,7 +30,7 @@ export async function resourceAnswer(
         storage && (await readFeed(storage, pageId, locale, paths))
       );
     case "summary":
-      return viewResponse(
+      return summaryResponse(
         storage && (await readSummary(storage, pageId, paths))
       );
     default:

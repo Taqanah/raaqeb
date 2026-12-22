@@ -62,4 +62,48 @@ describe("a time on a status page", () => {
     // Only a no-break space may join the time to its zone.
     expect(tail).not.toContain(" ");
   });
+
+  test("keeps its date and zone in the browser when asked for no shorter form", () => {
+    const html = render(
+      "en",
+      <When
+        at="2026-09-11T06:49:00.000Z"
+        time={{
+          calendar: "gregorian",
+          clock: "24h",
+          timeZone: "UTC",
+          visitor: {
+            now: Date.parse("2026-09-11T07:00:00.000Z"),
+            timeZone: "UTC",
+          },
+        }}
+      />
+    );
+    expect(html.replaceAll("\u00A0", " ")).toContain(
+      ">Sep 11, 2026, 06:49 (UTC)<"
+    );
+  });
+
+  test.each([
+    ["the time of day alone on the visitor's own day", "23:00", ">1:30 AM<"],
+    ["the date with it from the visitor's next midnight on", "21:00", ">Sep"],
+  ])("says %s, when asked for the clock's time", (_, visitedAt, shown) => {
+    const html = render(
+      "en",
+      <When
+        at={`2026-09-${visitedAt === "23:00" ? "11" : "10"}T22:30:00.000Z`}
+        clockOnly
+        time={{
+          calendar: "gregorian",
+          clock: "12h",
+          timeZone: "UTC",
+          visitor: {
+            now: Date.parse(`2026-09-11T${visitedAt}:00.000Z`),
+            timeZone: "Asia/Riyadh",
+          },
+        }}
+      />
+    );
+    expect(html).toContain(shown);
+  });
 });

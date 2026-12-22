@@ -11,7 +11,7 @@
 import { authEmailChannelOf } from "@/server/auth/mail.ts";
 import { dayView } from "@/server/monitors/days.ts";
 import { readClock } from "@/server/settings/clock.ts";
-import type { BarDay } from "@/server/status/uptime.ts";
+import { type BarDay, downLevels } from "@/server/status/uptime.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { offeredChannels } from "@/server/subscriptions/subscriptions.ts";
 import {
@@ -21,6 +21,7 @@ import {
 import { nextOccurrencesOnly } from "@/shared/domain/series.ts";
 import { worstStatus } from "@/shared/domain/status.ts";
 import { displayedUptime } from "@/shared/domain/uptime.ts";
+import type { Component } from "@/shared/schemas/component.ts";
 import type {
   Incident,
   IncidentStage,
@@ -130,6 +131,28 @@ function maintenanceCards(
   return cards;
 }
 
+/** When the oldest open outage behind the components that are `down` was detected, of those no open incident names; nothing when each has one, or its monitors are paused, which ends their outages. */
+async function detectedAt(
+  storage: Pick<Storage, "outages">,
+  down: readonly string[],
+  components: ReadonlyMap<string, Component>,
+  incidents: readonly Incident[]
+): Promise<string | undefined> {
+  const named = new Set(incidents.flatMap(affectedComponents));
+  const monitors = new Set(
+    down
+      .filter((id) => !named.has(id))
+      .flatMap((id) => components.get(id)?.monitorIds ?? [])
+  );
+  if (monitors.size === 0) {
+    return;
+  }
+  const starts = (await storage.outages.ongoing())
+    .filter((each) => monitors.has(each.monitorId))
+    .map((each) => each.startedAt);
+  return starts.length > 0 ? iso(Math.min(...starts)) : undefined;
+}
+
 /** The overview document of the page with that id, as of `now`. */
 export async function readOverview(
   storage: OverviewStorage,
@@ -215,6 +238,13 @@ export async function readOverview(
       document: {
         calendar: time.calendar,
         clock: time.clock,
+        confirmedAt: iso(now),
+        detectedAt: await detectedAt(
+          storage,
+          shown.filter((id) => downLevels.has(statusOf(id))),
+          byId,
+          incidents
+        ),
         incidents: incidentCards(incidents, shown),
         items,
         level: worstStatus(shown.map(statusOf)),

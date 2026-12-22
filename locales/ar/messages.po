@@ -4917,6 +4917,34 @@ msgid "public_banner_major_outage"
 msgstr "انقطاع كلي في بعض المكوّنات"
 
 #. js-lingui-explicit-id
+msgid "public_banner_all_under_maintenance"
+msgstr "صيانة جارية"
+
+#. js-lingui-explicit-id
+msgid "public_banner_all_degraded_performance"
+msgstr "كل المكوّنات متعثّرة"
+
+#. js-lingui-explicit-id
+msgid "public_banner_all_partial_outage"
+msgstr "انقطاع جزئي"
+
+#. js-lingui-explicit-id
+msgid "public_banner_all_major_outage"
+msgstr "انقطاع كلي"
+
+#. js-lingui-explicit-id
+msgid "public_last_confirmed"
+msgstr "آخر تأكيد في"
+
+#. js-lingui-explicit-id
+msgid "public_detected"
+msgstr "رُصد تلقائيًا في"
+
+#. js-lingui-explicit-id
+msgid "public_detected_next"
+msgstr "ستظهر التحديثات هنا."
+
+#. js-lingui-explicit-id
 msgid "public_preview_banner"
 msgstr "غير منشورة: لا يرى هذه الصفحة غيرك ما دمت مسجّل الدخول."
 

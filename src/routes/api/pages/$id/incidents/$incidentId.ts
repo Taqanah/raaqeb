@@ -14,7 +14,12 @@ function answer(
   return documentAnswer(context, async () =>
     viewResponse(
       context.storage &&
-        (await readIncidentView(context.storage, pageId, incidentId))
+        (await readIncidentView(
+          context.storage,
+          pageId,
+          incidentId,
+          Date.now()
+        ))
     )
   );
 }

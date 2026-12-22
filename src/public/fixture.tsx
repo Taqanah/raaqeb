@@ -38,6 +38,7 @@ export const plainPage: OverviewPage = {
 export const september: HistoryDocument = {
   calendar: "hijri_gregorian",
   clock: "12h",
+  confirmedAt: "2026-10-01T00:00:00.000Z",
   entries: [],
   month: "2026-09",
   page: plainPage,

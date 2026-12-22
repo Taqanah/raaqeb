@@ -1,5 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useLiveRefresh } from "@/public/live.ts";
 import { PageFrame } from "@/public/overview.tsx";
 import { SubscriptionPanel } from "@/public/subscribe.tsx";
 import { themeScript } from "@/public/theme.tsx";
@@ -71,6 +72,7 @@ export const Route = createFileRoute("/subscriptions/$token/")({
 function SubscriptionRoute(): ReactNode {
   const data = Route.useMatch().loaderData;
   const { token } = Route.useParams();
+  useLiveRefresh();
   if (!data) {
     return <ViewUnavailable />;
   }

@@ -394,6 +394,19 @@ export function formatSpanTime(
   )(ms);
 }
 
+/** The time of day alone (`2:30 م`, `14:30`) while the instant falls on the zone's day `now` is in; nothing on another day, when the caller shows the date with it. */
+export function clockTimeOn(
+  locale: Locale,
+  ms: number,
+  now: number,
+  options: TimeOptions
+): string | undefined {
+  const day = (at: number) => isoTimestamp(at, options.timeZone).slice(0, 10);
+  return day(ms) === day(now)
+    ? formatChartTick(locale, ms, "minute", options)
+    : undefined;
+}
+
 /** The largest unit under a day that fits the distance, with its size in milliseconds. */
 function relativeUnit(distance: number): [Intl.RelativeTimeFormatUnit, number] {
   if (distance < minuteMs) {

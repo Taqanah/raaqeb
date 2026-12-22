@@ -5,6 +5,7 @@ import type {
   OverviewMaintenance,
   OverviewPage,
 } from "@/shared/schemas/overview.ts";
+import type { StatusLevel } from "@/shared/schemas/status.ts";
 import { plainPage, render, viewIn } from "./fixture.tsx";
 import { Overview, pageStyle } from "./overview.tsx";
 
@@ -113,6 +114,7 @@ describe("a status page's day bars", () => {
         document={{
           calendar: "hijri",
           clock: "12h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
           incidents: [],
           items: [
             { component: shown("web"), kind: "component" },
@@ -152,6 +154,7 @@ describe("a status page's credit line", () => {
         document={{
           calendar: "gregorian",
           clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
           incidents: [],
           items: [],
           level: "operational",
@@ -195,6 +198,7 @@ describe("the subscribe dialog", () => {
         document={{
           calendar: "gregorian",
           clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
           incidents: [],
           items: [],
           level: "operational",
@@ -241,13 +245,18 @@ describe("the status card, the page's level with its open incidents", () => {
     title: { en: "Slow API" },
     update: { at: "2026-10-08T09:00:00.000Z", message: { en: "A fix is in." } },
   };
-  function statusCard(incidents: readonly OverviewIncident[]): string {
+  function statusCard(
+    incidents: readonly OverviewIncident[],
+    detectedAt?: string
+  ): string {
     const html = render(
       "en",
       <Overview
         document={{
           calendar: "gregorian",
           clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
+          detectedAt,
           incidents: [...incidents],
           items: [
             {
@@ -296,10 +305,26 @@ describe("the status card, the page's level with its open incidents", () => {
     expect(banner).not.toContain('data-slot="level-icon"');
   });
 
+  test("an outage with no incident: its start shows after the open incidents", () => {
+    const at = "2026-10-08T08:40:00.000Z";
+    const [, rows] = statusCard([slow], at).split('data-slot="incident-card"');
+    expect(rows).toContain('data-slot="detected-outage"');
+    expect(rows).toContain(`dateTime="${at}"`);
+    // Alone too: it needs no incident beside it.
+    expect(statusCard([], at)).toContain('data-slot="detected-outage"');
+    expect(statusCard([slow])).not.toContain('data-slot="detected-outage"');
+  });
+
+  test("says when the page was confirmed to a visitor without JavaScript, whose page never refreshes", () => {
+    const line = statusCard([]).split("<noscript>")[1]?.split("</noscript>")[0];
+    expect(line).toContain('dateTime="2026-10-08T10:00:00.000Z"');
+  });
+
   test("is the level alone when nothing is open", () => {
     const card = statusCard([]);
     expect(card).toContain('data-slot="page-banner"');
-    expect(card).not.toContain('data-slot="incident-card"');
+    // The banner ends the section: no empty card stands under it.
+    expect(card).toEndWith("</noscript></div>");
   });
 });
 
@@ -320,6 +345,7 @@ describe("a maintenance card", () => {
         document={{
           calendar: "gregorian",
           clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
           incidents: [],
           items: [{ component: shown("api"), kind: "component" }],
           level: "operational",
@@ -390,6 +416,7 @@ describe("a component's row", () => {
         document={{
           calendar: "gregorian",
           clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
           incidents: [],
           items: [{ component: upFor90("web"), kind: "component" }],
           level: "operational",
@@ -421,6 +448,7 @@ describe("a component's row", () => {
           document={{
             calendar: "gregorian",
             clock: "24h",
+            confirmedAt: "2026-10-08T10:00:00.000Z",
             incidents: [],
             items: [
               {
@@ -465,6 +493,58 @@ describe("a component's row", () => {
   });
 });
 
+describe("the banner", () => {
+  /** The banner of a page whose components are at `level` and at each of `others`. */
+  function banner(level: StatusLevel, ...others: StatusLevel[]): string {
+    const at = (id: string, status: StatusLevel) => ({ ...shown(id), status });
+    const html = render(
+      "en",
+      <Overview
+        document={{
+          calendar: "gregorian",
+          clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
+          incidents: [],
+          items: [
+            { component: at("web", level), kind: "component" },
+            {
+              components: others.map((other, place) => at(`c${place}`, other)),
+              kind: "group",
+              name: { en: "Platform" },
+              status: level,
+            },
+          ],
+          level,
+          maintenance: [],
+          page: plainPage,
+          subscribe: [],
+          timeZone: "UTC",
+        }}
+        subscribe={noSubscribe}
+        view={viewIn("en")}
+      />
+    );
+    const [, shownBanner = ""] = html.split('data-slot="page-banner"');
+    return shownBanner.split("</p>")[0]?.split(">").at(-1) ?? "";
+  }
+
+  test.each([
+    "degraded_performance",
+    "major_outage",
+    "partial_outage",
+    "under_maintenance",
+  ] as const)(
+    "tells %s on every component from the same on some of them",
+    (level) => {
+      const every = banner(level, level);
+      const some = banner(level, level, "operational");
+      expect(every).not.toBe("");
+      expect(some).not.toBe("");
+      expect(some).not.toBe(every);
+    }
+  );
+});
+
 describe("a component group folds", () => {
   function groups(): string[] {
     const html = render(
@@ -473,6 +553,7 @@ describe("a component group folds", () => {
         document={{
           calendar: "gregorian",
           clock: "24h",
+          confirmedAt: "2026-10-08T10:00:00.000Z",
           incidents: [],
           items: [
             {

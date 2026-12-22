@@ -83,8 +83,8 @@ export function monitorObservedDays(input: {
   return observed;
 }
 
-/** The levels an incident holds a component down at; degraded performance is not one. */
-const downLevels: ReadonlySet<StatusLevel> = new Set([
+/** The levels a component is down at; degraded performance is not one. */
+export const downLevels: ReadonlySet<StatusLevel> = new Set([
   "partial_outage",
   "major_outage",
 ]);
