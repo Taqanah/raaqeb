@@ -35,7 +35,11 @@ import {
 import { retentionDays } from "@/server/settings/retention.ts";
 import { ChannelShapeError } from "@/server/storage/channels.ts";
 import { ComponentShapeError } from "@/server/storage/components.ts";
-import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
+import {
+  landingAfterRead,
+  runSql,
+  scratchDatabase,
+} from "@/server/storage/fixture.ts";
 import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import {
@@ -146,6 +150,7 @@ function broken(store: Storage): Storage {
       create: failing,
       credentialsOf: failing,
       find: failing,
+      findSealed: failing,
       heartbeatTokenOf: failing,
       idOfToken: failing,
       list: failing,
@@ -875,11 +880,37 @@ describe("a monitor's credentials through the module", () => {
     });
   });
 
-  test("an edit without credentials clears them", async () => {
+  test("an edit without credentials keeps them, and one that empties each clears them", async () => {
     const store = await storage();
     const id = await createdId(store, secured);
     await editMonitor(store, key, id, site);
+    const kept = (await store.monitors.credentialsOf(id)) ?? "";
+    expect<unknown>(await openCredentials(key, kept)).toEqual(
+      secured.credentials
+    );
+    const none = { auth: null, headers: [] };
+    await editMonitor(store, key, id, { ...site, credentials: none });
     expect(await store.monitors.credentialsOf(id)).toBe(undefined);
+  });
+
+  test("an HTTP monitor turned into a webhook one keeps its headers and drops its authentication", async () => {
+    const store = await storage();
+    const id = await createdId(store, secured);
+    const { credentials: _, ...rest } = secured;
+    await editMonitor(store, key, id, {
+      ...rest,
+      config: {
+        downValues: ["firing"],
+        messagePaths: [],
+        statePath: "status",
+        type: "webhook",
+        upValues: ["resolved"],
+      },
+    });
+    const kept = (await store.monitors.credentialsOf(id)) ?? "";
+    expect<unknown>(await openCredentials(key, kept)).toEqual({
+      headers: secured.credentials?.headers,
+    });
   });
 
   test("a left-out secret with nothing stored is refused as invalid, and nothing is written", async () => {
@@ -890,7 +921,7 @@ describe("a monitor's credentials through the module", () => {
         ...site,
         credentials: { auth: { kind: "bearer" }, headers: [] },
       })
-    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
+    ).toEqual(refusedAt("secret_not_stored", ["credentials", "auth", "token"]));
     expect(
       (await listMonitors(store, Date.now())).ok &&
         (await store.monitors.list())
@@ -904,7 +935,9 @@ describe("a monitor's credentials through the module", () => {
         credentials: { headers: [{ name: "X-Api-Key" }] },
         name: "renamed",
       })
-    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
+    ).toEqual(
+      refusedAt("secret_not_stored", ["credentials", "headers", 0, "value"])
+    );
     expect((await store.monitors.find(id))?.name).toBe(site.name);
     expect(await store.changeCounter()).toBe(after);
   });
@@ -922,13 +955,73 @@ describe("a monitor's credentials through the module", () => {
         ...site,
         credentials: { auth: { kind: "basic", user: "ops" }, headers: [] },
       })
-    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
+    ).toEqual(
+      refusedAt("secret_not_stored", ["credentials", "auth", "password"])
+    );
     expect((await editMonitor(store, key, id, secured)).ok).toBe(true);
     expect((await storedCredentials(store, id))?.auth).toEqual({
       kind: "basic",
       password: "كلمة-سر",
       user: "ops",
     });
+  });
+
+  const at = (host: string, credentials?: MonitorInput["credentials"]) => ({
+    ...site,
+    config: { ...probeConfig, url: `https://${host}.example.test/` },
+    ...(credentials && { credentials }),
+  });
+  const bearer = (token: string) => ({
+    auth: { kind: "bearer" as const, token },
+    headers: [],
+  });
+  const cleared = { auth: null, headers: [] };
+
+  test.each([
+    ["new", at("new", cleared), at("new")],
+    ["old", at("new", bearer("new")), at("old")],
+  ])(
+    "a save to the %s address while another moves the monitor sends no address a secret typed for another",
+    async (_, moving, keeping) => {
+      const store = await storage();
+      const made = await createMonitor(store, key, at("old", bearer("old")));
+      const id = made.ok ? made.monitor.id : "";
+      const monitors = landingAfterRead(store.monitors, () =>
+        editMonitor(store, key, id, moving)
+      );
+      await editMonitor({ ...store, monitors }, key, id, keeping);
+      const { config } = (await store.monitors.find(id)) ?? {};
+      const auth = (await storedCredentials(store, id))?.auth;
+      const url = config?.type === "http" ? config.url : "";
+      const token = auth?.kind === "bearer" ? auth.token : "none";
+      expect([
+        "old https://old.example.test/",
+        "none https://new.example.test/",
+      ]).toContain(`${token} ${url}`);
+    }
+  );
+
+  test("credentials another install key sealed stay for that key, and go with a null or a new address", async () => {
+    const store = await storage();
+    const other = await scratchInstallKey();
+    const made = await createMonitor(store, other, secured);
+    const id = made.ok ? made.monitor.id : "";
+    const sealed = await store.monitors.credentialsOf(id);
+    const untold = { ...site, credentials: { headers: [] } };
+    await editMonitor(store, key, id, untold);
+    expect(await store.monitors.credentialsOf(id)).toBe(sealed);
+    const config = { ...probeConfig, url: "https://other.example.test/" };
+    for (const each of [
+      { ...site, credentials: cleared },
+      { ...untold, config },
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each save starts from the sealed credentials
+      await editMonitor(store, other, id, secured);
+      const read = await readMonitorForm(store, key, id, undefined);
+      expect(read).toMatchObject({ credentialsUnreadable: true });
+      expect((await editMonitor(store, key, id, each)).ok).toBe(true);
+      expect(await store.monitors.credentialsOf(id)).toBe(undefined);
+    }
   });
 });
 
@@ -949,6 +1042,7 @@ describe("the form's read", () => {
     const form = await readMonitorForm(store, key, undefined, undefined);
     expect(form).toEqual({
       credentials: { auth: undefined, headers: [], url: false },
+      credentialsUnreadable: false,
       heartbeat: undefined,
       monitor: undefined,
       ok: true,
@@ -1099,6 +1193,38 @@ function probe(url: string, config: Partial<HttpConfig> = {}): MonitorInput {
 }
 
 describe("test now", () => {
+  test("while a save moves the monitor sends the old address no token typed for the new", async () => {
+    const store = await storage();
+    const local = target();
+    const bearer = (token: string) => ({
+      auth: { kind: "bearer" as const, token },
+      headers: [],
+    });
+    try {
+      const old = { ...probe(local.url), credentials: bearer("old") };
+      const made = await createMonitor(store, key, old);
+      const id = made.ok ? made.monitor.id : "";
+      const monitors = landingAfterRead(store.monitors, () =>
+        editMonitor(store, key, id, {
+          ...probe("https://new.example.test/"),
+          credentials: bearer("new"),
+        })
+      );
+      await testMonitor(
+        { ...store, monitors },
+        key,
+        liveIo(),
+        probe(local.url),
+        id
+      );
+      expect(local.seen.map((each) => each.get("authorization"))).toEqual([
+        "Bearer old",
+      ]);
+    } finally {
+      local.stop();
+    }
+  });
+
   test("runs one check of the form as it stands and answers what the scheduler would store, with the response as a capture keeps it", async () => {
     const store = await storage();
     const local = target();
@@ -1316,7 +1442,9 @@ describe("test now", () => {
           },
           undefined
         )
-      ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
+      ).toEqual(
+        refusedAt("secret_not_stored", ["credentials", "auth", "token"])
+      );
       expect(local.seen).toHaveLength(0);
     } finally {
       local.stop();
@@ -1367,7 +1495,7 @@ describe("test now", () => {
     ).toEqual(refusedAt("check_type_without_test", ["config", "type"]));
   });
 
-  test("a test runs while the database is silent, and is unavailable when it leaves a secret out", async () => {
+  test("a new monitor's test needs no database, and a stored one's is unavailable while it is silent", async () => {
     const store = broken(await storage());
     const local = target();
     try {
@@ -1376,7 +1504,7 @@ describe("test now", () => {
         key,
         liveIo(),
         probe(local.url),
-        "some-id"
+        undefined
       );
       expect(result.ok && result.test.result).toBe("up");
       expect(
@@ -2914,7 +3042,9 @@ describe("an HTTP monitor's own proxy", () => {
         ...proxied,
         credentials: { headers: [], proxyAuth: { user: "ops" } },
       })
-    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
+    ).toEqual(
+      refusedAt("secret_not_stored", ["credentials", "proxyAuth", "password"])
+    );
   });
 
   test("is the proxy test now goes through, with its credentials, whatever the install's environment holds", async () => {
@@ -3263,7 +3393,9 @@ describe("an HTTP monitor's OAuth 2.0 client credentials", () => {
         ),
         credentials: { auth: postable, headers: [] },
       })
-    ).toEqual(refusedAt("secret_not_stored", ["credentials"]));
+    ).toEqual(
+      refusedAt("secret_not_stored", ["credentials", "auth", "clientSecret"])
+    );
   });
 
   test("is what test now uses: the token endpoint is asked, and the api gets the token", async () => {

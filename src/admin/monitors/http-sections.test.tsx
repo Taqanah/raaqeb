@@ -51,6 +51,7 @@ function requestSection(fields: Partial<MonitorDraft>): string {
     <MessagesProvider i18n={i18n}>
       <RequestSection
         draft={{ ...draftOf(undefined, noCredentials), ...fields }}
+        dropsCredentials={false}
         errors={{}}
         onAddAssertion={noop}
         onAddHeader={noop}
@@ -86,9 +87,15 @@ describe("the request section's proxy", () => {
 
   test("says a stored proxy password is kept, and says nothing of one when none is stored", () => {
     const kept = `placeholder="${i18n._("monitor_secret_kept")}"`;
+    const stored = { ...typedAddress, storedProxyAuth: true };
+    const storedAddresses = { proxy: typedAddress.proxy };
+    expect(requestSection({ ...stored, storedAddresses })).toContain(kept);
     expect(
-      requestSection({ ...typedAddress, storedProxyAuth: true })
-    ).toContain(kept);
+      requestSection({
+        ...stored,
+        storedAddresses: { proxy: "http://other.example.test:3128" },
+      })
+    ).not.toContain(kept);
     expect(requestSection(typedAddress)).not.toContain(kept);
   });
 });

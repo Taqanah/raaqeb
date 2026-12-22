@@ -391,11 +391,14 @@ describe("the inputs of the management API", () => {
       "createMonitor.credentials.auth.token: bearer_token",
       "createMonitor.credentials.auth.tokenUrl: http_url",
       "createMonitor.credentials.auth.tokenUrl: url_credentials",
-      "createMonitor.credentials.clientKey.key: pem_key",
+      "createMonitor.credentials.clientKey: pem_key",
       "createMonitor.credentials.headers.*.name: header_name",
       "createMonitor.credentials.headers.*.value: header_value",
       "createMonitor.credentials.proxyAuth.user: required",
       "createMonitor.credentials.proxyAuth.user: user_name_colon",
+      "createMonitor.credentials.proxyUser: required",
+      "createMonitor.credentials.proxyUser: user_name_colon",
+      "createMonitor.credentials.url: connection_url",
       "readUptime.from: date",
       "readUptime.to: date",
       "createPage.slug: slug",
@@ -426,6 +429,7 @@ describe("the inputs of the management API", () => {
       "createSeries.recurrence.time: time_of_day",
       "createSeries.recurrence.timeZone: time_zone",
       "createSeries.title: required",
+      "createChannel: required",
     ]);
   });
 

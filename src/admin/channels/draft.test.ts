@@ -4,6 +4,7 @@ import {
   type ChannelDraft,
   channelDraftOf,
   channelInputOf,
+  keptIn,
   savedChannelDraft,
   withChannelField,
 } from "./draft.ts";
@@ -398,6 +399,31 @@ describe("a channel's draft after a save", () => {
         values: { server: "https://ntfy.example.test" },
       },
       ok: true,
+    });
+  });
+
+  test("another server asks for a stored token again, and an optional one left empty is cleared", () => {
+    const config = { server: "https://push.example.test" };
+    const moved = (type: "gotify" | "ntfy", server: string) => ({
+      ...channelDraftOf(undefined, type),
+      name: "Phones",
+      values: { server },
+    });
+    const elsewhere = "https://other.example.test";
+    const gotify = moved("gotify", `${config.server}/path`);
+    expect(keptIn(gotify, config, ["token"])).toEqual(["token"]);
+    expect(keptIn(moved("gotify", elsewhere), config, ["token"])).toEqual([]);
+    expect(channelInputOf(moved("gotify", elsewhere), [], ["token"])).toEqual({
+      errors: { token: "channel_refused_required" },
+      ok: false,
+    });
+    const ntfy = moved("ntfy", elsewhere);
+    const typedTopic = { ...ntfy, values: { ...ntfy.values, topic: "ops" } };
+    const parsed = channelInputOf(typedTopic, [], ["token", "topic"]);
+    expect(parsed.ok && parsed.input.values).toEqual({
+      server: elsewhere,
+      token: "",
+      topic: "ops",
     });
   });
 });

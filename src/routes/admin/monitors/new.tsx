@@ -82,6 +82,7 @@ function NewMonitorPage() {
     <MonitorForm
       clock={undefined}
       credentials={form.credentials}
+      credentialsUnreadable={form.credentialsUnreadable}
       heartbeat={form.heartbeat}
       // Another original, or none, is a new draft: the form's state starts from what it reads.
       key={form.original?.monitor.id ?? ""}

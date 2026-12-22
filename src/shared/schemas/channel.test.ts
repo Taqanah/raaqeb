@@ -30,6 +30,27 @@ const field = (name: string) => {
 };
 
 describe("a channel type's declaration", () => {
+  test("a type names one address its secrets go to, or its service has a fixed one", () => {
+    const urls = (type: (typeof channelTypes)[number]) =>
+      channelDeclarations[type].fields.filter((each) => each.kind === "url");
+    expect(channelTypes.filter((type) => urls(type).length > 1)).toEqual([]);
+    expect(
+      channelTypes.filter((type) => urls(type).length === 0),
+      "a type that sends its secrets to an address the operator types declares it as its `url` field"
+    ).toEqual([
+      "email",
+      "telegram",
+      "pushover",
+      "twilio",
+      "pagerduty",
+      "ilert",
+      "jsm",
+      "datadog",
+      "newrelic",
+      "webex",
+    ]);
+  });
+
   test("every channel type has a declaration of its own type", () => {
     for (const type of channelTypes) {
       expect(channelDeclarations[type].type).toBe(type);

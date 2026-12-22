@@ -539,6 +539,17 @@ export const pageQuerySchema = z.object({
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
 
+/** Which monitors a list asks for; every part given narrows it. */
+export const monitorFilterSchema = z.object({
+  group: z.string().min(1).optional().describe("Only this group's."),
+  name: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Only the ones with exactly this name."),
+  tag: z.string().min(1).optional().describe("Only the ones with this tag."),
+});
+
 /** Which outages a list asks for; every part given narrows it. */
 export const outageFilterSchema = z.object({
   from: z.coerce

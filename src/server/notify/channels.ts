@@ -182,6 +182,46 @@ export function channelFormFor(
   };
 }
 
+/** The values a save leaves, or a refusal naming each field where the save sent it: in `values`, or in the `config` a read answered. */
+function valuesOf(
+  { config = {}, type, values = {} }: ChannelInput,
+  stored: Readonly<Record<string, string>> | undefined,
+  renew: boolean
+): ReturnType<typeof valuesOrIssues> {
+  const declaration = channelDeclarations[type];
+  // Refused, never read: `config` is what a record shows and the audit log keeps.
+  const secret = declaration.fields.find(
+    (field) => field.secret && field.name in config
+  );
+  if (secret) {
+    return invalidAt({
+      code: "unknown_key",
+      path: ["config"],
+      values: { keys: secret.name },
+    });
+  }
+  const { generate } = notificationChannels[type];
+  // A stored value of a field the type no longer has comes back with a read, and means nothing.
+  const known = Object.entries(config).filter(
+    ([name]) =>
+      stored?.[name] === undefined ||
+      declaration.fields.some((field) => field.name === name)
+  );
+  const sent = { ...Object.fromEntries(known), ...values };
+  const options = { generate, renew };
+  const merged = valuesOrIssues(declaration, sent, stored, options);
+  if (merged.ok) {
+    return merged;
+  }
+  const issues = merged.issues.map((issue) => {
+    const [, name = ""] = issue.path;
+    return name in config && !(name in values)
+      ? { ...issue, path: ["config", name] }
+      : issue;
+  });
+  return { ...merged, issues };
+}
+
 /** Stores a new channel; its generated fields get their first values. */
 export async function createChannel(
   storage: ChannelStorage,
@@ -190,10 +230,7 @@ export async function createChannel(
   { forSilentMonitors = false }: { readonly forSilentMonitors?: boolean } = {}
 ): Promise<ChannelSaveResult> {
   const declaration = channelDeclarations[input.type];
-  const merged = valuesOrIssues(declaration, input.values, undefined, {
-    generate: notificationChannels[input.type].generate,
-    renew: false,
-  });
+  const merged = valuesOf(input, undefined, false);
   if (!merged.ok) {
     return merged;
   }
@@ -231,10 +268,11 @@ export async function editChannel(
   options: ChannelEditOptions = {}
 ): Promise<ChannelSaveResult> {
   try {
-    const existing = await storage.channels.find(id);
-    if (!existing) {
+    const found = await storage.channels.findSealed(id);
+    if (!found) {
       return notFound;
     }
+    const { channel: existing, credentials } = found;
     if (existing.type !== input.type) {
       return invalidAt({
         code: "channel_type_change",
@@ -243,13 +281,10 @@ export async function editChannel(
     }
     const declaration = channelDeclarations[input.type];
     // Secrets this key cannot open read as none: typing them again replaces them.
-    const stored = (await storedValues(storage, key, existing)) ?? {
+    const stored = (await channelValues(key, existing, credentials)) ?? {
       ...existing.config,
     };
-    const merged = valuesOrIssues(declaration, input.values, stored, {
-      generate: notificationChannels[input.type].generate,
-      renew: options.renewGenerated ?? false,
-    });
+    const merged = valuesOf(input, stored, options.renewGenerated ?? false);
     if (!merged.ok) {
       return merged;
     }

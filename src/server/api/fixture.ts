@@ -3,6 +3,11 @@
  * than the source is refused as this file loads, so `bun run flip` answers no verdict without the flip.
  */
 import { z } from "zod";
+import {
+  generateInstallKey,
+  type InstallKey,
+  importInstallKey,
+} from "@/server/boot/installkey.ts";
 import { installLanguage } from "@/server/settings/language.ts";
 import {
   fixtureUrl,
@@ -36,6 +41,8 @@ const entry = z.object({
 });
 
 export interface BuiltInstall {
+  /** What opens the secrets behind its records. */
+  readonly key: InstallKey;
   readonly running: Running;
   readonly stop: () => Promise<void>;
   readonly storage: Storage;
@@ -48,14 +55,16 @@ export async function startBuiltInstall(): Promise<BuiltInstall> {
   // An empty file is an empty database, which a run on Postgres passes by.
   await Bun.write(`${dataDir}/${sqliteFileName}`, "");
   const databaseUrl = fixtureUrl();
+  const secretKey = generateInstallKey();
   const { main: start } = entry.parse(await import(`${dist}/server/main.js`));
   const running = await start(
     ["--port", "0", "--data-dir", dataDir],
-    { DATABASE_URL: databaseUrl },
+    { DATABASE_URL: databaseUrl, RAAQEB_SECRET_KEY: secretKey },
     dist
   );
   const location = await locateDatabase({ dataDir, databaseUrl });
-  if (typeof running === "number" || !running.storage || !location) {
+  const key = await importInstallKey(secretKey);
+  if (typeof running === "number" || !(running.storage && location && key)) {
     throw new Error("the install did not start");
   }
   const { storage } = running;
@@ -65,6 +74,7 @@ export async function startBuiltInstall(): Promise<BuiltInstall> {
   );
   await storage.settings.set(installLanguage, "en");
   return {
+    key,
     running,
     stop: async () => {
       await running.stop();

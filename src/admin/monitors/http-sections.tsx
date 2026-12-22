@@ -11,6 +11,7 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { oauthMethods } from "@/shared/schemas/credentials.ts";
 import { captureModes, comparisons } from "@/shared/schemas/monitor.ts";
+import { Alert, AlertDescription } from "@/shared/ui/alert.tsx";
 import { Button } from "@/shared/ui/button.tsx";
 import { Field, FieldDescription, FieldLabel } from "@/shared/ui/field.tsx";
 import { PlusIcon, XIcon } from "@/shared/ui/icons.tsx";
@@ -28,6 +29,7 @@ import {
   captureBytesPerDay,
   type FieldErrors,
   isHttps,
+  keptIn,
 } from "./draft.ts";
 import {
   ChoiceField,
@@ -354,16 +356,22 @@ const authLabels = {
 
 export function RequestSection({
   draft,
+  dropsCredentials,
   errors,
   onAddHeader,
   onChoice,
   onField,
   onFlag,
   onRemoveHeader,
-}: SectionProps & RowActions): ReactNode {
+}: SectionProps &
+  RowActions & {
+    /** Whether a save drops stored credentials the install key cannot open, as one to a new address does. */
+    readonly dropsCredentials: boolean;
+  }): ReactNode {
   const { t } = useMessages();
   const bodyless = draft.method === "GET" || draft.method === "HEAD";
   const kept = t("monitor_secret_kept");
+  const keeps = keptIn(draft);
   return (
     <Section
       description={t("monitor_section_request_hint")}
@@ -430,7 +438,7 @@ export function RequestSection({
             name="password"
             onField={onField}
             path="credentials.auth.password"
-            placeholder={draft.storedAuth === "basic" ? kept : undefined}
+            placeholder={keeps.auth === "basic" ? kept : undefined}
             type="password"
             value={draft.password}
           />
@@ -445,7 +453,7 @@ export function RequestSection({
           name="token"
           onField={onField}
           path="credentials.auth.token"
-          placeholder={draft.storedAuth === "bearer" ? kept : undefined}
+          placeholder={keeps.auth === "bearer" ? kept : undefined}
           type="password"
           value={draft.token}
         />
@@ -459,10 +467,17 @@ export function RequestSection({
           onField={onField}
         />
       ) : null}
+      {dropsCredentials ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {t("monitor_credentials_dropped")}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <Headers
         draft={draft}
         errors={errors}
-        kept={kept}
+        kept={keeps.headers ? kept : t("monitor_header_value")}
         onAddHeader={onAddHeader}
         onField={onField}
         onRemoveHeader={onRemoveHeader}
@@ -499,7 +514,7 @@ export function RequestSection({
             name="proxyPassword"
             onField={onField}
             path="credentials.proxyAuth.password"
-            placeholder={draft.storedProxyAuth ? kept : undefined}
+            placeholder={keeps.proxyAuth ? kept : undefined}
             type="password"
             value={draft.proxyPassword}
           />
@@ -554,7 +569,7 @@ function OAuthFields({
           name="oauthClientSecret"
           onField={onField}
           path="credentials.auth.clientSecret"
-          placeholder={draft.storedAuth === "oauth2" ? kept : undefined}
+          placeholder={keptIn(draft).auth === "oauth2" ? kept : undefined}
           type="password"
           value={draft.oauthClientSecret}
         />

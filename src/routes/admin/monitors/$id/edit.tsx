@@ -74,6 +74,7 @@ function EditMonitorPage() {
     <MonitorForm
       clock={clock}
       credentials={form.credentials}
+      credentialsUnreadable={form.credentialsUnreadable}
       heartbeat={form.heartbeat}
       listContainers={list}
       monitor={form.monitor}

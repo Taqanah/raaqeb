@@ -1,9 +1,6 @@
 /**
- * A channel's values at rest: the
- * fields its type declares secret are sealed with the install key into one
- * column, the rest are stored as they are. A typed secret the form leaves
- * out keeps the stored one; a generated one is made on create and again
- * when the operator asks for a new one.
+ * A channel's values at rest: the secret fields sealed with the install key, the rest in clear. A typed
+ * secret a save leaves out keeps the stored one, and an empty one clears it.
  */
 import { z } from "zod";
 import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
@@ -13,6 +10,7 @@ import {
   type ChannelField,
   channelRefusal,
   fieldsFor,
+  keepsSecrets,
 } from "@/shared/schemas/channel.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import type { SendFailure } from "@/shared/schemas/notification.ts";
@@ -26,7 +24,7 @@ export interface MergeOptions {
   readonly renew: boolean;
 }
 
-/** The values to store, or a refusal naming each field at fault. A secret left out keeps the stored one; a field that does not apply is dropped. */
+/** The values to store, or a refusal naming each field at fault. A secret left out keeps the stored one while its address does; a field that does not apply is dropped. */
 export function valuesOrIssues(
   declaration: ChannelDeclaration,
   typed: Readonly<Record<string, string>>,
@@ -43,12 +41,23 @@ export function valuesOrIssues(
     const keys = sentNames(unknown);
     issues.push({ code: "unknown_key", path: ["values"], values: { keys } });
   }
+  const keeps = keepsSecrets(declaration, stored ?? {}, typed);
   for (const field of fieldsFor(declaration, typed)) {
+    const path = ["values", field.name];
+    if (
+      !keeps &&
+      field.secret &&
+      field.kind !== "generated" &&
+      typed[field.name] === undefined &&
+      stored?.[field.name] !== undefined
+    ) {
+      issues.push({ code: "secret_not_stored", path });
+      continue;
+    }
     const value = fieldValue(field, typed, stored, options);
     if (value === undefined && field.optional) {
       continue;
     }
-    const path = ["values", field.name];
     if (value === undefined) {
       issues.push({ code: "required", path });
     } else if (field.value.safeParse(value).success) {
@@ -87,11 +96,11 @@ function fieldValue(
     return kept ?? options.generate[field.name]?.();
   }
   const posted = typed[field.name]?.trim();
-  if (posted !== undefined && posted !== "") {
-    return posted;
+  if (posted === undefined && field.secret) {
+    // Only a secret keeps its stored value; a field in clear is read back, so one left out means empty.
+    return stored?.[field.name];
   }
-  // Only a secret keeps its stored value; a field in clear is shown in the form, so an empty one means empty.
-  return field.secret ? stored?.[field.name] : undefined;
+  return posted || undefined;
 }
 
 /** The values split into what is stored in clear and what is sealed. */

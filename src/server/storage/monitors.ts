@@ -17,6 +17,7 @@ import {
   isCalled,
   type Monitor,
   type MonitorChoice,
+  type MonitorConfig,
   type MonitorFields,
   mainLocation,
   monitorConfigSchema,
@@ -46,6 +47,14 @@ export interface MonitorsRepository {
   credentialsOf: (id: string) => Promise<string | undefined>;
   /** The monitor with that id, or nothing. */
   find: (id: string) => Promise<Monitor | undefined>;
+  /** The monitor's config, absent when this version cannot read it, and its sealed credentials, from one read of its row: read apart, a save landing between would pair one address with the secret of another. Nothing when the id is unknown. */
+  findSealed: (id: string) => Promise<
+    | {
+        readonly config: MonitorConfig | undefined;
+        readonly credentials: string | undefined;
+      }
+    | undefined
+  >;
   /** A heartbeat or webhook monitor's token, or nothing for another check type or an unknown id. */
   heartbeatTokenOf: (id: string) => Promise<string | undefined>;
   /** The id of the monitor whose unique URL carries this token, or nothing: one seek of its unique index. */
@@ -534,6 +543,20 @@ export function monitorsRepository(
       return row?.credentials ?? undefined;
     },
     find: (id) => findOne(executor, id),
+    findSealed: async (id) => {
+      const [row] = await executor.rows<{
+        config: string;
+        credentials: string | null;
+      }>(
+        sql`SELECT ${monitors.config} AS config, ${monitors.credentials} AS credentials FROM ${monitors} WHERE ${monitors.id} = ${id}`
+      );
+      return (
+        row && {
+          config: monitorConfigSchema.safeParse(parseJson(row.config)).data,
+          credentials: row.credentials ?? undefined,
+        }
+      );
+    },
     heartbeatTokenOf: async (id) => {
       const [row] = await executor.rows<{ token: string | null }>(
         sql`SELECT ${monitors.heartbeatToken} AS token FROM ${monitors} WHERE ${monitors.id} = ${id}`

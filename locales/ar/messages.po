@@ -639,6 +639,10 @@ msgid "channel_field_kept"
 msgstr "محفوظ. اتركه فارغًا للإبقاء عليه."
 
 #. js-lingui-explicit-id
+msgid "channel_field_dropped"
+msgstr "إن تركته فارغًا مُسح المحفوظ، لأنه للعنوان القديم."
+
+#. js-lingui-explicit-id
 msgid "channel_field_renew"
 msgstr "مفتاح توقيع جديد عند الحفظ"
 
@@ -1800,7 +1804,7 @@ msgstr "يحتاج اسم مستخدم الوكيل وكلمة مروره إلى
 
 #. js-lingui-explicit-id
 msgid "rule_secret_not_stored"
-msgstr "أرسل ما ينقص من بيانات المصادقة، فلا قيمة محفوظة له."
+msgstr "أرسل ما ينقص من بيانات المصادقة، فلا قيمة محفوظة يمكن إبقاؤها هنا."
 
 #. js-lingui-explicit-id
 msgid "rule_headers_in_place_of_auth"
@@ -2417,6 +2421,10 @@ msgstr "يُرسل معرّف العميل وسره في محتوى الطلب."
 #. js-lingui-explicit-id
 msgid "monitor_secret_kept"
 msgstr "محفوظة؛ اتركها فارغة للإبقاء عليها"
+
+#. js-lingui-explicit-id
+msgid "monitor_credentials_dropped"
+msgstr "لا يستطيع مفتاح راقب فتح بيانات المصادقة المحفوظة. وحفظ هذا العنوان يمسحها."
 
 #. js-lingui-explicit-id
 msgid "monitor_url_kept"

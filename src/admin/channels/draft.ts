@@ -9,6 +9,7 @@ import { normalizeDigits } from "@/shared/i18n/format.ts";
 import { isLocale, type Locale } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import {
+  type Channel,
   type ChannelField,
   type ChannelForm,
   type ChannelInput,
@@ -17,6 +18,7 @@ import {
   channelNameMaxLength,
   channelRefusal,
   fieldsFor,
+  keepsSecrets,
 } from "@/shared/schemas/channel.ts";
 
 export interface ChannelDraft {
@@ -35,7 +37,10 @@ export interface ChannelDraft {
 export type ChannelFieldErrors = Readonly<Partial<Record<string, MessageId>>>;
 
 export type ChannelDraftParse =
-  | { readonly ok: true; readonly input: ChannelInput }
+  | {
+      readonly ok: true;
+      readonly input: ChannelInput & Required<Pick<ChannelInput, "values">>;
+    }
   | { readonly ok: false; readonly errors: ChannelFieldErrors };
 
 /** The fields the operator types, which is every declared field but the generated ones. */
@@ -80,10 +85,21 @@ export function savedChannelDraft(draft: ChannelDraft): ChannelDraft {
   return { ...draft, renewGenerated: false, values };
 }
 
-/** What the form posts, or the refusal of every field that does not fit. Only the fields that apply to the typed values are posted; `kept` names the secrets an empty field keeps. */
+/** The stored secrets an empty field keeps at the address typed now. */
+export function keptIn(
+  draft: ChannelDraft,
+  config: Channel["config"],
+  stored: readonly string[]
+): readonly string[] {
+  const declaration = channelDeclarations[draft.type];
+  return keepsSecrets(declaration, config, draft.values) ? stored : [];
+}
+
+/** What the form posts, or the refusal of every field that does not fit. Only the fields that apply to the typed values are posted; `kept` names the secrets an empty field keeps, `moved` the stored ones it no longer does. */
 export function channelInputOf(
   draft: ChannelDraft,
-  kept: readonly string[]
+  kept: readonly string[],
+  moved: readonly string[] = []
 ): ChannelDraftParse {
   const errors: Record<string, MessageId> = {};
   const name = draft.name.trim();
@@ -95,6 +111,10 @@ export function channelInputOf(
   for (const field of applying.filter((each) => each.kind !== "generated")) {
     const typed = (draft.values[field.name] ?? "").trim();
     if (typed === "") {
+      // An optional secret typed for another address: empty means none there.
+      if (field.optional && moved.includes(field.name)) {
+        values[field.name] = "";
+      }
       if (!(field.optional || (field.secret && kept.includes(field.name)))) {
         errors[field.name] = "channel_refused_required";
       }
@@ -109,7 +129,7 @@ export function channelInputOf(
   if (Object.keys(errors).length > 0) {
     return { errors, ok: false };
   }
-  const input: ChannelInput = {
+  const input = {
     appliesToNew: draft.appliesToNew,
     name,
     type: draft.type,

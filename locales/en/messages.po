@@ -639,6 +639,10 @@ msgid "channel_field_kept"
 msgstr "Stored. Leave it empty to keep it."
 
 #. js-lingui-explicit-id
+msgid "channel_field_dropped"
+msgstr "Left empty, the stored one is removed: it is for the old address."
+
+#. js-lingui-explicit-id
 msgid "channel_field_renew"
 msgstr "A new signing secret on save"
 
@@ -1800,7 +1804,7 @@ msgstr "A proxy user name and password need the proxy's address."
 
 #. js-lingui-explicit-id
 msgid "rule_secret_not_stored"
-msgstr "Send the credential that was left out: no value is stored for it."
+msgstr "Send the credential that was left out: no stored value can be kept here."
 
 #. js-lingui-explicit-id
 msgid "rule_headers_in_place_of_auth"
@@ -2417,6 +2421,10 @@ msgstr "The client ID and secret go in the request body."
 #. js-lingui-explicit-id
 msgid "monitor_secret_kept"
 msgstr "Saved; leave it empty to keep it"
+
+#. js-lingui-explicit-id
+msgid "monitor_credentials_dropped"
+msgstr "The install key cannot open the stored credentials. Saving this address removes them."
 
 #. js-lingui-explicit-id
 msgid "monitor_url_kept"

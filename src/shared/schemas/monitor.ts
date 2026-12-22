@@ -931,7 +931,8 @@ function refineTls(
     }
   }
   if (
-    credentials?.clientKey !== undefined &&
+    typeof credentials?.clientKey === "object" &&
+    credentials.clientKey !== null &&
     !(config.type === "http" && config.clientCertificate !== undefined)
   ) {
     refuse(context, "key_needs_certificate", ["credentials", "clientKey"]);
@@ -953,7 +954,7 @@ function refineWebhook(
   context: z.RefinementCtx,
   passed: Passed
 ): void {
-  if (credentials?.auth !== undefined) {
+  if (credentials?.auth) {
     refuse(context, "headers_in_place_of_auth", ["credentials", "auth"]);
   }
   if (!passed("credentials", "headers")) {
@@ -980,7 +981,7 @@ const monitorInput = monitorFieldsSchema
     // A URL the posted check type cannot read is refused on its field; one left out keeps the stored URL, which the server checks.
     if (
       isDatabaseCheckType(config.type) &&
-      credentials?.url !== undefined &&
+      typeof credentials?.url === "string" &&
       passed("credentials", "url") &&
       !connectionUrlFits(config.type, credentials.url)
     ) {
@@ -989,7 +990,7 @@ const monitorInput = monitorFieldsSchema
     refineTls(input, context, passed);
     // A proxy's user name and password go with a proxy that is there to ask for them.
     if (
-      credentials?.proxyAuth !== undefined &&
+      credentials?.proxyAuth &&
       !(config.type === "http" && config.proxy !== undefined)
     ) {
       refuse(context, "sign_in_needs_proxy", ["credentials", "proxyAuth"]);
@@ -1242,6 +1243,8 @@ export type MonitorFormResult =
   | {
       readonly ok: true;
       readonly credentials: CredentialsView;
+      /** Whether the install key cannot open the stored credentials, which then read as none. */
+      readonly credentialsUnreadable: boolean;
       /** A stored heartbeat or webhook monitor's URL and latest calls; none for a new monitor or another check type. */
       readonly heartbeat: HeartbeatView | undefined;
       readonly monitor: Monitor | undefined;

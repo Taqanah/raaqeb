@@ -6,7 +6,11 @@ import { publicAddress } from "@/server/settings/address.ts";
 import { calendar, timeZone } from "@/server/settings/clock.ts";
 import { notificationHold } from "@/server/settings/hold.ts";
 import { installLanguage } from "@/server/settings/language.ts";
-import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
+import {
+  landingAfterRead,
+  runSql,
+  scratchDatabase,
+} from "@/server/storage/fixture.ts";
 import {
   type DatabaseLocation,
   openStorage,
@@ -277,7 +281,7 @@ describe("the channels module", () => {
     );
   });
 
-  test("an edit that leaves the URL empty keeps it, a typed URL replaces it, and the signing secret stays", async () => {
+  test("an edit that leaves the URL out keeps it, a typed URL replaces it, and the signing secret stays", async () => {
     const store = await storage();
     const channel = await created(store);
     const before = await secretsOf(store, channel.id);
@@ -286,7 +290,7 @@ describe("the channels module", () => {
       appliesToNew: false,
       locale: "en",
       name: "Ops",
-      values: { url: "" },
+      values: {},
     });
     expect(kept.ok && kept.channel).toMatchObject({
       appliesToNew: false,
@@ -303,6 +307,27 @@ describe("the channels module", () => {
       secret: before?.secret ?? "",
       url: other,
     });
+  });
+
+  test("a save while another moves the channel leaves the old server no token typed for the new", async () => {
+    const store = await storage();
+    const at = (host: string, held?: string): ChannelInput => ({
+      ...ops,
+      type: "gotify",
+      values: {
+        server: `https://${host}.example.test`,
+        ...(held && { token: held }),
+      },
+    });
+    const { id } = await created(store, at("old", "old"));
+    const channels = landingAfterRead(store.channels, () =>
+      editChannel(store, key, id, at("new", "new"))
+    );
+    await editChannel({ ...store, channels }, key, id, at("old"));
+    expect((await store.channels.find(id))?.config).toEqual({
+      server: "https://old.example.test",
+    });
+    expect(await secretsOf(store, id)).toEqual({ token: "old" });
   });
 
   test("an edit whose URL is misspelled: refused, and the stored URL stays", async () => {
@@ -473,6 +498,7 @@ describe("the channels module", () => {
         create: failing,
         credentialsOf: failing,
         find: failing,
+        findSealed: failing,
         list: failing,
         remove: failing,
         update: failing,

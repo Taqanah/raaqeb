@@ -28,6 +28,14 @@ export interface ChannelsRepository {
   credentialsOf: (id: string) => Promise<string | undefined>;
   /** The channel with that id, or nothing. */
   find: (id: string) => Promise<Channel | undefined>;
+  /** The channel and its sealed secrets from one read of its row: read apart, a save landing between would pair one address with the secret of another. */
+  findSealed: (id: string) => Promise<
+    | {
+        readonly channel: Channel;
+        readonly credentials: string | undefined;
+      }
+    | undefined
+  >;
   /** Every channel, in creation order. */
   list: () => Promise<Channel[]>;
   /** Deletes the channel; answers whether it existed. */
@@ -55,6 +63,7 @@ interface ChannelRow {
   applies_to_new: number;
   config: string;
   created_at: number;
+  credentials: string | null;
   id: string;
   locale: string | null;
   name: string;
@@ -74,7 +83,7 @@ export function channelsRepository(
   const column = (name: string) => sql.identifier(name);
   const select = (where: ReturnType<typeof sql>) =>
     executor.rows<ChannelRow>(
-      sql`SELECT ${channels.id} AS id, ${channels.name} AS name, ${channels.type} AS type, ${channels.config} AS config, ${channels.locale} AS locale, ${channels.appliesToNew} AS applies_to_new, ${channels.createdAt} AS created_at, ${channels.updatedAt} AS updated_at FROM ${channels} ${where} ORDER BY ${channels.createdAt}, ${channels.id}`
+      sql`SELECT ${channels.id} AS id, ${channels.name} AS name, ${channels.type} AS type, ${channels.config} AS config, ${channels.locale} AS locale, ${channels.appliesToNew} AS applies_to_new, ${channels.createdAt} AS created_at, ${channels.updatedAt} AS updated_at, ${channels.credentials} AS credentials FROM ${channels} ${where} ORDER BY ${channels.createdAt}, ${channels.id}`
     );
   const findOne = async (id: string) => {
     const [row] = await select(sql`WHERE ${channels.id} = ${id}`);
@@ -115,6 +124,15 @@ export function channelsRepository(
       return row?.credentials ?? undefined;
     },
     find: findOne,
+    findSealed: async (id) => {
+      const [row] = await select(sql`WHERE ${channels.id} = ${id}`);
+      return (
+        row && {
+          channel: channelOf(row),
+          credentials: row.credentials ?? undefined,
+        }
+      );
+    },
     list: async () => (await select(sql``)).map(channelOf),
     remove: (id) =>
       executor.transaction(async (tx) => {

@@ -47,6 +47,7 @@ import {
   maintenanceWindowItemSchema,
   maintenanceWindowRecordSchema,
   monitorDetailSchema,
+  monitorFilterSchema,
   monitorItemSchema,
   monitorRecordSchema,
   monitorTestRecordSchema,
@@ -140,7 +141,7 @@ const monitorExample = {
 };
 
 const keptSecret =
-  "A credential the body leaves out keeps the stored one, as the admin form does.";
+  "A credential the body leaves out, or sends as the read answers it, keeps the stored one while the address it goes to keeps its protocol, host and port. A null clears it, and a header is cleared by leaving it out of `headers`.";
 
 /** Why a monitor with certificates is refused: a client certificate with no key that is its own, or CA certificates that cannot be read. */
 const certificateRefusals = ["client_certificate", "ca_certificates"] as const;
@@ -150,11 +151,12 @@ export const managementOperations = {
   listMonitors: {
     answer: monitorItemSchema,
     description:
-      "Every monitor in creation order, with its latest check's result and when that check started.",
+      "Every monitor in creation order, with its latest check's result and when that check started; `name`, `tag` and `group` each keep the ones that have it.",
     list: true,
     method: "get",
     path: "/api/v1/monitors",
     permission: "read",
+    query: monitorFilterSchema,
     status: 200,
     summary: "List monitors",
     tag: "Monitors",
@@ -617,7 +619,7 @@ export const managementOperations = {
     answer: maintenanceWindowRecordSchema,
     body: maintenanceEditInputSchema,
     description:
-      "Changes what the window's stage allows: every field while scheduled, the text and the end while in progress, the text once completed. A scheduled window's components, start and end are sent together, or none of them. A body with no message removes the one the window had, and one with more than the stage allows is refused as `changed`.",
+      "Changes what the window's stage allows: every field while scheduled, the text and the end while in progress, the text once completed. A scheduled window's components, start and end are sent together, or none of them. A body with no message removes the one the window had, and one that changes more than the stage allows is refused as `changed`.",
     method: "put",
     path: "/api/v1/maintenance-windows/{windowId}",
     permission: "maintenance",
@@ -771,7 +773,7 @@ export const managementOperations = {
     answer: channelRecordSchema,
     body: channelInputSchema,
     description:
-      "Replaces every field of the channel with the body's. A secret field the body leaves out keeps its stored value.",
+      "Replaces every field of the channel with the body's, in `values`, or in `config` as the read answers them. A secret field the body leaves out keeps its stored value while the address it goes to keeps its protocol, host and port, and an empty text clears one the type does not require.",
     method: "put",
     path: "/api/v1/channels/{channelId}",
     permission: "channels",

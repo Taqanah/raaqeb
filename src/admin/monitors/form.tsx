@@ -66,6 +66,7 @@ import {
   inputOf,
   intervalChoicesMs,
   ipVersionChoices,
+  keptIn,
   type MonitorDraft,
   newAssertion,
   registrationHostOf,
@@ -119,6 +120,7 @@ export interface MonitorFormProps {
   /** The operator's time zone and clock, for the last heartbeat's time. */
   readonly clock: TimeOptions | undefined;
   readonly credentials: CredentialsView;
+  readonly credentialsUnreadable: boolean;
   /** A stored heartbeat monitor's URL and last heartbeat. */
   readonly heartbeat: HeartbeatView | undefined;
   /** Lists the containers of the daemon at the endpoint; answers nothing when the session check redirected. */
@@ -157,6 +159,7 @@ const formId = "monitor-form";
 export function MonitorForm({
   clock,
   credentials,
+  credentialsUnreadable,
   heartbeat,
   listContainers,
   monitor,
@@ -369,7 +372,13 @@ export function MonitorForm({
           {draft.type === "http" ? (
             <>
               <SuccessRuleSection {...sections} {...rowActions} />
-              <RequestSection {...sections} {...rowActions} />
+              <RequestSection
+                {...sections}
+                {...rowActions}
+                dropsCredentials={
+                  credentialsUnreadable && !keptIn(draft).headers
+                }
+              />
               <TlsSection {...sections} />
               <CaptureSection {...sections} />
             </>

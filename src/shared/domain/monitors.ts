@@ -72,6 +72,22 @@ export function matchesSearch(
   );
 }
 
+/** Whether a monitor has the very name, group and tag a filter asks for; an absent one asks for none. */
+export function fitsFilter(
+  monitor: Pick<Monitor, "group" | "name" | "tags">,
+  {
+    group = monitor.group,
+    name = monitor.name,
+    tag,
+  }: Partial<Record<"group" | "name" | "tag", string>>
+): boolean {
+  return (
+    monitor.group === group &&
+    monitor.name === name &&
+    (tag === undefined || monitor.tags.includes(tag))
+  );
+}
+
 /**
  * Search matches the name and the target, case-folded, anywhere; a group or
  * a tag filter keeps monitors carrying that exact name; what is down comes
@@ -86,8 +102,7 @@ export function arrangeMonitors(
   const { q } = search;
   const kept = monitors.filter(
     (monitor) =>
-      (search.group === undefined || monitor.group === search.group) &&
-      (search.tag === undefined || monitor.tags.includes(search.tag)) &&
+      fitsFilter(monitor, search) &&
       (q === undefined || matchesSearch(monitor, q, locale))
   );
   const collator = new Intl.Collator(locale);

@@ -5,6 +5,7 @@ import { encrypt } from "@/server/boot/installkey.ts";
 import {
   type ChannelDeclaration,
   emailDeclaration,
+  ntfyDeclaration,
   webhookDeclaration,
 } from "@/shared/schemas/channel.ts";
 import {
@@ -107,15 +108,17 @@ describe("a channel's values before they are stored", () => {
     ).toBeUndefined();
   });
 
-  test("a value typed empty counts as left out", () => {
+  test("a secret sent empty clears an optional one, and is refused where the type requires it", () => {
+    const keep = { generate, renew: false };
+    const topic = "alerts";
+    const server = "https://ntfy.example.test";
+    const stored = { server, token: "tk_1", topic };
     expect(
-      mergeValues(
-        webhookDeclaration,
-        { url: "" },
-        { secret, url },
-        { generate, renew: false }
-      )
-    ).toEqual({ secret, url });
+      mergeValues(ntfyDeclaration, { server, token: "" }, stored, keep)
+    ).toEqual({ server, topic });
+    expect(
+      mergeValues(webhookDeclaration, { url: "" }, { secret, url }, keep)
+    ).toBe(undefined);
   });
 
   test("a field in clear is required on every save, stored or not", () => {

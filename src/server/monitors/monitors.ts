@@ -41,12 +41,16 @@ import type { Storage } from "@/server/storage/storage.ts";
 import { connectionAddress, targetOf } from "@/shared/domain/monitors.ts";
 import { registrationHost } from "@/shared/domain/registrations.ts";
 import { can, type Role } from "@/shared/domain/roles.ts";
+import {
+  destinationsOf,
+  type KeptSecrets,
+  keptSecrets,
+} from "@/shared/domain/secrets.ts";
 import type { ChannelChoice } from "@/shared/schemas/channel.ts";
 import type { CheckOutcome, CheckResult } from "@/shared/schemas/check.ts";
 import type { Component } from "@/shared/schemas/component.ts";
 import {
   type Credentials,
-  type CredentialsInput,
   noCredentials,
 } from "@/shared/schemas/credentials.ts";
 import {
@@ -57,7 +61,6 @@ import {
 import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
 import {
-  type CheckType,
   connectionUrlFits,
   type GettingStarted,
   isCalled,
@@ -81,6 +84,7 @@ import {
 import { observedMaxLength, reasonName } from "@/shared/schemas/reason.ts";
 import { webhookUrl } from "@/shared/schemas/webhook.ts";
 import {
+  allKept,
   credentialsView,
   isEmpty,
   mergeCredentials,
@@ -113,54 +117,60 @@ const neverFires = invalidAt({
   code: "schedule_never_fires",
   path: ["config", "schedule"],
 });
-const nonePosted: CredentialsInput = { headers: [] };
 
-/**
- * The credentials a monitor of the input's check type stores, with every
- * left-out secret taken from the stored ones: an HTTP monitor's auth and
- * headers, a database monitor's connection URL, nothing for another type.
- * Nothing at all when a left-out secret has nothing stored, or the URL is
- * not one the check type reads (an edit to another database that kept the
- * old type's URL).
- */
+/** The stored secrets a save may keep, `before` being the config they were typed for. */
+function keptFor(
+  { config, credentials }: MonitorInput,
+  stored: Credentials | undefined,
+  before: MonitorConfig | undefined
+): KeptSecrets {
+  const auth =
+    credentials?.auth === undefined ? stored?.auth : credentials.auth;
+  return keptSecrets(
+    destinationsOf(before, stored?.auth),
+    destinationsOf(config, auth)
+  );
+}
+
+/** The credentials the input's check type stores, or a refusal naming each secret that has to be sent. */
 function credentialsFor(
   input: MonitorInput,
-  stored: Credentials | undefined
-): Credentials | undefined {
-  const { type } = input.config;
+  stored?: Credentials,
+  before?: MonitorConfig
+): Credentials | Invalid {
+  const { config, credentials = {} } = input;
+  const { type } = config;
   if (isDatabaseCheckType(type)) {
-    const url = input.credentials?.url ?? stored?.url;
+    const url =
+      typeof credentials.url === "string" ? credentials.url : stored?.url;
     return url !== undefined && connectionUrlFits(type, url)
       ? { headers: [], url }
-      : undefined;
+      : invalidAt({
+          code: url === undefined ? "required" : "connection_url",
+          path: ["credentials", "url"],
+        });
   }
   if (type === "webhook") {
     // Only the headers a call must carry.
     return mergeCredentials(
-      { headers: input.credentials?.headers ?? [] },
-      stored
+      { headers: credentials.headers },
+      stored && { headers: stored.headers },
+      allKept
     );
   }
+  if (config.type !== "http") {
+    return { headers: [] };
+  }
+  // A key is its certificate's and a sign-in its proxy's, so each goes with it.
   return mergeCredentials(
-    type === "http" ? (input.credentials ?? nonePosted) : nonePosted,
-    stored
+    {
+      ...credentials,
+      ...(config.clientCertificate === undefined && { clientKey: null }),
+      ...(config.proxy === undefined && { proxyAuth: null }),
+    },
+    stored,
+    keptFor(input, stored, before)
   );
-}
-
-/** The refusal for credentials `credentialsFor` found none for: the connection URL a database monitor left out, with none stored or another check type's, or the secret an HTTP monitor left out with none stored to keep. */
-function credentialsRefusal(
-  type: CheckType,
-  stored: Credentials | undefined
-): Invalid {
-  return isDatabaseCheckType(type)
-    ? invalidAt({
-        code: stored?.url === undefined ? "required" : "connection_url",
-        path: ["credentials", "url"],
-      })
-    : invalidAt({
-        code: "secret_not_stored",
-        path: ["credentials"],
-      });
 }
 
 /** The fields to store: a database monitor's address is written from its connection URL, whatever the form posted. */
@@ -432,9 +442,9 @@ export async function createMonitor(
   input: MonitorInput
 ): Promise<MonitorSaveResult> {
   // A new monitor has nothing stored, so a left-out secret cannot be kept.
-  const credentials = credentialsFor(input, undefined);
-  if (!credentials) {
-    return credentialsRefusal(input.config.type, undefined);
+  const credentials = credentialsFor(input);
+  if ("ok" in credentials) {
+    return credentials;
   }
   const refused = refusalOf(input.config, credentials);
   if (refused) {
@@ -472,43 +482,46 @@ export async function editMonitor(
     if (!(await fires(storage, input))) {
       return neverFires;
     }
-    const sealedBefore = await storage.monitors.credentialsOf(id);
+    const { config: before, credentials: sealedBefore } =
+      (await storage.monitors.findSealed(id)) ?? {};
     const stored =
       sealedBefore === undefined
         ? undefined
         : await openCredentials(key, sealedBefore);
-    const credentials = credentialsFor(input, stored);
-    if (!credentials) {
-      return credentialsRefusal(input.config.type, stored);
+    const credentials = credentialsFor(input, stored, before);
+    if ("ok" in credentials) {
+      return credentials;
     }
     const refused = refusalOf(input.config, credentials);
     if (refused) {
       return refused;
     }
-    // Credentials this key cannot open stay as they are when the edit posts none, so restoring the right key recovers them; typed ones replace them.
-    const unreadable = sealedBefore !== undefined && stored === undefined;
-    const sealed =
-      unreadable && isEmpty(credentials)
-        ? sealedBefore
-        : await sealCredentials(key, credentials);
-    const before = await findLenient(storage.monitors, id);
+    // Credentials this key cannot open stay when the edit says nothing of them, so the right key recovers them. A new address drops them: they could not be kept there.
+    const { auth, clientKey, proxyAuth } = input.credentials ?? {};
+    const untold =
+      sealedBefore !== undefined &&
+      stored === undefined &&
+      ["http", "webhook"].includes(input.config.type) &&
+      isEmpty(credentials) &&
+      ![auth, clientKey, proxyAuth].includes(null) &&
+      keptFor(input, stored, before).target;
+    const sealed = untold
+      ? sealedBefore
+      : await sealCredentials(key, credentials);
     const { timeZone } = await readClock(storage);
     // A new host, port or scheme, or the expiry option switched off, makes the record stale; without one the reader is due at once. Dropped before the write, so a write that fails costs a re-read, never a stale record.
-    if (before && certificateHost(before) !== certificateHost(input)) {
+    if (
+      before &&
+      certificateHost({ config: before }) !== certificateHost(input)
+    ) {
       await storage.certificates.remove(id);
     }
     // A webhook monitor's open alerts were read by the paths and values it had: where no call could close them any more, the save does.
-    if (
-      before?.config.type === "webhook" &&
-      strandsAlerts(before.config, input.config)
-    ) {
+    if (before?.type === "webhook" && strandsAlerts(before, input.config)) {
       await storage.alerts.close(id);
     }
     // So does a new host for the registration, or its option switched off.
-    if (
-      before &&
-      registrationHost(before.config) !== registrationHost(input.config)
-    ) {
+    if (before && registrationHost(before) !== registrationHost(input.config)) {
       await storage.registrations.remove(id);
     }
     const monitor = await storage.monitors.update(
@@ -606,6 +619,7 @@ export async function readMonitorForm(
     if (id === undefined) {
       return {
         credentials: noCredentials,
+        credentialsUnreadable: false,
         heartbeat: undefined,
         monitor: undefined,
         ok: true,
@@ -617,8 +631,13 @@ export async function readMonitorForm(
     if (!monitor) {
       return { ok: false, reason: "not_found" };
     }
+    // Credentials this key cannot open read as none, and typing them again repairs them.
+    const sealed = await storage.monitors.credentialsOf(id);
+    const stored =
+      sealed === undefined ? undefined : await openCredentials(key, sealed);
     return {
-      credentials: credentialsView(await storedCredentials(storage, key, id)),
+      credentials: credentialsView(stored),
+      credentialsUnreadable: sealed !== undefined && stored === undefined,
       heartbeat: await heartbeatView(storage, monitor, requestOrigin),
       monitor,
       ok: true,
@@ -645,16 +664,6 @@ async function channelChoices(
   }));
 }
 
-/** The monitor's stored credentials, or nothing when it has none or this install's key cannot open them (they read as none, and typing them again repairs them). */
-async function storedCredentials(
-  storage: MonitorStorage,
-  key: InstallKey,
-  id: string
-): Promise<Credentials | undefined> {
-  const sealed = await storage.monitors.credentialsOf(id);
-  return sealed === undefined ? undefined : openCredentials(key, sealed);
-}
-
 /** The monitor a duplicate starts from, or nothing when it no longer exists. Its credentials are never opened: only whether it has any is read. */
 async function readOriginal(
   storage: MonitorStorage,
@@ -675,35 +684,26 @@ export async function testMonitor(
   input: MonitorInput,
   id: string | undefined
 ): Promise<MonitorTestResult> {
-  // Only a database that answers can say the monitor is gone; one that fails, or a config this version cannot read, leaves the test to run.
-  const gone =
-    id !== undefined &&
-    (await storage.monitors.find(id).then(
-      (monitor) => monitor === undefined,
-      () => false
-    ));
-  if (gone) {
-    return notFound;
-  }
-  // A form that leaves no secret out needs nothing stored; one that does needs the monitor it edits. A client key left out is a secret the merge cannot miss, so it asks for the stored ones itself.
-  const keyLeftOut =
-    input.credentials?.clientKey !== undefined &&
-    input.credentials.clientKey.key === undefined;
-  let credentials =
-    keyLeftOut && id !== undefined
-      ? undefined
-      : credentialsFor(input, undefined);
   let stored: Credentials | undefined;
-  if (!credentials && id !== undefined) {
+  let before: MonitorConfig | undefined;
+  if (id !== undefined) {
     try {
-      stored = await storedCredentials(storage, key, id);
-      credentials = credentialsFor(input, stored);
+      const found = await storage.monitors.findSealed(id);
+      if (!found) {
+        return notFound;
+      }
+      before = found.config;
+      stored =
+        found.credentials === undefined
+          ? undefined
+          : await openCredentials(key, found.credentials);
     } catch {
       return unavailable;
     }
   }
-  if (!credentials) {
-    return credentialsRefusal(input.config.type, stored);
+  const credentials = credentialsFor(input, stored, before);
+  if ("ok" in credentials) {
+    return credentials;
   }
   const refused = refusalOf(input.config, credentials);
   if (refused) {
@@ -813,21 +813,6 @@ function testOf({ capture, check, detail }: CheckOutcome): MonitorTest {
     result: check.result,
     statusCode: check.statusCode,
   };
-}
-
-/** The monitor before an edit, or nothing when its stored config no longer parses: the edit repairs such a row (its record, if any, is left to the reader's next pass). */
-async function findLenient(
-  monitors: Storage["monitors"],
-  id: string
-): Promise<Monitor | undefined> {
-  try {
-    return await monitors.find(id);
-  } catch (error) {
-    if (error instanceof MonitorShapeError) {
-      return;
-    }
-    throw error;
-  }
 }
 
 /** `host:port` of the monitor's certificate target, or nothing when the monitor has none. */

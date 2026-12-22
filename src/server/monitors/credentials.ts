@@ -8,44 +8,68 @@
  */
 
 import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
+import type { KeptSecrets } from "@/shared/domain/secrets.ts";
 import {
   type Credentials,
   type CredentialsInput,
   type CredentialsView,
   credentialsSchema,
 } from "@/shared/schemas/credentials.ts";
+import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 
-/** The credentials the input asks for, with every left-out secret taken from the stored ones; nothing when a left-out secret has no stored value. */
+/** Every secret kept: what a webhook monitor asks its callers for is sent nowhere. */
+export const allKept: KeptSecrets = {
+  clientSecret: true,
+  proxy: true,
+  target: true,
+};
+
+/** The credentials a save leaves, a part or a secret left out taken from the stored ones where it is kept, or a refusal naming each secret that has to be sent. */
 export function mergeCredentials(
   input: CredentialsInput,
-  stored: Credentials | undefined
-): Credentials | undefined {
-  const auth = mergeAuth(input.auth, stored?.auth);
-  const proxyAuth = mergeProxyAuth(input.proxyAuth, stored?.proxyAuth);
+  stored: Credentials | undefined,
+  kept: KeptSecrets
+): Credentials | Invalid {
+  const issues: Issue[] = [];
+  const missing = (...at: (number | string)[]): undefined => {
+    issues.push({ code: "secret_not_stored", path: ["credentials", ...at] });
+  };
+  const auth = mergeAuth(input.auth, stored?.auth, kept, missing);
+  const proxyAuth = mergeProxyAuth(
+    input,
+    stored?.proxyAuth,
+    kept.proxy,
+    missing
+  );
   const clientKey = mergeClientKey(input.clientKey, stored?.clientKey);
-  if (auth === false || proxyAuth === false) {
-    return;
-  }
-  const kept = new Map(
-    (stored?.headers ?? []).map((header) => [
+  const values = new Map(
+    (kept.target ? (stored?.headers ?? []) : []).map((header) => [
       header.name.toLowerCase(),
       header.value,
     ])
   );
+  const names = stored?.headers.map(({ name }) => ({ name, value: undefined }));
   const headers: Credentials["headers"] = [];
-  for (const header of input.headers) {
-    const value = header.value ?? kept.get(header.name.toLowerCase());
-    if (value === undefined) {
-      return;
+  for (const [index, { name, value }] of (
+    input.headers ??
+    names ??
+    []
+  ).entries()) {
+    const sent = value ?? values.get(name.toLowerCase());
+    if (sent === undefined) {
+      missing("headers", index, "value");
+    } else {
+      headers.push({ name, value: sent });
     }
-    headers.push({ name: header.name, value });
   }
-  return {
-    auth,
-    ...(clientKey && { clientKey }),
-    headers,
-    ...(proxyAuth && { proxyAuth }),
-  };
+  return issues.length > 0
+    ? invalidAt(...issues)
+    : {
+        auth,
+        ...(clientKey && { clientKey }),
+        headers,
+        ...(proxyAuth && { proxyAuth }),
+      };
 }
 
 /** The client key and passphrase to store; none when none is posted, or when a left-out key has none stored to keep, which leaves the certificate without a key for the save to refuse by name. A typed key replaces the stored passphrase with its own, or none; a kept key keeps its passphrase unless one is typed. */
@@ -53,7 +77,10 @@ function mergeClientKey(
   input: CredentialsInput["clientKey"],
   stored: Credentials["clientKey"]
 ): Credentials["clientKey"] {
-  if (input === undefined) {
+  if (input === undefined || typeof input === "boolean") {
+    return stored;
+  }
+  if (input === null) {
     return;
   }
   if (input.key !== undefined) {
@@ -69,41 +96,57 @@ function mergeClientKey(
   return { key: stored.key, ...(passphrase !== undefined && { passphrase }) };
 }
 
-/** The proxy's user name and password to store, a left-out password taken from the stored one, or false when none is stored to keep. */
+/** The proxy's user name and password to store. The name alone, as the read answers it, is a sign-in with its password left out. */
 function mergeProxyAuth(
-  input: CredentialsInput["proxyAuth"],
-  stored: Credentials["proxyAuth"]
-): Credentials["proxyAuth"] | false {
-  if (input === undefined) {
+  { proxyAuth, proxyUser }: CredentialsInput,
+  stored: Credentials["proxyAuth"],
+  kept: boolean,
+  missing: (...at: string[]) => undefined
+): Credentials["proxyAuth"] {
+  const user = proxyAuth?.user ?? proxyUser ?? stored?.user;
+  if (proxyAuth === null || user === undefined) {
     return;
   }
-  const password = input.password ?? stored?.password;
-  return password === undefined ? false : { password, user: input.user };
+  const password = proxyAuth?.password ?? (kept ? stored?.password : undefined);
+  return password === undefined
+    ? missing("proxyAuth", "password")
+    : { password, user };
 }
 
-/** The auth to store, or false when a left-out secret has nothing of its kind stored. */
+/** The auth to store. One left out is the stored one with its secret left out. */
 function mergeAuth(
   input: CredentialsInput["auth"],
-  stored: Credentials["auth"]
-): Credentials["auth"] | false {
-  if (input?.kind === "basic") {
-    const password =
-      input.password ??
-      (stored?.kind === "basic" ? stored.password : undefined);
-    return password === undefined
-      ? false
-      : { kind: "basic", password, user: input.user };
-  }
-  if (input?.kind === "bearer") {
-    const token =
-      input.token ?? (stored?.kind === "bearer" ? stored.token : undefined);
-    return token === undefined ? false : { kind: "bearer", token };
-  }
-  if (input?.kind === "oauth2") {
-    const { clientSecret: typed, ...fields } = input;
-    const clientSecret =
-      typed ?? (stored?.kind === "oauth2" ? stored.clientSecret : undefined);
-    return clientSecret === undefined ? false : { ...fields, clientSecret };
+  stored: Credentials["auth"],
+  kept: KeptSecrets,
+  missing: (...at: string[]) => undefined
+): Credentials["auth"] {
+  const auth: CredentialsInput["auth"] =
+    input === undefined ? authView(stored) : input;
+  const keeps = stored?.kind === "oauth2" ? kept.clientSecret : kept.target;
+  const old = keeps ? stored : undefined;
+  switch (auth?.kind) {
+    case "basic": {
+      const password =
+        auth.password ??
+        (old?.kind === "basic" ? old.password : missing("auth", "password"));
+      return password === undefined ? undefined : { ...auth, password };
+    }
+    case "bearer": {
+      const token =
+        auth.token ??
+        (old?.kind === "bearer" ? old.token : missing("auth", "token"));
+      return token === undefined ? undefined : { ...auth, token };
+    }
+    case "oauth2": {
+      const clientSecret =
+        auth.clientSecret ??
+        (old?.kind === "oauth2"
+          ? old.clientSecret
+          : missing("auth", "clientSecret"));
+      return clientSecret === undefined ? undefined : { ...auth, clientSecret };
+    }
+    default:
+      return;
   }
 }
 

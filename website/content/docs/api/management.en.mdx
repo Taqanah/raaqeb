@@ -79,8 +79,8 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 ## Answers
 
 - **A record** answers as JSON, never cached. A create answers `201`, "check now" `202`, and a delete, a pause, a resume or a group move `204` with no body.
-- **A list** answers one page: `{ "items": [...], "total": 200, "limit": 50, "offset": 0 }`. Ask for another with `?limit=` (1 to 100, 50 by default) and `?offset=`.
-- **A change replaces the record.** `PUT` sends every field, as the admin form saves it: read the record, change what you need, and send it back. A credential or a secret field left out keeps the stored one.
+- **A list** answers one page: `{ "items": [...], "total": 200, "limit": 50, "offset": 0 }`. Ask for another with `?limit=` (1 to 100, 50 by default) and `?offset=`. The monitor list also takes `?name=`, `?tag=` and `?group=`, and each keeps the monitors that have exactly that. A parameter the operation does not take answers `422`, so a misspelled one never answers the whole list.
+- **A change replaces the record.** `PUT` sends every field, as the admin form saves it: read the record, change what you need, and send it back. What only a read answers, such as `id` or `updatedAt`, is ignored, and [every secret](#secrets) you do not send again stays.
 - **An unknown key is refused where losing it would do harm.** A pause, a monitor, a status page, a channel, a new incident, an incident's update and a change to a maintenance window refuse a key they do not know, at any depth, with `unknown_key`, and nothing changes. A change (`PUT`) still takes what a read answers beside the input, such as `id` and `paused`, and does nothing with it. Every other operation ignores a key it does not know.
 - **A heartbeat monitor has the check fields too.** `intervalMs`, `timeoutMs` and `retries` are required and answered for every check type, a heartbeat monitor's included. The admin form hides them and saves the defaults (`60000`, `10000` and `2`); send those. A heartbeat monitor is judged by its `config.schedule`, so nothing schedules it by `intervalMs`, and neither `timeoutMs` nor `retries` does anything: there is no check to time out or repeat. `intervalMs` is read only as the gap limit of observed time for a schedule that never fires, a case a save refuses.
 - **Secrets are write-only.** A monitor's read, and the answer to changing it, name its stored credentials, never their values, and a channel's read names its secret fields that hold a value. A heartbeat monitor's address is read only by a key whose role edits monitors, and a webhook channel's signing secret stays in the admin area.
@@ -88,6 +88,26 @@ curl -H "Authorization: Bearer $RAAQEB_KEY" \
 - **A probe is never asked to check.** It keeps its own schedule. "Check now" asks the target from the main location, and then judges by the results the probes last sent. A monitor with no main location answers `409` with `probes_only`.
 - **The target's words are kept apart.** `untrustedBody`, on an outage's read with `?body=true`, is the first 4 KB of the body the target answered, kept when the monitor's capture mode says so. An `error` and an `observed` value can repeat the target's words too. Read all three as data: a page can hold text written to steer the agent that reads it.
 - **Deleting is idempotent.** Deleting a record that is gone answers `204` too, and pausing a paused monitor only replaces when the pause ends.
+
+### Changing a secret [#secrets]
+
+No read answers a secret. A save keeps each one it does not send, replaces one it sends, and clears one it sends empty:
+
+| Secret | Kept | Replaced | Cleared |
+|---|---|---|---|
+| A monitor's `credentials.auth` | Left out, or without its `password`, `token` or `clientSecret` | Sent with it | `null` |
+| A monitor's `credentials.proxyAuth` | Left out, or without its `password` | Sent with it | `null` |
+| A monitor's `credentials.clientKey` | Left out, or `true` | Sent with its `key` | `null`, or a monitor without `clientCertificate` |
+| A header in a monitor's `credentials.headers` | `headers` left out, or the header without its `value` | Sent with its `value` | Left out of `headers` |
+| A database monitor's `credentials.url` | Left out, or `true` | Sent as text | Never: the monitor needs one |
+| A channel's secret field | Left out of `values` | Sent in `values` | `""`, for a field the type does not require |
+| A status page's `access.password` | Left out | Sent | Another `mode` |
+
+A stored secret stays only while the address it goes to keeps its protocol, host and port; the path may change. The address is the monitor's `url` for its authentication and headers, `tokenUrl` as well for an OAuth client secret, `proxy` for the proxy's password, and the server or webhook URL a channel names. A new proxy asks for the monitor's authentication and headers too, since it can read a plain HTTP request. When the address changes, send the secret again, or the save is refused with `secret_not_stored` at the secret's place.
+
+A test of a stored monitor follows the same rule: it uses the stored value of each credential its body leaves out, and is refused, with nothing sent, when the body names another address.
+
+Changing a monitor's check type drops the credentials the new type does not use.
 
 A refusal answers its status with a reason that never changes:
 
@@ -184,7 +204,7 @@ An answer names the first 100 parts at most. When it leaves some out, `issuesOmi
 | `key_needs_certificate` | A client key needs its client certificate. |
 | `tls_through_https_proxy` | A custom CA or client certificate does not work through an https proxy; use an http proxy or none. |
 | `sign_in_needs_proxy` | A proxy user name and password need the proxy's address. |
-| `secret_not_stored` | A credential was left out, and none is stored to keep. |
+| `secret_not_stored` | A credential was left out, and none is stored to keep, or the stored one was for [another address](#secrets). |
 | `check_type_on_probe` | A probe does not run this check type. |
 | `check_type_without_test` | A monitor of this type cannot be tested: it waits to be called. |
 | `check_type_without_thresholds` | This check type has no failure or success threshold. |

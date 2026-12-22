@@ -8,6 +8,11 @@
  */
 import type { z } from "zod";
 import { registrableHost } from "@/shared/domain/registrations.ts";
+import {
+  type Destinations,
+  destinationsOf,
+  keptSecrets,
+} from "@/shared/domain/secrets.ts";
 import { normalizeDigits } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
@@ -305,6 +310,8 @@ export interface MonitorDraft {
   readonly startTls: StartTlsProtocol | "none";
   /** A webhook monitor's path of the state in a call's body. */
   readonly statePath: string;
+  /** The addresses the stored secrets were typed for, which an empty field keeps while they stay. */
+  readonly storedAddresses: Destinations;
   /** The stored auth kind, whose secret an empty field keeps. */
   readonly storedAuth: "basic" | "bearer" | "oauth2" | undefined;
   /** Whether a client key is stored, which an empty field keeps. */
@@ -402,6 +409,7 @@ export function draftOf(
     ...databaseDraft(config, credentials),
     ...dockerDraft(config?.type === "docker" ? config : undefined),
     ...credentialsDraft(credentials),
+    storedAddresses: destinationsOf(config, credentials.auth),
     ...heartbeatDraft(config?.type === "heartbeat" ? config : undefined),
     ipVersion:
       config && "ipVersion" in config && config.ipVersion
@@ -1218,16 +1226,49 @@ function assertionOf(
   }
 }
 
+/** Which stored secrets an empty field keeps at the addresses typed now. A webhook monitor sends its headers nowhere. */
+export function keptIn(draft: MonitorDraft): {
+  readonly auth: MonitorDraft["storedAuth"];
+  readonly headers: boolean;
+  readonly proxyAuth: boolean;
+} {
+  const { clientSecret, proxy, target } = keptSecrets(draft.storedAddresses, {
+    proxy: optionalText(draft.proxy),
+    tokenUrl: optionalText(draft.oauthTokenUrl),
+    url: optionalText(draft.url),
+  });
+  const auth = draft.storedAuth === "oauth2" ? clientSecret : target;
+  return {
+    auth: auth ? draft.storedAuth : undefined,
+    headers: target || draft.type === "webhook",
+    proxyAuth: proxy && draft.storedProxyAuth,
+  };
+}
+
+/** A secret one is stored for: the typed text, or nothing where an empty field keeps the stored one, or a refusal. */
+function storedSecretOf(
+  refusals: Refusals,
+  path: string,
+  typed: string,
+  kept: boolean
+): string | undefined {
+  if (typed !== "") {
+    return typed;
+  }
+  return kept ? undefined : refusals.required(path, typed);
+}
+
 /** The header rows as posted: a stored value left empty is left out, so the server keeps it. */
 function headersOf(draft: MonitorDraft, refusals: Refusals) {
+  const kept = keptIn(draft).headers;
   return draft.headers.map((header, index) => {
     const name = header.name.trim();
     const stored = header.storedName;
     if (stored === undefined || header.value !== "") {
       return { name, value: header.value };
     }
-    // The kept value belongs to the stored name; a renamed header needs its value typed again.
-    if (name.toLowerCase() !== stored.toLowerCase()) {
+    // The kept value belongs to the stored name and address; another needs it typed again.
+    if (!kept || name.toLowerCase() !== stored.toLowerCase()) {
       refusals.add(`credentials.headers.${index}.value`, {
         id: "monitor_error_required",
       });
@@ -1236,37 +1277,36 @@ function headersOf(draft: MonitorDraft, refusals: Refusals) {
   });
 }
 
-/** The credentials the form posts: a stored secret left empty is left out, so the server keeps it. */
+/** The credentials the form posts: a stored secret left empty is left out, so the server keeps it, and a stored credential the form no longer has is a null, which clears it. A key and a proxy's sign-in go with their certificate and address. */
 function credentialsOf(draft: MonitorDraft, refusals: Refusals): unknown {
-  const keep = (kind: "basic" | "bearer", typed: string) =>
-    draft.storedAuth === kind && typed === "" ? undefined : typed;
+  const kept = keptIn(draft).auth !== undefined;
+  const secret = (kind: "basic" | "bearer", path: string, typed: string) =>
+    draft.storedAuth === kind
+      ? storedSecretOf(refusals, path, typed, kept)
+      : typed;
   const headers = headersOf(draft, refusals);
-  let auth: unknown;
+  let auth: unknown = draft.storedAuth && null;
   if (draft.auth === "basic") {
     refusals.required("credentials.auth.user", draft.user);
     auth = {
       kind: "basic",
-      password: keep("basic", draft.password),
+      password: secret("basic", "credentials.auth.password", draft.password),
       user: draft.user,
     };
   } else if (draft.auth === "bearer") {
-    auth = { kind: "bearer", token: keep("bearer", draft.token) };
+    const token = secret("bearer", "credentials.auth.token", draft.token);
+    auth = { kind: "bearer", token };
   } else if (draft.auth === "oauth2") {
     auth = oauthOf(draft, refusals);
   }
   const proxyAuth = proxyAuthOf(draft, refusals);
   const clientKey = clientKeyOf(draft, refusals);
-  return auth === undefined &&
-    clientKey === undefined &&
-    headers.length === 0 &&
-    proxyAuth === undefined
-    ? undefined
-    : {
-        auth,
-        ...(clientKey && { clientKey }),
-        headers,
-        ...(proxyAuth && { proxyAuth }),
-      };
+  return {
+    ...(auth !== undefined && { auth }),
+    ...(clientKey && { clientKey }),
+    headers,
+    ...(proxyAuth !== undefined && { proxyAuth }),
+  };
 }
 
 /** The client key and passphrase, only beside a client certificate; a key left empty is left out when one is stored, so the server keeps it, and refused when none is. A passphrase left empty is left out, which keeps the stored one beside a kept key and means none beside a typed key. */
@@ -1299,7 +1339,8 @@ function oauthOf(draft: MonitorDraft, refusals: Refusals): unknown {
     "credentials.auth.clientId",
     draft.oauthClientId
   );
-  const kept = draft.storedAuth === "oauth2" && draft.oauthClientSecret === "";
+  const kept =
+    keptIn(draft).auth === "oauth2" && draft.oauthClientSecret === "";
   if (!kept) {
     refusals.required("credentials.auth.clientSecret", draft.oauthClientSecret);
   }
@@ -1320,16 +1361,23 @@ function oauthOf(draft: MonitorDraft, refusals: Refusals): unknown {
 function proxyAuthOf(
   draft: MonitorDraft,
   refusals: Refusals
-): { password: string | undefined; user: string } | undefined {
-  if (
-    draft.proxy.trim() === "" ||
-    (draft.proxyUser.trim() === "" && draft.proxyPassword === "")
-  ) {
+): { password: string | undefined; user: string } | null | undefined {
+  if (draft.proxy.trim() === "") {
     return;
   }
+  if (draft.proxyUser.trim() === "" && draft.proxyPassword === "") {
+    return draft.storedProxyAuth ? null : undefined;
+  }
   const user = refusals.required("credentials.proxyAuth.user", draft.proxyUser);
-  const kept = draft.storedProxyAuth && draft.proxyPassword === "";
-  return { password: kept ? undefined : draft.proxyPassword, user };
+  const password = draft.storedProxyAuth
+    ? storedSecretOf(
+        refusals,
+        "credentials.proxyAuth.password",
+        draft.proxyPassword,
+        keptIn(draft).proxyAuth
+      )
+    : draft.proxyPassword;
+  return { password, user };
 }
 
 /** A list of values or of addresses is typed in the row's one value field, so its refusal is put there. */

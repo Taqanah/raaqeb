@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
+import { invalidAt } from "@/shared/schemas/issue.ts";
 import {
+  allKept,
   credentialsView,
   mergeCredentials,
   openCredentials,
@@ -17,12 +19,16 @@ const stored: Credentials = {
   ],
 };
 
+const refusedAt = (...at: (number | string)[]) =>
+  invalidAt({ code: "secret_not_stored", path: ["credentials", ...at] });
+
 describe("merging the posted credentials with the stored ones", () => {
   test("a left-out password keeps the stored one, even under a new user name", () => {
     expect(
       mergeCredentials(
         { auth: { kind: "basic", user: "operator-two" }, headers: [] },
-        stored
+        stored,
+        allKept
       )
     ).toEqual({
       auth: { kind: "basic", password: "كلمة-سر", user: "operator-two" },
@@ -37,7 +43,8 @@ describe("merging the posted credentials with the stored ones", () => {
           auth: { kind: "basic", password: "new", user: "operator-account" },
           headers: [{ name: "X-Api-Key", value: "key-2" }],
         },
-        stored
+        stored,
+        allKept
       )
     ).toEqual({
       auth: { kind: "basic", password: "new", user: "operator-account" },
@@ -49,10 +56,11 @@ describe("merging the posted credentials with the stored ones", () => {
     expect(
       mergeCredentials(
         { headers: [{ name: "X-TENANT" }, { name: "X-New", value: "n" }] },
-        stored
+        stored,
+        allKept
       )
     ).toEqual({
-      auth: undefined,
+      auth: stored.auth,
       headers: [
         { name: "X-TENANT", value: "raaqeb" },
         { name: "X-New", value: "n" },
@@ -60,8 +68,11 @@ describe("merging the posted credentials with the stored ones", () => {
     });
   });
 
-  test("a header or an auth the form no longer posts is dropped", () => {
-    expect(mergeCredentials({ headers: [] }, stored)).toEqual({
+  test("credentials a save leaves out are kept, and a null auth and a list without a header drop them", () => {
+    expect(mergeCredentials({}, stored, allKept)).toEqual(stored);
+    expect(
+      mergeCredentials({ auth: null, headers: [] }, stored, allKept)
+    ).toEqual({
       auth: undefined,
       headers: [],
     });
@@ -74,42 +85,52 @@ describe("merging the posted credentials with the stored ones", () => {
           auth: { kind: "basic", password: "", user: "operator-account" },
           headers: [],
         },
-        stored
-      )?.auth
-    ).toEqual({ kind: "basic", password: "", user: "operator-account" });
+        stored,
+        allKept
+      )
+    ).toMatchObject({
+      auth: { kind: "basic", password: "", user: "operator-account" },
+    });
   });
 
   test("a left-out token keeps the stored bearer token", () => {
     expect(
       mergeCredentials(
         { auth: { kind: "bearer" }, headers: [] },
-        { auth: { kind: "bearer", token: "tok" }, headers: [] }
+        { auth: { kind: "bearer", token: "tok" }, headers: [] },
+        allKept
       )
     ).toEqual({ auth: { kind: "bearer", token: "tok" }, headers: [] });
   });
 
   test("a left-out secret with nothing of its kind stored is refused", () => {
     expect(
-      mergeCredentials({ auth: { kind: "bearer" }, headers: [] }, stored)
-    ).toBe(undefined);
+      mergeCredentials(
+        { auth: { kind: "bearer" }, headers: [] },
+        stored,
+        allKept
+      )
+    ).toEqual(refusedAt("auth", "token"));
     expect(
       mergeCredentials(
         { auth: { kind: "basic", user: "operator-account" }, headers: [] },
         {
           auth: { kind: "bearer", token: "tok" },
           headers: [],
-        }
+        },
+        allKept
       )
-    ).toBe(undefined);
-    expect(mergeCredentials({ headers: [{ name: "X-Other" }] }, stored)).toBe(
-      undefined
-    );
+    ).toEqual(refusedAt("auth", "password"));
+    expect(
+      mergeCredentials({ headers: [{ name: "X-Other" }] }, stored, allKept)
+    ).toEqual(refusedAt("headers", 0, "value"));
     expect(
       mergeCredentials(
         { auth: { kind: "basic", user: "operator-account" }, headers: [] },
-        undefined
+        undefined,
+        allKept
       )
-    ).toBe(undefined);
+    ).toEqual(refusedAt("auth", "password"));
   });
 });
 
@@ -211,7 +232,8 @@ describe("the credentials of an HTTP monitor's own proxy", () => {
     expect(
       mergeCredentials(
         { headers: [], proxyAuth: { user: "ops-two" } },
-        withProxy
+        withProxy,
+        allKept
       )
     ).toEqual({
       auth: undefined,
@@ -224,7 +246,8 @@ describe("the credentials of an HTTP monitor's own proxy", () => {
     expect(
       mergeCredentials(
         { headers: [], proxyAuth: { password: "new", user: "ops" } },
-        withProxy
+        withProxy,
+        allKept
       )
     ).toEqual({
       auth: undefined,
@@ -235,17 +258,30 @@ describe("the credentials of an HTTP monitor's own proxy", () => {
 
   test("a left-out proxy password with none stored is refused, as a basic auth's is", () => {
     expect(
-      mergeCredentials({ headers: [], proxyAuth: { user: "ops" } }, undefined)
-    ).toBeUndefined();
+      mergeCredentials(
+        { headers: [], proxyAuth: { user: "ops" } },
+        undefined,
+        allKept
+      )
+    ).toEqual(refusedAt("proxyAuth", "password"));
     expect(
-      mergeCredentials({ headers: [], proxyAuth: { user: "ops" } }, stored)
-    ).toBeUndefined();
+      mergeCredentials(
+        { headers: [], proxyAuth: { user: "ops" } },
+        stored,
+        allKept
+      )
+    ).toEqual(refusedAt("proxyAuth", "password"));
   });
 
-  test("posting no proxy credentials drops the stored ones", () => {
-    expect(mergeCredentials({ headers: [] }, withProxy)).toEqual({
-      auth: undefined,
-      headers: [],
+  test("proxy credentials left out are kept, and a null drops them", () => {
+    expect(mergeCredentials({}, withProxy, allKept)).toEqual(withProxy);
+    // The name alone, as the read answers it, is the sign-in with its password left out.
+    expect(
+      mergeCredentials({ proxyUser: "ops-two" }, withProxy, allKept)
+    ).toMatchObject({ proxyAuth: { password: "pässword", user: "ops-two" } });
+    expect(mergeCredentials({ proxyAuth: null }, withProxy, allKept)).toEqual({
+      ...withProxy,
+      proxyAuth: undefined,
     });
   });
 
@@ -276,7 +312,9 @@ describe("the credentials of an HTTP monitor's client certificate", () => {
   };
 
   test("a left-out key keeps the stored key and its passphrase", () => {
-    expect(mergeCredentials({ clientKey: {}, headers: [] }, withKey)).toEqual({
+    expect(
+      mergeCredentials({ clientKey: {}, headers: [] }, withKey, allKept)
+    ).toEqual({
       auth: undefined,
       clientKey: { key, passphrase: "pässphrase" },
       headers: [],
@@ -287,7 +325,8 @@ describe("the credentials of an HTTP monitor's client certificate", () => {
     expect(
       mergeCredentials(
         { clientKey: { passphrase: "new" }, headers: [] },
-        withKey
+        withKey,
+        allKept
       )
     ).toEqual({
       auth: undefined,
@@ -298,7 +337,11 @@ describe("the credentials of an HTTP monitor's client certificate", () => {
 
   test("a typed key replaces the stored key and its passphrase, so a key with none leaves none", () => {
     expect(
-      mergeCredentials({ clientKey: { key: newKey }, headers: [] }, withKey)
+      mergeCredentials(
+        { clientKey: { key: newKey }, headers: [] },
+        withKey,
+        allKept
+      )
     ).toEqual({ auth: undefined, clientKey: { key: newKey }, headers: [] });
   });
 
@@ -306,7 +349,8 @@ describe("the credentials of an HTTP monitor's client certificate", () => {
     expect(
       mergeCredentials(
         { clientKey: { key: newKey, passphrase: "typed" }, headers: [] },
-        withKey
+        withKey,
+        allKept
       )
     ).toEqual({
       auth: undefined,
@@ -316,21 +360,33 @@ describe("the credentials of an HTTP monitor's client certificate", () => {
   });
 
   test("a key left out with none stored has nothing to keep, and the certificate is left without one", () => {
-    expect(mergeCredentials({ clientKey: {}, headers: [] }, undefined)).toEqual(
-      { auth: undefined, headers: [] }
-    );
     expect(
-      mergeCredentials({ clientKey: { passphrase: "x" }, headers: [] }, stored)
+      mergeCredentials({ clientKey: {}, headers: [] }, undefined, allKept)
+    ).toEqual({ auth: undefined, headers: [] });
+    expect(
+      mergeCredentials(
+        { clientKey: { passphrase: "x" }, headers: [] },
+        stored,
+        allKept
+      )
     ).toMatchObject({ headers: [] });
     expect(
-      mergeCredentials({ clientKey: { passphrase: "x" }, headers: [] }, stored)
+      mergeCredentials(
+        { clientKey: { passphrase: "x" }, headers: [] },
+        stored,
+        allKept
+      )
     ).not.toHaveProperty("clientKey");
   });
 
-  test("a post with no key drops the stored one", () => {
-    expect(mergeCredentials({ headers: [] }, withKey)).toEqual({
-      auth: undefined,
-      headers: [],
+  test("a key left out, or sent as the form reads it, is kept, and a null drops it", () => {
+    expect(mergeCredentials({}, withKey, allKept)).toEqual(withKey);
+    expect(mergeCredentials({ clientKey: true }, withKey, allKept)).toEqual(
+      withKey
+    );
+    expect(mergeCredentials({ clientKey: null }, withKey, allKept)).toEqual({
+      ...withKey,
+      clientKey: undefined,
     });
   });
 
@@ -376,7 +432,8 @@ describe("the credentials of an HTTP monitor's OAuth 2.0 grant", () => {
           },
           headers: [],
         },
-        withGrant
+        withGrant,
+        allKept
       )
     ).toEqual({
       auth: { ...oauth, clientId: "other", method: "body", scope: "write" },
@@ -388,18 +445,19 @@ describe("the credentials of an HTTP monitor's OAuth 2.0 grant", () => {
     expect(
       mergeCredentials(
         { auth: { ...postable, clientSecret: "new" }, headers: [] },
-        withGrant
-      )?.auth
-    ).toEqual({ ...oauth, clientSecret: "new" });
+        withGrant,
+        allKept
+      )
+    ).toMatchObject({ auth: { ...oauth, clientSecret: "new" } });
   });
 
   test("a left-out secret has nothing to keep when none, or another kind of auth, is stored", () => {
     expect(
-      mergeCredentials({ auth: postable, headers: [] }, undefined)
-    ).toBeUndefined();
-    expect(mergeCredentials({ auth: postable, headers: [] }, stored)).toBe(
-      undefined
-    );
+      mergeCredentials({ auth: postable, headers: [] }, undefined, allKept)
+    ).toEqual(refusedAt("auth", "clientSecret"));
+    expect(
+      mergeCredentials({ auth: postable, headers: [] }, stored, allKept)
+    ).toEqual(refusedAt("auth", "clientSecret"));
   });
 
   test("is sealed with the rest and opens again", async () => {

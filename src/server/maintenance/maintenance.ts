@@ -278,8 +278,21 @@ export async function createWindow(
   }
 }
 
+/** Whether an edit changes the start or the components. Sent as the window has them, as in a record read and sent back, they change nothing. */
+function movesStart(
+  { componentIds, startsAt }: MaintenanceWindow,
+  input: MaintenanceEditInput
+): boolean {
+  const sent = input.componentIds ?? componentIds;
+  return (
+    (input.startsAt ?? startsAt) !== startsAt ||
+    sent.length !== componentIds.length ||
+    sent.some((id) => !componentIds.includes(id))
+  );
+}
+
 /**
- * What an edit may write to a window at its stage. A part the stage has locked is refused as changed,
+ * What an edit may write to a window at its stage. A change to a part the stage has locked is refused,
  * never dropped, since the page read an earlier stage. A scheduled window's components, start and end
  * are sent together.
  */
@@ -290,12 +303,12 @@ function editOf(
 ): { readonly ok: true; readonly edit: WindowEdit } | typeof changed | Invalid {
   const text = { message: input.message, title: input.title };
   const { componentIds, endsAt, startsAt } = input;
-  const early = componentIds !== undefined || startsAt !== undefined;
   if (window.stage !== "scheduled") {
-    if (early || (window.stage === "completed" && endsAt !== undefined)) {
+    const ends = (endsAt ?? window.endsAt) !== window.endsAt;
+    if (movesStart(window, input) || (window.stage === "completed" && ends)) {
       return changed;
     }
-    if (endsAt === undefined) {
+    if (endsAt === undefined || !ends) {
       return { edit: text, ok: true };
     }
     const end = runningEnd(endsAt, now);
@@ -303,7 +316,7 @@ function editOf(
       ? { edit: { ...text, endsAt: end.endsAt }, ok: true }
       : invalidTimes(end.refusal);
   }
-  if (!early) {
+  if (componentIds === undefined && startsAt === undefined) {
     return endsAt === undefined
       ? { edit: text, ok: true }
       : invalidAt({ code: "end_without_start", path: ["endsAt"] });

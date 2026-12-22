@@ -15,7 +15,7 @@ import {
   notificationPayloadSchema,
 } from "@/shared/schemas/notification.ts";
 import type { MailMessage, Transport } from "./channel.ts";
-import { recordPosts } from "./fixture.ts";
+import { recordPosts, sampleValues } from "./fixture.ts";
 import { type PreviewContext, previewNotifications } from "./preview.ts";
 import { notificationChannels } from "./registry.ts";
 
@@ -80,44 +80,6 @@ function recording(): {
   };
 }
 
-/** Values each type's send needs to reach a recording transport. */
-const values: Readonly<Record<ChannelType, Record<string, string>>> = {
-  datadog: { apiKey: "k", site: "datadoghq.com" },
-  discord: { url: "https://discord.example.com/api/webhooks/1/t" },
-  email: {
-    from: "alerts@example.com",
-    host: "smtp.example.com",
-    port: "587",
-    security: "starttls",
-    to: "ops@example.com",
-  },
-  gitlab: { authorizationKey: "k", url: "https://gitlab.example.com/x" },
-  googlechat: {
-    url: "https://chat.googleapis.example.com/v1/spaces/S/messages?key=k&token=t",
-  },
-  gotify: { server: "https://gotify.example.com", token: "t" },
-  ilert: { integrationKey: "k" },
-  incidentio: { token: "t", url: "https://incidentio.example.com/x" },
-  jsm: { apiKey: "k" },
-  matrix: { roomId: "!r:e", server: "https://matrix.example.com", token: "t" },
-  mattermost: { url: "https://mattermost.example.com/hooks/x" },
-  newrelic: { licenseKey: "k", region: "us" },
-  ntfy: { server: "https://ntfy.example.com", topic: "ops" },
-  pagerduty: { routingKey: "R0uT1nGk3yR0uT1nGk3yR0uT1nGk3yAb" },
-  pushover: { token: "t", userKey: "u" },
-  rocketchat: { url: "https://rocketchat.example.com/hooks/x/y" },
-  signl4: { url: "https://signl4.example.com/webhook/s" },
-  slack: { url: "https://hooks.slack.example.com/services/T/B/x" },
-  splunk: { token: "t", url: "https://splunk.example.com:8088/event" },
-  squadcast: { url: "https://squadcast.example.com/x" },
-  teams: { url: "https://teams.example.com/workflows/1/triggers/manual" },
-  telegram: { botToken: "1:x", chatId: "1" },
-  twilio: { accountSid: "AC", authToken: "t", phone: "+1", sender: "R" },
-  webex: { roomId: "r", token: "t" },
-  webhook: { secret: `whsec_${"A".repeat(43)}=`, url: "https://example.com" },
-  zulip: { url: "https://zulip.example.com/api/v1/external/slack_incoming" },
-};
-
 /** The types that show a title, a text and links in a form of their own, each somewhere in the body. */
 const ownForms = new Set<ChannelType>([
   "datadog",
@@ -171,7 +133,7 @@ async function carried(
 ): Promise<Carried> {
   const { mails, posts, transport } = recording();
   await notificationChannels[type].send(
-    values[type],
+    sampleValues[type],
     { id: "n1", locale: context.locale, notification, time: context.time },
     transport
   );

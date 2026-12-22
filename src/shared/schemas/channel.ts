@@ -8,9 +8,12 @@
  * in the form and a generated one is shown.
  */
 import { z } from "zod";
+import { addressOf } from "@/shared/domain/monitors.ts";
+import { sameOrigin } from "@/shared/domain/secrets.ts";
 import { type Locale, localeSchema } from "@/shared/i18n/locale.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import type { Notification, NotificationType } from "./notification.ts";
+import { rule } from "./rule.ts";
 import { strict } from "./strict.ts";
 
 export const channelTypes = [
@@ -76,7 +79,7 @@ export interface ChannelField {
   readonly options?: readonly ChannelFieldOption[];
   /** What the form says of a value that does not fit; the kind's own refusal otherwise. */
   readonly refusal?: MessageId;
-  /** Sealed with the install key; a typed secret the form leaves empty keeps the stored value. */
+  /** Sealed with the install key; a typed secret the form leaves empty is not posted, which keeps the stored value. */
   readonly secret: boolean;
   /** A typed secret the operator reads to type elsewhere, such as an ntfy topic: shown while typed, sealed at rest all the same. */
   readonly shown?: boolean;
@@ -160,6 +163,32 @@ export function fieldsFor(
   values: ChannelValues
 ): readonly ChannelField[] {
   return declaration.fields.filter((field) => field.when?.(values) ?? true);
+}
+
+/** The address a channel's secrets go to: the one URL its type declares, or its mail server; none for a service whose address Raaqeb knows. */
+function destinationOf(
+  { fields }: ChannelDeclaration,
+  values: ChannelValues
+): string | undefined {
+  const url = fields.find((field) => field.kind === "url");
+  if (url) {
+    return values[url.name];
+  }
+  const { host, port: at, security } = values;
+  return host && at && `${security}://${addressOf(host, Number(at))}`;
+}
+
+/** Whether a channel's stored secrets go on to the address the typed values name; an empty value leaves the stored one. */
+export function keepsSecrets(
+  declaration: ChannelDeclaration,
+  stored: ChannelValues,
+  typed: ChannelValues
+): boolean {
+  const filled = Object.entries(typed).filter(([, value]) => value?.trim());
+  return sameOrigin(
+    destinationOf(declaration, stored),
+    destinationOf(declaration, { ...stored, ...Object.fromEntries(filled) })
+  );
 }
 
 /** What the form says under a field holding this value: the selected choice's own hint, else the field's, so the line stays true as the choice changes. */
@@ -747,14 +776,31 @@ export interface Channel extends ChannelFields {
   readonly updatedAt: number;
 }
 
-/** What create and edit post: a typed value for each declared field that is not generated; a secret left out keeps the stored one. */
-const channelInput = z.object({
-  appliesToNew: z.boolean(),
-  locale: localeSchema.optional(),
-  name: z.string().trim().min(1).max(channelNameMaxLength),
-  type: channelTypeSchema,
-  values: z.record(z.string(), z.string()),
-});
+/** What create and edit post: a value for each declared field that is not generated, in `values`, or in `config` where it is no secret, as the read answers it. A secret left out keeps the stored one, and an empty one clears it. */
+const channelInput = z
+  .object({
+    appliesToNew: z.boolean(),
+    config: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe(
+        "The values of the fields that are not secret, as the read answers them. One in `values` wins."
+      ),
+    locale: localeSchema.optional(),
+    name: z.string().trim().min(1).max(channelNameMaxLength),
+    type: channelTypeSchema,
+    values: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe(
+        "Each of the type's fields by name. A secret left out keeps the stored one, and an empty text clears one the type does not require."
+      ),
+  })
+  // Neither would read as nothing to change, and answer as if it had saved.
+  .refine(({ config, values }) => config ?? values, {
+    message: rule("required"),
+    path: ["values"],
+  });
 export const channelInputSchema = strict(channelInput);
 export type ChannelInput = z.infer<typeof channelInputSchema>;
 

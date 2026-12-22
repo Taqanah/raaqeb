@@ -699,7 +699,9 @@ describe("every field round-trips through the draft and the Zod schema", () => {
       }
       const { credentials, ...rest } = parsed.input;
       expect(rest).toEqual(fields);
-      expect(credentials).toBe(undefined);
+      expect(credentials).toEqual(
+        fields.config.type === "http" ? { headers: [] } : undefined
+      );
     });
   }
 
@@ -824,7 +826,7 @@ describe("the form's units and text fields", () => {
 
   test("auth none posts no auth, whatever the fields still hold", () => {
     const parsed = inputOf(typed({ auth: "none", token: "t", user: "ops" }));
-    expect(parsed.ok && parsed.input.credentials).toBe(undefined);
+    expect(parsed.ok && parsed.input.credentials).toEqual({ headers: [] });
   });
 });
 
@@ -1178,7 +1180,13 @@ describe("a refused field is named with its catalog message", () => {
         ?.id
     ).toBe("monitor_error_required");
     const kept = inputOf(
-      typed({ auth: "bearer", storedAuth: "bearer", token: "" })
+      typed({
+        auth: "bearer",
+        storedAddresses: { url: "https://api.example.test" },
+        storedAuth: "bearer",
+        token: "",
+        url: "https://api.example.test/health",
+      })
     );
     expect(kept.ok && kept.input.credentials?.auth).toEqual({ kind: "bearer" });
   });
@@ -1494,6 +1502,80 @@ describe("edge cases of the posted credentials, timeout and header names", () =>
     ]);
   });
 
+  describe("a stored secret at another address is asked for again", () => {
+    const signIns: Record<string, CredentialsView["auth"]> = {
+      password: { kind: "basic", user: "ops" },
+      token: { kind: "bearer" },
+      clientSecret: {
+        clientId: "raaqeb",
+        kind: "oauth2",
+        method: "basic",
+        tokenUrl: "https://idp.example.test/token",
+      },
+    };
+    const storedWith = (auth: CredentialsView["auth"]) =>
+      draftOf(
+        monitorOf({
+          ...httpFields,
+          config: {
+            assertions: [{ codes: ["2xx"], kind: "status" }],
+            captureMode: "off",
+            followRedirects: false,
+            ignoreTlsErrors: false,
+            method: "GET",
+            proxy: "http://proxy.example.test:3128",
+            type: "http",
+            url: "https://api.example.test/health",
+          },
+        }),
+        {
+          auth,
+          headers: [{ name: "X-Api-Key" }],
+          proxyUser: "raaqeb",
+          url: false,
+        }
+      );
+
+    for (const [name, auth] of Object.entries(signIns)) {
+      const draft = storedWith(auth);
+      const required = (at: readonly string[]): FieldErrors =>
+        Object.fromEntries(
+          at.map((path) => [
+            `credentials.${path}`,
+            { id: "monitor_error_required" },
+          ])
+        );
+
+      test(`${name}: the same host with another path keeps every one`, () => {
+        const moved = { ...draft, url: "https://api.example.test/ready" };
+        expect(inputOf(moved).ok).toBe(true);
+      });
+
+      test(`${name}: another host asks for the sign-in and the header`, () => {
+        const moved = { ...draft, url: "https://other.example.test/health" };
+        expect(errorsOf(moved)).toEqual(
+          required([`auth.${name}`, "headers.0.value"])
+        );
+      });
+
+      test(`${name}: another proxy asks for its password too`, () => {
+        const moved = { ...draft, proxy: "http://other.example.test:3128" };
+        expect(errorsOf(moved)).toEqual(
+          required([`auth.${name}`, "headers.0.value", "proxyAuth.password"])
+        );
+      });
+    }
+
+    test("another token endpoint asks for the client secret alone", () => {
+      const draft = storedWith(signIns.clientSecret);
+      expect(
+        errorsOf({ ...draft, oauthTokenUrl: "https://other.example.test/t" })
+      ).toEqual({
+        "credentials.auth.clientSecret": { id: "monitor_error_required" },
+      });
+    });
+  });
+
   test("a bearer token outside Latin-1 is refused on the token field", () => {
     expect(
       errorsOf(typed({ auth: "bearer", token: "رمز" }))[
@@ -1761,7 +1843,9 @@ describe("a duplicate's draft", () => {
         ...notified,
         name: "نسخة من الأصل",
       });
-      expect(credentials).toBe(undefined);
+      expect(credentials).toEqual(
+        fields.config.type === "http" ? { headers: [] } : undefined
+      );
     });
   }
 
@@ -2105,7 +2189,7 @@ describe("an HTTP monitor's own proxy in the draft", () => {
     ]);
     const parsed = inputOf(typed({}));
     expect(postedOf(parsed).config).not.toHaveProperty("proxy");
-    expect(parsed.ok && parsed.input.credentials).toBe(undefined);
+    expect(parsed.ok && parsed.input.credentials).toEqual({ headers: [] });
   });
 
   test("a stored proxy comes back as its address and its user name, the password left out so the server keeps it", () => {
@@ -2146,7 +2230,7 @@ describe("an HTTP monitor's own proxy in the draft", () => {
 
   test("an address alone posts no credentials, and a password typed new is posted even empty beside a user name", () => {
     const alone = inputOf(typed({ proxy }));
-    expect(alone.ok && alone.input.credentials).toBe(undefined);
+    expect(alone.ok && alone.input.credentials).toEqual({ headers: [] });
     const empty = inputOf(typed({ proxy, proxyUser: "ops" }));
     expect(empty.ok && empty.input.credentials).toEqual({
       headers: [],
@@ -2159,7 +2243,27 @@ describe("an HTTP monitor's own proxy in the draft", () => {
       typed({ proxy: "  ", proxyPassword: "pw", proxyUser: "ops" })
     );
     expect(postedOf(parsed).config).not.toHaveProperty("proxy");
-    expect(parsed.ok && parsed.input.credentials).toBe(undefined);
+    expect(parsed.ok && parsed.input.credentials).toEqual({ headers: [] });
+  });
+
+  test("a stored authentication, proxy sign-in and header taken out of the form are posted as cleared", () => {
+    const draft = draftOf(monitorOf(proxied), {
+      auth: { kind: "basic", user: "ops" },
+      headers: [{ name: "X-Api-Key" }],
+      proxyUser: "ops",
+      url: false,
+    });
+    const parsed = inputOf({
+      ...draft,
+      auth: "none",
+      headers: [],
+      proxyUser: "",
+    });
+    expect(parsed.ok && parsed.input.credentials).toEqual({
+      auth: null,
+      headers: [],
+      proxyAuth: null,
+    });
   });
 
   test("the proxy's credentials ride beside the authentication and the headers", () => {
@@ -2388,7 +2492,7 @@ describe("an HTTP monitor's client certificate in the draft", () => {
     const parsed = inputOf(typed({}));
     expect(postedOf(parsed).config).not.toHaveProperty("clientCertificate");
     expect(postedOf(parsed).config).not.toHaveProperty("caCertificates");
-    expect(parsed.ok && parsed.input.credentials).toBe(undefined);
+    expect(parsed.ok && parsed.input.credentials).toEqual({ headers: [] });
   });
 
   test("a stored certificate and CA bundle come back as text, the key and passphrase left out so the server keeps them", () => {
@@ -2472,7 +2576,7 @@ describe("an HTTP monitor's client certificate in the draft", () => {
       })
     );
     expect(postedOf(parsed).config).not.toHaveProperty("clientCertificate");
-    expect(parsed.ok && parsed.input.credentials).toBe(undefined);
+    expect(parsed.ok && parsed.input.credentials).toEqual({ headers: [] });
   });
 
   test("a certificate on an http address is refused on the certificate field", () => {
@@ -2512,7 +2616,7 @@ describe("an HTTP monitor's OAuth 2.0 client credentials in the draft", () => {
       draft.oauthMethod,
     ]).toEqual(["", "", "", "", "", "basic"]);
     const parsed = inputOf(typed({}));
-    expect(parsed.ok && parsed.input.credentials).toBe(undefined);
+    expect(parsed.ok && parsed.input.credentials).toEqual({ headers: [] });
   });
 
   test("typed fields are posted trimmed, empty scope and audience left out", () => {

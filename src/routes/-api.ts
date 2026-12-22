@@ -21,6 +21,7 @@ import { wordedIssues } from "@/server/api/issues.ts";
 import { probeGate } from "@/server/probes/api.ts";
 import { readProbes } from "@/server/probes/probes.ts";
 import {
+  type ManagementOperation,
   type ManagementOperationName,
   managementOperations,
 } from "@/shared/api/management.ts";
@@ -33,6 +34,7 @@ import {
   pageQuerySchema,
   statusPageDetailSchema,
 } from "@/shared/api/records.ts";
+import { fitsFilter } from "@/shared/domain/monitors.ts";
 import { probeStateOf } from "@/shared/domain/probes.ts";
 import { brokenRule, type RuleIssue } from "@/shared/schemas/broken-rule.ts";
 import { channelInputSchema } from "@/shared/schemas/channel.ts";
@@ -279,9 +281,11 @@ const calls: {
     input: Input
   ) => Promise<Outcome>;
 } = {
-  listMonitors: async () =>
+  listMonitors: async (input) =>
     answered(await readMonitorStatesFn({ data: {} }), (done) =>
-      done.monitors.map(monitorRecord)
+      done.monitors
+        .filter((monitor) => fitsFilter(monitor, queryOf(input)))
+        .map(monitorRecord)
     ),
   createMonitor: async ({ body }) =>
     answered(
@@ -762,6 +766,17 @@ async function called(
   }
 }
 
+/** What each operation takes in its query, a list its page beside its filters; any other name is refused. */
+const queries: Readonly<Partial<Record<string, z.ZodObject>>> =
+  Object.fromEntries(
+    Object.entries<ManagementOperation>(managementOperations).flatMap(
+      ([name, { list, query }]) => {
+        const taken = list ? pageQuerySchema.extend(query?.shape ?? {}) : query;
+        return taken ? [[name, taken.strict()]] : [];
+      }
+    )
+  );
+
 /** The answer to a request under `/api/v1/`. */
 export async function answerApi(
   context: RequestContext,
@@ -785,13 +800,18 @@ export async function answerApi(
     );
   }
   const operation = managementOperations[match.name];
-  const asked = Object.fromEntries(url.searchParams);
+  // A name sent twice is a list, which no parameter takes, so neither value is dropped unsaid.
+  const asked = Object.fromEntries(
+    [...url.searchParams.keys()].map((name) => {
+      const [first, ...more] = url.searchParams.getAll(name);
+      return [name, more.length > 0 ? [first, ...more] : first];
+    })
+  );
   const broken = unstorableIn(asked);
   if (broken) {
     return refusedAnswer(invalidAt(broken));
   }
-  const query =
-    "list" in operation ? pageQuerySchema.safeParse(asked) : undefined;
+  const query = queries[match.name]?.safeParse(asked);
   if (query && !query.success) {
     const issues = query.error.issues.map((issue) => ({
       ...issue,
@@ -822,7 +842,10 @@ export async function answerApi(
     return new Response(null, { status: 204 });
   }
   if (query?.success && Array.isArray(outcome.body)) {
-    return json(pageOfList(outcome.body, query.data), operation.status);
+    return json(
+      pageOfList(outcome.body, pageQuerySchema.parse(query.data)),
+      operation.status
+    );
   }
   return json(outcome.body, operation.status);
 }

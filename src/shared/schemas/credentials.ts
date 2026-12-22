@@ -120,7 +120,12 @@ export const credentialsSchema = z.object({
 });
 export type Credentials = z.infer<typeof credentialsSchema>;
 
-/** What the form posts: a secret value left out keeps the stored one. */
+/** What the read answers in place of a secret with no name to show: whether one is stored. Sent back, it keeps it. */
+const asRead = z
+  .boolean()
+  .describe("As the read answers it: it keeps the stored one.");
+
+/** What a save posts. A credential or a secret value left out, or sent as the read answers it, keeps the stored one; a null, or a list without a header, clears it. */
 export const credentialsInputSchema = z.object({
   auth: z
     .discriminatedUnion("kind", [
@@ -136,20 +141,33 @@ export const credentialsInputSchema = z.object({
         kind: z.literal("oauth2"),
       }),
     ])
+    .nullable()
     .optional(),
   /** The client certificate's key and passphrase: a key left out keeps the stored one, and with it its passphrase unless a new one is typed; a key typed replaces both. */
   clientKey: z
-    .object({ key: privateKey.optional(), passphrase: secret.optional() })
+    .union(
+      [
+        z.object({ key: privateKey.optional(), passphrase: secret.optional() }),
+        asRead,
+      ],
+      rule("pem_key")
+    )
+    .nullable()
     .optional(),
   headers: z
     .array(z.object({ name: headerName, value: headerValue.optional() }))
     .max(headersMax)
     .superRefine(namedOnce)
-    .default([]),
+    .optional(),
   /** The proxy's user name and password; a password left out keeps the stored one. */
-  proxyAuth: z.object({ password: secret.optional(), user }).optional(),
-  /** Left out keeps the stored one. */
-  url: connectionUrl.optional(),
+  proxyAuth: z
+    .object({ password: secret.optional(), user })
+    .nullable()
+    .optional(),
+  /** The proxy's user name as the read answers it: `proxyAuth` with its password left out. */
+  proxyUser: user.optional(),
+  /** A database monitor always has one, so nothing clears it. */
+  url: z.union([connectionUrl, asRead], rule("connection_url")).optional(),
 });
 export type CredentialsInput = z.infer<typeof credentialsInputSchema>;
 

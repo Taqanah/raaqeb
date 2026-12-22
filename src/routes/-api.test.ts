@@ -10,7 +10,11 @@ import {
   makeKey,
   startBuiltInstall,
 } from "@/server/api/fixture.ts";
+import { authEmailChannel } from "@/server/auth/mail.ts";
 import { mutualTls } from "@/server/checks/mtls-fixture.ts";
+import { openCredentials } from "@/server/monitors/credentials.ts";
+import { sampleValues } from "@/server/notify/fixture.ts";
+import { openSecrets } from "@/server/notify/secrets.ts";
 import { hashProbeToken } from "@/server/probes/probes.ts";
 import { publicAddress } from "@/server/settings/address.ts";
 import type { Storage } from "@/server/storage/storage.ts";
@@ -22,8 +26,10 @@ import {
 import { inlineSchemas, openApiDocument } from "@/shared/api/openapi.ts";
 import { keyCan, type Role, roles } from "@/shared/domain/roles.ts";
 import { type RuleCode, ruleCodes } from "@/shared/schemas/broken-rule.ts";
+import { type ChannelType, channelTypes } from "@/shared/schemas/channel.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import type { HeartbeatFailure } from "@/shared/schemas/heartbeat.ts";
+import type { CheckType } from "@/shared/schemas/monitor.ts";
 import {
   defaultCustomization,
   type PageAccessMode,
@@ -34,7 +40,8 @@ import { reasons } from "@/shared/schemas/reason.ts";
 interface Call {
   readonly body?: unknown;
   readonly params?: Readonly<Record<string, string>>;
-  readonly query?: Readonly<Record<string, string>>;
+  /** By name, or as pairs where a name comes twice. */
+  readonly query?: Record<string, string> | string[][];
   /** The body's text, for one that is not JSON. */
   readonly raw?: string;
 }
@@ -1626,7 +1633,11 @@ const breaches: Breaches = {
     { proxyAuth: { password: "pw", user: "ops" } },
     "proxyAuth"
   ),
-  secret_not_stored: credentialsWith({ auth: { kind: "basic", user: "ops" } }),
+  secret_not_stored: credentialsWith(
+    { auth: { kind: "basic", user: "ops" } },
+    "auth",
+    "password"
+  ),
   check_type_on_probe: monitorWith(
     {
       config: { container: "web", endpoint: "/a.sock", type: "docker" },
@@ -3244,6 +3255,802 @@ const worded = (differs: Differences) =>
   differs.length === 0
     ? "is what the document says"
     : "differs from the document as known";
+
+type PutName = {
+  [Name in ManagementOperationName]: (typeof managementOperations)[Name]["method"] extends "put"
+    ? Name
+    : never;
+}[ManagementOperationName];
+type Params = Record<string, string>;
+type Shape = () => Promise<Params>;
+
+/** A config of every check type, on this machine. */
+const configs = (): Record<CheckType, object> => {
+  const host = { host: "127.0.0.1", port: target.port };
+  return {
+    dns: {
+      name: "raaqeb.test",
+      recordType: "A",
+      resolver: "127.0.0.1",
+      type: "dns",
+    },
+    docker: { container: "web", endpoint: "/nowhere.sock", type: "docker" },
+    grpc: { ...host, service: "shop.Cart", type: "grpc" },
+    heartbeat: heartbeat.config,
+    http: https,
+    mongodb: { query: '{"ping":1}', type: "mongodb" },
+    mysql: { expected: "1", query: "SELECT 1", type: "mysql" },
+    postgres: { expected: "1", query: "SELECT 1", type: "postgres" },
+    redis: { type: "redis" },
+    tcp: {
+      ...host,
+      replyContains: "ready",
+      send: "PING",
+      type: "tcp",
+    },
+    tls: { ...host, type: "tls" },
+    udp: { ...host, payload: "ping", type: "udp" },
+    webhook: webhook.config,
+    websocket: { type: "websocket", url: "ws://127.0.0.1:1/" },
+  };
+};
+const databaseUrls: Partial<Record<CheckType, string>> = {
+  mongodb: "mongodb://ops:hunter2@127.0.0.1:1/app",
+  mysql: "mysql://ops:hunter2@127.0.0.1:1/app",
+  postgres: "postgres://ops:hunter2@127.0.0.1:1/app",
+  redis: "redis://ops:hunter2@127.0.0.1:1/0",
+};
+const keyHeaders = [{ name: "X-Api-Key", value: "a secret" }];
+
+const monitorShape =
+  (fields: () => object | Promise<object>): Shape =>
+  async () => ({
+    monitorId: await made("createMonitor", {
+      ...monitor(),
+      ...(await fields()),
+    }),
+  });
+const withAuth = (auth: object) =>
+  monitorShape(() => ({
+    config: https,
+    credentials: { auth, headers: keyHeaders },
+  }));
+/** A certificate and its key, made once. */
+const pair = Promise.withResolvers<{ cert: string; key: string }>();
+
+const pageShape =
+  (access: { mode: PageAccessMode; [field: string]: unknown }): Shape =>
+  async () => {
+    const pageId = await made("createPage", page());
+    const body = { ...(await fullPage()), access };
+    const call = { body, params: { pageId } };
+    const saved = await ask(managementOperations.editPage, call, "owner");
+    expect(saved.status).toBe(200);
+    return { pageId };
+  };
+
+const channelShape =
+  (type: ChannelType, values: Record<string, string>): Shape =>
+  async () => {
+    if (type === "email") {
+      // The one sign-in mail goes through is no key's to change.
+      const { id } = await storage.channels.create({
+        appliesToNew: false,
+        config: {},
+        locale: "en",
+        name: "Sign-in mail",
+        type,
+      });
+      await storage.settings.set(authEmailChannel, id);
+    }
+    return {
+      channelId: await made("createChannel", {
+        ...channelOf(type),
+        locale: "en",
+        values,
+      }),
+    };
+  };
+
+/** Every shape of every record that a `PUT` changes: a new operation, check type or channel type is a type error or a test here until it has one. */
+const shapes: { readonly [Name in PutName]: () => Record<string, Shape> } = {
+  editChannel: () => ({
+    ...Object.fromEntries(
+      channelTypes.map((type) => [type, channelShape(type, sampleValues[type])])
+    ),
+    "email with a user name": channelShape("email", {
+      ...sampleValues.email,
+      password: "hunter2",
+      username: "ops",
+    }),
+    "ntfy with a token": channelShape("ntfy", {
+      ...sampleValues.ntfy,
+      token: "hunter2",
+    }),
+  }),
+  editComponent: () => ({
+    plain: async () => ({ componentId: await makeComponent() }),
+    "linked to a monitor": async () => ({
+      componentId: await made("createComponent", {
+        ...component,
+        monitorIds: [await makeMonitor()],
+      }),
+    }),
+  }),
+  editIncident: () => ({
+    open: async () => ({ incidentId: await makeIncident() }),
+    resolved: async () => ({ incidentId: await resolvedIncident() }),
+  }),
+  editMaintenance: () => ({
+    scheduled: async () => ({ windowId: await makeWindow() }),
+    "with no message": async () => {
+      const { message: _, ...rest } = maintenance(await makeComponent());
+      return { windowId: await made("createMaintenance", rest) };
+    },
+    "in progress": async () => ({ windowId: await runningWindow() }),
+    completed: async () => {
+      const windowId = await runningWindow();
+      await ask(
+        managementOperations.endMaintenance,
+        { params: { windowId } },
+        "owner"
+      );
+      await storage.maintenance.advance(Date.now());
+      expect((await storage.maintenance.find(windowId))?.stage).toBe(
+        "completed"
+      );
+      return { windowId };
+    },
+  }),
+  editMonitor: () => ({
+    ...Object.fromEntries(
+      Object.entries(configs()).map(([type, config]) => {
+        const url = Object.entries(databaseUrls).find(
+          ([each]) => each === type
+        )?.[1];
+        return [
+          type,
+          monitorShape(() => ({
+            config,
+            ...(url && { credentials: { url } }),
+          })),
+        ];
+      })
+    ),
+    "http with every field": monitorShape(fullMonitor),
+    "http with a bearer token": withAuth({ kind: "bearer", token: "hunter2" }),
+    "http with OAuth 2.0": withAuth({
+      clientId: "raaqeb",
+      clientSecret: "hunter2",
+      kind: "oauth2",
+      scope: "read",
+      tokenUrl: "http://127.0.0.1:1/token",
+    }),
+    "http with a client certificate": monitorShape(async () => {
+      const { cert, key } = await pair.promise;
+      return {
+        config: { ...https, clientCertificate: cert },
+        credentials: { clientKey: { key } },
+      };
+    }),
+    "webhook with a header": monitorShape(() => ({
+      config: webhook.config,
+      credentials: { headers: keyHeaders },
+    })),
+  }),
+  editPage: () => ({
+    "as made": async () => ({ pageId: await made("createPage", page()) }),
+    public: pageShape({ mode: "public" }),
+    "behind a password": pageShape({
+      addresses: ["192.0.2.0/24"],
+      mode: "password",
+      password: "correct horse",
+    }),
+    "signed in": pageShape({ mode: "signed_in" }),
+    "by address": pageShape({ addresses: ["192.0.2.0/24"], mode: "addresses" }),
+  }),
+  editSeries: () => ({
+    weekly: async () => ({ seriesId: await makeSeries() }),
+    "monthly with no message": async () => {
+      const { message: _, ...rest } = series(await makeComponent());
+      const days = { day: 31, repeat: "monthly_day" };
+      const recurrence = { ...rest.recurrence, days };
+      return { seriesId: await made("createSeries", { ...rest, recurrence }) };
+    },
+  }),
+  fixUpdate: () => ({
+    open: async () => {
+      const incidentId = await makeIncident();
+      const read = await storage.incidents.find(incidentId);
+      return { incidentId, updateId: read?.updates[0]?.id ?? "" };
+    },
+  }),
+};
+
+/** The record at the operation's own address, or an incident's update, which its incident's read holds. */
+async function recordAt(
+  name: PutName,
+  params: Params
+): Promise<Record<string, unknown>> {
+  const { path } = managementOperations[name];
+  const read = Object.values(managementOperations).find(
+    (each) => each.method === "get" && each.path === path
+  );
+  const response = await ask(
+    read ?? managementOperations.readIncident,
+    { params },
+    "owner"
+  );
+  expect(response.status).toBe(200);
+  const record = z.record(z.string(), z.unknown()).parse(await response.json());
+  if (read) {
+    return record;
+  }
+  const { updates } = z
+    .object({ updates: z.array(z.looseObject({ id: z.string() })) })
+    .parse(record);
+  return updates.find(({ id }) => id === params.updateId) ?? {};
+}
+
+/** A record as it is read, and what of it a save that changes nothing leaves alone: all but the time of the save, how far a series is scheduled, which moves with the clock, and a monitor's state, which its checks move. */
+async function sendable(name: PutName, params: Params) {
+  const read = await recordAt(name, params);
+  const {
+    checkedAt: _,
+    scheduledUntil: __,
+    state: ___,
+    updatedAt: ____,
+    ...unmoved
+  } = read;
+  return { read, unmoved };
+}
+
+/** The secrets behind a record, opened: what no answer shows. */
+async function secretsOf({
+  channelId,
+  monitorId,
+  pageId,
+}: Partial<Params>): Promise<unknown> {
+  const { key } = install;
+  if (monitorId !== undefined) {
+    const sealed = await storage.monitors.credentialsOf(monitorId);
+    const token = await storage.monitors.heartbeatTokenOf(monitorId);
+    return [sealed && (await openCredentials(key, sealed)), token];
+  }
+  if (channelId !== undefined) {
+    const sealed = await storage.channels.credentialsOf(channelId);
+    return sealed && (await openSecrets(key, sealed));
+  }
+  return pageId && (await storage.pages.password(pageId));
+}
+
+/** Every operation that replaces a record, by its name. */
+const puts = Object.keys(shapes).filter((name): name is PutName =>
+  Object.hasOwn(shapes, name)
+);
+
+describe("a record read and sent back unchanged is stored as it was", () => {
+  beforeAll(async () => {
+    const { cleanup: remove, client } = await mutualTls();
+    await remove();
+    pair.resolve(client);
+  });
+  for (const name of puts) {
+    test(`${name}, in every shape`, async () => {
+      const faults: string[] = [];
+      for (const [shape, make] of Object.entries(shapes[name]())) {
+        // biome-ignore lint/performance/noAwaitInLoops: one record at a time, so a fault names its shape
+        const params = await make();
+        const { read, unmoved } = await sendable(name, params);
+        const secrets = await secretsOf(params);
+        const call = { body: read, params };
+        const response = await ask(managementOperations[name], call, "owner");
+        if (response.status !== 200) {
+          faults.push(`${shape}: ${response.status} ${await response.text()}`);
+          continue;
+        }
+        const after = await sendable(name, params);
+        const kept = [after.unmoved, await secretsOf(params)];
+        if (!Bun.deepEquals(kept, [unmoved, secrets])) {
+          faults.push(
+            `${shape}: ${Bun.inspect(kept)} was ${Bun.inspect([unmoved, secrets])}`
+          );
+        }
+      }
+      expect(faults).toEqual([]);
+    });
+  }
+});
+
+/** The record read, with these parts of it changed, sent back; its answer and the secrets it leaves. */
+async function changedTo(
+  name: PutName,
+  params: Params,
+  change: (read: Record<string, unknown>) => object
+) {
+  const { read } = await sendable(name, params);
+  const body = { ...read, ...change(read) };
+  const response = await ask(
+    managementOperations[name],
+    { body, params },
+    "owner"
+  );
+  const answer = await response.json();
+  return { answer, secrets: await secretsOf(params), status: response.status };
+}
+
+describe("a secret a save does not send is kept, one it sends replaces it, and an empty one clears it", () => {
+  const basic = { kind: "basic", password: "hunter2", user: "ops" };
+  const proxyAuth = { password: "hunter3", user: "proxy" };
+  const guarded = async () => {
+    const { cert, key } = await pair.promise;
+    const config = { ...https, clientCertificate: cert, proxy: address() };
+    const clientKey = { key };
+    const credentials = {
+      auth: basic,
+      clientKey,
+      headers: keyHeaders,
+      proxyAuth,
+    };
+    const body = { ...monitor(), config, credentials };
+    return {
+      credentials,
+      params: { monitorId: await made("createMonitor", body) },
+    };
+  };
+  const credentialsAfter = async (credentials: unknown) => {
+    const { credentials: stored, params } = await guarded();
+    const { secrets, status } = await changedTo("editMonitor", params, () => ({
+      credentials,
+    }));
+    expect(status).toBe(200);
+    return { left: z.array(z.unknown()).parse(secrets)[0], stored };
+  };
+
+  test.each([undefined, {}])(
+    "a monitor saved with its credentials as %p keeps every one",
+    async (credentials) => {
+      const { left, stored } = await credentialsAfter(credentials);
+      expect(left).toEqual(stored);
+    }
+  );
+
+  test("each of a monitor's credentials is cleared by a null, and its headers by an empty list", async () => {
+    const { left } = await credentialsAfter({
+      auth: null,
+      headers: [],
+      proxyAuth: null,
+    });
+    const { key } = await pair.promise;
+    expect(left).toEqual({ clientKey: { key }, headers: [] });
+  });
+
+  test("one of a monitor's credentials replaced leaves the others", async () => {
+    const { left, stored } = await credentialsAfter({
+      auth: { kind: "bearer", token: "new" },
+      proxyUser: "other",
+    });
+    expect(left).toEqual({
+      ...stored,
+      auth: { kind: "bearer", token: "new" },
+      proxyAuth: { ...proxyAuth, user: "other" },
+    });
+  });
+
+  test("a certificate and a proxy taken out of a monitor take their secrets with them", async () => {
+    const { params } = await guarded();
+    const { secrets, status } = await changedTo("editMonitor", params, () => ({
+      config: https,
+    }));
+    expect(status).toBe(200);
+    expect(z.array(z.unknown()).parse(secrets)[0]).toEqual({
+      auth: basic,
+      headers: keyHeaders,
+    });
+  });
+
+  test("a test of a stored monitor sends the credentials its body leaves out", async () => {
+    const seen: (string | null)[] = [];
+    using server = Bun.serve({
+      fetch: (request) => {
+        seen.push(request.headers.get("authorization"));
+        return new Response("hello");
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    const config = { type: "http", url: `http://127.0.0.1:${server.port}/` };
+    const body = { ...monitor(), config };
+    const stored = { ...body, credentials: { auth: basic } };
+    const params = { monitorId: await made("createMonitor", stored) };
+    await storage.monitors.pause([params.monitorId]);
+    const { testStoredMonitor } = managementOperations;
+    await ask(testStoredMonitor, { body, params }, "owner");
+    // The monitor's own first check may come before the test's.
+    expect(seen.at(-1)).toBe(`Basic ${btoa("ops:hunter2")}`);
+  });
+
+  test("a channel's secret is replaced and its optional one cleared by an empty text, the rest of it as read", async () => {
+    const params = await channelShape("ntfy", {
+      ...sampleValues.ntfy,
+      token: "hunter2",
+    })();
+    const { topic } = sampleValues.ntfy;
+    const renewed = await changedTo("editChannel", params, () => ({
+      values: { token: "new" },
+    }));
+    expect(renewed.secrets).toEqual({ token: "new", topic });
+    const cleared = await changedTo("editChannel", params, () => ({
+      values: { token: "" },
+    }));
+    expect(cleared.secrets).toEqual({ topic });
+    expect(cleared.answer.config).toEqual({ server: sampleValues.ntfy.server });
+  });
+
+  test("a channel's required secret sent empty, or a wrong value in `config`, is refused where it was sent", async () => {
+    const params = await channelShape("ntfy", sampleValues.ntfy)();
+    const empty = await changedTo("editChannel", params, () => ({
+      values: { topic: "" },
+    }));
+    expect(empty.answer.issues).toEqual([
+      issueOf({ at: ["values", "topic"], code: "required" }),
+    ]);
+    const wrong = await changedTo("editChannel", params, () => ({
+      config: { server: "no address" },
+    }));
+    expect(wrong.answer.issues).toEqual([
+      issueOf({ at: ["config", "server"], code: "channel_value" }),
+      // An address that cannot be read is not the one the topic was typed for.
+      issueOf({ at: ["values", "topic"], code: "secret_not_stored" }),
+    ]);
+  });
+
+  test("a channel's secret sent in `config` is refused, and no audit entry holds it", async () => {
+    const params = await channelShape("ntfy", sampleValues.ntfy)();
+    const { answer } = await changedTo("editChannel", params, () => ({
+      config: { ...sampleValues.ntfy, topic: "misplaced" },
+    }));
+    expect(answer.issues).toEqual([
+      issueOf({ at: ["config"], code: "unknown_key" }),
+    ]);
+    const entries = await storage.audit.list({ limit: 100 });
+    expect(JSON.stringify(entries)).not.toContain("misplaced");
+  });
+
+  test("a page saved with no access keeps its mode, its addresses and its password", async () => {
+    const access = { addresses: ["192.0.2.0/24"], mode: "password" } as const;
+    const params = await pageShape({ ...access, password: "correct horse" })();
+    const { pageId = "" } = params;
+    const before = await secretsOf(params);
+    const { secrets, status } = await changedTo("editPage", params, () => ({
+      access: undefined,
+    }));
+    expect(status).toBe(200);
+    expect(secrets).toBe(before);
+    expect((await storage.pages.find(pageId))?.access).toMatchObject(access);
+    const open = await changedTo("editPage", params, () => ({
+      access: { mode: "public" },
+    }));
+    expect(open.secrets).toBeUndefined();
+  });
+});
+
+/** A server that keeps the headers of every request it gets: an address that no stored secret may reach. */
+const stranger = {
+  seen: [] as Record<string, string>[],
+  server: Bun.serve({
+    fetch: (request) => {
+      stranger.seen.push(Object.fromEntries(request.headers));
+      return Response.json({ access_token: "t", token_type: "Bearer" });
+    },
+    hostname: "127.0.0.1",
+    port: 0,
+  }),
+};
+const elsewhere = () => `http://127.0.0.1:${stranger.server.port}/`;
+
+interface Move {
+  /** Where the refusal names each secret, under `credentials`. */
+  readonly at: readonly (readonly (number | string)[])[];
+  /** What the save changes of the stored config, and what it sends of the credentials. */
+  readonly config: () => object;
+  readonly credentials?: unknown;
+  readonly stored: () => {
+    readonly config?: object;
+    readonly credentials: object;
+  };
+}
+
+describe("a stored secret stays with the address it was typed for", () => {
+  afterAll(() => stranger.server.stop(true));
+  const basic = { kind: "basic", password: "hunter2", user: "ops" };
+  const oauth2 = () => ({
+    clientId: "raaqeb",
+    clientSecret: "hunter2",
+    kind: "oauth2",
+    tokenUrl: `${address()}token`,
+  });
+  const proxied = () => ({
+    config: { proxy: address() },
+    credentials: { proxyAuth: { password: "hunter2", user: "proxy" } },
+  });
+  const signedIn = () => ({ credentials: { auth: basic } });
+  const url = () => ({ url: elsewhere() });
+  const moves: Record<string, Move> = {
+    "a sign-in left out": {
+      at: [["auth", "password"]],
+      config: url,
+      stored: signedIn,
+    },
+    "a sign-in named without its password": {
+      at: [["auth", "password"]],
+      config: url,
+      credentials: { auth: { kind: "basic", user: "ops" } },
+      stored: signedIn,
+    },
+    "a token left out": {
+      at: [["auth", "token"]],
+      config: url,
+      stored: () => ({
+        credentials: { auth: { kind: "bearer", token: "hunter2" } },
+      }),
+    },
+    "a header left out": {
+      at: [["headers", 0, "value"]],
+      config: url,
+      stored: () => ({ credentials: { headers: keyHeaders } }),
+    },
+    "a header named without its value": {
+      at: [["headers", 0, "value"]],
+      config: url,
+      credentials: { headers: [{ name: "X-Api-Key" }] },
+      stored: () => ({ credentials: { headers: keyHeaders } }),
+    },
+    "a proxy's sign-in left out": {
+      at: [["proxyAuth", "password"]],
+      config: () => ({ proxy: elsewhere() }),
+      stored: proxied,
+    },
+    "a proxy's sign-in as the read names it": {
+      at: [["proxyAuth", "password"]],
+      config: () => ({ proxy: elsewhere() }),
+      credentials: { proxyUser: "proxy" },
+      stored: proxied,
+    },
+    "a sign-in behind a proxy that changed": {
+      at: [["auth", "password"]],
+      config: () => ({ proxy: elsewhere() }),
+      stored: signedIn,
+    },
+    "an OAuth 2.0 client left out": {
+      at: [["auth", "clientSecret"]],
+      config: url,
+      stored: () => ({ credentials: { auth: oauth2() } }),
+    },
+    "a host by its name in place of its address": {
+      at: [["auth", "password"]],
+      config: () => ({ url: address().replace("127.0.0.1", "localhost") }),
+      stored: signedIn,
+    },
+  };
+
+  /** Sends a changed monitor as a save and as a test, and holds both to a refusal at these places that reaches no one. */
+  async function refusedMove(monitorId: string, body: object, at: Move["at"]) {
+    const params = { monitorId };
+    const before = [
+      await storage.monitors.find(monitorId),
+      await secretsOf(params),
+    ];
+    stranger.seen.length = 0;
+    const { editMonitor, testStoredMonitor } = managementOperations;
+    for (const operation of [editMonitor, testStoredMonitor]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each refusal is read alone
+      const response = await ask(operation, { body, params }, "editor");
+      expect(response.status).toBe(422);
+      expect((await refusal(operation, response)).issues).toEqual(
+        at.map((place) =>
+          issueOf({ at: ["credentials", ...place], code: "secret_not_stored" })
+        )
+      );
+    }
+    expect(stranger.seen).toEqual([]);
+    expect([
+      await storage.monitors.find(monitorId),
+      await secretsOf(params),
+    ]).toEqual(before);
+  }
+
+  test.each(Object.entries(moves))(
+    "%s is not sent to another origin",
+    async (_, { at, config, credentials, stored }) => {
+      const base = monitor();
+      const { config: own = {}, credentials: secrets } = stored();
+      const body = { ...base, config: { ...base.config, ...own } };
+      const monitorId = await made("createMonitor", {
+        ...body,
+        credentials: secrets,
+      });
+      const moved = { ...body, config: { ...body.config, ...config() } };
+      await refusedMove(monitorId, { ...moved, credentials }, at);
+    }
+  );
+
+  test("an OAuth 2.0 client secret is not sent to another token endpoint", async () => {
+    const { clientSecret: _, ...named } = oauth2();
+    const body = { ...monitor(), credentials: { auth: oauth2() } };
+    const monitorId = await made("createMonitor", body);
+    const auth = { ...named, tokenUrl: `${elsewhere()}token` };
+    await refusedMove(monitorId, { ...body, credentials: { auth } }, [
+      ["auth", "clientSecret"],
+    ]);
+  });
+
+  test("a header that a webhook monitor asked for is not sent by the HTTP monitor it becomes", async () => {
+    const monitorId = await made("createMonitor", {
+      ...webhook,
+      credentials: { headers: keyHeaders },
+    });
+    const body = { ...monitor(), config: { type: "http", url: elsewhere() } };
+    await refusedMove(monitorId, body, [["headers", 0, "value"]]);
+  });
+
+  test("another path of the same origin keeps every secret, and one typed again goes with a new address", async () => {
+    const body = {
+      ...monitor(),
+      credentials: { auth: basic, headers: keyHeaders },
+    };
+    const params = { monitorId: await made("createMonitor", body) };
+    const path = await changedTo("editMonitor", params, () => ({
+      config: { ...body.config, url: `${address()}health` },
+    }));
+    expect(path.status).toBe(200);
+    expect(z.array(z.unknown()).parse(path.secrets)[0]).toEqual({
+      auth: basic,
+      headers: keyHeaders,
+    });
+    const typed = await changedTo("editMonitor", params, () => ({
+      config: { ...body.config, url: elsewhere() },
+      credentials: { auth: { ...basic, password: "new" }, headers: [] },
+    }));
+    expect(typed.status).toBe(200);
+  });
+
+  test.each<[ChannelType, Record<string, string>, string[]]>([
+    ["gotify", { server: "https://other.example.test" }, ["token"]],
+    ["ntfy", { server: "https://other.example.test" }, ["topic"]],
+    ["matrix", { server: "https://other.example.test" }, ["token"]],
+    ["incidentio", { url: "https://other.example.test/x" }, ["token"]],
+    ["splunk", { url: "https://other.example.test/x" }, ["token"]],
+    ["gitlab", { url: "https://other.example.test/x" }, ["authorizationKey"]],
+  ])(
+    "a %s channel's secret is not kept for another server",
+    async (type, values, names) => {
+      const params = await channelShape(type, sampleValues[type])();
+      const before = await secretsOf(params);
+      const { answer, secrets, status } = await changedTo(
+        "editChannel",
+        params,
+        () => ({ values })
+      );
+      expect(status).toBe(422);
+      expect(answer.issues).toEqual(
+        names.map((name) =>
+          issueOf({ at: ["values", name], code: "secret_not_stored" })
+        )
+      );
+      expect(secrets).toEqual(before);
+    }
+  );
+
+  test.each([{ host: "other.example.test" }, { port: "2525" }])(
+    "an email channel's password is not kept for %p",
+    async (values) => {
+      const stored = {
+        ...sampleValues.email,
+        password: "hunter2",
+        username: "ops",
+      };
+      const params = await channelShape("email", stored)();
+      const { answer } = await changedTo("editChannel", params, () => ({
+        values,
+      }));
+      expect(answer.issues).toEqual([
+        issueOf({ at: ["values", "password"], code: "secret_not_stored" }),
+      ]);
+    }
+  );
+
+  test("another path on the same server keeps the token", async () => {
+    const params = await channelShape("gotify", sampleValues.gotify)();
+    const before = await secretsOf(params);
+    const server = "https://gotify.example.com/push";
+    const { secrets, status } = await changedTo("editChannel", params, () => ({
+      values: { server },
+    }));
+    expect(status).toBe(200);
+    expect(secrets).toEqual(before);
+  });
+
+  test("a channel sent with neither `values` nor `config` is refused", async () => {
+    const params = await channelShape("slack", sampleValues.slack)();
+    const { config: _, ...body } = await recordAt("editChannel", params);
+    const response = await ask(
+      managementOperations.editChannel,
+      { body, params },
+      "owner"
+    );
+    expect(response.status).toBe(422);
+    expect((await response.json()).issues).toEqual([
+      issueOf({ at: ["values"], code: "required" }),
+    ]);
+  });
+});
+
+describe("a list's query", () => {
+  const list = async (query: Params) => {
+    const response = await ask(
+      managementOperations.listMonitors,
+      { query },
+      "viewer"
+    );
+    expect(response.status).toBe(200);
+    const { items } = z
+      .object({ items: z.array(withId) })
+      .parse(await response.json());
+    return items.map(({ id }) => id);
+  };
+
+  test("the monitor list keeps the monitors with the name, the tag and the group asked for", async () => {
+    const fields = { group: "Shop", name: "Cart", tags: ["billing", "eu"] };
+    const id = await made("createMonitor", { ...monitor(), ...fields });
+    const other = await made("createMonitor", {
+      ...monitor(),
+      ...fields,
+      name: "Cart 2",
+    });
+    expect(await list({ name: "Cart" })).toEqual([id]);
+    expect(await list({ tag: "billing" })).toEqual([id, other]);
+    expect(await list({ group: "Shop" })).toEqual([id, other]);
+    expect(await list({ group: "Shop", name: "Cart 2", tag: "eu" })).toEqual([
+      other,
+    ]);
+    expect(await list({ name: "Cart", tag: "none" })).toEqual([]);
+  });
+
+  const queried = operations.filter(
+    ([, { list: listed, query }]) => listed || query
+  );
+  test.each(queried)(
+    "%s refuses a parameter it does not take",
+    async (name, operation) => {
+      const { query = {}, ...call } = isRow(name)
+        ? await rows[name].accepted()
+        : {};
+      const unknown = await ask(
+        operation,
+        { ...call, query: { ...query, colour: "red" } },
+        "viewer"
+      );
+      expect(unknown.status).toBe(422);
+      expect((await refusal(operation, unknown)).issues).toEqual([
+        issueOf({ at: [], code: "unknown_key" }),
+      ]);
+    }
+  );
+
+  test("a parameter sent twice is refused at its name, since only one of them could count", async () => {
+    const operation = managementOperations.listMonitors;
+    const query = [
+      ["tag", "a"],
+      ["tag", "b"],
+    ];
+    const response = await ask(operation, { query }, "viewer");
+    expect(response.status).toBe(422);
+    expect((await refusal(operation, response)).issues).toEqual([
+      issueOf({ at: ["tag"], code: "wrong_type" }),
+    ]);
+  });
+});
 
 for (const [name, operation] of operations) {
   if (!isRow(name)) {

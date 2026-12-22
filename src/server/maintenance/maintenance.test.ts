@@ -470,6 +470,32 @@ describe("editing a window by its stage", () => {
     );
   });
 
+  test("a window in progress takes its own start, end and components, and refuses one component fewer", async () => {
+    const { storage } = await opened();
+    const web = await component(storage, "الموقع");
+    const api = await component(storage, "الواجهة");
+    const times = { endsAt: noon + hour, startsAt: noon };
+    const window = saved(
+      await createWindow(storage, planned([web, api], times), noon)
+    );
+    await storage.maintenance.advance(noon);
+    // Its end has passed and the scheduler has not completed it yet: sent as it is, it is no end in the past.
+    const later = noon + hour + 1000;
+    expect(
+      saved(
+        await editWindow(
+          storage,
+          window.id,
+          { ...planned([api, web], times), title: { ar: "عنوان جديد" } },
+          later
+        )
+      )
+    ).toMatchObject({ ...times, title: { ar: "عنوان جديد" } });
+    expect(
+      await editWindow(storage, window.id, planned([web], times), later)
+    ).toEqual(changed);
+  });
+
   test("a completed window takes its text alone, and refuses an end as changed", async () => {
     const { storage } = await opened();
     const web = await component(storage, "الموقع");

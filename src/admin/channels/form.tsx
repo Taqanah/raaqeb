@@ -100,6 +100,7 @@ import {
   type ChannelFieldErrors,
   channelDraftOf,
   channelInputOf,
+  keptIn,
   savedChannelDraft,
   withChannelField,
 } from "./draft.ts";
@@ -115,6 +116,8 @@ const refusals: Readonly<Record<ChannelRefusal, MessageId>> = {
 
 const listPath = "/admin/channels";
 const noErrors: ChannelFieldErrors = {};
+const noConfig = {};
+const noneStored: readonly string[] = [];
 
 /** Each channel type's icon on its card. */
 const typeIcons: Readonly<Record<ChannelType, typeof BellIcon>> = {
@@ -174,6 +177,25 @@ export interface ChannelFormProps {
   readonly type: ChannelType;
 }
 
+/** The stored secrets an empty field keeps at the address typed now, and the ones it drops there. */
+function useStoredSecrets(
+  draft: ChannelDraft,
+  form: StoredChannel | undefined
+) {
+  // The saved address, which a page read again reaches only after the saved draft shows.
+  const [config, setConfig] = useState(form?.channel.config ?? noConfig);
+  const stored = form?.kept ?? noneStored;
+  const kept = useMemo(
+    () => keptIn(draft, config, stored),
+    [config, draft, stored]
+  );
+  const dropped = useMemo(
+    () => stored.filter((name) => !kept.includes(name)),
+    [kept, stored]
+  );
+  return { dropped, kept, setConfig };
+}
+
 export function ChannelForm({
   clock,
   form,
@@ -189,12 +211,12 @@ export function ChannelForm({
   const [draft, setDraft] = useState(() => channelDraftOf(form, type));
   const saving = useSaveFlow<ChannelDraft, ChannelRefusal>(draft);
   const { line, report } = saving;
-  const kept = form?.kept ?? [];
+  const { dropped, kept, setConfig } = useStoredSecrets(draft, form);
   // Refusals show once the operator has tried to save, then follow every keystroke.
   const [marked, setMarked] = useState(false);
   const parsed = useMemo(
-    () => channelInputOf(draft, form?.kept ?? []),
-    [draft, form?.kept]
+    () => channelInputOf(draft, kept, dropped),
+    [draft, dropped, kept]
   );
   const errors = marked && !parsed.ok ? parsed.errors : noErrors;
   const declaration = channelDeclarations[draft.type];
@@ -257,10 +279,11 @@ export function ChannelForm({
       // A saved secret is never shown again: its field empties, and empty keeps it.
       const next = savedChannelDraft(draft);
       setDraft(next);
+      setConfig(result.channel.config);
       report({ draft: next, kind: "saved" });
       onSaved(result.channel);
     },
-    [draft, onSaved, parsed, report, save]
+    [draft, onSaved, parsed, report, save, setConfig]
   );
 
   const title = form ? form.channel.name : t("channel_new_title");
@@ -385,6 +408,7 @@ export function ChannelForm({
                     ) : (
                       <TypedField
                         draft={draft}
+                        dropped={dropped.includes(field.name)}
                         errors={errors}
                         field={field}
                         kept={kept.includes(field.name)}
@@ -505,12 +529,15 @@ function TypeField({
 /** A field the operator types or chooses; a stored secret shows as kept and stays empty. */
 function TypedField({
   draft,
+  dropped,
   errors,
   field,
   kept,
   onField,
 }: {
   readonly draft: ChannelDraft;
+  /** Whether the stored secret was typed for another address than the draft's. */
+  readonly dropped: boolean;
   readonly errors: ChannelFieldErrors;
   readonly field: ChannelField;
   readonly kept: boolean;
@@ -559,6 +586,9 @@ function TypedField({
       {hint ? <FieldDescription>{t(hint)}</FieldDescription> : null}
       {kept ? (
         <FieldDescription>{t("channel_field_kept")}</FieldDescription>
+      ) : null}
+      {dropped && field.optional ? (
+        <FieldDescription>{t("channel_field_dropped")}</FieldDescription>
       ) : null}
       {error ? <FieldError>{t(error)}</FieldError> : null}
     </Field>

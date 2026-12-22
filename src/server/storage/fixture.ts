@@ -128,3 +128,27 @@ export async function connectTo(
   }
   return opened.connection;
 }
+
+/** A repository in which another save lands right after the first read made through it, the gap a save that reads twice leaves open. */
+export function landingAfterRead<Repository extends object>(
+  repository: Repository,
+  save: () => Promise<unknown>
+): Repository {
+  let landed = false;
+  return new Proxy(repository, {
+    get: (target, name) => {
+      const method: unknown = Reflect.get(target, name);
+      if (typeof method !== "function") {
+        return method;
+      }
+      return async (...args: unknown[]) => {
+        const answer: unknown = await method(...args);
+        if (!landed) {
+          landed = true;
+          await save();
+        }
+        return answer;
+      };
+    },
+  });
+}

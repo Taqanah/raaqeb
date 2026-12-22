@@ -605,7 +605,6 @@ describe("the fields the monitor form adds", () => {
     });
     expect(parsed.credentials).toEqual({
       auth: { kind: "bearer", token: "t" },
-      headers: [],
     });
     expect("credentials" in monitorFieldsSchema.parse(parsed)).toBe(false);
   });
