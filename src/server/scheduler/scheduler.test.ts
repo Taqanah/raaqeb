@@ -4318,7 +4318,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ],
     [
       "the recovered of an outage over in the first of two windows that both ended while it was stopped",
-      ["xxx", cover(3), cover(2, 4), ".", stopTwoMinutes, "..."],
+      ["xxx", cover(3), cover(3, 4), ".", stopTwoMinutes, "..."],
       "xDxx  . .R60..",
       "xxxD  . .R60..",
     ],
