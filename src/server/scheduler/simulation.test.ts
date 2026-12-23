@@ -652,8 +652,8 @@ async function live(plan: Plan): Promise<Day> {
             await idle;
             return;
           }
-          // Until only the checks that wait are left.
-          for (let calm = 0; !settled && calm < 5; ) {
+          // Until only the checks that wait are left, or the process is gone and no check of it will settle.
+          for (let calm = 0; !(settled || dead) && calm < 5; ) {
             // biome-ignore lint/performance/noAwaitInLoops: looks again until storage is quiet
             await Bun.sleep(1);
             calm = waiting.length > 0 && landing.size === 0 ? calm + 1 : 0;
