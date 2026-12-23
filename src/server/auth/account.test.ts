@@ -25,7 +25,7 @@ const secrets = "1:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY";
 let open: { storage: Storage; cleanup: () => Promise<void> } | undefined;
 
 async function storage(): Promise<Storage> {
-  const scratch = await scratchDatabase();
+  const scratch = await scratchDatabase({ migrated: true });
   const opened = await openStorage(scratch.location);
   if (!opened.ok) {
     throw new Error(opened.message);

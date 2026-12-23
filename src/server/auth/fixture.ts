@@ -71,7 +71,7 @@ export interface Scratch {
 
 /** A fresh database with the public address stored. */
 export async function scratchStorage(): Promise<Scratch> {
-  const scratch = await scratchDatabase();
+  const scratch = await scratchDatabase({ migrated: true });
   const opened = await openStorage(scratch.location);
   if (!opened.ok) {
     throw new Error(opened.message);

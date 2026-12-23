@@ -63,7 +63,7 @@ export interface PagesScratch {
 }
 
 export async function scratchPages(start = d0): Promise<PagesScratch> {
-  const scratch = await scratchDatabase();
+  const scratch = await scratchDatabase({ migrated: true });
   let time = start;
   const opened = await openStorage(scratch.location, { now: () => time });
   if (!opened.ok) {

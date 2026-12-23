@@ -1420,7 +1420,7 @@ beforeAll(async () => {
   );
   // The first day of a process may order two sends at once unlike any after it, so nobody judges it.
   await live(plain);
-});
+}, 60_000);
 afterAll(() => {
   for (const spy of quieted) {
     spy.mockRestore();

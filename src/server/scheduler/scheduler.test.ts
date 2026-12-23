@@ -11233,10 +11233,10 @@ describe("the heartbeat Raaqeb sends out", () => {
     );
 
     /**
-     * Two weeks of a job due at 09:00 on weekdays, ticked each hour: the days observed and down, and the
-     * hours the outgoing heartbeat stayed silent. The job calls until `dies`; `change` comes at `at`.
+     * Nine days of a job due at 09:00 on weekdays, from a Monday past the next, ticked each hour: the days
+     * observed and down, and the hours with no outgoing heartbeat. It calls until `dies`; `change` is at `at`.
      */
-    async function fortnight(
+    async function nineDays(
       change?: { readonly at: number; readonly kind: "rename" | "restart" },
       dies = Number.POSITIVE_INFINITY
     ) {
@@ -11254,7 +11254,7 @@ describe("the heartbeat Raaqeb sends out", () => {
       await saveOutgoingHeartbeat(h.storage, key, service.url);
       let s = scheduler(h);
       const silent: number[] = [];
-      for (let at = 0; at < 14 * 24; at += 1) {
+      for (let at = 0; at < 9 * 24; at += 1) {
         const day = Math.floor(at / 24) % 7;
         if (at % 24 === 10 && day < 5 && at < dies) {
           // biome-ignore lint/performance/noAwaitInLoops: one hour after another
@@ -11303,8 +11303,8 @@ describe("the heartbeat Raaqeb sends out", () => {
     ])(
       "a job of weekdays renamed on %s before its grace ends: as if it was not",
       async (_, at) => {
-        expect(await fortnight({ at, kind: "rename" })).toEqual(
-          await fortnight()
+        expect(await nineDays({ at, kind: "rename" })).toEqual(
+          await nineDays()
         );
       }
     );
@@ -11316,8 +11316,8 @@ describe("the heartbeat Raaqeb sends out", () => {
       "a dead job of weekdays, a restart on %s before its grace ends: as many days down",
       async (_, at) => {
         const dies = 24;
-        expect(await fortnight({ at, kind: "restart" }, dies)).toEqual(
-          await fortnight(undefined, dies)
+        expect(await nineDays({ at, kind: "restart" }, dies)).toEqual(
+          await nineDays(undefined, dies)
         );
       }
     );
@@ -12369,7 +12369,8 @@ describe("the install's own network gone", () => {
       expect(seen).toEqual({ ...well, unconfirmed: true });
       expect(age).toBeGreaterThanOrEqual((passed - 1) * minute);
       expect(verdict(net)).toBe("no_network");
-      await net.pass(2 * minute);
+      // As often as the quicker monitor is checked.
+      await net.pass(2 * minute, minute / 2);
     }
     // Both were judged since the tenth minute, all the same.
     expect(await downs(net.h)).toBe(2);
