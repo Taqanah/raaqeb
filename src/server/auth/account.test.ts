@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { scratchDatabase } from "@/server/storage/fixture.ts";
 import { openStorage, type Storage } from "@/server/storage/storage.ts";
 import {
@@ -425,6 +432,113 @@ describe("the current password's checks on the server", () => {
     });
     setSystemTime(typedAt + 15 * 60 * 1000);
     expect((await tries(auth, headers, password)).ok).toBe(true);
+  });
+
+  test("ten right passwords in a minute: the next check is refused unjudged until the minute ends", async () => {
+    const auth = await authWithOperator();
+    const headers = await signedIn(auth);
+    await auth.api.signUpEmail({
+      body: { email: "other@example.com", name: "", password },
+    });
+    const theirs = await auth.api.signInEmail({
+      body: { email: "other@example.com", password },
+      returnHeaders: true,
+    });
+    const theirHeaders = new Headers({
+      cookie: cookieHeader(theirs.headers.getSetCookie()),
+    });
+    const startedAt = Date.now();
+    setSystemTime(startedAt);
+    // A change to the address the account already has: the password is checked, and nothing changes.
+    const same = { ok: false, reason: "same_email" } as const;
+    for (let check = 0; check < 10; check += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: the checks count in order
+      expect(await change(auth, headers, email)).toEqual(same);
+    }
+    const hashed = spyOn(Bun.password, "verify");
+    const refused = { ok: false, reason: "too_many_attempts" } as const;
+    expect(await change(auth, headers, email)).toEqual(refused);
+    expect(await tries(auth, headers, "a guess")).toEqual(refused);
+    setSystemTime(startedAt + 60_000 - 1);
+    expect(await change(auth, headers, email)).toEqual(refused);
+    expect(hashed).not.toHaveBeenCalled();
+    // Another account's checks are its own.
+    expect(await change(auth, theirHeaders, "other@example.com")).toEqual(same);
+    expect(hashed).toHaveBeenCalled();
+    hashed.mockRestore();
+    setSystemTime(startedAt + 60_000);
+    expect(await change(auth, headers, email)).toEqual(same);
+  });
+
+  test("a viewer's five address changes in ten minutes: the sixth changes nothing and tells nobody", async () => {
+    const auth = await authWithOperator();
+    await auth.api.signUpEmail({
+      body: { email: "viewer@example.com", name: "", password },
+    });
+    const viewer = await auth.api.signInEmail({
+      body: { email: "viewer@example.com", password },
+      returnHeaders: true,
+    });
+    const headers = new Headers({
+      cookie: cookieHeader(viewer.headers.getSetCookie()),
+    });
+    const startedAt = Date.now();
+    setSystemTime(startedAt);
+    const notices: Notices = [];
+    for (let changed = 1; changed <= 5; changed += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each change starts from the one before
+      const result = await change(
+        auth,
+        headers,
+        `n${changed}@example.com`,
+        notices
+      );
+      expect(result.ok).toBe(true);
+    }
+    expect(notices).toHaveLength(5);
+    setSystemTime(startedAt + 10 * 60_000 - 1);
+    expect(await change(auth, headers, "n6@example.com", notices)).toEqual({
+      ok: false,
+      reason: "too_many_attempts",
+    });
+    expect(notices).toHaveLength(5);
+    expect((await auth.api.getSession({ headers }))?.user.email).toBe(
+      "n5@example.com"
+    );
+    setSystemTime(startedAt + 10 * 60_000);
+    expect((await change(auth, headers, "n6@example.com", notices)).ok).toBe(
+      true
+    );
+    expect(notices).toHaveLength(6);
+  });
+
+  test("a viewer past five address changes: an address another account has is refused as a free one is", async () => {
+    const auth = await authWithOperator();
+    await auth.api.signUpEmail({
+      body: { email: "viewer@example.com", name: "", password },
+    });
+    const viewer = await auth.api.signInEmail({
+      body: { email: "viewer@example.com", password },
+      returnHeaders: true,
+    });
+    const headers = new Headers({
+      cookie: cookieHeader(viewer.headers.getSetCookie()),
+    });
+    setSystemTime(Date.now());
+    // The operator's address is taken: asking for it changes nothing and answers as a change does.
+    expect(await change(auth, headers, email)).toEqual({
+      ok: true,
+      setCookies: [],
+    });
+    for (let changed = 1; changed <= 4; changed += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each change starts from the one before
+      expect((await change(auth, headers, `n${changed}@example.com`)).ok).toBe(
+        true
+      );
+    }
+    const refused = { ok: false, reason: "too_many_attempts" } as const;
+    expect(await change(auth, headers, "free@example.com")).toEqual(refused);
+    expect(await change(auth, headers, email)).toEqual(refused);
   });
 
   test("count each account's own wrong passwords, never another's", async () => {

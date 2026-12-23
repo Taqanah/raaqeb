@@ -33,7 +33,7 @@ import {
   type SecondStepView,
   secondStepSchema,
 } from "@/shared/schemas/settings.ts";
-import { type Auth, tooManyPasswordsCode } from "./auth.ts";
+import { type Auth, takeAccountMail, tooManyPasswordsCode } from "./auth.ts";
 import {
   authEmailChannel,
   authEmailChannelOf,
@@ -149,6 +149,9 @@ export async function sendAuthTest(
     }
     if (channel?.type !== "email") {
       return { ok: false, reason: "no_channel" };
+    }
+    if (!takeAccountMail(account, io.now())) {
+      return { ok: false, reason: "too_many_attempts" };
     }
     const sent = await sendAuthMail(
       storage,

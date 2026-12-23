@@ -66,7 +66,7 @@ const refusalMessages: Readonly<Record<Refusal, MessageId>> = {
   not_tested: "setting_second_step_not_tested",
   wrong_code: "setting_authenticator_code_wrong",
   sso_required: "auth_sso_required",
-  too_many_attempts: "setting_password_too_many",
+  too_many_attempts: "setting_too_many_attempts",
   wrong_password: "setting_password_wrong",
 };
 

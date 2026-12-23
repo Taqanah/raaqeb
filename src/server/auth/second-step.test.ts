@@ -1304,6 +1304,48 @@ describe("the auth settings screen", () => {
     }
   });
 
+  test("a viewer's five test messages in ten minutes: the sixth is refused and no mail leaves", async () => {
+    const s = await scratch();
+    const auth = await authWithOperator(s.storage);
+    for (const viewer of ["viewer@example.com", "other@example.com"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: the first account made is the owner
+      await auth.api.signUpEmail({
+        body: { email: viewer, name: "", password: testPassword },
+      });
+    }
+    const id = await accountIdOf(s.storage, "viewer@example.com");
+    const smtp = fakeSmtp();
+    const started = Date.now();
+    const at = (now: number) => ({ fetch, now: () => now });
+    const send = (now: number, account = id) =>
+      sendAuthTest(s.storage, s.boot.installKey, at(now), account);
+    try {
+      await emailChannel(s, "Mail", smtp.port);
+      for (let sent = 0; sent < 5; sent += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one message after another
+        expect(await send(started + sent)).toEqual({ ok: true });
+      }
+      expect(smtp.messages).toHaveLength(5);
+      const refused = { ok: false, reason: "too_many_attempts" } as const;
+      expect(await send(started + 10 * minute - 1)).toEqual(refused);
+      expect(smtp.messages).toHaveLength(5);
+      // Another viewer's test is its own.
+      const other = await accountIdOf(s.storage, "other@example.com");
+      expect(await send(started + 5, other)).toEqual({ ok: true });
+      expect(await send(started + 10 * minute)).toEqual({ ok: true });
+      expect(smtp.messages).toHaveLength(7);
+      // The owner may test any channel to any address, so its presses are not counted.
+      const owner = await accountIdOf(s.storage);
+      for (let sent = 0; sent < 8; sent += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one message after another
+        expect(await send(started + sent, owner)).toEqual({ ok: true });
+      }
+      expect(smtp.messages).toHaveLength(15);
+    } finally {
+      smtp.stop();
+    }
+  });
+
   test("changing the operator's address after the test asks for a new test, since codes go to the new one", async () => {
     const s = await scratch();
     const auth = await authWithOperator(s.storage);

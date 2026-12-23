@@ -6979,8 +6979,8 @@ msgid "setting_require_second_step_switch"
 msgstr "اطلبها من كل مشغّل"
 
 #. js-lingui-explicit-id
-msgid "setting_password_too_many"
-msgstr "كلمات مرور خاطئة كثيرة. انتظر ربع ساعة ثم أعد المحاولة."
+msgid "setting_too_many_attempts"
+msgstr "محاولات أكثر من الحد. انتظر 15 دقيقة ثم حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step_needs_own"

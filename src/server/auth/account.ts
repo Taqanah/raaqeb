@@ -20,7 +20,7 @@ import {
   type SessionsResult,
   sessionEndSchema,
 } from "@/shared/schemas/settings.ts";
-import { type Auth, tooManyPasswordsCode } from "./auth.ts";
+import { type Auth, takeAccountMail, tooManyPasswordsCode } from "./auth.ts";
 import type { Operator } from "./session.ts";
 import { ssoRequiredCode } from "./sso.ts";
 
@@ -54,6 +54,14 @@ export async function changeOperatorEmail(
     const session = await auth.api.getSession({ headers });
     const context = await auth.$context;
     const next = email.toLowerCase();
+    // Counted before the address is looked up, so the refusal does not tell a taken address from a free one.
+    if (
+      session &&
+      next !== session.user.email &&
+      !takeAccountMail(session.user, Date.now())
+    ) {
+      return { ok: false, reason: "too_many_attempts" };
+    }
     // An address another account has changes nothing and tells nobody, and answers as a change does, as Better Auth's own endpoint answers (update-user.mjs).
     if (
       session &&

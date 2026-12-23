@@ -114,7 +114,7 @@ const refusals: Readonly<
   not_found: "team_refused_not_found",
   self: "team_refused_self",
   too_many: "team_refused_too_many",
-  too_many_attempts: "setting_password_too_many",
+  too_many_attempts: "setting_too_many_attempts",
   unavailable: "team_unavailable",
   wrong_password: "team_refused_wrong_password",
 };

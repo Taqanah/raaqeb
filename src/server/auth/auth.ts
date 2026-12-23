@@ -25,8 +25,9 @@ import type { AuthDatabase } from "@/server/storage/auth.ts";
 import { answerLimitMs, withinLimit } from "@/server/storage/deadline.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { claimsOf } from "@/server/team/presented.ts";
-import type { Role } from "@/shared/domain/roles.ts";
+import { can, type Role } from "@/shared/domain/roles.ts";
 import { emailMaxLength } from "@/shared/schemas/auth.ts";
+import { roleSchema } from "@/shared/schemas/team.ts";
 import {
   closedGate,
   type InvitationGate,
@@ -342,11 +343,9 @@ async function countWrongCode(
 }
 
 /**
- * The endpoints that check the signed-in account's current password. The
- * settings and team pages call them on the server, where Better Auth's rate
- * limit never runs, so wrong passwords are counted here per account: five in
- * a quarter of an hour make every check wait until the oldest of them is
- * that old.
+ * The endpoints that check the signed-in account's current password, on the server, where Better
+ * Auth's rate limit never runs. Counted here per account: five wrong ones in a quarter of an hour
+ * hold every check until the oldest is that old, and ten checks a minute, since each costs a hash.
  */
 const passwordCheckPaths = new Set([
   "/change-password",
@@ -369,14 +368,31 @@ export const tooManyPasswordsCode = "TOO_MANY_PASSWORD_ATTEMPTS";
 
 // Each account's recent wrong passwords, process-wide like Better Auth's own limit.
 const wrongPasswords = createAttemptLimiter(passwordAttempts, passwordWindowMs);
+const passwordChecks = createAttemptLimiter(10, 60 * 1000);
+
+// The test message and an address change's notice go to an address the account chose.
+const accountMail = createAttemptLimiter(5, 10 * 60 * 1000);
+
+/** Takes one of the account's five mails in ten minutes, the allowance subscribing has; false past it. An account that may test a channel can send to any address already, and is not counted. */
+export const takeAccountMail = (
+  account: { readonly id: string; readonly role?: unknown },
+  now: number
+): boolean =>
+  can(roleSchema.catch("viewer").parse(account.role), "channels") ||
+  accountMail.take(account.id, now);
 
 /** Refuses a password check while the account's wrong passwords hold it back. */
 async function guardPasswordCheck(ctx: HookContext): Promise<void> {
   const session = await getSessionFromCtx(ctx);
-  if (session && wrongPasswords.retryAfter(session.user.id, Date.now()) > 0) {
+  const now = Date.now();
+  if (
+    session &&
+    (wrongPasswords.retryAfter(session.user.id, now) > 0 ||
+      !passwordChecks.take(session.user.id, now))
+  ) {
     throw new APIError("TOO_MANY_REQUESTS", {
       code: tooManyPasswordsCode,
-      message: "too many wrong passwords for this account lately",
+      message: "too many password checks for this account lately",
     });
   }
 }

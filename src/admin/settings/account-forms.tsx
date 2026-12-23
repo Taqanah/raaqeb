@@ -70,7 +70,7 @@ const emailMessages: Readonly<
   ...saveWords,
   same_email: "setting_invalid",
   sso_required: "auth_sso_required",
-  too_many_attempts: "setting_password_too_many",
+  too_many_attempts: "setting_too_many_attempts",
   wrong_password: "setting_invalid",
 };
 /** The email field's own words for a refusal: what to type, where the save line says to check. */
@@ -85,7 +85,7 @@ const passwordMessages: Readonly<
 > = {
   ...saveWords,
   sso_required: "auth_sso_required",
-  too_many_attempts: "setting_password_too_many",
+  too_many_attempts: "setting_too_many_attempts",
   wrong_password: "setting_invalid",
 };
 

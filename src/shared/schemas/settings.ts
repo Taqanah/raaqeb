@@ -254,6 +254,8 @@ export type AuthTestRefusal =
   | "no_channel"
   /** The channel's send failed; the failure says what it saw. */
   | "failed"
+  /** The account has sent its share of mail lately. */
+  | "too_many_attempts"
   | "unavailable";
 
 export type AuthTestResult =

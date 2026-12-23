@@ -28,6 +28,7 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type {
   AuthEmailChannelInput,
+  AuthTestRefusal,
   AuthTestResult,
   RequireSecondStepResult,
   SaveRefusal,
@@ -74,7 +75,7 @@ const switchMessages: Readonly<
   ...saveWords,
   not_tested: "setting_second_step_not_tested",
   sso_required: "auth_sso_required",
-  too_many_attempts: "setting_password_too_many",
+  too_many_attempts: "setting_too_many_attempts",
   wrong_password: "setting_password_wrong",
 };
 
@@ -232,6 +233,13 @@ export function AuthEmailForm({
   );
 }
 
+const testWords: Readonly<Record<AuthTestRefusal, MessageId>> = {
+  failed: "setting_unavailable",
+  no_channel: "setting_auth_email_none",
+  too_many_attempts: "setting_too_many_attempts",
+  unavailable: "setting_unavailable",
+};
+
 function TestFailure({
   result,
 }: {
@@ -245,15 +253,7 @@ function TestFailure({
       </div>
     );
   }
-  return (
-    <FieldError>
-      {t(
-        result.reason === "no_channel"
-          ? "setting_auth_email_none"
-          : "setting_unavailable"
-      )}
-    </FieldError>
-  );
+  return <FieldError>{t(testWords[result.reason])}</FieldError>;
 }
 
 export interface SecondStepFormProps {

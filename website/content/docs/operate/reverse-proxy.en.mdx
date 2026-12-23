@@ -288,7 +288,8 @@ The proxy's limits come first. Behind them Raaqeb counts the few actions only it
 | Subscribing to a status page | 5 in 10 minutes | client |
 | A private page's password | 10 wrong tries in 10 minutes; the right one costs nothing | client |
 | A password at sign-in, from a browser [not known for the account](#known-browsers) | 10 tries, then one every 90 seconds; and 5 password checks a second for the whole install | account |
-| The current password, where the settings and team pages ask for it | 5 wrong ones in 15 minutes | account |
+| The current password, where the settings and team pages ask for it | 10 checks in a minute, right or wrong; and 5 wrong ones in 15 minutes | account |
+| The sign-in mail test and an address change, from an account below admin | 5 in 10 minutes | account |
 | The second step's code at sign-in | 10 wrong ones in 15 minutes, across sign-ins; then none is judged until the oldest is that old | account |
 | A call to the [management API](/en/docs/api/management) | 120 at once, then one a second | API key |
 | A [probe](/en/docs/api/probes)'s calls | 120 a minute | probe |
@@ -296,7 +297,7 @@ The proxy's limits come first. Behind them Raaqeb counts the few actions only it
 
 - **Past its count,** a sign-in, a reset email or a second step is answered `429`, and the form says "Too many attempts. Wait a moment and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."
 - **Sign-in's counts are Better Auth's own,** and a request past one is refused before its body is read. Its time starts again at each request it allows, so a count is of requests in a row, not of requests in any ten seconds: after three sign-ins each less than ten seconds after the one before, the next waits until ten seconds have passed since the third.
-- **A signed-in operator's saves are not counted,** and neither are heartbeat calls.
+- **A signed-in operator's other saves are not counted,** and neither are heartbeat calls. An owner's or an admin's mail is not counted either: they may send a channel's test message to any address already.
 - **A body with no live session is at most 64 KiB,** one to a sign-in address (`/api/auth/`) 8 KiB, and any body 8 MiB; a larger one, or one with no length, is answered `413` and its connection closed. A heartbeat's body and an import's upload may come as a stream.
 - **A stranger's page is rendered one at a time,** half a second apart, status pages and the other pages taking turns. Raaqeb answers a status page from its cache, so only an address it holds nothing for waits, and past 64 waiting the answer is `503` with `Retry-After: 1`. A status page that changed is always rendered again, however many wait.
 - **The counts are kept in memory,** so a restart clears them.
@@ -316,7 +317,7 @@ Every request comes from the proxy, so each count is one for everyone together: 
 
 ### Before 0.4 [#before-0-4]
 
-0.3 counted every request that carried a body by its kind and client, gave a body two seconds to arrive (`408`), kept a number of places for bodies in flight (`503`), counted heartbeat calls by token, and counted a signed-in operator's mail and password saves by account. 0.4 removes all of it: the proxy holds the network side, and the table above is what remains.
+0.3 counted every request that carried a body by its kind and client, gave a body two seconds to arrive (`408`), kept a number of places for bodies in flight (`503`), counted heartbeat calls by token, and counted a signed-in operator's mail and password saves by account at the entry. 0.4 removes all of it but the last, which it counts where the save is made: the proxy holds the network side, and the table above is what remains.
 
 - **A known browser** keeps its cookie, and an account still takes ten password tries from browsers not known for it: no proxy can count by account. At its address its ceiling is higher, 12 in a row less than ten seconds apart where anyone else stops at 3, so someone else on that address cannot keep it out.
 - **A browser's post from another site, and any request from one under `/api/auth/` except the single sign-on return,** is still refused `403` before anything counts it.

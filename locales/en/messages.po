@@ -6979,8 +6979,8 @@ msgid "setting_require_second_step_switch"
 msgstr "Require it of every operator"
 
 #. js-lingui-explicit-id
-msgid "setting_password_too_many"
-msgstr "Too many wrong passwords. Wait a quarter of an hour and try again."
+msgid "setting_too_many_attempts"
+msgstr "Too many attempts. Wait 15 minutes and try again."
 
 #. js-lingui-explicit-id
 msgid "setting_require_second_step_needs_own"
