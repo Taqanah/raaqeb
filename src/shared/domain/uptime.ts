@@ -13,7 +13,6 @@
  */
 
 import type { GapLimit } from "@/shared/schemas/monitor.ts";
-import { utcDayStart } from "./retention.ts";
 
 /** A span of time, `from` included and `to` not, in UTC milliseconds. */
 export interface Span {
@@ -94,10 +93,8 @@ export const uptimeWindowMs: Readonly<Record<UptimeWindow, number>> = {
 export const rawWindowMs = 30 * 86_400_000;
 
 /**
- * Where a monitor's uptime reads its checks rather than its hourly rollups:
- * the start of its raw window, or later, the start of the UTC day of its
- * oldest check still kept, once a size-budget delete took the raw days
- * before it and only their rollups remain; `now` with no check.
+ * Where uptime turns from the hourly rollups to the checks: the start of the raw window, or later,
+ * the hour of the oldest check still kept, since only the rollups have what lies before it.
  */
 export function rawFromOf(
   coverage: CheckCoverage | undefined,
@@ -107,7 +104,7 @@ export function rawFromOf(
   if (!coverage) {
     return now;
   }
-  return Math.max(now - rawWindow, utcDayStart(coverage.first));
+  return Math.max(now - rawWindow, coverage.first - (coverage.first % hourMs));
 }
 
 /** An hourly rollup as uptime reads it: only its observed time (CONTEXT.md "Rollup"). */

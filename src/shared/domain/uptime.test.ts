@@ -471,14 +471,14 @@ describe("where uptime's checks take over from the rollups", () => {
     ).toBe(now - rawWindowMs);
   });
 
-  test("when a size-budget delete took the oldest raw days, at the start of the UTC day of the oldest check still kept", () => {
+  test("when a size-budget delete took the oldest raw days, at the hour of the oldest check still kept", () => {
     expect(
       rawFromOf(
-        { first: now - 12 * day + hour, gaps: [], last: now - minute },
+        { first: now - 12 * day + 1.5 * hour, gaps: [], last: now - minute },
         now,
         rawWindowMs
       )
-    ).toBe(1_700_006_400_000 - 12 * day);
+    ).toBe(now - 12 * day + hour);
   });
 
   test("with no check at all, at now: the whole window reads the rollups", () => {

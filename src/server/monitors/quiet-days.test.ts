@@ -40,6 +40,8 @@ afterEach(async () => {
 
 interface Life {
   readonly days: number;
+  /** The days between two nights' jobs, one as a rule; the last day always has its night. */
+  readonly every?: number;
   readonly expression: string;
   /** The run that never came, by the day it was due. */
   readonly missed?: number;
@@ -53,7 +55,7 @@ interface Life {
 
 /** A job on a published page, lived day by day: each window's check, the outage of a missed run, and the night's job after each day. */
 async function lived(life: Life) {
-  const { days, expression, missed, paused, stopped, window } = life;
+  const { days, every = 1, expression, missed, paused, stopped, window } = life;
   scratch = await scratchPages(sunday);
   const { at, storage } = scratch;
   await storage.settings.set(timeZone, "UTC");
@@ -153,7 +155,7 @@ async function lived(life: Life) {
       next = evaluationAt(config, judged, "UTC")?.at ?? end;
     }
     const night = start + day + hour;
-    if (!isOff(night)) {
+    if (!isOff(night) && (end - start - day) % (every * day) === 0) {
       at(night);
       await storage.maintenance.advance(night);
       await nightOf(nightly, night);
@@ -205,6 +207,7 @@ async function surfaces(
   return {
     bar: closed(admin.detail.days),
     figure: admin.detail.uptime.find(({ window }) => window === "90d"),
+    lastDay: admin.detail.uptime.find(({ window }) => window === "24h"),
     outages: admin.detail.outages,
     page: closed(shown?.days),
     pagePercent: shown?.uptime?.percent,
@@ -250,7 +253,7 @@ describe("the closed days on which a job had no check", () => {
   ])(
     "a job that runs %s, none missed: no day without data",
     async (_, expression, days) => {
-      const at = await lived({ days, expression });
+      const at = await lived({ days, every: days > 84 ? 7 : 1, expression });
       // From its first check on, as far back as the bar goes.
       const first =
         expression === "0 3 1 * *" ? Date.UTC(2026, 9, 1) : sunday + day;
@@ -361,6 +364,7 @@ describe("the closed days on which a job had no check", () => {
       const from = Date.UTC(2026, 9, 5);
       const at = await lived({
         days: (from - sunday) / day + long,
+        every: 7,
         expression: "0 3 1 */3 *",
         paused: { from, to: Number.POSITIVE_INFINITY },
       });
@@ -394,6 +398,20 @@ describe("the closed days on which a job had no check", () => {
         (bar.find(({ date }) => date === dateOf(time))?.observedMs ?? 0) / hour
     );
     expect(hours).toEqual([24, 24]);
+  });
+
+  test("a monthly job the day after a month down: its page counts the hours before that run", async () => {
+    const at = await lived({
+      days: 73,
+      expression: "0 22 1 * *",
+      missed: 42,
+    });
+    const { figure, lastDay } = await surfaces(at);
+    expect(lastDay).toMatchObject({
+      downtimeMs: 11 * hour,
+      observedMs: 24 * hour,
+    });
+    expect(figure?.downtimeMs).toBe(30 * day);
   });
 
   test("a maintenance window over a weekly job's quiet days: its time is left out of them", async () => {
