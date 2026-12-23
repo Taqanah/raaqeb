@@ -833,6 +833,26 @@ describe("a stored monitor that cannot be read", () => {
     );
   });
 
+  test.each(["lately", -5, 1.5, 9e300])(
+    "a last change's time of %p: still repaired by its file, and not refused as changed",
+    async (time) => {
+      const { location, plan, storage } = await install();
+      await plan([shop]);
+      if (location.backend === "postgres" && time !== -5) {
+        // An integer column takes nothing else of these there.
+        return;
+      }
+      await runSql(location, "UPDATE monitors SET updated_at = ?", [time]);
+      const { changes } = await plan([{ ...shop, name: "Mended" }]);
+      expect(changes).toHaveLength(1);
+      const [mended] = await storage.monitors.list();
+      expect(mended).toMatchObject({
+        config: { type: "http" },
+        name: "Mended",
+      });
+    }
+  );
+
   test("a release and a delete: work as for any other", async () => {
     const { location, plan, storage } = await install();
     await plan([shop, api]);

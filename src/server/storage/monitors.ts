@@ -25,6 +25,7 @@ import {
   type MonitorFields,
   mainLocation,
   monitorConfigSchema,
+  monitorDefaults,
   monitorEventKinds,
   monitorFieldsSchema,
   pastGapLimitsKept,
@@ -541,11 +542,18 @@ export function monitorsRepository(
     options: SaveOptions = {}
   ): Promise<Monitor | undefined> => {
     const [existing] = await tx.rows<
-      Pick<MonitorRow, "config" | "interval_ms" | "past_gap_limits"> & {
-        token: string | null;
-      }
+      Pick<
+        MonitorRow,
+        | "config"
+        | "created_at"
+        | "interval_ms"
+        | "past_gap_limits"
+        | "paused"
+        | "paused_at"
+        | "resume_at"
+      > & { token: string | null }
     >(
-      sql`SELECT ${monitors.heartbeatToken} AS token, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.pastGapLimits} AS past_gap_limits FROM ${monitors} WHERE ${monitors.id} = ${id}`
+      sql`SELECT ${monitors.heartbeatToken} AS token, ${monitors.createdAt} AS created_at, ${monitors.paused} AS paused, ${monitors.pausedAt} AS paused_at, ${monitors.resumeAt} AS resume_at, ${monitors.config} AS config, ${monitors.intervalMs} AS interval_ms, ${monitors.pastGapLimits} AS past_gap_limits FROM ${monitors} WHERE ${monitors.id} = ${id}`
     );
     if (!existing) {
       return;
@@ -567,8 +575,9 @@ export function monitorsRepository(
       time,
       options.timeZone ?? "UTC"
     );
+    const kept = keptBySave(existing, time);
     await tx.run(
-      sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("failure_threshold")} = ${input.failureThreshold ?? 1}, ${column("success_threshold")} = ${input.successThreshold ?? 1}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
+      sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("failure_threshold")} = ${input.failureThreshold ?? 1}, ${column("success_threshold")} = ${input.successThreshold ?? 1}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("created_at")} = ${kept.created_at}, ${column("paused")} = ${kept.paused}, ${column("paused_at")} = ${kept.paused_at}, ${column("resume_at")} = ${kept.resume_at}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
     );
     for (const each of options.stale ?? []) {
       // biome-ignore lint/performance/noAwaitInLoops: one statement after another on the transaction's connection
@@ -582,14 +591,18 @@ export function monitorsRepository(
     return written(tx, id);
   };
 
+  /** Whether it is as it was read. A damaged time says nothing of a change: one below zero or past every whole number, as SQLite sorts text, or a fraction. */
+  const unchanged = ({ id, seenAt }: SeenMonitor) =>
+    sql`${monitors.id} = ${id} AND (${monitors.updatedAt} = ${seenAt} OR ${monitors.updatedAt} NOT BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER} OR ${monitors.updatedAt} <> CAST(${monitors.updatedAt} AS BIGINT))`;
+
   /** Holds a monitor a file changes as it was read, and marks it the file's; throws when it changed since. */
   const claim = async (
     tx: Executor,
-    { id, seenAt }: SeenMonitor,
+    seen: SeenMonitor,
     { key, source }: ManagedBy
   ) => {
     const claimed = await tx.run(
-      sql`UPDATE ${monitors} SET ${column("source")} = ${source}, ${column("source_key")} = ${key} WHERE ${monitors.id} = ${id} AND ${monitors.updatedAt} = ${seenAt} AND NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.source} = ${source} AND ${monitors.sourceKey} = ${key} AND ${monitors.id} <> ${id})`
+      sql`UPDATE ${monitors} SET ${column("source")} = ${source}, ${column("source_key")} = ${key} WHERE ${unchanged(seen)} AND NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.source} = ${source} AND ${monitors.sourceKey} = ${key} AND ${monitors.id} <> ${seen.id})`
     );
     if (claimed === 0) {
       throw new ChangedSince();
@@ -604,10 +617,10 @@ export function monitorsRepository(
   }: ManagedChanges) => {
     try {
       await executor.transaction(async (tx) => {
-        for (const { id, seenAt } of remove) {
+        for (const each of remove) {
           // biome-ignore lint/performance/noAwaitInLoops: one statement after another on the transaction's connection
           const gone = await tx.run(
-            sql`DELETE FROM ${monitors} WHERE ${monitors.id} = ${id} AND ${monitors.updatedAt} = ${seenAt}`
+            sql`DELETE FROM ${monitors} WHERE ${unchanged(each)}`
           );
           if (gone === 0) {
             throw new ChangedSince();
@@ -926,10 +939,11 @@ function locationsFrom(
   return fromMain ? [mainLocation, ...probeIds] : [...probeIds];
 }
 
+/** Without the default a posted monitor has, which would read events that are not JSON as every event. */
+const storedEvents = monitorFieldsSchema.shape.events.unwrap();
 const storedPart = monitorFieldsSchema
-  .pick({ config: true, events: true })
-  .extend({ pastGapLimits: z.array(gapLimitSchema) });
-const storedEvents = monitorFieldsSchema.shape.events;
+  .pick({ config: true })
+  .extend({ events: storedEvents, pastGapLimits: z.array(gapLimitSchema) });
 
 /** A stored list of past gap limits, but those a clock since set back ended after `now`, which would hold over the checks to come; nothing for text that is no such list. */
 function pastGapLimitsFrom(text: string, now: number): GapLimit[] | undefined {
@@ -950,12 +964,13 @@ function pastGapLimitsAfter(
   const config = monitorFieldsSchema.shape.config.safeParse(
     parseJson(row.config)
   );
-  if (!config.success) {
+  const interval = positive.safeParse(row.interval_ms);
+  if (!(config.success && interval.success)) {
     // How long its checks were apart is not known; the save is how an operator repairs it.
     return past;
   }
   const limitMs = gapLimitMs(
-    { config: config.data, intervalMs: row.interval_ms },
+    { config: config.data, intervalMs: interval.data },
     now,
     timeZone
   );
@@ -964,19 +979,89 @@ function pastGapLimitsAfter(
     : [...past, { limitMs, until: now }].slice(-pastGapLimitsKept);
 }
 
+const whole = z.int().min(0);
+const positive = z.int().min(1);
+const flag = whole.max(1);
+
+/** What each number column may hold, which SQLite does not hold a hand write to: whole, above zero for the two a check waits by, and 0 or 1 for a flag. */
+const storedNumbers = z.object({
+  confirmations: whole,
+  created_at: whole,
+  degraded_ms: whole.nullable(),
+  failure_threshold: whole,
+  from_main: flag,
+  interval_ms: positive,
+  paused: flag,
+  paused_at: whole.nullable(),
+  reminder_ms: whole.nullable(),
+  resume_at: whole.nullable(),
+  retention_days: whole.nullable(),
+  retries: whole,
+  share_credentials: flag,
+  success_threshold: whole,
+  timeout_ms: positive,
+  updated_at: whole,
+});
+
+/** The same for a row read in part. Built once: built for each row, it takes longer than the read. */
+const someNumbers = storedNumbers.partial();
+
+/** What a damaged one of them reads as: as on a new monitor, so a repaired one runs, and no secret goes to a probe. */
+const newNumbers = (now: number): z.infer<typeof storedNumbers> => ({
+  confirmations: 1,
+  created_at: now,
+  degraded_ms: null,
+  failure_threshold: 1,
+  from_main: 1,
+  interval_ms: monitorDefaults.intervalMs,
+  paused: 0,
+  paused_at: null,
+  reminder_ms: null,
+  resume_at: null,
+  retention_days: null,
+  retries: monitorDefaults.retries,
+  share_credentials: 0,
+  success_threshold: 1,
+  timeout_ms: monitorDefaults.timeoutMs,
+  updated_at: now,
+});
+
+/** The row with each damaged number read as above, and what the first such column breaks. */
+function withNumbers<Row extends object>(row: Row, now: number) {
+  const { error } = someNumbers.safeParse(row);
+  const damaged = new Set(error?.issues.map(({ path }) => path[0]));
+  const read = Object.entries(newNumbers(now)).filter(([column]) =>
+    damaged.has(column)
+  );
+  return {
+    issue: error && issueOf(error.issues[0], row),
+    row: { ...row, ...Object.fromEntries(read) },
+  };
+}
+
+/** The columns a save leaves as they are, but for one that holds no number, which it repairs: a monitor that runs has no pause. */
+function keptBySave(
+  row: Pick<MonitorRow, "created_at" | "paused" | "paused_at" | "resume_at">,
+  now: number
+) {
+  const kept = withNumbers(row, now).row;
+  return kept.paused ? kept : { ...kept, paused_at: null, resume_at: null };
+}
+
 function toMonitor(
-  row: MonitorRow,
+  stored: MonitorRow,
   tagNames: string[],
   channelIds: string[],
   probeIds: string[],
   now: number
 ): StoredMonitor {
+  const { issue, row } = withNumbers(stored, now);
   const input = {
     config: parseJson(row.config),
     events: parseJson(row.events),
     pastGapLimits: parseJson(row.past_gap_limits),
   };
-  const stored = storedPart.safeParse(input);
+  const parts = storedPart.safeParse(input);
   const pastGapLimits = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
   const rest = {
     confirmations: row.confirmations === 1 ? undefined : row.confirmations,
@@ -1012,18 +1097,24 @@ function toMonitor(
     timeoutMs: row.timeout_ms,
     updatedAt: row.updated_at,
   };
-  if (stored.success) {
-    return { ...rest, config: stored.data.config };
+  if (parts.success && !issue) {
+    return { ...rest, config: parts.data.config };
   }
   return {
     ...rest,
     config: {
       checkType: checkTypeSchema.safeParse(row.check_type).data,
-      issue: issueOf(stored.error.issues[0], input),
+      // A number is named as the API names it: `interval_ms` is `intervalMs`.
+      issue: issue
+        ? { ...issue, path: issue.path.map((name) => camelCase(`${name}`)) }
+        : issueOf(parts.error?.issues[0], input),
       type: "unreadable",
     },
   };
 }
+
+const camelCase = (name: string) =>
+  name.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
 
 /** Plain code unit order: the same on both backends and in the browser, whatever the database collation. */
 function compareCodePoints(a: string, b: string): number {

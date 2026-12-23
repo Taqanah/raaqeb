@@ -16,6 +16,7 @@ import {
   editMonitor,
   pauseMonitors,
   readMonitorForm,
+  readMonitorStates,
   resumeMonitors,
 } from "@/server/monitors/monitors.ts";
 import { receiveAlertCall } from "@/server/monitors/webhook.ts";
@@ -780,6 +781,55 @@ describe("the scheduler over three monitors and a local target", () => {
     expect(await h.count(site.id)).toBe(3);
     expect(await h.count(api.id)).toBe(0);
   });
+
+  test.each([
+    ["interval_ms", "often"],
+    ["interval_ms", -5],
+    ["interval_ms", 1.5],
+    ["interval_ms", 9e300],
+    ["timeout_ms", -5],
+    ["timeout_ms", 9e300],
+  ])(
+    "%s of %p after a restart: never up, told once, checked again once saved",
+    async (column, value) => {
+      const h = await harness();
+      const channel = await webhookChannel(h);
+      const site = input("Site", http(h.port), { channels: [channel] });
+      const { id } = await h.storage.monitors.create(site);
+      const first = scheduler(h);
+      await first.tick();
+      await first.idle();
+      await first.stop();
+      const damage = runSql(
+        h.location,
+        `UPDATE monitors SET ${column} = ? WHERE id = ?`,
+        [value, id]
+      );
+      if (h.location.backend === "postgres" && value !== -5) {
+        // An integer column rounds a fraction there, and refuses text and a number past its size.
+        await (value === 1.5 ? damage : expect(damage).rejects.toThrow());
+        return;
+      }
+      await damage;
+      const s = scheduler(h);
+      const step = async () => {
+        h.advance(60_000);
+        await s.tick();
+        await s.idle();
+        const list = await readMonitorStates(h.storage, h.io.now());
+        return list.ok && list.monitors.map(({ state }) => state);
+      };
+      await step();
+      expect(await step()).toEqual([null]);
+      expect(await h.count(id)).toBe(1);
+      expect(
+        (await queuedFor(h, channel)).map(({ payload }) => payload.type)
+      ).toEqual(["monitor.unreadable"]);
+      await h.storage.monitors.update(id, site);
+      await h.storage.bump();
+      expect(await step()).toEqual(["up"]);
+    }
+  );
 
   test("a monitor that cannot be read any more: no longer checked, and checked again once it can be", async () => {
     const h = await harness();

@@ -547,6 +547,126 @@ describe("a stored config with a key its check type does not have", () => {
   });
 });
 
+describe("a stored number column that holds text", () => {
+  const damaged = {
+    confirmations: undefined,
+    created_at: expect.any(Number),
+    degraded_ms: undefined,
+    failure_threshold: undefined,
+    from_main: undefined,
+    interval_ms: 60_000,
+    paused: false,
+    paused_at: undefined,
+    reminder_ms: undefined,
+    resume_at: undefined,
+    retention_days: undefined,
+    retries: 2,
+    share_credentials: undefined,
+    success_threshold: undefined,
+    timeout_ms: 10_000,
+    updated_at: expect.any(Number),
+  };
+  const unowned: Readonly<Record<string, object>> = {
+    created_at: { createdAt: expect.any(Number) },
+    paused: { paused: false, pausedAt: undefined, resumeAt: undefined },
+    paused_at: { pausedAt: undefined },
+    resume_at: { resumeAt: undefined },
+  };
+  const nameOf = (column: string) =>
+    column.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
+
+  test.each(Object.entries(damaged))(
+    "%s: the monitor is unreadable and names it, the rest reads as stored, and a save repairs it",
+    async (column, value) => {
+      const { location, monitors } = await repository();
+      const full = {
+        ...site,
+        degradedMs: 900,
+        failureThreshold: 3,
+        intervalMs: 300_000,
+        reminderMs: 600_000,
+        retentionDays: 30,
+        retries: 5,
+        successThreshold: 2,
+        timeoutMs: 20_000,
+      } satisfies MonitorInput;
+      const { id } = await monitors.create(full);
+      await monitors.pause([id], 3_600_000);
+      const before = await monitors.find(id);
+      if (!before) {
+        throw new Error("no monitor");
+      }
+      const { config: _, ...whole } = before;
+      const { createdAt, paused, pausedAt, resumeAt } = whole;
+      const damage = runSql(
+        location,
+        `UPDATE monitors SET ${column} = ? WHERE id = ?`,
+        ["often", id]
+      );
+      if (location.backend === "postgres") {
+        await expect(damage).rejects.toThrow("invalid input syntax");
+        return;
+      }
+      await damage;
+      const { config, ...rest } = (await monitors.find(id)) ?? {};
+      expect(config).toEqual({
+        checkType: "http",
+        issue: { code: "wrong_type", path: [nameOf(column)] },
+        type: "unreadable",
+      });
+      // The main location is no field of its own while it is the only one.
+      expect(rest).toEqual(
+        column === "from_main" ? whole : { ...whole, [nameOf(column)]: value }
+      );
+      const mended = await monitors.update(id, full);
+      // A save leaves these as they were, but for the damaged one; a monitor that runs has no pause.
+      const kept = {
+        createdAt,
+        paused,
+        pausedAt,
+        resumeAt,
+        ...unowned[column],
+      };
+      expect(mended).toMatchObject({ config: full.config, ...kept });
+    }
+  );
+});
+
+describe("a stored number that no monitor can have", () => {
+  test.each([
+    ["interval_ms", 0],
+    ["timeout_ms", 0],
+    ["retries", -1],
+    ["degraded_ms", -5],
+    ["paused", 2],
+    ["share_credentials", -1],
+  ])(
+    "%s of %d: the monitor is unreadable and names it",
+    async (column, value) => {
+      const { location, monitors } = await repository();
+      const { id } = await monitors.create(site);
+      await runSql(location, `UPDATE monitors SET ${column} = ? WHERE id = ?`, [
+        value,
+        id,
+      ]);
+      expect((await monitors.find(id))?.config).toMatchObject({
+        issue: { path: [column.replace("_ms", "Ms").replace("_c", "C")] },
+        type: "unreadable",
+      });
+    }
+  );
+
+  test("no retries and a threshold of one millisecond, the least there are: read", async () => {
+    const { monitors } = await repository();
+    const { id } = await monitors.create({
+      ...site,
+      degradedMs: 1,
+      retries: 0,
+    });
+    expect((await monitors.find(id))?.config).toEqual(site.config);
+  });
+});
+
 describe("the command palette's choices", () => {
   test("are every monitor's id, name and target in creation order, a heartbeat monitor with no target", async () => {
     const { monitors } = await repository();
@@ -839,18 +959,24 @@ describe("a monitor's events and reminder", () => {
     }
   });
 
-  test("a stored events column that does not fit: the monitor says so, and a repair starts from every event", async () => {
-    const { location, monitors } = await repository();
-    await monitors.create(site);
-    await runSql(location, "UPDATE monitors SET events = ? WHERE id = ?", [
-      '["paused"]',
-      "id-001",
-    ]);
-    expect(await monitors.find("id-001")).toMatchObject({
-      config: { issue: { path: ["events", 0] }, type: "unreadable" },
-      events: monitorEventKinds,
-    });
-  });
+  test.each([
+    ["names no event", '["paused"]', ["events", 0]],
+    ["is not JSON", "down", ["events"]],
+  ])(
+    "a stored events column that %s: the monitor says so, and a repair starts from every event",
+    async (_, text, path) => {
+      const { location, monitors } = await repository();
+      await monitors.create({ ...site, events: ["down"] });
+      await runSql(location, "UPDATE monitors SET events = ? WHERE id = ?", [
+        text,
+        "id-001",
+      ]);
+      expect(await monitors.find("id-001")).toMatchObject({
+        config: { issue: { path }, type: "unreadable" },
+        events: monitorEventKinds,
+      });
+    }
+  );
 
   test("stored past gap limits that do not fit: the monitor says so, and a save repairs it", async () => {
     const { location, monitors } = await repository();
