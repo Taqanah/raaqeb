@@ -1301,6 +1301,29 @@ function brokenTroubles(
       ? recorded.filter((each) => each.monitor === monitor)
       : (checksOf[monitor] ?? []);
     const troubles = own.length === 0 ? troublesOf(checked, bad, good) : [];
+    // The ten minutes run from the start of the first check held, which may have waited since before the cut.
+    const heldMs =
+      holdAtMostMs -
+      minute -
+      Math.max(...plan.monitors.map(({ waitsMs = 0 }) => waitsMs));
+    let run = 0;
+    for (const { at, failing } of of.probed ? [] : checked) {
+      const cut = plan.network?.cuts.find((each) => within(each, at));
+      // Noticed at once: the network and the references were there for long enough before.
+      const isNoticed =
+        cut !== undefined &&
+        at - cut.from < heldMs &&
+        calm(cut.from - 20 * minute, at) &&
+        ![...(plan.network?.cuts ?? []), ...(plan.network?.silent ?? [])].some(
+          (each) => each !== cut && overlaps(each, cut.from - 20 * minute, at)
+        );
+      if (isNoticed && failing && run > 0 && run < bad) {
+        wrong.push(
+          `rule 2: a failure of m${monitor} at ${clockOf(at)} counted, though the install had no network`
+        );
+      }
+      run = failing ? run + 1 : 0;
+    }
     const moved = own.some((each) => "channels" in each);
     for (const channel of moved ? [] : of.channels) {
       const heard = received.filter(
@@ -1474,6 +1497,8 @@ const referenceSeeds: Readonly<Record<number, readonly string[]>> = {
   2: [],
   // A clock step inside a cut, over an outage a probe had confirmed.
   288: [],
+  // A failure of the cut's own beside one of the target's, for a monitor told at its third.
+  14: [],
   // A dependent down in a cut, whose parent a probe sees up.
   858: [],
   // The clock set on a day under a check that waits.

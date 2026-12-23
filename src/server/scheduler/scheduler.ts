@@ -750,9 +750,22 @@ export function createScheduler(
 
   /** Counts a settled check. Held here, so checks the disk has no room for count too; the first check after a restart reads what the checks before it said. */
   async function countCheck(monitor: Monitor, check: Check): Promise<void> {
-    const before =
-      inARow.get(monitor.id) ?? (await storedInARow(monitor, check));
+    const before = await countBefore(monitor, check);
     inARow.set(monitor.id, countOn(before, check.result));
+  }
+
+  async function countBefore(monitor: Monitor, check: Check): Promise<InARow> {
+    return inARow.get(monitor.id) ?? (await storedInARow(monitor, check));
+  }
+
+  /** Whether the monitor was down for as many checks as it asks for, so one more says nothing new. */
+  async function downForGood(monitor: Monitor, check: Check): Promise<boolean> {
+    const { failureThreshold = 1, id } = monitor;
+    return (
+      states.get(id) === "down" &&
+      (failureThreshold === 1 ||
+        (await countBefore(monitor, check)).failing >= failureThreshold)
+    );
   }
 
   /** What the stored checks before this one count; the failing ones of an outage that a pause closed are not of the one open now. Unread, the count starts here, which only tells later. */
@@ -1254,7 +1267,7 @@ export function createScheduler(
     });
   }
 
-  /** Whether the install's own check says nothing, since its network is gone: one that got no answer and would take the monitor down. */
+  /** Whether the install's own check says nothing, since its network is gone: one that got no answer and would take the monitor down, or count towards it. */
   async function unjudged(
     monitor: Monitor,
     { check }: CheckOutcome,
@@ -1269,8 +1282,7 @@ export function createScheduler(
       ownNetwork.passed(beganOn);
     }
     const unknown =
-      !answered &&
-      states.get(monitor.id) !== "down" &&
+      !(answered || (await downForGood(monitor, check))) &&
       (await ownNetwork.holds(monitor.id, host, check.startedAt, beganOn));
     if (!unknown) {
       ownNetwork.judged(monitor.id);

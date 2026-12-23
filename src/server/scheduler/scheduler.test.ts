@@ -11676,6 +11676,80 @@ describe("the install's own network gone", () => {
     ).toEqual(["down", "down", "down"]);
   });
 
+  /** A monitor told at its third failing check in a row, unless said otherwise, which has failed one of its own. */
+  async function failedOnce(failureThreshold = 3) {
+    const net = await online();
+    const id = await net.site("a.example.test", {
+      failureThreshold,
+      successThreshold: failureThreshold === 1 ? 1 : 2,
+    });
+    await net.pass(minute);
+    net.down.add("a.example.test");
+    await net.pass(minute);
+    const failing = async () =>
+      (await net.h.storage.checks.recent(id, 50)).filter(
+        ({ result }) => result === "down"
+      ).length;
+    expect(await failing()).toBe(1);
+    return { failing, net };
+  }
+
+  test("one failed check, then a cut of five minutes: its failures do not count, and nothing is told", async () => {
+    const { failing, net } = await failedOnce();
+    net.down.clear();
+    net.cut(true);
+    await net.pass(5 * minute);
+    expect(await failing()).toBe(1);
+    net.cut(false);
+    await net.pass(5 * minute);
+    expect(net.types()).toEqual(["network.recovered"]);
+    expect(await downs(net.h)).toBe(0);
+  });
+
+  for (const restarts of [false, true]) {
+    test(`down before a cut and after it${restarts ? ", with a restart in it" : ""}: told at its third failure`, async () => {
+      const { failing, net } = await failedOnce();
+      net.cut(true);
+      await net.pass(3 * minute);
+      if (restarts) {
+        await net.restart();
+        await net.pass(minute);
+      }
+      net.cut(false);
+      // Checked at once, and then at its interval.
+      await net.pass(minute / 2);
+      expect(await failing()).toBe(2);
+      expect(net.types()).toEqual([]);
+      await net.pass(minute);
+      expect(await failing()).toBe(3);
+      expect(net.types()).toEqual(["monitor.down"]);
+    });
+  }
+
+  test("a target down before nothing answers any more: told after the ten minutes", async () => {
+    const { net } = await failedOnce();
+    lose(net, "a.example.test");
+    await net.pass(10 * minute);
+    expect(net.types()).toEqual([]);
+    await net.pass(3 * minute);
+    expect(net.types()).toEqual(["monitor.down"]);
+  });
+
+  for (const threshold of [1, 3]) {
+    test(`told down at a threshold of ${threshold} before a cut: its checks are judged, after a restart too`, async () => {
+      const { failing, net } = await failedOnce(threshold);
+      await net.pass(2 * minute);
+      expect(net.types()).toEqual(["monitor.down"]);
+      net.cut(true);
+      await net.pass(3 * minute);
+      expect(await failing()).toBe(6);
+      // The count is read from the stored checks after a restart.
+      await net.restart();
+      await net.pass(minute);
+      expect(await failing()).toBeGreaterThan(6);
+    });
+  }
+
   test("in a cut the main location is unknown, so the probe that saw the outage decides alone", async () => {
     const net = await online();
     const probe = await net.h.storage.probes.create(
