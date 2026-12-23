@@ -17,6 +17,8 @@ type TellingStorage = Pick<
 /** What says why nothing was sent, from the page's own read and the scheduler. */
 interface TellingFacts {
   /** When the window that covers the monitor ends. */
+  /** When the latest check started. */
+  readonly checkedAt?: number | undefined;
   readonly coveredUntil: number | undefined;
   /** Absent when no scheduler runs. */
   readonly holdOf: HoldRequests["holdOf"] | undefined;
@@ -37,7 +39,7 @@ export async function readTelling(
     (announcedAt === undefined
       ? undefined
       : await wentOut(storage, monitor, announcedAt)) ??
-    (await notSent(storage, monitor, announcedAt, facts))
+    (await notSent(storage, monitor, outage, facts))
   );
 }
 
@@ -134,8 +136,8 @@ function sendOf(own: readonly Notification[]) {
 async function notSent(
   storage: TellingStorage,
   monitor: Monitor,
-  announcedAt: number | undefined,
-  { coveredUntil, holdOf }: TellingFacts
+  { announcedAt, startedAt }: Outage,
+  { checkedAt = startedAt, coveredUntil, holdOf }: TellingFacts
 ): Promise<Telling | undefined> {
   // The state row says so already, for a monitor that is up too.
   if ((await downTakers(storage, monitor)).size === 0) {
@@ -164,5 +166,6 @@ async function notSent(
     const parent = await storage.monitors.find(hold.parentId);
     return parent && { id: parent.id, kind: "parent", name: parent.name };
   }
-  return { kind: "due" };
+  // One that opened at a resume waits for the job's next missed run.
+  return checkedAt < startedAt ? undefined : { kind: "due" };
 }

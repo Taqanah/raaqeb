@@ -152,6 +152,9 @@ export interface MonitorsRepository {
   ) => Promise<Monitor | undefined>;
 }
 
+/** How long before a pause a run may have arrived with no check to judge it: a few of the scheduler's ticks. An earlier one left the job down, as a run over its longest time does. */
+const unjudgedMs = 5000;
+
 /** A monitor row joined with its group's name. */
 interface MonitorRow {
   check_type: string;
@@ -200,6 +203,7 @@ export function monitorsRepository(
   const {
     channels,
     groups,
+    heartbeats,
     monitorChannels,
     monitorDependencies,
     monitorProbes,
@@ -673,9 +677,28 @@ export function monitorsRepository(
 
   /** Lets the paused monitors the condition holds for run again; answers how many. */
   const resume = (when: SQL) =>
-    executor.run(
-      sql`UPDATE ${monitors} SET ${column("paused")} = 0, ${column("paused_at")} = NULL, ${column("resume_at")} = NULL, ${column("updated_at")} = ${now()} WHERE ${monitors.paused} = 1 AND ${when}`
-    );
+    executor.transaction(async (tx) => {
+      const time = now();
+      // A write that names the rows first: on Postgres a second resume waits here, then finds them running.
+      const rows = await tx.rows<{ id: string }>(
+        sql`UPDATE ${monitors} SET ${column("updated_at")} = ${time} WHERE ${monitors.paused} = 1 AND ${when} RETURNING ${monitors.id} AS id`
+      );
+      if (rows.length === 0) {
+        return 0;
+      }
+      const resumed = inArray(
+        monitors.id,
+        rows.map(({ id }) => id)
+      );
+      // The pause closed the outage of a job that was down, and no check follows at once to open one. None opens for a job that ran since, or so shortly before that no check had judged the run.
+      await tx.run(
+        sql`INSERT INTO ${outages} (${column("monitor_id")}, ${column("started_at")}, ${column("reason")}) SELECT ${outages.monitorId}, ${time}, ${outages.reason} FROM ${outages} JOIN ${monitors} ON ${monitors.id} = ${outages.monitorId} WHERE ${resumed} AND ${monitors.checkType} = ${"heartbeat"} AND ${outages.endedAt} = ${monitors.pausedAt} AND NOT EXISTS (SELECT 1 FROM ${heartbeats} WHERE ${heartbeats.monitorId} = ${monitors.id} AND ${heartbeats.arrivedAt} >= ${monitors.pausedAt} - ${unjudgedMs} AND ${heartbeats.failed} = 0) ON CONFLICT DO NOTHING`
+      );
+      await tx.run(
+        sql`UPDATE ${monitors} SET ${column("paused")} = 0, ${column("paused_at")} = NULL, ${column("resume_at")} = NULL WHERE ${resumed}`
+      );
+      return rows.length;
+    });
 
   /** Moves the update time of those of these monitors the condition holds for; answers how many, the monitors a change reaches. */
   const touch = (run: Executor, ids: readonly string[], when: SQL) =>

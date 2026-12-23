@@ -246,6 +246,7 @@ export async function readMonitorDetail(
         failure: await readFailure(storage, outages[0]),
         telling: isReadable(monitor)
           ? await readTelling(storage, monitor, outages[0], {
+              checkedAt: newest[0]?.startedAt,
               coveredUntil: coveredUntil(windows, components, id),
               holdOf,
               slowCount,

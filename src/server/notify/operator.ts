@@ -615,7 +615,9 @@ export function createOperatorNotifications(
   async function seed(now: number): Promise<boolean> {
     try {
       for (const outage of await storage.outages.ongoing()) {
-        if (down.has(outage.monitorId)) {
+        const held = down.get(outage.monitorId)?.outage.startedAt;
+        // Not one held of before a pause, which another took the place of.
+        if (held !== undefined && held >= outage.startedAt) {
           continue;
         }
         // Reminders missed while stopped are not sent: the next one is the next multiple after boot. An outage that opened during this read counts from its own start.

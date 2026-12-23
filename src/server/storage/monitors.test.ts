@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import type { MonitorInput } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds, tagsMax } from "@/shared/schemas/monitor.ts";
 import { channelsRepository } from "./channels.ts";
@@ -1236,6 +1237,59 @@ test.if(fixtureBackend() === "postgres")(
         ]);
       });
       expect(first).toBe(true);
+    } finally {
+      await closeConnection(other);
+    }
+  }
+);
+
+test.if(fixtureBackend() === "postgres")(
+  "a job that was down, resumed twice at once: one outage opens",
+  async () => {
+    const { location, monitors } = await repository();
+    const { id } = await monitors.create({
+      ...mail,
+      config: {
+        graceMs: 60_000,
+        schedule: { everyMs: 86_400_000, kind: "every" },
+        type: "heartbeat",
+      },
+    });
+    await runSql(
+      location,
+      "INSERT INTO outages (monitor_id, started_at, reason) VALUES (?, ?, 1)",
+      [id, clock - 1000]
+    );
+    await monitors.pause([id], 1000);
+    clock += 1000;
+    const other = await connectTo(location);
+    /** Until this many wait for the monitor's row. */
+    const waiting = async (wanted: number) => {
+      for (let count = 0; count < wanted; ) {
+        // biome-ignore lint/performance/noAwaitInLoops: looks again until they wait
+        const [row] = await runSql(
+          location,
+          "SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        );
+        count = Number(row?.n);
+      }
+    };
+    try {
+      const resumes: Promise<number>[] = [];
+      await executor(other).transaction(async (tx) => {
+        await tx.rows(
+          sql`SELECT id FROM monitors WHERE id = ${id} FOR NO KEY UPDATE`
+        );
+        resumes.push(monitors.resume([id]));
+        await waiting(1);
+        clock += 1;
+        resumes.push(monitors.resumeDue());
+        await waiting(2);
+      });
+      expect((await Promise.all(resumes)).toSorted()).toEqual([0, 1]);
+      expect(
+        await runSql(location, "SELECT * FROM outages WHERE ended_at IS NULL")
+      ).toHaveLength(1);
     } finally {
       await closeConnection(other);
     }

@@ -445,7 +445,9 @@ export function createScheduler(
       ({ timeZone } = await readClock(storage));
       // Saving the general settings moves the counter too, so a new public address is read here.
       publicAddress = await readPublicAddress(storage);
-      const seen = new Set(monitors.map((monitor) => monitor.id));
+      const seen = new Map(
+        monitors.map(({ id, updatedAt }) => [id, updatedAt])
+      );
       const read = await storage.monitors.listSealed();
       const aside = read.monitors.filter((monitor) => !isReadable(monitor));
       const sealed = new Map(read.credentials);
@@ -476,6 +478,7 @@ export function createScheduler(
         statesSeeded = false;
         operator.adopt();
       }
+      adoptResumed(seen);
       monitorsRead = true;
       tellSetAside(now);
       schedule = schedule
@@ -494,6 +497,21 @@ export function createScheduler(
         `the scheduler keeps its monitors as they were: ${reasonOf(error)}`
       );
       return false;
+    }
+  }
+
+  /** A resume opens the outage of a job that is still down, which its next missed run tells of: the open outages are read again once a job changed since it was `seen`. */
+  function adoptResumed(seen: ReadonlyMap<string, number>): void {
+    const changed = monitors.filter(
+      ({ config, id, updatedAt }) =>
+        config.type === "heartbeat" && (seen.get(id) ?? updatedAt) !== updatedAt
+    );
+    for (const { id } of changed) {
+      // Counted again from the stored checks: a miss before the pause is not of the outage open now.
+      inARow.delete(id);
+    }
+    if (changed.length > 0) {
+      operator.adopt();
     }
   }
 

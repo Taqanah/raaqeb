@@ -21,7 +21,12 @@ import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { readMonitorDetail } from "./detail.ts";
 import { figures } from "./fixture.ts";
-import { listMonitors, pauseMonitors, readMonitorStates } from "./monitors.ts";
+import {
+  listMonitors,
+  pauseMonitors,
+  readMonitorStates,
+  resumeMonitors,
+} from "./monitors.ts";
 
 const start = Date.UTC(2026, 8, 20);
 const quarterly = "0 3 1 */3 *";
@@ -316,5 +321,63 @@ describe("a monitor whose last check is older than the raw checks kept", () => {
       },
     ]);
     expect(await job.said(start + 6 * hour)).toEqual(everywhere("down"));
+  });
+});
+
+describe("a job that is down, paused and resumed before its next run", () => {
+  const second = 1000;
+  const date = (time: number) => new Date(time).toISOString().slice(0, 10);
+  const whole = { downtimeMs: day, observedMs: day };
+
+  test.each([
+    ["quarterly", quarterly, Date.UTC(2026, 9, 1, 4)],
+    ["weekly", weekly, Date.UTC(2026, 8, 20, 4)],
+  ])(
+    "a %s one paused for a second: down after the pause, until it runs",
+    async (_name, expression, missed) => {
+      const job = await lived(expression, "down");
+      const paused = missed + 20 * hour;
+      await job.to(paused);
+      must(await pauseMonitors(job.storage, [job.id]));
+      await job.to(paused + second);
+      must(await resumeMonitors(job.storage, [job.id]));
+      const ran = missed + 3 * day;
+      await job.to(ran);
+      expect(await figures(job, ran, date(missed + 2 * day))).toMatchObject({
+        admin: { downtimeMs: ran - missed - second },
+        adminBar: whole,
+        outages: 1,
+        publicBar: whole,
+        report: whole,
+      });
+      await job.storage.outages.close(job.id, ran);
+      expect(
+        (await job.storage.outages.list(job.id)).map(
+          ({ endedAt, startedAt }) => [startedAt, endedAt]
+        )
+      ).toEqual([
+        [paused + second, ran],
+        [missed, paused],
+      ]);
+    }
+  );
+
+  test("one whose pause reaches its end: down from that moment", async () => {
+    const job = await lived(quarterly, "down");
+    const paused = Date.UTC(2026, 9, 5);
+    await job.to(paused);
+    must(await pauseMonitors(job.storage, [job.id], hour));
+    await job.to(paused + hour);
+    expect(await job.storage.monitors.resumeDue()).toBe(1);
+    const now = paused + 2 * day + 12 * hour;
+    await job.to(now);
+    expect(await figures(job, now, date(paused))).toMatchObject({
+      adminBar: { downtimeMs: 23 * hour },
+      report: { downtimeMs: 23 * hour },
+    });
+    expect(await figures(job, now, date(paused + day))).toMatchObject({
+      adminBar: whole,
+      report: whole,
+    });
   });
 });

@@ -10954,18 +10954,108 @@ describe("an outage whose write is lost", () => {
     expect(sent).toEqual([["monitor.recovered", "sent", true]]);
   });
 
-  test("paused and resumed since it was down, then a restart: its old check opens nothing", async () => {
+  test("paused and resumed since it was down, then a restart: no outage spans the pause", async () => {
     const job = await quarterly();
     await job.live(24 * hour);
+    const paused = job.h.io.now();
     await pauseMonitors(job.h.storage, [job.id]);
     await job.live(hour);
+    const resumed = job.h.io.now();
     await job.h.storage.monitors.resume([job.id]);
     await job.h.storage.bump();
     await job.restart();
     await job.live(24 * hour);
-    expect((await job.outage())?.endedAt).toBeDefined();
+    const [since, before] = await job.h.storage.outages.list(job.id);
+    expect(before?.endedAt).toBe(paused);
+    expect([since?.startedAt, since?.endedAt]).toEqual([resumed, undefined]);
     expect(await job.told()).toEqual(["monitor.down"]);
   });
+
+  test("paused and resumed since it was down, then missed again: told down once more", async () => {
+    const job = await quarterly();
+    await job.live(24 * hour);
+    await pauseMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    await resumeMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    const page = await readMonitorDetail(job.h.storage, job.id, {
+      now: job.h.io.now(),
+      range: "24h",
+      requestOrigin: undefined,
+    });
+    expect(page.ok && page.detail.state).toBe("down");
+    // Nothing is about to go before the job is judged again.
+    expect(page.ok && page.detail.telling).toBeUndefined();
+    await job.live(93 * 24 * hour, 6 * hour);
+    expect(await job.told()).toEqual(["monitor.down", "monitor.down"]);
+  });
+
+  test("missed once of the two that tell, then paused and resumed: told at the second miss after it", async () => {
+    const job = await quarterly({ failureThreshold: 2 });
+    await job.live(24 * hour);
+    await pauseMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    await resumeMonitors(job.h.storage, [job.id]);
+    await job.live(93 * 24 * hour, 6 * hour);
+    expect(await job.told()).toEqual([]);
+    await job.live(91 * 24 * hour, 6 * hour);
+    expect(await job.told()).toEqual(["monitor.down"]);
+  });
+
+  test("down, and paused in the second its job ran: no outage opens at the resume", async () => {
+    const job = await quarterly();
+    await job.live(24 * hour);
+    await job.call();
+    job.h.advance(500);
+    const paused = job.h.io.now();
+    await pauseMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    await resumeMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    expect((await job.outage())?.endedAt).toBe(paused);
+  });
+
+  test.each([
+    ["two runs in a row too long", true],
+    ["a missed run, then one too long", false],
+  ])(
+    "down for %s, then paused and resumed: down from the resume",
+    async (_title, ranFirst) => {
+      const { h, id, live } = await quarterly({
+        config: {
+          graceMs: hour,
+          maxRunMs: hour,
+          schedule: { everyMs: 24 * hour, kind: "every" },
+          type: "heartbeat",
+        },
+      });
+      const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+      const runTooLong = () =>
+        h.storage.heartbeats.record(
+          token,
+          h.io.now(),
+          undefined,
+          undefined,
+          2 * hour
+        );
+      await live(18 * hour);
+      if (ranFirst) {
+        await runTooLong();
+      }
+      await live(24 * hour);
+      await runTooLong();
+      await live(hour);
+      const paused = h.io.now();
+      await pauseMonitors(h.storage, [id]);
+      await live(hour);
+      const resumed = h.io.now();
+      await resumeMonitors(h.storage, [id]);
+      await live(hour);
+      const [since, before] = await h.storage.outages.list(id);
+      expect(before?.endedAt).toBe(paused);
+      expect([since?.startedAt, since?.endedAt]).toEqual([resumed, undefined]);
+    }
+  );
 
   test("down since the clock was set back over good checks, then a restart: the outage stays open", async () => {
     const h = await harness();
