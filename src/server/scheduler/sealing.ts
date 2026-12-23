@@ -20,8 +20,12 @@ import {
   type MaintenanceRepository,
   MaintenanceShapeError,
 } from "@/server/storage/maintenance.ts";
-import type { Span } from "@/shared/domain/uptime.ts";
+import { rawDaysMax } from "@/shared/domain/retention.ts";
+import { type Span, without } from "@/shared/domain/uptime.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
+import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
+
+const dayMs = rollupSpanMs.day;
 
 export interface SealingOptions {
   /** Days that start before this are sealed (`sealingCutoff`). */
@@ -43,7 +47,10 @@ export interface SealingPass {
 
 /** What the pass needs of storage: the checks to seal, and the windows and links that say where each monitor was covered. */
 export interface SealingStorage {
-  readonly checks: Pick<ChecksRepository, "seal" | "unsealed">;
+  readonly checks: Pick<
+    ChecksRepository,
+    "rollupsOf" | "seal" | "sealQuiet" | "unsealed"
+  >;
   readonly components: Pick<ComponentsRepository, "list">;
   readonly maintenance: Pick<MaintenanceRepository, "since">;
 }
@@ -55,18 +62,16 @@ export async function sealClosedDays(
   const monitors = new Map(
     options.monitors.map((monitor) => [monitor.id, monitor])
   );
-  // Each monitor's days together, oldest first, in the order the monitors first appear.
-  const byMonitor = new Map<string, number[]>();
-  for (const { day, monitorId } of await storage.checks.unsealed(
-    options.cutoff
-  )) {
-    byMonitor.set(monitorId, [...(byMonitor.get(monitorId) ?? []), day]);
-  }
-  const covered = await coveredDays(storage, byMonitor, options.now);
+  const byMonitor = await partsOf(storage, options);
+  const covered = await coveredDays(
+    storage,
+    [...byMonitor.values()].flat().map(({ from }) => from),
+    options.now
+  );
   let sealed = 0;
   let failed = 0;
   let first = true;
-  for (const [monitorId, days] of byMonitor) {
+  for (const [monitorId, parts] of byMonitor) {
     if (options.isStopped()) {
       break;
     }
@@ -79,27 +84,33 @@ export async function sealClosedDays(
     const monitor = monitors.get(monitorId);
     if (!monitor) {
       // Created since the scheduler last read the monitors; the next pass has it.
-      failed += days.length;
+      failed += parts.length;
       logError(
         `the sealing job left the monitor ${monitorId} for its next pass: the scheduler has not read it yet`
       );
       continue;
     }
     const gapLimits = gapLimitsOf(monitor, options.timeZone);
-    for (const day of days) {
+    const excluded = covered.get(monitorId) ?? [];
+    // Paused time is no data, and a pause can outlast every check its silence is judged by.
+    const paused = { from: monitor.pausedAt ?? options.now, to: options.now };
+    for (const { from, quiet, to } of parts) {
       try {
         // biome-ignore lint/performance/noAwaitInLoops: oldest day first, since each day reads the one before it
-        await storage.checks.seal(
-          monitorId,
-          day,
-          gapLimits,
-          covered.get(monitorId) ?? []
-        );
-        sealed += 1;
+        await (quiet
+          ? storage.checks.sealQuiet(
+              monitorId,
+              { from, to },
+              gapLimits,
+              [...excluded, paused],
+              options.now
+            )
+          : storage.checks.seal(monitorId, from, gapLimits, excluded));
+        sealed += quiet ? 0 : 1;
       } catch (error) {
         failed += 1;
         logError(
-          `the sealing job could not seal the day ${new Date(day).toISOString().slice(0, 10)} of the monitor ${monitorId}: ${reasonOf(error)}`
+          `the sealing job could not seal the day ${new Date(from).toISOString().slice(0, 10)} of the monitor ${monitorId}: ${reasonOf(error)}`
         );
       }
     }
@@ -107,13 +118,44 @@ export async function sealClosedDays(
   return { failed, sealed };
 }
 
+/** A closed day with checks to seal, or a run of them without a check. */
+interface Part extends Span {
+  readonly quiet: boolean;
+}
+
+/** What the pass seals of each monitor: its days with head rows, oldest first, in the order the monitors first appear, then the days of the raw window with neither those nor a rollup. */
+async function partsOf(
+  { checks }: SealingStorage,
+  { cutoff, monitors }: SealingOptions
+): Promise<Map<string, Part[]>> {
+  const parts = new Map<string, Part[]>();
+  const add = (id: string, spans: readonly Span[], quiet: boolean) => {
+    if (spans.length > 0) {
+      const own = spans.map((span) => ({ ...span, quiet }));
+      parts.set(id, [...(parts.get(id) ?? []), ...own]);
+    }
+  };
+  const wholeDay = (day: number) => ({ from: day, to: day + dayMs });
+  for (const { day, monitorId } of await checks.unsealed(cutoff)) {
+    add(monitorId, [wholeDay(day)], false);
+  }
+  const from = cutoff - rawDaysMax * dayMs;
+  const ids = monitors.map(({ id }) => id);
+  const rolled = await checks.rollupsOf(ids, "day", from, cutoff);
+  for (const id of ids) {
+    const taken = (rolled.get(id) ?? []).map(({ at }) => wholeDay(at));
+    const known = [...taken, ...(parts.get(id) ?? [])];
+    add(id, without([{ from, to: cutoff }], known), true);
+  }
+  return parts;
+}
+
 /** The spans windows covered each monitor, read once for the days left to seal, and only when one is left. */
 async function coveredDays(
   storage: SealingStorage,
-  byMonitor: ReadonlyMap<string, readonly number[]>,
+  days: readonly number[],
   now: number
 ): Promise<Map<string, Span[]>> {
-  const days = [...byMonitor.values()].flat();
   if (days.length === 0) {
     return new Map();
   }

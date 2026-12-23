@@ -10,7 +10,11 @@
  */
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { RetentionBounds } from "@/shared/domain/retention.ts";
-import { bucketsOf, rollupsOfDay } from "@/shared/domain/rollup.ts";
+import {
+  bucketsOf,
+  type DayRollups,
+  rollupsOfDay,
+} from "@/shared/domain/rollup.ts";
 import {
   type CheckCoverage,
   coverageOf,
@@ -176,6 +180,18 @@ export interface ChecksRepository {
     gapLimits: GapLimits,
     excluded: readonly Span[]
   ) => Promise<number>;
+  /**
+   * Writes the rollups of one monitor's closed days without a check, by the checks around them, or
+   * `now` when none came since; a day observed whole gets its daily one alone. In a silence that is a
+   * gap they have none, and those an earlier night wrote go.
+   */
+  sealQuiet: (
+    monitorId: string,
+    days: Span,
+    gapLimits: GapLimits,
+    excluded: readonly Span[],
+    now: number
+  ) => Promise<void>;
   /** The checks of one monitor with `from <= startedAt < to` summed into buckets of `bucketMs` from `from`, oldest first, a bucket without a check left out: from every check on the raw tier, and on the hourly tier from the hourly rollups where a day is sealed. */
   series: (
     monitorId: string,
@@ -877,7 +893,9 @@ export function checksRepository(executor: Executor): ChecksRepository {
         if (sealed.length === 0) {
           return 0;
         }
-        const before = await neighbour(tx, monitorId, day, "before");
+        const before =
+          (await neighbour(tx, monitorId, day, "before")) ??
+          (await silentSince(tx, monitorId, day));
         const after = await neighbour(tx, monitorId, end, "after");
         const { daily, hourly } = rollupsOfDay({
           after,
@@ -895,21 +913,44 @@ export function checksRepository(executor: Executor): ChecksRepository {
         await tx.run(
           sql`INSERT INTO ${sealedDays} (${sql.identifier("monitor_id")}, ${sql.identifier("day")}, ${sql.identifier("checks")}, ${sql.identifier("observed_ms")}, ${sql.identifier("chunk")}) VALUES (${monitorId}, ${day}, ${sealed.length}, ${daily.observedMs}, ${chunk})`
         );
-        await tx.run(
-          sql`DELETE FROM ${hourlyRollups} WHERE ${hourlyRollups.monitorId} = ${monitorId} AND ${hourlyRollups.hour} >= ${day} AND ${hourlyRollups.hour} < ${end}`
-        );
-        if (hourly.length > 0) {
-          await tx.run(
-            sql`INSERT INTO ${hourlyRollups} (${rollupColumns("hour")}) VALUES ${sql.join(hourly.map(rollupValues), sql`, `)}`
-          );
-        }
-        await tx.run(
-          sql`DELETE FROM ${dailyRollups} WHERE ${dailyRollups.monitorId} = ${monitorId} AND ${dailyRollups.day} = ${day}`
-        );
-        await tx.run(
-          sql`INSERT INTO ${dailyRollups} (${rollupColumns("day")}) VALUES ${rollupValues(daily)}`
-        );
+        await dropRollups(tx, monitorId, { from: day, to: end });
+        await addRollups(tx, { daily, hourly });
         return sealed.length;
+      }),
+    sealQuiet: (monitorId, days, gapLimits, excluded, now) =>
+      executor.transaction(async (tx) => {
+        const before =
+          (await neighbour(tx, monitorId, days.from, "before")) ??
+          (await silentSince(tx, monitorId, days.from));
+        if (before === undefined) {
+          return;
+        }
+        const after = (await neighbour(tx, monitorId, days.to, "after")) ?? now;
+        if (isGap({ from: before, to: after }, gapLimits)) {
+          await dropRollups(tx, monitorId, {
+            from: dayOf(before) + dayMs,
+            to: days.to,
+          });
+          return;
+        }
+        for (let day = days.from; day < days.to; day += dayMs) {
+          const { daily, hourly } = rollupsOfDay({
+            after,
+            before,
+            checks: [],
+            day,
+            excluded,
+            gapLimits,
+            monitorId,
+          });
+          if (daily.observedMs > 0) {
+            // biome-ignore lint/performance/noAwaitInLoops: one statement at a time, a transaction holds one connection
+            await addRollups(tx, {
+              daily,
+              hourly: daily.observedMs === dayMs ? [] : hourly,
+            });
+          }
+        }
       }),
     series: async (monitorId, from, to, bucketMs, tier) => {
       if (tier === "raw") {
@@ -970,6 +1011,49 @@ export function checksRepository(executor: Executor): ChecksRepository {
       }));
     },
   };
+
+  /** Deletes one monitor's rollups of whole days. */
+  async function dropRollups(
+    run: Executor,
+    monitorId: string,
+    { from, to }: Span
+  ): Promise<void> {
+    await run.run(
+      sql`DELETE FROM ${hourlyRollups} WHERE ${hourlyRollups.monitorId} = ${monitorId} AND ${hourlyRollups.hour} >= ${from} AND ${hourlyRollups.hour} < ${to}`
+    );
+    await run.run(
+      sql`DELETE FROM ${dailyRollups} WHERE ${dailyRollups.monitorId} = ${monitorId} AND ${dailyRollups.day} >= ${from} AND ${dailyRollups.day} < ${to}`
+    );
+  }
+
+  /** Writes a day's rollups, where it has none. */
+  async function addRollups(
+    run: Executor,
+    { daily, hourly }: DayRollups
+  ): Promise<void> {
+    if (hourly.length > 0) {
+      await run.run(
+        sql`INSERT INTO ${hourlyRollups} (${rollupColumns("hour")}) VALUES ${sql.join(hourly.map(rollupValues), sql`, `)}`
+      );
+    }
+    await run.run(
+      sql`INSERT INTO ${dailyRollups} (${rollupColumns("day")}) VALUES ${rollupValues(daily)}`
+    );
+  }
+
+  /** Where a monitor's silence began when its last check is no longer kept: the end of its last hour with one, else of the last day, else its oldest day. A millisecond before, so it falls in the day of that check. */
+  async function silentSince(
+    run: Executor,
+    monitorId: string,
+    at: number
+  ): Promise<number | undefined> {
+    const [row] = await run.rows<{ since: number | null }>(
+      sql`SELECT COALESCE((SELECT MAX(${hourlyRollups.hour}) + ${rollupSpanMs.hour} FROM ${hourlyRollups} WHERE ${hourlyRollups.monitorId} = ${monitorId} AND ${hourlyRollups.hour} < ${at} AND ${hourlyRollups.checks} > 0), (SELECT MAX(${dailyRollups.day}) + ${dayMs} FROM ${dailyRollups} WHERE ${dailyRollups.monitorId} = ${monitorId} AND ${dailyRollups.day} < ${at} AND ${dailyRollups.checks} > 0), (SELECT MIN(${dailyRollups.day}) FROM ${dailyRollups} WHERE ${dailyRollups.monitorId} = ${monitorId} AND ${dailyRollups.day} < ${at})) AS since`
+    );
+    return row?.since === null || row === undefined
+      ? undefined
+      : Number(row.since) - 1;
+  }
 
   /** The monitor's last check before `at`, or its first check from `at` on, head rows and sealed days alike. */
   async function neighbour(

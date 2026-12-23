@@ -87,6 +87,8 @@ function fakes(days: UnsealedDay[]) {
         );
         return 1;
       },
+      rollupsOf: () => Promise.resolve(new Map()),
+      sealQuiet: () => Promise.resolve(),
       unsealed: (before: number) => {
         calls.push("unsealed");
         return faults.failList()

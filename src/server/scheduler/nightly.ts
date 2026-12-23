@@ -22,7 +22,7 @@ import { type SealingStorage, sealClosedDays } from "./sealing.ts";
 
 /** What the nightly job needs of storage; the storage module satisfies it. */
 export interface NightlyJobStorage extends SealingStorage {
-  readonly checks: Pick<ChecksRepository, "purge" | "seal" | "unsealed">;
+  readonly checks: Pick<ChecksRepository, "purge"> & SealingStorage["checks"];
   readonly settings: SettingsRepository;
   readonly size: Pick<DatabaseSize, "reclaim">;
 }

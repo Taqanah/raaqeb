@@ -449,7 +449,7 @@ function historyWriter(storage: Storage, options: HistoryOptions) {
     await sealClosedDays(storage, {
       cutoff: utcDayStart(options.now),
       isStopped: () => false,
-      monitors: options.monitors,
+      monitors: options.monitors.filter(({ id }) => id === monitor),
       now: options.now,
       timeZone: options.timeZone,
     });

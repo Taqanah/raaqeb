@@ -23,6 +23,7 @@ import { retentionBounds } from "@/shared/domain/retention.ts";
 import {
   coveredFrom,
   isGap,
+  type ObservedHour,
   observedSpans,
   rawFromOf,
   rawWindowMs,
@@ -193,7 +194,7 @@ export async function readMonitorDetail(
         gapLimits
       ),
       // An hour the longest window's start cuts counts in part, so the read starts an hour early; it runs to now, since a size-budget delete may have left only rollups inside the raw window.
-      storage.checks.rollups(id, "hour", since - 3_600_000, now),
+      hoursOf(storage, id, since - 3_600_000, now),
       storage.outages.list(id, since),
       // One check past the page says whether older ones remain.
       storage.checks.recent(id, recentChecksShown + 1),
@@ -303,6 +304,31 @@ async function readFailure(
     }
     throw error;
   }
+}
+
+/** The hourly rollups of the span; a day without a check that was observed whole keeps a daily one alone, which stands for its hours. */
+async function hoursOf(
+  storage: DetailStorage,
+  id: string,
+  from: number,
+  to: number
+): Promise<ObservedHour[]> {
+  const [hours, days] = await Promise.all([
+    storage.checks.rollups(id, "hour", from, to),
+    storage.checks.rollups(id, "day", from - dayMs, to),
+  ]);
+  const quiet = days.filter(
+    ({ checks, observedMs }) => checks === 0 && observedMs === dayMs
+  );
+  return [
+    ...hours,
+    ...quiet.flatMap((day) =>
+      Array.from({ length: 24 }, (_, hour) => ({
+        at: day.at + hour * hourMs,
+        observedMs: hourMs,
+      }))
+    ),
+  ];
 }
 
 /** The time of a chart with no data: what the checks do not cover and, before `rawFrom`, each silence between two hours of rollups that is a gap. */

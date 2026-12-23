@@ -1,11 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { ChecksRepository, UnsealedDay } from "@/server/storage/checks.ts";
+import type { UnsealedDay } from "@/server/storage/checks.ts";
 import { ComponentShapeError } from "@/server/storage/components.ts";
 import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
 import { type GapLimits, steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Monitor, MonitorConfig } from "@/shared/schemas/monitor.ts";
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
-import { sealClosedDays } from "./sealing.ts";
+import type { Rollup } from "@/shared/schemas/rollup.ts";
+import { type SealingStorage, sealClosedDays } from "./sealing.ts";
 
 /** A UTC day's start. */
 const d = 1_700_006_400_000;
@@ -51,6 +52,24 @@ const noWindows = {
   maintenance: { since: () => Promise.resolve([]) },
 };
 
+/** No day has a rollup yet, and those without a check are left alone: quiet-days.test.ts plays them on a real store. */
+const noRollups = {
+  rollupsOf: () => Promise.resolve(new Map()),
+  sealQuiet: () => Promise.resolve(),
+};
+
+const rollup = (monitorId: string, at: number): Rollup => ({
+  at,
+  averageMs: undefined,
+  checks: 1,
+  degraded: 0,
+  failed: 0,
+  maxMs: undefined,
+  minMs: undefined,
+  monitorId,
+  observedMs: dayMs,
+});
+
 interface Seal {
   day: number;
   gapLimits: GapLimits;
@@ -70,7 +89,8 @@ function stores(
   setImmediate(() => {
     timerFired = true;
   });
-  const checks: Pick<ChecksRepository, "seal" | "unsealed"> = {
+  const checks: SealingStorage["checks"] = {
+    ...noRollups,
     seal: (monitorId, day, gapLimits) => {
       const seal = { day, gapLimits, monitorId, timerFired };
       seals.push(seal);
@@ -195,7 +215,8 @@ describe("the sealing job's pass", () => {
 describe("the sealing pass under maintenance windows", () => {
   test("each seal leaves out the time windows covered its monitor, through the components linked to it now", async () => {
     const excluded: [string, readonly unknown[]][] = [];
-    const checks: Pick<ChecksRepository, "seal" | "unsealed"> = {
+    const checks: SealingStorage["checks"] = {
+      ...noRollups,
       seal: (monitorId, _day, _gapLimits, spans) => {
         excluded.push([monitorId, spans]);
         return Promise.resolve(1);
@@ -258,9 +279,15 @@ describe("edges of the sealing pass under maintenance windows", () => {
       return Promise.resolve([]);
     };
     const { checks } = stores([]);
+    const days = Array.from({ length: 30 }, (_, index) =>
+      rollup("a", d - index * dayMs)
+    );
     await sealClosedDays(
       {
-        checks,
+        checks: {
+          ...checks,
+          rollupsOf: () => Promise.resolve(new Map([["a", days]])),
+        },
         components: { list: counted },
         maintenance: { since: counted },
       },
@@ -277,7 +304,8 @@ describe("sealing a day with a window or component this version cannot read", ()
       new ComponentShapeError("c-bad"),
     ]) {
       const excluded: unknown[] = [];
-      const checks: Pick<ChecksRepository, "seal" | "unsealed"> = {
+      const checks: SealingStorage["checks"] = {
+        ...noRollups,
         seal: (_monitorId, _day, _gapLimits, spans) => {
           excluded.push(spans);
           return Promise.resolve(1);
