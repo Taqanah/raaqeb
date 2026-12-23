@@ -5,6 +5,7 @@ import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { HistoryRecord } from "@/shared/schemas/export.ts";
+import { isReadable } from "@/shared/schemas/monitor.ts";
 import {
   pageCustomizationSchema,
   pageImageKinds,
@@ -16,6 +17,7 @@ import {
   exportSizes,
   historyDownload,
   historyRecords,
+  leftOutOf,
 } from "./export.ts";
 import {
   channelUrl,
@@ -34,6 +36,7 @@ import {
   targetInstall,
   today,
 } from "./fixture.ts";
+import { importInstall } from "./import.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -316,6 +319,65 @@ describe("an export", () => {
       reason: "unreadable",
       record: install.ids.payments,
     });
+  });
+
+  test.each([
+    ["a config of a shape no version has", "config", '{"type":"ping"}'],
+    ["a config that is not JSON", "config", "{"],
+    ["events that are not JSON", "events", "down"],
+    ["an interval below zero", "interval_ms", -5],
+    ["a timeout that is text", "timeout_ms", "long"],
+  ])(
+    "a monitor with %s: left out by name, and an import takes the file",
+    async (_, column, value) => {
+      const install = await source();
+      const { storage } = install;
+      const { api } = install.ids;
+      const lost = await storage.monitors.find(api);
+      const child = await storage.monitors.find(install.ids.dns);
+      if (!(lost && isReadable(lost) && child && isReadable(child))) {
+        throw new Error("no two monitors");
+      }
+      const probe = await storage.probes.create("Riyadh", "a".repeat(64));
+      await storage.monitors.update(api, { ...lost, locations: [probe.id] });
+      await storage.monitors.update(child.id, { ...child, dependsOn: [api] });
+      const { monitors = [], ...others } = configurationOf(
+        (await exported(install))[0]
+      );
+      const whole = { ...others, monitors };
+      await runSql(
+        install.location,
+        `UPDATE monitors SET ${column} = ? WHERE id = ?`,
+        [value, api]
+      );
+      expect(await leftOutOf(storage)).toEqual(["API"]);
+      const [header, ...history] = await exported(install);
+      // Every row but its own and those that name it.
+      const kept = Object.entries(whole).map(([table, rows = []]) => [
+        table,
+        rows.filter(
+          (row) => !Object.values({ ...row, targetId: "" }).includes(api)
+        ),
+      ]);
+      expect(configurationOf(header)).toEqual(Object.fromEntries(kept));
+      expect(history).not.toBeEmpty();
+      expect(history.filter(({ monitor }) => monitor === api)).toEqual([]);
+
+      const target = await targetInstall();
+      cleanups.push(target.cleanup);
+      const started = await exportInstall(storage, install.key, "full", now);
+      if (!started.ok) {
+        throw new Error(started.reason);
+      }
+      expect(
+        await importInstall(target.storage, target.key, started.body, now)
+      ).toMatchObject({ monitors: monitors.length - 1, ok: true });
+    }
+  );
+
+  test("every monitor readable: nothing is said to be left out", async () => {
+    const { storage } = await source();
+    expect(await leftOutOf(storage)).toEqual([]);
   });
 
   test("breaks off, rather than hangs, when the database stops answering while the history streams", async () => {

@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { formatBytes, formatNumber } from "@/shared/i18n/format.ts";
+import { formatBytes, formatNumber, joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { ruleMessages } from "@/shared/schemas/broken-rule.ts";
@@ -77,6 +77,8 @@ const exportRefusals: Readonly<Record<ExportRefusal, MessageId>> = {
 };
 
 export interface ExportCardProps {
+  /** The names of the monitors that cannot be read, which the file leaves out. */
+  readonly leftOut: readonly string[];
   /** Why the last download could not start, from the page's search. */
   readonly record: string | undefined;
   readonly refused: ExportRefusal | undefined;
@@ -85,6 +87,7 @@ export interface ExportCardProps {
 }
 
 export function ExportCard({
+  leftOut,
   record,
   refused,
   sizes,
@@ -142,6 +145,16 @@ export function ExportCard({
               <AlertTitle>{t("setting_export_secrets_title")}</AlertTitle>
               <AlertDescription>{t("setting_export_secrets")}</AlertDescription>
             </Alert>
+            {leftOut.length > 0 ? (
+              <Alert data-slot="export-left-out" variant="warning">
+                <TriangleAlertIcon />
+                <AlertDescription>
+                  {t("setting_export_left_out", {
+                    names: joinNames(locale, leftOut),
+                  })}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <div className="flex flex-wrap items-center gap-3">
               <Button data-slot="export-download" type="submit">
                 {t("setting_export_download")}

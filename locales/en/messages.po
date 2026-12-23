@@ -5925,6 +5925,10 @@ msgid "setting_export_secrets"
 msgstr "Every password, key and webhook address in it is in clear, so anyone who has the file can use them. Keep it as you keep a backup, and delete it once the move is done."
 
 #. js-lingui-explicit-id
+msgid "setting_export_left_out"
+msgstr "The file leaves out the monitors that cannot be read: ⁨{names}⁩. Repair them first to keep them."
+
+#. js-lingui-explicit-id
 msgid "setting_export_download"
 msgstr "Download the export"
 

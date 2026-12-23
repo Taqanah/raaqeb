@@ -5,7 +5,7 @@ import { ExportCard, ImportCard } from "@/admin/settings/export-forms.tsx";
 import { formWidth } from "@/admin/shell/page.tsx";
 import { CardsSkeleton } from "@/admin/shell/page-skeleton.tsx";
 import { permitted } from "@/routes/-admin.ts";
-import { exportSizes } from "@/server/export/export.ts";
+import { exportSizes, leftOutOf } from "@/server/export/export.ts";
 import {
   type ExportSizes,
   exportPageSearchSchema,
@@ -20,10 +20,14 @@ const readSizes = createServerFn({ method: "GET" })
       exportSizes(context.storage, context.boot.installKey, Date.now())
   );
 
-// The page reads nothing of its own: its permission check sends a caller whose session ended to sign-in, and one who may not export to the admin.
+// The permission check sends a caller whose session ended to sign-in, and one who may not export to the admin.
 const readExportPage = createServerFn({ method: "GET" })
   .middleware([permitted("transfer")])
-  .handler((): null => null);
+  .handler(
+    ({ context }): Promise<string[]> =>
+      // A database that does not answer has none to name, and the sizes say so.
+      leftOutOf(context.storage).catch(() => [])
+  );
 
 // The export and import page: the download's refusal comes back
 // in the search, since the download is a plain GET.
@@ -36,6 +40,7 @@ export const Route = createFileRoute("/admin/settings/export")({
 
 function ExportPage() {
   const { record, refused } = Route.useSearch();
+  const leftOut = Route.useLoaderData();
   const sizesFn = useServerFn(readSizes);
   const [sizes, setSizes] = useState<ExportSizes | undefined>();
   useEffect(() => {
@@ -45,7 +50,12 @@ function ExportPage() {
   }, [sizesFn]);
   return (
     <div className={cn("flex flex-col gap-6", formWidth)}>
-      <ExportCard record={record} refused={refused} sizes={sizes} />
+      <ExportCard
+        leftOut={leftOut}
+        record={record}
+        refused={refused}
+        sizes={sizes}
+      />
       <ImportCard />
     </div>
   );

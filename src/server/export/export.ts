@@ -35,6 +35,7 @@ import type {
   ExportRefusal,
   ExportSizes,
 } from "@/shared/schemas/export-page.ts";
+import { isReadable } from "@/shared/schemas/monitor.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { type ReasonCode, reasonName } from "@/shared/schemas/reason.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
@@ -44,7 +45,12 @@ const dayMs = rollupSpanMs.day;
 
 /** A download that started, or why it could not: before the first byte, so the page can say why. */
 export type ExportStart =
-  | { readonly ok: true; readonly body: ReadableStream<Uint8Array> }
+  | {
+      readonly body: ReadableStream<Uint8Array>;
+      /** How many monitors the file leaves out, since they cannot be read. */
+      readonly leftOut: number;
+      readonly ok: true;
+    }
   | {
       readonly ok: false;
       readonly reason: ExportRefusal;
@@ -60,6 +66,34 @@ class UnreadableCredentialsError extends Error {
     this.name = "UnreadableCredentialsError";
     this.record = record;
   }
+}
+
+const unreadableMonitors = async (storage: Pick<Storage, "monitors">) =>
+  (await storage.monitors.list()).filter((monitor) => !isReadable(monitor));
+
+/** The names of the monitors an export leaves out: an import refuses a whole file for one whose stored settings cannot be read. */
+export const leftOutOf = async (
+  storage: Pick<Storage, "monitors">
+): Promise<string[]> =>
+  (await unreadableMonitors(storage)).map(({ name }) => name);
+
+/** The configuration without these monitors and the rows that name them. */
+function without(
+  configuration: StoredConfiguration,
+  ids: ReadonlySet<string>
+): StoredConfiguration {
+  const kept = (row: { readonly monitorId: string }) => !ids.has(row.monitorId);
+  return {
+    ...configuration,
+    componentMonitors: configuration.componentMonitors.filter(kept),
+    monitorChannels: configuration.monitorChannels.filter(kept),
+    monitorDependencies: configuration.monitorDependencies.filter(
+      (row) => kept(row) && !ids.has(row.dependsOnId)
+    ),
+    monitorProbes: configuration.monitorProbes.filter(kept),
+    monitorTags: configuration.monitorTags.filter(kept),
+    monitors: configuration.monitors.filter(({ id }) => !ids.has(id)),
+  };
 }
 
 /** Every sealed credential of the configuration opened with the install key. */
@@ -133,7 +167,17 @@ export async function exportInstall(
   if (!started.ok) {
     return started;
   }
-  return { body: compressLines(until(started.lines, release)), ok: true };
+  const { leftOut, lines } = started;
+  if (leftOut.length > 0) {
+    logError(
+      `the export left out the monitors that cannot be read (${leftOut.length}): ${leftOut.join(", ")}`
+    );
+  }
+  return {
+    body: compressLines(until(lines, release)),
+    leftOut: leftOut.length,
+    ok: true,
+  };
 }
 
 /**
@@ -200,12 +244,23 @@ async function exportLines(
   mode: ExportMode,
   now: number
 ): Promise<
-  | { readonly ok: true; readonly lines: AsyncGenerator<string> }
+  | {
+      readonly leftOut: readonly string[];
+      readonly lines: AsyncGenerator<string>;
+      readonly ok: true;
+    }
   | Extract<ExportStart, { ok: false }>
 > {
   let configuration: StoredConfiguration;
+  let leftOut: string[];
   try {
-    configuration = await opened(key, await storage.transfer.configuration());
+    const unreadable = await unreadableMonitors(storage);
+    leftOut = unreadable.map(({ name }) => name);
+    const stored = await storage.transfer.configuration();
+    configuration = await opened(
+      key,
+      without(stored, new Set(unreadable.map(({ id }) => id)))
+    );
   } catch (error) {
     if (error instanceof UnreadableCredentialsError) {
       return { ok: false, reason: "unreadable", record: error.record };
@@ -271,7 +326,7 @@ async function exportLines(
       }
     }
   }
-  return { lines: lines(), ok: true };
+  return { leftOut, lines: lines(), ok: true };
 }
 
 /** A record as its line in the file. */

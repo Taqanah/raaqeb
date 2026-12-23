@@ -5925,6 +5925,10 @@ msgid "setting_export_secrets"
 msgstr "كل كلمة مرور ومفتاح ورابط webhook فيه مكشوف، فمن يملك الملف يستطيع استخدامها. احفظه كما تحفظ نسخة احتياطية، واحذفه بعد إتمام النقل."
 
 #. js-lingui-explicit-id
+msgid "setting_export_left_out"
+msgstr "لا يضم الملف المراقبات التي تعذّرت قراءتها: ⁨{names}⁩. أصلحها أولًا ليضمّها."
+
+#. js-lingui-explicit-id
 msgid "setting_export_download"
 msgstr "تنزيل ملف التصدير"
 

@@ -9,6 +9,9 @@ import { exportFileName, exportModeSchema } from "@/shared/schemas/export.ts";
 // before the first byte goes back to the page, which words it.
 const settingsPage = "/admin/settings/export";
 
+/** How many monitors the file lacks since they cannot be read, so a scripted backup can tell; absent when it lacks none. */
+const leftOutHeader = "raaqeb-left-out";
+
 /** How long a download may take before its first byte. */
 const downloadStartsWithinSeconds = 60;
 
@@ -38,9 +41,11 @@ export const Route = createFileRoute("/admin/export")({
           });
           return seeOther(`${settingsPage}?${search}`);
         }
-        return new Response(started.body, {
-          headers: downloadHeaders(exportFileName, operator.setCookie),
-        });
+        const headers = downloadHeaders(exportFileName, operator.setCookie);
+        if (started.leftOut > 0) {
+          headers.set(leftOutHeader, `${started.leftOut}`);
+        }
+        return new Response(started.body, { headers });
       },
     },
   },
