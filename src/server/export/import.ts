@@ -256,6 +256,41 @@ async function writeImage(
   await storage.transfer.writeImages(taken);
 }
 
+/** A line that is no monitor's history: a page image, or what a maintenance window covered. */
+type InstallLine = Extract<ExportRecord, { kind: "cover" | "image" }>;
+
+const isInstallLine = (
+  record: ExportRecord | undefined
+): record is InstallLine =>
+  record?.kind === "image" || record?.kind === "cover";
+
+/** Writes an install's line as it is read; the covers come before the history, since each monitor's days are sealed by them. */
+async function writeInstallLine(
+  storage: Storage,
+  record: InstallLine,
+  {
+    mode,
+    pages,
+  }: { readonly mode: string; readonly pages: ReadonlySet<string> },
+  line: number
+): Promise<void> {
+  if (record.kind === "image") {
+    return await writeImage(storage, record, pages, line);
+  }
+  if (mode === "configuration") {
+    throw new InvalidLineError(line);
+  }
+  await storage.transfer.writeCover({
+    endsAt: record.endsAt,
+    spans: record.spans.map(({ from, monitors, to }) => ({
+      from,
+      monitorIds: monitors,
+      to,
+    })),
+    windowId: record.window,
+  });
+}
+
 async function importOnce(
   storage: Storage,
   key: InstallKey,
@@ -322,8 +357,8 @@ async function importOnce(
     // biome-ignore lint/performance/noAwaitInLoops: the file is read one line after another, each record written before the next is read
     for (let text = await next(); text !== undefined; text = await next()) {
       const record = recordSchema.safeParse(fromEarlierRecord(parseJson(text)));
-      if (record.data?.kind === "image") {
-        await writeImage(storage, record.data, pages, line);
+      if (isInstallLine(record.data)) {
+        await writeInstallLine(storage, record.data, { mode, pages }, line);
         continue;
       }
       if (

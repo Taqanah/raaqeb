@@ -47,6 +47,19 @@ export interface MaintenanceWindow {
   readonly updatedAt: number;
 }
 
+/** The monitors one window covered, as they were linked while it ran. */
+export interface WindowCover {
+  /** The window's end, which a span still open shares. */
+  readonly endsAt: number;
+  readonly spans: readonly {
+    readonly from: number;
+    readonly monitorIds: readonly string[];
+    readonly to: number;
+  }[];
+  /** The window's id, kept once the window went with its last component. */
+  readonly windowId: string;
+}
+
 /** A day of the week as `Date.getUTCDay` counts it: 0 is Sunday. */
 export const weekdaySchema = z.int().min(0).max(6);
 

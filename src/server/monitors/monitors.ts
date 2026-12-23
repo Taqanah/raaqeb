@@ -60,7 +60,10 @@ import {
   heartbeatUrl,
 } from "@/shared/schemas/heartbeat.ts";
 import { type Invalid, invalidAt } from "@/shared/schemas/issue.ts";
-import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
+import type {
+  MaintenanceWindow,
+  WindowCover,
+} from "@/shared/schemas/maintenance.ts";
 import {
   checkTypeOf,
   connectionUrlFits,
@@ -357,23 +360,25 @@ export async function listMonitorChoices(
   }
 }
 
-/** What a monitor's reach reads: every component's links, and the windows started and ending after `from`, or with no `from` the windows not completed. A window or component this version cannot read reads as none, which never flatters an uptime, and the pages that own it name it. */
+/** What a monitor's reach reads: every component's links, and the windows started and ending after `from` with what each covered, or with no `from` the windows not completed. A window or component this version cannot read reads as none, which never flatters an uptime, and the pages that own it name it. */
 export async function readReach(
   storage: Pick<Storage, "components" | "maintenance">,
   from?: number
 ): Promise<{
   readonly components: readonly Component[];
+  readonly covers: readonly WindowCover[];
   readonly windows: readonly MaintenanceWindow[];
 }> {
   const read =
     from === undefined
       ? storage.maintenance.unfinished()
       : storage.maintenance.since(from);
-  const [windows, components] = await Promise.all([
+  const [windows, components, covers] = await Promise.all([
     read.catch(noneUnreadable),
     storage.components.list().catch(noneUnreadable),
+    from === undefined ? [] : storage.maintenance.covers(from),
   ]);
-  return { components, windows };
+  return { components, covers, windows };
 }
 
 /** A record this version cannot read reads as none; any other failure stands. */

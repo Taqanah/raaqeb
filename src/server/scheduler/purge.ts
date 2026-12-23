@@ -13,6 +13,7 @@
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { readRetentionDays } from "@/server/settings/retention.ts";
 import type { ChecksRepository } from "@/server/storage/checks.ts";
+import type { MaintenanceRepository } from "@/server/storage/maintenance.ts";
 import type { SettingsRepository } from "@/server/storage/settings.ts";
 import type { DatabaseSize } from "@/server/storage/size.ts";
 import { retentionBounds } from "@/shared/domain/retention.ts";
@@ -21,6 +22,7 @@ import type { Monitor } from "@/shared/schemas/monitor.ts";
 /** What the purge needs of storage; the storage module satisfies it. */
 export interface PurgeStorage {
   readonly checks: Pick<ChecksRepository, "purge">;
+  readonly maintenance: Pick<MaintenanceRepository, "forgetCovers">;
   readonly settings: SettingsRepository;
   readonly size: Pick<DatabaseSize, "reclaim">;
 }
@@ -49,6 +51,7 @@ export async function purgeHistory(
   let deleted = 0;
   let failed = 0;
   let first = true;
+  let oldest = retentionBounds(installDays, options.now).daily;
   for (const monitor of options.monitors) {
     if (options.isStopped()) {
       break;
@@ -63,6 +66,7 @@ export async function purgeHistory(
       monitor.retentionDays ?? installDays,
       options.now
     );
+    oldest = Math.min(oldest, bounds.daily);
     try {
       deleted += await storage.checks.purge(monitor.id, bounds);
     } catch (error) {
@@ -71,6 +75,10 @@ export async function purgeHistory(
         `the nightly purge left the monitor ${monitor.id} for its next pass: ${reasonOf(error)}`
       );
     }
+  }
+  if (failed === 0 && !options.isStopped()) {
+    // What a window covered goes with the last day any monitor keeps of it.
+    await storage.maintenance.forgetCovers(oldest);
   }
   if (deleted > 0) {
     // The counter first: history is gone whether or not the space comes back.

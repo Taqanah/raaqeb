@@ -520,7 +520,7 @@ const rollupFields = {
   degraded: count,
 };
 
-/** One line after the header: a page image, or a line of history: a check (sealed days decoded), an hourly or daily rollup, or an outage. */
+/** One line after the header: a page image, the monitors a maintenance window covered, or a line of history: a check (sealed days decoded), an hourly or daily rollup, or an outage. */
 export const recordSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("image"),
@@ -530,6 +530,16 @@ export const recordSchema = z.discriminatedUnion("kind", [
     body: bytesCodec,
     hash: plain,
     updatedAt: timeCodec,
+  }),
+  z.object({
+    kind: z.literal("cover"),
+    window: id,
+    endsAt: timeCodec,
+    spans: z.array(
+      z
+        .object({ from: timeCodec, to: timeCodec, monitors: z.array(id) })
+        .refine(({ from, to }) => from < to)
+    ),
   }),
   z.object({
     kind: z.literal("check"),
@@ -569,8 +579,8 @@ const earlierOutageSchema = z.looseObject({
   kind: z.literal("outage"),
   startedAt: z.string(),
 });
-/** A line of history: every record but a page image. */
-export type HistoryRecord = Exclude<ExportRecord, { kind: "image" }>;
+/** A line of one monitor's history: every record but a page image and a cover. */
+export type HistoryRecord = Exclude<ExportRecord, { kind: "cover" | "image" }>;
 
 /** Why an import was refused. */
 export const importRefusals = [

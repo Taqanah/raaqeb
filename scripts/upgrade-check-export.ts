@@ -77,9 +77,9 @@ function rowName(row: Record<string, unknown>): string {
   );
 }
 
-/** A record of history: by its monitor and the moment it began. */
+/** A record of history: by its monitor, or for a cover its window, and the moment it began. */
 function recordName(row: Record<string, unknown>): string {
-  return `${String(row.monitor)} ${String(row.at ?? row.startedAt)}`;
+  return `${String(row.monitor ?? row.window)} ${String(row.at ?? row.startedAt)}`;
 }
 
 /** The rows of an export by table: the header's configuration tables with the page image lines, then the history by kind. */

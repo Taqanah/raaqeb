@@ -841,6 +841,13 @@ export const maintenanceComponents = sqliteTable(
   ]
 );
 
+/** The monitors a maintenance window covered, and when (CONTEXT.md "Cover"): spans as JSON text. It outlives its window, so it references none. */
+export const maintenanceCovers = sqliteTable("maintenance_covers", {
+  windowId: text("window_id").primaryKey(),
+  endsAt: integer("ends_at").notNull(),
+  spans: text().notNull(),
+});
+
 /** One subscriber tied to one status page through one channel (CONTEXT.md "Subscription"): the email address, or for a webhook the SHA-256 of its URL with the URL sealed by the install key; the locale of the address it signed up from; and the token in its links, in clear, since every message repeats it. */
 export const subscriptions = sqliteTable(
   "subscriptions",

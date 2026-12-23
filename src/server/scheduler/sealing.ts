@@ -10,7 +10,7 @@
 
 import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
-import { coveredSpans, runningPause } from "@/server/status/maintenance.ts";
+import { reachOf, runningPause } from "@/server/status/maintenance.ts";
 import type { ChecksRepository } from "@/server/storage/checks.ts";
 import {
   ComponentShapeError,
@@ -52,7 +52,7 @@ export interface SealingStorage {
     "rollupsOf" | "seal" | "sealQuiet" | "unsealed"
   >;
   readonly components: Pick<ComponentsRepository, "list">;
-  readonly maintenance: Pick<MaintenanceRepository, "since">;
+  readonly maintenance: Pick<MaintenanceRepository, "covers" | "since">;
 }
 
 export async function sealClosedDays(
@@ -93,7 +93,7 @@ export async function sealClosedDays(
     const gapLimits = gapLimitsOf(monitor, options.timeZone);
     // A pause can outlast every check its silence is judged by.
     const excluded = [
-      ...(covered.get(monitorId) ?? []),
+      ...covered(monitorId),
       ...runningPause(monitor, options.now),
     ];
     for (const { from, quiet, to } of parts) {
@@ -157,16 +157,20 @@ async function coveredDays(
   storage: SealingStorage,
   days: readonly number[],
   now: number
-): Promise<Map<string, Span[]>> {
+): Promise<(monitorId: string) => readonly Span[]> {
+  const none = () => [];
   if (days.length === 0) {
-    return new Map();
+    return none;
   }
+  const from = days.reduce((a, b) => Math.min(a, b));
   try {
-    const [windows, components] = await Promise.all([
-      storage.maintenance.since(days.reduce((a, b) => Math.min(a, b))),
+    const [covers, windows, links] = await Promise.all([
+      storage.maintenance.covers(from),
+      storage.maintenance.since(from),
       storage.components.list(),
     ]);
-    return coveredSpans(windows, components, now);
+    const reach = reachOf({ covers, links, windows }, now);
+    return (id) => [...reach.kept(id), ...reach.linked(id)];
   } catch (error) {
     if (
       !(
@@ -180,6 +184,6 @@ async function coveredDays(
     logError(
       `the sealing job seals without the maintenance windows: ${error.message}`
     );
-    return new Map();
+    return none;
   }
 }

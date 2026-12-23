@@ -97,6 +97,7 @@ async function empty(install: Install): Promise<boolean> {
     "components",
     "incidents",
     "maintenance_windows",
+    "maintenance_covers",
     "groups",
     "tags",
     "checks",
@@ -1174,6 +1175,11 @@ describe("an import", () => {
   test("that fails at a line takes out everything it wrote, leaves the install's settings and counter as they were, and names the line", async () => {
     const from = await source();
     const into = await target();
+    await from.storage.transfer.writeCover({
+      endsAt: today,
+      spans: [{ from: today - hour, monitorIds: [from.ids.api], to: today }],
+      windowId: "a window of a component since deleted",
+    });
     const lines = await exportLines(from);
     const broken = [...lines.slice(0, 40), "{not json", ...lines.slice(40)];
     const before = await into.storage.changeCounter();
@@ -1185,6 +1191,33 @@ describe("an import", () => {
     expect(await count(into, "subscriptions")).toBe(0);
     expect(await into.storage.settings.get(installLanguage)).toBe("ar");
     expect(await into.storage.changeCounter()).toBe(before);
+  });
+
+  test("refuses a window's cover whose span ends before it starts, at its line", async () => {
+    const from = await source();
+    const into = await target();
+    const lines = await exportLines(from);
+    const cover = JSON.stringify({
+      endsAt: "2026-09-27T04:00:00.000Z",
+      kind: "cover",
+      spans: [
+        {
+          from: "2026-09-27T04:00:00.000Z",
+          monitors: [from.ids.api],
+          to: "2026-09-27T02:00:00.000Z",
+        },
+      ],
+      window: "w",
+    });
+    expect(
+      await importInstall(
+        into.storage,
+        into.key,
+        fileOf([...lines, cover]),
+        now
+      )
+    ).toEqual({ line: lines.length + 1, ok: false, reason: "invalid" });
+    expect(await empty(into)).toBe(true);
   });
 
   test("that fails at a line takes out the operator accounts it wrote too", async () => {

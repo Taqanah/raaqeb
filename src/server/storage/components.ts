@@ -13,6 +13,7 @@ import type { Component, ComponentFields } from "@/shared/schemas/component.ts";
 import { handSetLevelSchema } from "@/shared/schemas/status.ts";
 import type { Executor } from "./connection.ts";
 import { contentText, storedContent } from "./content.ts";
+import { settleCovers } from "./covers.ts";
 
 export interface ComponentsRepository {
   /** Stores a new component and its links; a monitor id that does not exist is skipped. Answers it with its id. */
@@ -134,17 +135,21 @@ export function componentsRepository(
         await tx.run(
           sql`DELETE FROM ${incidents} WHERE NOT EXISTS (SELECT 1 FROM ${incidentStatuses} JOIN ${incidentUpdates} ON ${incidentUpdates.id} = ${incidentStatuses.updateId} WHERE ${incidentUpdates.incidentId} = ${incidents.id} AND ${incidentStatuses.componentId} <> ${id})`
         );
-        await tx.run(
-          sql`DELETE FROM ${maintenanceWindows} WHERE NOT EXISTS (SELECT 1 FROM ${maintenanceComponents} WHERE ${maintenanceComponents.windowId} = ${maintenanceWindows.id} AND ${maintenanceComponents.componentId} <> ${id})`
+        const windows = await tx.rows<{ id: string; stage: string }>(
+          sql`DELETE FROM ${maintenanceWindows} WHERE NOT EXISTS (SELECT 1 FROM ${maintenanceComponents} WHERE ${maintenanceComponents.windowId} = ${maintenanceWindows.id} AND ${maintenanceComponents.componentId} <> ${id}) RETURNING ${maintenanceWindows.id} AS id, ${maintenanceWindows.stage} AS stage`
         );
         await tx.run(
           sql`DELETE FROM ${maintenanceSeries} WHERE NOT EXISTS (SELECT 1 FROM ${maintenanceSeriesComponents} WHERE ${maintenanceSeriesComponents.seriesId} = ${maintenanceSeries.id} AND ${maintenanceSeriesComponents.componentId} <> ${id})`
         );
-        return (
-          (await tx.run(
-            sql`DELETE FROM ${components} WHERE ${components.id} = ${id}`
-          )) > 0
+        const removed = await tx.run(
+          sql`DELETE FROM ${components} WHERE ${components.id} = ${id}`
         );
+        await settleCovers(tx, now(), {
+          gone: windows
+            .filter(({ stage }) => stage === "in_progress")
+            .map((window) => window.id),
+        });
+        return removed > 0;
       }),
     update: (id, fields) =>
       executor.transaction(async (tx) => {
@@ -155,6 +160,7 @@ export function componentsRepository(
           return;
         }
         await link(tx, id, fields.monitorIds);
+        await settleCovers(tx, now());
         return findOne(tx, id);
       }),
   };

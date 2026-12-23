@@ -188,6 +188,10 @@ A human-written record of a problem, shown on status pages and never created aut
 Arabic: ارتباط
 The relationship that lets a monitor drive a component's status. A hyperlink is رابط.
 
+**Cover** (of a maintenance window):
+Arabic: ما شمله وقت الصيانة
+The monitors a window covered and when each was, as they were linked while it ran. Kept with the days it explains, even once the window is gone.
+
 **Maintenance series**:
 Arabic: وقت صيانة متكرر. Its recurrence: التكرار (أسبوعيًا، شهريًا).
 The rule that repeats a maintenance window; code says "series" alone. Each window it makes is an occurrence (موعد), and "schedule" is a monitor's.

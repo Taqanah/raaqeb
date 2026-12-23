@@ -97,7 +97,11 @@ function fakes(days: UnsealedDay[]) {
       },
     },
     components: { list: () => Promise.resolve([]) },
-    maintenance: { since: () => Promise.resolve([]) },
+    maintenance: {
+      covers: () => Promise.resolve([]),
+      forgetCovers: () => Promise.resolve(),
+      since: () => Promise.resolve([]),
+    },
     settings,
     size: { reclaim: () => Promise.resolve(true) },
   };

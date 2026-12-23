@@ -10,7 +10,10 @@ import {
   type Span,
 } from "@/shared/domain/uptime.ts";
 import type { Component } from "@/shared/schemas/component.ts";
-import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
+import type {
+  MaintenanceWindow,
+  WindowCover,
+} from "@/shared/schemas/maintenance.ts";
 import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import { unionLength } from "./uptime.ts";
@@ -18,7 +21,7 @@ import { unionLength } from "./uptime.ts";
 /** A window as its reach reads it. */
 export type WindowReach = Pick<
   MaintenanceWindow,
-  "componentIds" | "endsAt" | "stage" | "startsAt"
+  "componentIds" | "endsAt" | "id" | "stage" | "startsAt"
 >;
 
 /** A component's links as reach reads them. */
@@ -93,6 +96,60 @@ export function coveredSpans(
   return spans;
 }
 
+/** The windows as they covered the monitors: what was kept of each, and for one that ran before Raaqeb kept any, the links as they are now. */
+export interface MonitorReach {
+  /** Whether the window covered the monitor. */
+  readonly covered: (window: WindowReach, monitorId: string) => boolean;
+  /** The spans kept of the monitor. */
+  readonly kept: (monitorId: string) => readonly Span[];
+  /** The spans of `unkept` on the components linked to the monitor now. */
+  readonly linked: (monitorId: string) => readonly Span[];
+  /** The windows nothing was kept of. */
+  readonly unkept: readonly WindowReach[];
+}
+
+export function reachOf(
+  {
+    covers,
+    links,
+    windows,
+  }: {
+    readonly covers: readonly WindowCover[];
+    readonly links: readonly ComponentLinks[];
+    readonly windows: readonly WindowReach[];
+  },
+  now: number
+): MonitorReach {
+  const known = new Map<string, Set<string>>();
+  const kept = new Map<string, Span[]>();
+  for (const { spans, windowId } of covers) {
+    known.set(windowId, new Set(spans.flatMap(({ monitorIds }) => monitorIds)));
+    for (const { from, monitorIds, to } of spans) {
+      for (const id of from < now ? monitorIds : []) {
+        const own = kept.get(id) ?? [];
+        own.push({ from, to: Math.min(to, now) });
+        kept.set(id, own);
+      }
+    }
+  }
+  const unkept = windows.filter(({ id }) => !known.has(id));
+  const linked = coveredSpans(unkept, links, now);
+  const through = new Map<string, Set<string>>();
+  for (const { id, monitorIds } of links) {
+    for (const each of monitorIds) {
+      through.set(each, (through.get(each) ?? new Set()).add(id));
+    }
+  }
+  return {
+    covered: (window, monitorId) =>
+      known.get(window.id)?.has(monitorId) ??
+      window.componentIds.some((id) => through.get(monitorId)?.has(id)),
+    kept: (monitorId) => kept.get(monitorId) ?? [],
+    linked: (monitorId) => linked.get(monitorId) ?? [],
+    unkept,
+  };
+}
+
 /** The time of a pause still running, which is no data however long a silence the monitor's schedule allows. */
 export function runningPause(
   { pausedAt }: Pick<StoredMonitor, "pausedAt">,
@@ -112,18 +169,25 @@ function within(spans: readonly Span[], { from, to }: Span): Span[] {
 }
 
 /**
- * The spans one monitor was covered: through its links now (`linked`), but on a sealed day as it was
- * sealed, read from the time each hour, or the day once its hours are deleted, was not observed for.
+ * The spans one monitor was covered: those kept of it, and for a window nothing was kept of, through
+ * its links now, but on a sealed day as it was sealed: read from the time each hour, or the day once
+ * its hours are deleted, was not observed for.
  */
 export function coveredWhenSealed(input: {
   /** The monitor's sealed days, and the hours read of them. */
   readonly days: readonly ObservedHour[];
   readonly hours: readonly ObservedHour[];
-  readonly linked: readonly Span[];
+  readonly monitorId: string;
   readonly now: number;
-  readonly windows: readonly WindowReach[];
+  readonly reach: MonitorReach;
 }): Span[] {
-  const { linked, now, windows } = input;
+  const { monitorId, now, reach } = input;
+  const kept = byUtcDay(reach.kept(monitorId));
+  const { unkept: windows } = reach;
+  if (windows.length === 0) {
+    return kept;
+  }
+  const linked = reach.linked(monitorId);
   const covered = (from: number, length: number, observedMs?: number) => {
     const stretch = { from, to: from + length };
     const byLinks = within(linked, stretch);
@@ -131,7 +195,9 @@ export function coveredWhenSealed(input: {
       return byLinks;
     }
     const missing = length - observedMs;
-    const explains = (spans: readonly Span[]) => unionLength(spans) === missing;
+    const known = within(kept, stretch);
+    const explains = (spans: readonly Span[]) =>
+      unionLength([...known, ...spans]) === missing;
     // First, or a window as long on another component would hide real downtime.
     if (explains(byLinks)) {
       return byLinks;
@@ -156,6 +222,7 @@ export function coveredWhenSealed(input: {
   const read = new Set(input.hours.map(({ at }) => utcDayStart(at)));
   const sealed = new Set(input.days.map(({ at }) => at));
   return [
+    ...kept,
     ...input.days.flatMap(({ at, observedMs }) =>
       read.has(at)
         ? Array.from({ length: day / hour }, (_, index) => {

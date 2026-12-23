@@ -1,5 +1,6 @@
 /** Test support for the uptime figures: a monitor's checks at given times, a page that shows it, and one day of it as each surface reads it. Not product code. */
 
+import { readSamples } from "@/server/metrics/scrape.ts";
 import { createComponent } from "@/server/pages/components.ts";
 import { must } from "@/server/pages/fixture.ts";
 import { readOverview } from "@/server/pages/overview.ts";
@@ -109,5 +110,30 @@ export async function figures(
       downtimeMs: report.report.subject.figures.downtimeMs,
       observedMs: report.report.subject.figures.observedMs,
     },
+  };
+}
+
+/** The day's figures, with its maintenance time and the ratio the metrics give. */
+export async function everyFigure(
+  of: {
+    readonly id: string;
+    readonly pageId: string;
+    readonly storage: Storage;
+  },
+  now: number,
+  date = "2026-09-01"
+) {
+  const shown = await figures(of, now, date);
+  const samples = await readSamples(of.storage, now);
+  const report = await readReport(
+    of.storage,
+    { from: date, id: of.id, subject: "monitor", target: 99.9, to: date },
+    now
+  );
+  must(report);
+  return {
+    ...shown,
+    maintenanceMs: report.report.subject.figures.maintenanceMs,
+    ratio: samples.find((each) => each.monitorId === of.id)?.uptime,
   };
 }

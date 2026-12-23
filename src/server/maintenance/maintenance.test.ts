@@ -628,6 +628,8 @@ describe("a storage that cannot answer", () => {
       ...storage,
       maintenance: {
         advance: failing,
+        covers: failing,
+        forgetCovers: failing,
         create: failing,
         edit: failing,
         find: failing,

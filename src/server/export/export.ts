@@ -321,6 +321,10 @@ async function exportLines(
     if (mode === "configuration") {
       return;
     }
+    yield* coverLines(
+      storage,
+      new Set(configuration.monitors.map(({ id }) => id))
+    );
     for (const monitor of configuration.monitors) {
       // biome-ignore lint/performance/noAwaitInLoops: one monitor after another, so the file is grouped by monitor
       for await (const record of historyRecords(
@@ -334,6 +338,35 @@ async function exportLines(
     }
   }
   return { leftOut, lines: lines(), ok: true };
+}
+
+/** What each maintenance window covered of these monitors, before their history: an import seals each monitor's days by it. */
+async function* coverLines(
+  storage: Storage,
+  monitors: ReadonlySet<string>
+): AsyncGenerator<string> {
+  let after = "";
+  for (;;) {
+    // biome-ignore lint/performance/noAwaitInLoops: a few windows at a time, so a long history is never held
+    const covers = await storage.transfer.covers(after);
+    for (const { endsAt, spans, windowId } of covers) {
+      yield lineOf({
+        endsAt,
+        kind: "cover",
+        spans: spans.map(({ from, monitorIds, to }) => ({
+          from,
+          monitors: monitorIds.filter((id) => monitors.has(id)),
+          to,
+        })),
+        window: windowId,
+      });
+    }
+    const last = covers.at(-1);
+    if (!last) {
+      return;
+    }
+    after = last.windowId;
+  }
 }
 
 /** A record as its line in the file. */

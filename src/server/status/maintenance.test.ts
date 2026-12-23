@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { without } from "@/shared/domain/uptime.ts";
+import { type Span, without } from "@/shared/domain/uptime.ts";
 import type { MaintenanceStage } from "@/shared/schemas/maintenance.ts";
 import {
   type ComponentLinks,
@@ -8,6 +8,7 @@ import {
   coveredWhenSealed,
   maintenanceSpans,
   nextEdge,
+  reachOf,
   underMaintenance,
   type WindowReach,
 } from "./maintenance.ts";
@@ -22,7 +23,13 @@ function window(
   startsAt: number,
   endsAt: number
 ): WindowReach {
-  return { componentIds, endsAt, stage, startsAt };
+  return {
+    componentIds,
+    endsAt,
+    id: `${componentIds.join()} ${startsAt}`,
+    stage,
+    startsAt,
+  };
 }
 
 const links: readonly ComponentLinks[] = [
@@ -115,8 +122,18 @@ describe("the time a window held its components and covered its monitors", () =>
   });
 });
 
-describe("the spans a monitor was covered on a sealed day", () => {
+describe("the spans a monitor was covered on a sealed day, of a window nothing was kept of", () => {
   const day = Date.UTC(2026, 8, 25);
+  /** The reach of one completed window on a component the monitor is linked to now, or not. */
+  const reach = ({ from, to }: Span, isLinked = true) =>
+    reachOf(
+      {
+        covers: [],
+        links: [{ id: "web", monitorIds: isLinked ? ["site"] : [] }],
+        windows: [window("completed", ["web"], from, to)],
+      },
+      t0
+    );
   const span = { from: day + 2.5 * hour, to: day + 3.5 * hour };
   /** How long it was covered, by whether it is linked now, on a day whose two hours were observed for this long. */
   const read = (observed: number, isLinked: boolean) =>
@@ -127,9 +144,9 @@ describe("the spans a monitor was covered on a sealed day", () => {
           at: day + index * hour,
           observedMs: observed,
         })),
-        linked: isLinked ? [span] : [],
+        monitorId: "site",
         now: t0,
-        windows: [window("completed", ["web"], span.from, span.to)],
+        reach: reach(span, isLinked),
       })
     );
 
@@ -154,9 +171,9 @@ describe("the spans a monitor was covered on a sealed day", () => {
         { at: day + 2 * hour, observedMs: 0 },
         { at: day + 4 * hour, observedMs: hour / 2 },
       ],
-      linked: [long],
+      monitorId: "site",
       now: t0,
-      windows: [window("completed", ["web"], long.from, long.to)],
+      reach: reach(long),
     });
     expect(without([long], spans)).toEqual([]);
   });
@@ -167,11 +184,48 @@ describe("the spans a monitor was covered on a sealed day", () => {
       coveredWhenSealed({
         days: [{ at: day, observedMs: 24 * hour }],
         hours: [],
-        linked: [today],
+        monitorId: "site",
         now: t0,
-        windows: [window("completed", ["web"], today.from, today.to)],
+        reach: reach(today),
       })
     ).toEqual([today]);
+  });
+});
+
+describe("a window whose cover was kept, beside one nothing was kept of", () => {
+  const day = Date.UTC(2026, 8, 25);
+  const at = (from: number, to: number) => ({
+    from: day + from * hour,
+    to: day + to * hour,
+  });
+
+  test("each on its own component in one hour of a sealed day: both leave the hour", () => {
+    const before = window("completed", ["api"], at(2, 2.5).from, at(2, 2.5).to);
+    const after = window("completed", ["web"], at(2.5, 3).from, at(2.5, 3).to);
+    const reach = reachOf(
+      {
+        covers: [
+          {
+            endsAt: after.endsAt,
+            spans: [{ ...at(2.5, 3), monitorIds: ["site"] }],
+            windowId: after.id,
+          },
+        ],
+        // Linked to neither now.
+        links: [],
+        windows: [before, after],
+      },
+      t0
+    );
+    const spans = coveredWhenSealed({
+      days: [{ at: day, observedMs: 23 * hour }],
+      hours: [{ at: day + 2 * hour, observedMs: 0 }],
+      monitorId: "site",
+      now: t0,
+      reach,
+    });
+    expect(without([at(2, 3)], spans)).toEqual([]);
+    expect(unionLength(spans)).toBe(hour);
   });
 });
 

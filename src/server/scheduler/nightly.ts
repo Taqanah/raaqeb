@@ -13,6 +13,7 @@
 
 import { error as logError, reasonOf } from "@/server/log.ts";
 import type { ChecksRepository } from "@/server/storage/checks.ts";
+import type { MaintenanceRepository } from "@/server/storage/maintenance.ts";
 import type { SettingsRepository } from "@/server/storage/settings.ts";
 import type { DatabaseSize } from "@/server/storage/size.ts";
 import type { Monitor } from "@/shared/schemas/monitor.ts";
@@ -23,6 +24,8 @@ import { type SealingStorage, sealClosedDays } from "./sealing.ts";
 /** What the nightly job needs of storage; the storage module satisfies it. */
 export interface NightlyJobStorage extends SealingStorage {
   readonly checks: Pick<ChecksRepository, "purge"> & SealingStorage["checks"];
+  readonly maintenance: Pick<MaintenanceRepository, "forgetCovers"> &
+    SealingStorage["maintenance"];
   readonly settings: SettingsRepository;
   readonly size: Pick<DatabaseSize, "reclaim">;
 }

@@ -26,10 +26,13 @@ async function signIn(page: Page, origin: string): Promise<void> {
   await expectPath(page, "/admin/monitors");
 }
 
-/** Downloads the English install's full export through the settings page, and answers where it was saved. */
-async function downloadExport(page: Page): Promise<string> {
-  await signIn(page, englishOrigin);
-  await page.goto(`${englishOrigin}/admin/settings/export`);
+/** Downloads the install's full export through the settings page, and answers where it was saved. */
+async function downloadExport(
+  page: Page,
+  origin: string,
+  name: string
+): Promise<string> {
+  await page.goto(`${origin}/admin/settings/export`);
   await expect(page.locator("[data-slot=export-secrets]")).toBeVisible();
   await page.click("[data-slot=export-card] [role=radio][data-value=full]");
   const [download] = await Promise.all([
@@ -38,10 +41,34 @@ async function downloadExport(page: Page): Promise<string> {
   ]);
   expect(download.suggestedFilename()).toBe("raaqeb-export.jsonl.zst");
   // Playwright deletes a download with its context; the later tests read this copy.
-  const path = "test-results/export/raaqeb-export.jsonl.zst";
+  const path = `test-results/export/${name}.jsonl.zst`;
   await download.saveAs(path);
   return path;
 }
+
+/** The file's lines, its header first. */
+async function linesOf(path: string) {
+  const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+  const [header = "{}", ...records] = new TextDecoder()
+    .decode(Bun.zstdDecompressSync(bytes))
+    .split("\n")
+    .filter((line) => line !== "");
+  return {
+    header: JSON.parse(header),
+    records: records.map((line) => JSON.parse(line)),
+  };
+}
+
+interface Cover {
+  readonly kind: string;
+  readonly spans: readonly { readonly monitors: readonly string[] }[];
+  readonly window: string;
+}
+
+const coversOf = (records: readonly Cover[]) =>
+  records
+    .filter(({ kind }) => kind === "cover")
+    .toSorted((a, b) => a.window.localeCompare(b.window));
 
 async function upload(page: Page, origin: string, file: string) {
   await page.goto(`${origin}/admin/settings/export`);
@@ -63,13 +90,9 @@ test.describe("the full export, downloaded and then imported into the empty inst
   test("the settings page downloads the export as one zstd file of JSON Lines, the header first with the configuration", async ({
     page,
   }) => {
-    exported = await downloadExport(page);
-    const bytes = new Uint8Array(await Bun.file(exported).arrayBuffer());
-    const lines = new TextDecoder()
-      .decode(Bun.zstdDecompressSync(bytes))
-      .split("\n")
-      .filter((line) => line !== "");
-    const header = JSON.parse(lines[0] ?? "{}");
+    await signIn(page, englishOrigin);
+    exported = await downloadExport(page, englishOrigin, "raaqeb-export");
+    const { header, records } = await linesOf(exported);
     expect(header).toMatchObject({
       mode: "full",
       raaqeb: "export",
@@ -78,12 +101,29 @@ test.describe("the full export, downloaded and then imported into the empty inst
     expect(
       header.configuration.statusPages.map((row: { slug: string }) => row.slug)
     ).toContain(publicPage.slug);
-    // The history follows, each record tagged with its kind and one of the configuration's monitors.
     const monitors = new Set(
       header.configuration.monitors.map((row: { id: string }) => row.id)
     );
-    for (const line of lines.slice(1)) {
-      const record = JSON.parse(line);
+    // What each window covered comes first: an import seals every monitor's days by it.
+    const covers = coversOf(records);
+    expect(records.slice(0, covers.length).map(({ kind }) => kind)).toEqual(
+      covers.map(() => "cover")
+    );
+    for (const monitor of covers.flatMap(({ spans }) =>
+      spans.flatMap((span) => span.monitors)
+    )) {
+      expect(monitors.has(monitor)).toBe(true);
+    }
+    // The seeded window covered a monitor that is linked to none of its components any more.
+    const window = header.configuration.maintenanceWindows.find(
+      (row: { title: { en?: string } }) =>
+        row.title.en === publicPage.completedWindow
+    );
+    expect(
+      covers.find((cover) => cover.window === window?.id)?.spans
+    ).toHaveLength(1);
+    // The history follows, each record tagged with its kind and one of the configuration's monitors.
+    for (const record of records.slice(covers.length)) {
       expect(["check", "hourly", "daily", "outage"]).toContain(record.kind);
       expect(monitors.has(record.monitor)).toBe(true);
     }
@@ -162,6 +202,14 @@ test.describe("the full export, downloaded and then imported into the empty inst
     await expect(
       page.locator("[data-slot=status-page][data-page]")
     ).toContainText(publicPage.title);
+    // It keeps what each window covered, as its own export says.
+    const again = await downloadExport(page, emptyOrigin, "imported-export");
+    const covers = coversOf((await linesOf(exported)).records);
+    expect(covers).not.toHaveLength(0);
+    // A window another spec scheduled may have started here since.
+    expect(coversOf((await linesOf(again)).records)).toEqual(
+      expect.arrayContaining(covers)
+    );
   });
 
   test("the import held notifications, as its switch is on by default, until the owner resumes them from the banner", async ({

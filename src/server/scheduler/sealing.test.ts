@@ -49,7 +49,10 @@ function monitor(id: string, overrides: Partial<Monitor> = {}): Monitor {
 /** No maintenance window, so no monitor was covered. */
 const noWindows = {
   components: { list: () => Promise.resolve([]) },
-  maintenance: { since: () => Promise.resolve([]) },
+  maintenance: {
+    covers: () => Promise.resolve([]),
+    since: () => Promise.resolve([]),
+  },
 };
 
 /** No day has a rollup yet, and those without a check are left alone: quiet-days.test.ts plays them on a real store. */
@@ -245,6 +248,7 @@ describe("the sealing pass under maintenance windows", () => {
             ]),
         },
         maintenance: {
+          covers: () => Promise.resolve([]),
           since: () =>
             Promise.resolve([
               {
@@ -289,7 +293,7 @@ describe("edges of the sealing pass under maintenance windows", () => {
           rollupsOf: () => Promise.resolve(new Map([["a", days]])),
         },
         components: { list: counted },
-        maintenance: { since: counted },
+        maintenance: { covers: () => Promise.resolve([]), since: counted },
       },
       options([monitor("a")])
     );
@@ -327,6 +331,7 @@ describe("sealing a day with a window or component this version cannot read", ()
                   : Promise.resolve([]),
             },
             maintenance: {
+              covers: () => Promise.resolve([]),
               since: () =>
                 failing instanceof MaintenanceShapeError
                   ? Promise.reject(failing)

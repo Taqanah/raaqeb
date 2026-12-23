@@ -48,6 +48,7 @@ function fakes(
 ) {
   const purges: Purge[] = [];
   const asked = { bumps: 0, reclaims: 0 };
+  const forgotten: number[] = [];
   let taskRan = false;
   // A task queued before the pass runs only when the pass gives the loop back.
   setImmediate(() => {
@@ -78,6 +79,12 @@ function fakes(
         return Promise.resolve(options.deleted?.(monitorId) ?? 0);
       },
     },
+    maintenance: {
+      forgetCovers: (before: number) => {
+        forgotten.push(before);
+        return Promise.resolve();
+      },
+    },
     settings,
     size: {
       reclaim: () => {
@@ -90,7 +97,7 @@ function fakes(
     asked.bumps += 1;
     return Promise.resolve();
   };
-  return { asked, bump, purges, storage };
+  return { asked, bump, forgotten, purges, storage };
 }
 
 describe("the nightly purge", () => {
@@ -111,6 +118,37 @@ describe("the nightly purge", () => {
       ["b", retentionBounds(45, now)],
       ["c", retentionBounds(400, now)],
     ]);
+  });
+
+  test("what a window covered: gone once no monitor keeps its day, and kept by a pass that failed", async () => {
+    const monitors = [
+      monitor("a", { retentionDays: 7 }),
+      monitor("b"),
+      monitor("c", { retentionDays: 400 }),
+    ];
+    const whole = fakes({ installDays: 45 });
+    await purgeHistory(whole.storage, {
+      bump: whole.bump,
+      isStopped: () => false,
+      monitors,
+      now,
+    });
+    expect(whole.forgotten).toEqual([retentionBounds(400, now).daily]);
+    const errors = spyOn(process.stderr, "write").mockImplementation(
+      () => true
+    );
+    try {
+      const failed = fakes({ fail: "a", installDays: 45 });
+      await purgeHistory(failed.storage, {
+        bump: failed.bump,
+        isStopped: () => false,
+        monitors,
+        now,
+      });
+      expect(failed.forgotten).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   test("with no install default stored, a monitor without its own keeps 90 days", async () => {

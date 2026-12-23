@@ -3,7 +3,7 @@ title: "Moving an install: export and import"
 description: Move an install to another server or from SQLite to Postgres with one export file, and what the import keeps and leaves behind.
 ---
 
-The export is one file, `raaqeb-export.jsonl.zst`, downloaded from Settings, Export and import. It holds the configuration (monitors, channels, components, status pages, incidents, maintenance windows, subscriptions and the settings that travel) and, in the full mode, the check history. It is how an install moves to another server or from SQLite to Postgres:
+The export is one file, `raaqeb-export.jsonl.zst`, downloaded from Settings, Export and import. It holds the configuration (monitors, channels, components, status pages, incidents, maintenance windows, subscriptions and the settings that travel) and, in the full mode, the check history with the monitors each maintenance window covered. It is how an install moves to another server or from SQLite to Postgres:
 
 1. Export in the full mode on the old install.
 2. Install Raaqeb on the new server and onboard it on the database you want.

@@ -9,11 +9,10 @@
 import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import {
-  type ComponentLinks,
-  coveredSpans,
   coveredWhenSealed,
+  type MonitorReach,
+  reachOf,
   runningPause,
-  type WindowReach,
 } from "@/server/status/maintenance.ts";
 import {
   type BarDay,
@@ -69,15 +68,12 @@ export async function readMonitorHistories(
   monitors: readonly StoredMonitor[],
   options: {
     readonly from: number;
-    /** Every component's links, since a window on one covers its monitors wherever else they are linked. */
-    readonly links: readonly ComponentLinks[];
     readonly now: number;
-    /** The windows that started and ended after `from`. */
-    readonly windows: readonly WindowReach[];
+    /** Of the windows that started and ended after `from`. */
+    readonly reach: MonitorReach;
   }
 ): Promise<Map<string, MonitorDays>> {
-  const { from, links, now, windows } = options;
-  const covered = coveredSpans(windows, links, now);
+  const { from, now, reach } = options;
   const ids = monitors.map((monitor) => monitor.id);
   // Every monitor in one read of each kind: a remote database charges a round trip per read.
   const [{ timeZone }, unsealed, rollups, outages] = await Promise.all([
@@ -147,9 +143,9 @@ export async function readMonitorHistories(
     const excluded = coveredWhenSealed({
       days: days.filter(({ at }) => at < coverageFrom),
       hours: hoursOf,
-      linked: covered.get(monitor.id) ?? [],
+      monitorId: monitor.id,
       now,
-      windows,
+      reach,
     });
     const outagesOf = outages.get(monitor.id) ?? [];
     const observed = observedStretches({
@@ -257,27 +253,22 @@ async function readDays(
 ): Promise<Map<string, BarDay[]>> {
   const { now } = options;
   const from = utcDayStart(now) - (options.days - 1) * dayMs;
-  const [windows, links] = await Promise.all([
+  const [covers, windows, links] = await Promise.all([
+    storage.maintenance.covers(from),
     storage.maintenance.since(from),
     storage.components.list(),
   ]);
+  const reach = reachOf({ covers, links, windows }, now);
   const read = await readMonitorHistories(storage, monitors, {
     from,
-    links,
     now,
-    windows,
+    reach,
   });
   return new Map(
     monitors.map((monitor) => {
       const own = read.get(monitor.id);
-      // A window covers a monitor through a component linked to it, as its reach reads the links.
-      const through = new Set(
-        links
-          .filter((each) => each.monitorIds.includes(monitor.id))
-          .map((each) => each.id)
-      );
       const maintenance = windows
-        .filter((each) => each.componentIds.some((id) => through.has(id)))
+        .filter((each) => reach.covered(each, monitor.id))
         .map(({ endsAt, id, startsAt, title }) => ({
           endedAt: endsAt,
           id,

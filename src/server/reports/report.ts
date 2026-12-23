@@ -13,8 +13,9 @@ import {
 } from "@/server/monitors/days.ts";
 import { corruptRecord } from "@/server/pages/components.ts";
 import {
+  type MonitorReach,
   maintenanceSpans,
-  type WindowReach,
+  reachOf,
 } from "@/server/status/maintenance.ts";
 import {
   type CountedOutage,
@@ -204,9 +205,8 @@ async function readKept(
   storage: ReportStorage,
   monitors: readonly StoredMonitor[],
   options: {
-    readonly links: readonly Pick<Component, "id" | "monitorIds">[];
     readonly range: Span;
-    readonly windows: readonly WindowReach[];
+    readonly reach: MonitorReach;
   }
 ): Promise<Map<string, Kept>> {
   const kept = new Map<string, Kept>();
@@ -217,9 +217,8 @@ async function readKept(
       monitors.slice(index, index + monitorsPerRead),
       {
         from: options.range.from,
-        links: options.links,
         now: options.range.to,
-        windows: options.windows,
+        reach: options.reach,
       }
     );
     for (const [id, days] of read) {
@@ -413,8 +412,9 @@ async function readNow(
     if (!subject) {
       return { ok: false, reason: "not_found" };
     }
-    const [windows, incidents] = await Promise.all([
+    const [windows, covers, incidents] = await Promise.all([
       storage.maintenance.since(range.from),
+      storage.maintenance.covers(range.from),
       storage.incidents.activeSince(range.from),
     ]);
     const records: Records = {
@@ -430,9 +430,8 @@ async function readNow(
         .map((each) => [each.id, each])
     );
     const kept = await readKept(storage, [...needed.values()], {
-      links: components,
       range,
-      windows,
+      reach: reachOf({ covers, links: components, windows }, range.to),
     });
     const measured = subject.members.map((member) => ({
       member,

@@ -15,6 +15,7 @@ import {
   type HistoryRecord,
   travellingSettings,
 } from "@/shared/schemas/export.ts";
+import type { WindowCover } from "@/shared/schemas/maintenance.ts";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import type { PageImageKind } from "@/shared/schemas/page.ts";
 import {
@@ -24,6 +25,7 @@ import {
 } from "@/shared/schemas/rollup.ts";
 import type { Executor } from "./connection.ts";
 import { bumpChangeCounter } from "./counter.ts";
+import { coverOf, writeCovers } from "./covers.ts";
 
 /** The ids an import wrote, so a failed one can take them out again. */
 export interface Restored {
@@ -52,6 +54,8 @@ export type StoredConfiguration = Omit<Configuration, "pageImages"> & {
 export interface TransferRepository {
   /** Every table the configuration carries, read as one transaction; the settings only those that travel. Credentials are sealed as stored, and page images come without their bytes, so the configuration stays small however many pages hold images. */
   configuration: () => Promise<StoredConfiguration>;
+  /** The next windows' covers after this window id, in the ids' order; none once every one was read. */
+  covers: (after: string) => Promise<WindowCover[]>;
   /** How many lines of each kind the full export writes, counted without reading them: a day's in its finest kind alone. */
   historyCounts: () => Promise<Record<HistoryRecord["kind"], number>>;
   /** Whether the install holds a monitor, a status page or a component, which refuses an import; an incident or a window an older version left with no component counts too. */
@@ -69,6 +73,8 @@ export interface TransferRepository {
   restore: (configuration: Configuration) => Promise<Restored | undefined>;
   /** Stores checks as head rows, a few hundred to a statement; a check already stored is kept. */
   writeChecks: (checks: readonly Check[]) => Promise<void>;
+  /** Stores what a window covered, in place of what the install kept of it. */
+  writeCover: (cover: WindowCover) => Promise<void>;
   /** Stores page images as their rows are, after `restore` wrote their pages; one already stored refuses the write. */
   writeImages: (images: Configuration["pageImages"]) => Promise<void>;
   /** Stores outages; an outage already stored is kept. */
@@ -148,6 +154,7 @@ export function transferRepository(executor: Executor): TransferRepository {
     groups,
     hourlyRollups,
     incidents,
+    maintenanceCovers,
     maintenanceSeries,
     maintenanceWindows,
     monitors,
@@ -422,6 +429,12 @@ export function transferRepository(executor: Executor): TransferRepository {
           auditEntries: await readAudit(tx),
         };
       }),
+    covers: async (after) =>
+      (
+        await executor.rows<Parameters<typeof coverOf>[0]>(
+          sql`SELECT ${maintenanceCovers.windowId} AS window_id, ${maintenanceCovers.endsAt} AS ends_at, ${maintenanceCovers.spans} AS spans FROM ${maintenanceCovers} WHERE ${maintenanceCovers.windowId} > ${after} ORDER BY ${maintenanceCovers.windowId} LIMIT 50`
+        )
+      ).map(coverOf),
     historyCounts: async () => {
       // A day's lines are of its finest kind alone, as the export writes them: checks, else hourly rollups, else the daily one.
       const noChecks = (monitorId: SQL, start: SQL) =>
@@ -465,6 +478,8 @@ export function transferRepository(executor: Executor): TransferRepository {
         await removeIds(tx, tags, restored.tags);
         await removeIds(tx, authUser, restored.operatorAccounts);
         await removeIds(tx, auditEntries, restored.auditEntries);
+        // An import fills an install with no window, so every cover is the file's.
+        await tx.run(sql`DELETE FROM ${maintenanceCovers}`);
       }),
     restore: (configuration) =>
       executor.transaction(async (tx) => {
@@ -515,6 +530,7 @@ export function transferRepository(executor: Executor): TransferRepository {
           tags: idsOf(written.tags),
         };
       }),
+    writeCover: (cover) => writeCovers(executor, [cover]),
     writeImages: (rows) => insert(executor, "pageImages", rows),
     writeChecks: async (rows) => {
       for (const batch of batches(rows, 8)) {

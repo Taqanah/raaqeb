@@ -85,6 +85,7 @@ describe("what Raaqeb owns", () => {
       "incidents",
       "invitations",
       "maintenance_components",
+      "maintenance_covers",
       "maintenance_series",
       "maintenance_series_components",
       "maintenance_windows",

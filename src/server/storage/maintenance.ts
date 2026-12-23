@@ -21,9 +21,11 @@ import {
   maintenanceStageSchema,
   type Recurrence,
   recurrenceSchema,
+  type WindowCover,
 } from "@/shared/schemas/maintenance.ts";
 import type { Executor } from "./connection.ts";
 import { contentText, parseJson, storedContent } from "./content.ts";
+import { coverOf, settleCovers } from "./covers.ts";
 
 /** A window as it is written; its id, stage and times of record are the repository's. */
 export interface WindowFields {
@@ -70,6 +72,8 @@ export interface MaintenanceRepository {
    * new stage, in creation order.
    */
   advance: (now: number) => Promise<MaintenanceWindow[]>;
+  /** The monitors covered by each window that started and ended after `from`; one that ran before Raaqeb kept them has none. */
+  covers: (from: number) => Promise<WindowCover[]>;
   /** Stores a new scheduled window with its components; throws `NoWindowComponentError` and stores nothing when none of them exists. */
   create: (fields: WindowFields) => Promise<MaintenanceWindow>;
   /** Stores a new series with its components and schedules an occurrence at each of `occurrences`, every one before `until` counted as scheduled. Throws `NoWindowComponentError` and stores nothing when none of the components exists. */
@@ -115,6 +119,8 @@ export interface MaintenanceRepository {
   find: (id: string) => Promise<MaintenanceWindow | undefined>;
   /** The series with that id, or nothing. */
   findSeries: (id: string) => Promise<MaintenanceSeries | undefined>;
+  /** Deletes the covers of the windows that ended before this. */
+  forgetCovers: (before: number) => Promise<void>;
   /** Every window, in creation order. */
   list: () => Promise<MaintenanceWindow[]>;
   /** Every series, in creation order. */
@@ -182,6 +188,7 @@ export function maintenanceRepository(
   const {
     components,
     maintenanceComponents,
+    maintenanceCovers,
     maintenanceSeries,
     maintenanceSeriesComponents,
     maintenanceWindows,
@@ -430,18 +437,26 @@ export function maintenanceRepository(
   return {
     advance: (time) =>
       executor.transaction(async (tx) => {
-        // Completed first, so a window whose start and end both passed goes straight there.
-        const completed = await tx.rows<{ id: string }>(
-          sql`UPDATE ${maintenanceWindows} SET ${column("stage")} = ${"completed"}, ${column("updated_at")} = ${time} WHERE ${maintenanceWindows.stage} <> ${"completed"} AND ${maintenanceWindows.endsAt} <= ${time} RETURNING ${maintenanceWindows.id} AS id`
-        );
         const started = await tx.rows<{ id: string }>(
           sql`UPDATE ${maintenanceWindows} SET ${column("stage")} = ${"in_progress"}, ${column("updated_at")} = ${time} WHERE ${maintenanceWindows.stage} = ${"scheduled"} AND ${maintenanceWindows.startsAt} <= ${time} RETURNING ${maintenanceWindows.id} AS id`
         );
+        // After the starts, so a window whose start and end both passed counts as started and completes at once.
+        const completed = await tx.rows<{ id: string }>(
+          sql`UPDATE ${maintenanceWindows} SET ${column("stage")} = ${"completed"}, ${column("updated_at")} = ${time} WHERE ${maintenanceWindows.stage} <> ${"completed"} AND ${maintenanceWindows.endsAt} <= ${time} RETURNING ${maintenanceWindows.id} AS id`
+        );
         const moved = [...completed, ...started].map((row) => row.id);
-        return moved.length === 0
-          ? []
-          : read(tx, sql`WHERE ${inArray(maintenanceWindows.id, moved)}`);
+        if (moved.length === 0) {
+          return [];
+        }
+        await settleCovers(tx, time, { started: started.map(({ id }) => id) });
+        return read(tx, sql`WHERE ${inArray(maintenanceWindows.id, moved)}`);
       }),
+    covers: async (from) =>
+      (
+        await executor.rows<Parameters<typeof coverOf>[0]>(
+          sql`SELECT ${maintenanceCovers.windowId} AS window_id, ${maintenanceCovers.endsAt} AS ends_at, ${maintenanceCovers.spans} AS spans FROM ${maintenanceCovers} WHERE ${maintenanceCovers.endsAt} > ${from}`
+        )
+      ).map(coverOf),
     create: (fields) =>
       executor.transaction(async (tx) => {
         const id = await insert(tx, fields, null);
@@ -479,9 +494,17 @@ export function maintenanceRepository(
             throw new NoWindowComponentError();
           }
         }
+        if (stage === "in_progress") {
+          await settleCovers(tx, now());
+        }
         return findOne(tx, id);
       }),
     find: (id) => findOne(executor, id),
+    forgetCovers: async (before) => {
+      await executor.run(
+        sql`DELETE FROM ${maintenanceCovers} WHERE ${maintenanceCovers.endsAt} <= ${before}`
+      );
+    },
     list: () => read(executor, sql``),
     remove: (id) =>
       executor.transaction(async (tx) => {

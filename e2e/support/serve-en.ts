@@ -188,6 +188,15 @@ async function seedStatusPage(storage: Storage): Promise<void> {
     operatorEmail
   );
   const now = Date.now();
+  // Linked while the window runs and not after, so the export's cover names a monitor and the page's level still follows none.
+  const [covered] = await storage.monitors.list();
+  if (!covered) {
+    throw new Error("the monitors are seeded before the status page");
+  }
+  await storage.components.update(linked.component.id, {
+    ...linked.component,
+    monitorIds: [covered.id],
+  });
   // A window's start may not be in the past through the module, so the repository writes this one.
   await storage.maintenance.create({
     componentIds: [linked.component.id],
@@ -197,6 +206,7 @@ async function seedStatusPage(storage: Storage): Promise<void> {
     title: { en: publicPage.completedWindow },
   });
   await storage.maintenance.advance(now);
+  await storage.components.update(linked.component.id, linked.component);
   await createWindow(
     storage,
     {

@@ -3,6 +3,7 @@ import { noRecentResult } from "@/server/scheduler/locations.ts";
 import { languageRefusal } from "@/server/settings/language.ts";
 import {
   maintenanceSpans,
+  reachOf,
   underMaintenance,
 } from "@/server/status/maintenance.ts";
 import {
@@ -266,10 +267,11 @@ export async function readComponentDaysIn(
   { from, to: now }: Span
 ): Promise<Map<string, BarDay[]>> {
   const linked = new Set(components.flatMap((each) => each.monitorIds));
-  const [monitors, incidents, windows, links] = await Promise.all([
+  const [monitors, incidents, windows, covers, links] = await Promise.all([
     storage.monitors.list(),
     storage.incidents.activeSince(from),
     storage.maintenance.since(from),
+    storage.maintenance.covers(from),
     // Every component's links, since a window on one covers its monitors wherever else they are linked.
     storage.components.list(),
   ]);
@@ -278,7 +280,7 @@ export async function readComponentDaysIn(
   const read = await readMonitorHistories(
     storage,
     monitors.filter((monitor) => linked.has(monitor.id)),
-    { from, links, now, windows }
+    { from, now, reach: reachOf({ covers, links, windows }, now) }
   );
   const notices = noticesOf(incidents, windows);
   return new Map(

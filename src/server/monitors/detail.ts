@@ -11,9 +11,9 @@ import { readClock } from "@/server/settings/clock.ts";
 import { readRetentionDays } from "@/server/settings/retention.ts";
 import {
   coveredMonitors,
-  coveredSpans,
   coveredUntil,
   coveredWhenSealed,
+  reachOf,
   runningPause,
 } from "@/server/status/maintenance.ts";
 import type { BarDay } from "@/server/status/uptime.ts";
@@ -230,7 +230,7 @@ export async function readMonitorDetail(
     const stale = noRecentResult(monitor, last?.startedAt, now);
     // A check before the raw window waits only for the nightly purge; the list never shows it.
     const kept = newest.filter((each) => each.startedAt >= rawStartsAt);
-    const { components, windows } = reach;
+    const { components, covers, windows } = reach;
     const openAlerts =
       monitor.config.type === "webhook" ? await storage.alerts.count(id) : 0;
     return {
@@ -276,9 +276,9 @@ export async function readMonitorDetail(
             ...coveredWhenSealed({
               days,
               hours,
-              linked: coveredSpans(windows, components, now).get(id) ?? [],
+              monitorId: id,
               now,
-              windows,
+              reach: reachOf({ covers, links: components, windows }, now),
             }),
             ...runningPause(monitor, now),
           ],

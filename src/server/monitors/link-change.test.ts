@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readSamples } from "@/server/metrics/scrape.ts";
 import { createComponent, editComponent } from "@/server/pages/components.ts";
 import {
   d0,
@@ -11,14 +10,14 @@ import {
   scratchPages,
   site,
 } from "@/server/pages/fixture.ts";
-import { readReport } from "@/server/reports/report.ts";
 import { sealClosedDays } from "@/server/scheduler/sealing.ts";
+import { runSql } from "@/server/storage/fixture.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type { Span } from "@/shared/domain/uptime.ts";
 import type { ComponentInput } from "@/shared/schemas/component.ts";
 import { isReadable } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
-import { figures, record, shownOnPage } from "./fixture.ts";
+import { everyFigure, record, shownOnPage } from "./fixture.ts";
 
 let scratch: PagesScratch | undefined;
 
@@ -95,6 +94,8 @@ async function sealedThenChanged(
   // Each window starts, then ends.
   await storage.maintenance.advance(d0 + day);
   await storage.maintenance.advance(d0 + day);
+  // As an upgrade leaves a window that ran before it.
+  await runSql(scratch.location, "DELETE FROM maintenance_covers");
   if (down.from < down.to) {
     await storage.outages.open(id, down.from, reasons.timeout);
     await storage.outages.close(id, down.to);
@@ -115,24 +116,7 @@ async function sealedThenChanged(
     timeZone: "UTC",
   });
   const pageId = await shownOnPage(storage, [id]);
-  const read = async () => {
-    const shown = await figures({ id, pageId, storage }, now);
-    const [sample] = await readSamples(storage, now);
-    const report = await readReport(
-      storage,
-      {
-        from: "2026-09-01",
-        id,
-        subject: "monitor",
-        target: 99.9,
-        to: "2026-09-01",
-      },
-      now
-    );
-    must(report);
-    const { maintenanceMs } = report.report.subject.figures;
-    return { ...shown, maintenanceMs, ratio: sample?.uptime };
-  };
+  const read = () => everyFigure({ id, pageId, storage }, now);
   if (!hoursKept) {
     // The raw checks and the hours are deleted before the day.
     await storage.checks.purge(id, {
@@ -151,7 +135,7 @@ const windows: [string, Span][] = [
   ["over parts of hours", { from: d0 + 2.5 * hour, to: d0 + 3.5 * hour }],
 ];
 
-describe("a sealed day whose monitor's links change after it", () => {
+describe("a sealed day whose monitor's links change after it, its window from before the upgrade", () => {
   for (const [title, window] of windows) {
     const length = window.to - window.from;
     for (const hoursKept of [true, false]) {
@@ -247,4 +231,35 @@ describe("a sealed day beside a window on a component the monitor was never link
       report: { downtimeMs: 0, observedMs: 23 * hour },
     });
   });
+});
+
+describe("a sealed day of a window that runs on past it, and through the upgrade", () => {
+  const window = { from: d0 + 22.5 * hour, to: d0 + 28 * hour };
+  const down = { from: window.from, to: d0 + day };
+
+  for (const hoursKept of [true, false]) {
+    const kept = hoursKept ? "its hours kept" : "its hours deleted";
+
+    for (const linked of [true, false]) {
+      test(`a monitor ${linked ? "unlinked" : "linked"} while it still runs, ${kept}: the sealed day stays`, async () => {
+        const { after, before } = await sealedThenChanged(window, {
+          change: async (storage, { monitor, under }) => {
+            must(
+              await editComponent(
+                storage,
+                under,
+                named("تحت الصيانة", linked ? [] : [monitor])
+              )
+            );
+            await storage.maintenance.advance(window.to);
+          },
+          down,
+          hoursKept,
+          linked,
+        });
+        expect(after).toEqual(before);
+        expect(after.report.downtimeMs).toBe(linked ? 0 : 1.5 * hour);
+      });
+    }
+  }
 });
