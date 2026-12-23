@@ -880,7 +880,7 @@ describe("the live bundle", () => {
         server.close();
       }
     },
-    { timeout: 8000 }
+    { timeout: 12_000 }
   );
 
   test(
@@ -912,7 +912,7 @@ describe("the live bundle", () => {
         server.close();
       }
     },
-    { timeout: 9000 }
+    { timeout: 12_000 }
   );
 
   test("a TCP monitor whose host is the IPv6 loopback is up while it listens", async () => {

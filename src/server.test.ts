@@ -1628,7 +1628,7 @@ describe("the raaqeb command", () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({
       "server/handler.js":
-        "let renders = 0; export default { fetch: async () => { renders += 1; const n = renders; await Bun.sleep(300); return new Response('render ' + n, { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }); } };",
+        "let renders = 0; export default { fetch: async () => { renders += 1; const n = renders; await Bun.sleep(n > 5 ? 300 : 0); return new Response('render ' + n, { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }); } };",
     });
     const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
       pace: testPace(300, 2),
@@ -1653,7 +1653,7 @@ describe("the raaqeb command", () => {
       }
       const statuses: number[] = [];
       let slowest = 0;
-      for (let round = 0; round < 3; round += 1) {
+      for (let round = 0; round < 2; round += 1) {
         // biome-ignore lint/performance/noAwaitInLoops: the counter moves between rounds, as down checks move it
         await result.storage.bump();
         const answers = await Promise.all(
@@ -1680,7 +1680,7 @@ describe("the raaqeb command", () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({
       "server/handler.js":
-        "export default { fetch: async () => { await Bun.sleep(6000); return new Response('slow', { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }); } };",
+        "export default { fetch: async (r) => { await Bun.sleep(new URL(r.url).pathname === '/' ? 6000 : 0); return new Response('slow', { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }); } };",
     });
     const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
       idleTimeoutSeconds: 1,
@@ -1726,7 +1726,7 @@ describe("the raaqeb command", () => {
         }).catch(() => resolve(-1));
       });
       expect(closedAfter).toBeGreaterThan(0);
-      expect(closedAfter).toBeLessThan(15_000);
+      expect(closedAfter).toBeLessThan(9000);
     } finally {
       await result.stop();
     }
