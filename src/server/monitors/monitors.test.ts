@@ -853,7 +853,7 @@ describe("the list's bar of each monitor", () => {
     if (!created.ok) {
       throw new Error(created.reason);
     }
-    const now = Date.now();
+    const now = Date.UTC(2027, 0, 15, 12);
     await store.checks.record({
       capture: undefined,
       check: {
