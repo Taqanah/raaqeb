@@ -1497,7 +1497,8 @@ describe("many monitors made due at one moment", () => {
       await interval();
       const after = await interval();
       expect(after.reduce((sum, each) => sum + each, 0)).toBe(count);
-      expect(Math.max(...after)).toBeLessThanOrEqual(Math.max(...usual));
+      // Those that take new places start a quarter of a second apart.
+      expect(Math.max(...after)).toBeLessThanOrEqual(4);
       expect(Math.max(...usual)).toBeLessThan(count / 2);
       // An hour the clock skipped and a pause are no wait: those count from their end.
       const changed = door.startsWith("changed");
@@ -1515,6 +1516,73 @@ describe("many monitors made due at one moment", () => {
       }
     });
   }
+});
+
+describe("many monitors checked every twenty seconds", () => {
+  const doors: [string, (h: Harness, make: () => Promise<void>) => unknown][] =
+    [
+      ["at a start", (_, make) => make()],
+      [
+        "at a restart",
+        async (h, make) => {
+          await make();
+          const s = scheduler(h);
+          await s.tick();
+          await s.idle();
+          await s.stop();
+          h.advance(5000);
+        },
+      ],
+    ];
+
+  async function monitorsMade(h: Harness, count: number): Promise<void> {
+    for (let index = 0; index < count; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+      await h.storage.monitors.create(input(`Site ${index}`, http(h.port)));
+    }
+    await h.storage.bump();
+  }
+
+  /** How many checks each second of two intervals starts, at a tick a second. */
+  async function startedBy(
+    h: Harness,
+    s: ReturnType<typeof scheduler>
+  ): Promise<number[]> {
+    const started: number[] = [];
+    for (let tick = 0; tick < 40; tick += 1) {
+      const before = h.seen.length;
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await s.tick();
+      await s.idle();
+      started.push(h.seen.length - before);
+      h.advance(1000);
+    }
+    return started;
+  }
+
+  for (const [door, enter] of doors) {
+    test(`${door}: each second starts its share, and none waits longer than its interval`, async () => {
+      const h = await harness();
+      await enter(h, () => monitorsMade(h, 60));
+      h.seen.length = 0;
+      expect(await startedBy(h, scheduler(h))).toEqual(
+        // The first tick finds the first monitor alone.
+        [1, ...Array.from({ length: 39 }, () => 3)]
+      );
+    });
+  }
+
+  test("a hundred and twenty made together: each second starts its share, all within the interval", async () => {
+    const h = await harness();
+    const s = scheduler(h);
+    await s.tick();
+    await monitorsMade(h, 120);
+    const started = await startedBy(h, s);
+    expect(Math.max(...started)).toBeLessThanOrEqual(7);
+    expect(
+      started.slice(0, 21).reduce((sum, each) => sum + each, 0)
+    ).toBeGreaterThanOrEqual(120);
+  });
 });
 
 describe("what a message says the check saw", () => {
@@ -6243,7 +6311,7 @@ describe("a monitor that depends on another", () => {
     const h = await harness();
     const { after, dead, make, raised, s, sent, settled, slow } =
       await service(h);
-    const database = await make("database");
+    const database = await make("database", [], 100_000);
     await make("site", [database], 20_000);
     await settled();
     dead.add("database").add("site");
@@ -6252,7 +6320,7 @@ describe("a monitor that depends on another", () => {
     // The dependent's next check leaves while the database is down and not due, and its answer is slow to come.
     const answer = Promise.withResolvers<void>();
     slow.set("site", answer.promise);
-    h.advance(5000);
+    h.advance(20_000);
     await s.tick();
     dead.delete("database");
     h.advance(60_000);
@@ -6827,7 +6895,7 @@ describe("a monitor that depends on another", () => {
     const first = await make("first", [], 20_000);
     const second = await make("second", [], 20_000);
     await settled();
-    await windowOver([first, second], h.io.now() + 20_000, 100_000);
+    await windowOver([first, second], h.io.now() + 25_000, 100_000);
     await after(20_000);
     dead.add("first").add("second");
     for (let step = 0; step < 4; step += 1) {
@@ -6837,7 +6905,7 @@ describe("a monitor that depends on another", () => {
     const answer = Promise.withResolvers<void>();
     slow.set("second", answer.promise);
     const checks = await h.count(second);
-    h.advance(19_000);
+    h.advance(24_000);
     await s.tick();
     await hangs("second");
     // The second monitor's check settles while the window's end is writing the first one's announcement.

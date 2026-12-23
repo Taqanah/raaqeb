@@ -90,8 +90,9 @@ function windowEntry<M extends Scheduled>(
 }
 
 /**
- * The schedule at boot. The first checks are spread evenly over the window from `bootAt`, each no
- * later than its own interval; a heartbeat monitor takes no slot, and `resumeWindows` sets its own.
+ * The schedule at boot. The first checks are spread evenly over the window from `bootAt`, or over the
+ * monitor's own interval when that is shorter: past its end they would share one second for good. A
+ * heartbeat monitor takes no slot, and `resumeWindows` sets its own.
  */
 export function spreadFirstRuns<M extends Scheduled>(
   monitors: readonly M[],
@@ -103,14 +104,14 @@ export function spreadFirstRuns<M extends Scheduled>(
   const checked = runnable.filter(
     (monitor) => monitor.config.type !== "heartbeat"
   );
-  const step = Math.min(apartMs, spreadWindowMs / checked.length);
   let slot = 0;
   return new Map(
     runnable.map((monitor) => {
       if (monitor.config.type === "heartbeat") {
         return [monitor.id, windowEntry(monitor, bootAt, timeZone)];
       }
-      const offset = Math.min(slot * step, monitor.intervalMs);
+      const windowMs = Math.min(spreadWindowMs, monitor.intervalMs);
+      const offset = slot * Math.min(apartMs, windowMs / checked.length);
       slot += 1;
       return [
         monitor.id,

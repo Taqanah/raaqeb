@@ -23,11 +23,11 @@ const boot = 1_000_000;
 
 /** The checks of monitors started at given offsets from their due times: `late[m][k]` for monitor m's k-th check on cadence. */
 function onCadence(late: readonly (readonly number[])[]): StartedCheck[] {
-  const step = spreadWindowMs / late.length;
+  const step = Math.min(spreadWindowMs, interval) / late.length;
   return late.flatMap((checks, index) =>
     checks.map((ms, k) => ({
       monitorId: `m${index}`,
-      startedAt: boot + Math.min(index * step, interval) + k * interval + ms,
+      startedAt: boot + index * step + k * interval + ms,
     }))
   );
 }
@@ -70,7 +70,7 @@ describe("lateness from the check rows", () => {
 
   test("lateness keeps growing while the scheduler falls behind", () => {
     const rows = onCadence([
-      [0, 5000, 10_000, 14_000],
+      [0, 5000, 11_000, 14_000],
       [0, 0, 0, 0],
     ]);
     const m0 = latenessOf(rows, order(2), interval)
@@ -78,7 +78,7 @@ describe("lateness from the check rows", () => {
         rows.some((r) => r.monitorId === "m0" && r.startedAt === l.at)
       )
       .map((l) => l.ms);
-    expect(m0).toEqual([0, 5000, 10_000, 14_000]);
+    expect(m0).toEqual([0, 5000, 11_000, 14_000]);
   });
 
   test("a check more than an interval late anchors the next one on its own start, as the scheduler does", () => {
@@ -91,16 +91,15 @@ describe("lateness from the check rows", () => {
     expect(lateness).toEqual([0, 25_000, 1000]);
   });
 
-  test("at a short interval the first runs spread no further than one interval, as the scheduler caps them", () => {
+  test("at a short interval the first runs are spread over that interval, as the scheduler spreads them", () => {
     const short = 1000;
-    const rows = Array.from({ length: 60 }, (_, index) => ({
+    const rows = Array.from({ length: 50 }, (_, index) => ({
       monitorId: `m${index}`,
-      startedAt: boot + short,
+      startedAt: boot + index * (short / 50),
     }));
-    rows.push({ monitorId: "m0", startedAt: boot });
-    const lateness = latenessOf(rows, order(60), short);
-    // Monitor 1 is due half a second after the boot; every later one at the cap, one interval.
-    expect(Math.max(...lateness.map((l) => l.ms))).toBe(500);
+    expect(latenessOf(rows, order(50), short).every((l) => l.ms === 0)).toBe(
+      true
+    );
   });
 
   test("a check is placed at its start time", () => {

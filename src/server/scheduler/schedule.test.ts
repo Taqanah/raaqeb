@@ -106,7 +106,7 @@ describe("first runs after boot", () => {
     expect(dueAt(schedule, "c")).toBe(t0 + (2 * spreadWindowMs) / 3);
   });
 
-  test("a first run is never later than the monitor's own interval", () => {
+  test("a monitor checked more often than the window is long takes its place within its own interval", () => {
     const schedule = spreadFirstRuns(
       [
         monitor("a"),
@@ -117,8 +117,25 @@ describe("first runs after boot", () => {
       t0,
       "UTC"
     );
-    expect(dueAt(schedule, "d")).toBe(t0 + 20_000);
+    expect(dueAt(schedule, "d")).toBe(t0 + 15_000);
     expect(dueAt(schedule, "c")).toBe(t0 + spreadWindowMs / 2);
+  });
+
+  test("two hundred monitors at one interval: no second has more than its share of the first checks", () => {
+    const most = (intervalMs: number) => {
+      const made = Array.from({ length: 200 }, (_, index) =>
+        monitor(`m${index}`, { intervalMs })
+      );
+      const seconds = new Map<number, number>();
+      for (const { nextDueAt } of spreadFirstRuns(made, t0, "UTC").values()) {
+        const second = Math.floor((nextDueAt - t0) / 1000);
+        seconds.set(second, (seconds.get(second) ?? 0) + 1);
+      }
+      return Math.max(...seconds.values());
+    };
+    expect(most(20_000)).toBe(10);
+    expect(most(30_000)).toBe(7);
+    expect(most(300_000)).toBe(7);
   });
 
   test("a lone monitor runs at boot", () => {

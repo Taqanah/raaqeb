@@ -46,14 +46,9 @@ export interface MinuteLateness {
 }
 
 /**
- * Each check's lateness under the scheduler's own rule: the
- * first runs spread over 30 seconds in list order, each next run one
- * interval after the run was due, or after its start when it started more
- * than an interval late. The boot is the earliest time every first check
- * allows, so the least late first run counts as on time. A monitor whose
- * check is still in flight is skipped and its next run follows the late
- * start, so heavy skipping keeps the median under the bound: the day's check
- * count shows it, not the lateness.
+ * Each check's lateness by the scheduler's own places. The boot is the earliest time every first check
+ * allows, so the least late one counts as on time. A run skipped while another was in flight is not
+ * seen here: the day's check count shows it.
  */
 export function latenessOf(
   rows: readonly StartedCheck[],
@@ -66,8 +61,8 @@ export function latenessOf(
     list.push(row.startedAt);
     starts.set(row.monitorId, list);
   }
-  const step = spreadWindowMs / Math.max(order.length, 1);
-  const offsets = order.map((_, index) => Math.min(index * step, intervalMs));
+  const step = Math.min(spreadWindowMs, intervalMs) / Math.max(order.length, 1);
+  const offsets = order.map((_, index) => index * step);
   const firsts = order.flatMap((id, index) => {
     const first = Math.min(...(starts.get(id) ?? []));
     return Number.isFinite(first) ? [first - (offsets[index] ?? 0)] : [];
