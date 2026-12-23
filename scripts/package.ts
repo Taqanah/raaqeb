@@ -166,16 +166,18 @@ const binDir = `${repo}/dist/bin`;
 const imageDir = `${repo}/dist/image`;
 
 /**
- * The arguments of `bun build` that compile one target from the Vite build,
- * run from dist/ with dist/ as the root, so the binary's embedded tree is
- * dist's own layout: the entry at server/server.js, the handler beside it,
- * the client assets and the migrations where the entry looks. Splitting keeps
- * the chunks the two entries share as one copy, one module tree.
+ * The arguments of `bun build` that compile one target, run from dist/. The machine's own target is
+ * compiled to machine code ahead of time: 27 MB held at rest against 70. Bun cannot cross-compile that.
  */
-export function compileArgs(target: Target, outfile: string): string[] {
+export function compileArgs(
+  target: Target,
+  outfile: string,
+  host = `bun-${process.platform}-${process.arch}`
+): string[] {
   return [
     "build",
     "--compile",
+    ...(target.bun === host ? ["--aot"] : []),
     "--splitting",
     `--target=${target.bun}`,
     "--root=.",

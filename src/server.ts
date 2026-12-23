@@ -1197,7 +1197,8 @@ export async function preloadAssets(
 export async function loadServerEntry(
   path: string
 ): Promise<ServerEntry | undefined> {
-  if (!(await Bun.file(path).exists())) {
+  // The binary always holds its handler, and compiled ahead of time it has no file to find.
+  if (!(Bun.isStandaloneExecutable || (await Bun.file(path).exists()))) {
     return;
   }
   const loaded: unknown = (await import(path)).default;

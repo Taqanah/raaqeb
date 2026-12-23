@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { inRanges } from "@/server/boot/proxies.ts";
 import { openApiDocument } from "@/shared/api/openapi.ts";
+import { freePort, until } from "./containers.ts";
 import {
   buildTag,
   checksums,
@@ -78,6 +79,52 @@ describe("compiling a binary", () => {
     }
   });
 });
+
+describe("a binary compiled ahead of time", () => {
+  test("the target of the machine that builds, and no other: Bun cannot cross-compile one", () => {
+    expect(
+      targets
+        .filter((target) =>
+          compileArgs(target, "out", "bun-linux-x64").includes("--aot")
+        )
+        .map((target) => target.file)
+    ).toEqual(["raaqeb-linux-x64"]);
+  });
+});
+
+test("this machine's binary, packaged as the release does: it names its version, serves and stops clean", async () => {
+  const repo = `${import.meta.dir}/..`;
+  await Bun.$`${process.execPath} scripts/package.ts e2e-binary`
+    .cwd(repo)
+    .quiet();
+  const binary = `${repo}/dist/bin/raaqeb-e2e`;
+  const { version } = await Bun.file(`${repo}/package.json`).json();
+  expect(await Bun.$`${binary} --version`.text()).toBe(`raaqeb ${version}\n`);
+
+  const dataDir = (await Bun.$`mktemp -d`.text()).trim();
+  const port = freePort();
+  const served = Bun.spawn(
+    [binary, "serve", `--port=${port}`, `--data-dir=${dataDir}`],
+    { cwd: dataDir, stderr: "ignore", stdout: "ignore" }
+  );
+  try {
+    await until(
+      "the packaged binary to answer /health",
+      async () => {
+        const answer = await fetch(`http://127.0.0.1:${port}/health`);
+        return answer.ok;
+      },
+      20_000
+    );
+    const page = await fetch(`http://127.0.0.1:${port}/onboarding`);
+    expect(page.status).toBe(200);
+    served.kill("SIGTERM");
+    expect(await served.exited).toBe(0);
+  } finally {
+    served.kill("SIGKILL");
+    await Bun.$`rm -rf ${dataDir}`;
+  }
+}, 60_000);
 
 describe("a minified binary", () => {
   test("every binary is minified", () => {

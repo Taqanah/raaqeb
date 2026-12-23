@@ -12,6 +12,8 @@ Raaqeb migrates its database when it starts, and never starts half-migrated: a f
 
 To 0.4 behind an Nginx of your own, whatever the kind of install, also follow [Behind Nginx, to 0.4](#nginx-to-0-4).
 
+To 0.4 on Linux x64, first remove `--unhandled-rejections`, `--hot`, `--watch` and every `--inspect` option from `BUN_OPTIONS`, if you set any: Raaqeb does not start with them ([boot settings](/en/docs/operate/boot-settings)).
+
 The admin area shows a banner when a newer release exists. It never updates by itself.
 
 ## Compose, to 0.4 [#compose-to-0-4]

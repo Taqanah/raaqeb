@@ -60,17 +60,16 @@ export async function runCommand(
 }
 
 /**
- * The build this entry serves. Compiled, the entry sits at the root of the
- * embedded dist tree; built, it is dist/server/server.js beside the handler;
- * run from the source tree, as tests do, the build is ../dist.
+ * The build this entry serves. The entry keeps its server/ folder in dist/ and in a binary compiled
+ * ahead of time; one that bundles its JavaScript runs it from the embedded tree's root.
  */
 function ownBuildDir(): string {
-  if (Bun.isStandaloneExecutable) {
-    return import.meta.dir;
+  if (import.meta.path.endsWith(".ts")) {
+    return `${import.meta.dir}/../dist`;
   }
-  return import.meta.path.endsWith(".ts")
-    ? `${import.meta.dir}/../dist`
-    : `${import.meta.dir}/..`;
+  return import.meta.dir.endsWith("server")
+    ? `${import.meta.dir}/..`
+    : import.meta.dir;
 }
 
 /**

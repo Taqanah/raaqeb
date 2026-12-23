@@ -17,6 +17,8 @@ A boot setting is a value Raaqeb needs before it opens its database. Everything 
 
 `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are not boot settings, but they are set in the same places: see [outbound proxy](/en/docs/operate/outbound-proxy).
 
+From 0.4 the Linux x64 binary, which the amd64 Docker image carries, does not start while `BUN_OPTIONS` holds `--unhandled-rejections`, `--hot`, `--watch`, `--inspect`, `--inspect-brk` or `--inspect-wait`, and its error names the option. 0.3 and the other binaries start with them, but none opens a debugger.
+
 Where to set them:
 
 - installer: `/etc/raaqeb/raaqeb.env`, then restart the service. The unit sets the data directory, the host and the port itself, and the file wins over them. systemd reads the file and OpenRC runs it as `sh`, so put a value in single quotes unless it holds only letters, digits and `. , : / - _`; a URL with `&` in it is cut short otherwise.
