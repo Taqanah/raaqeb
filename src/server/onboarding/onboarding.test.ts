@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  describe,
-  expect,
-  setSystemTime,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { authFor } from "@/server/auth/auth.ts";
 import { readOperator } from "@/server/auth/session.ts";
 import { readConfigFile } from "@/server/boot/datadir.ts";
@@ -182,23 +175,13 @@ describe("how many screens onboarding has", () => {
 describe("the connection test on the database screen", () => {
   test("nothing listening is unreachable with the failure code, within a screen's patience", async () => {
     const started = Date.now();
-    // The pauses between its tries pass on the clock alone.
-    const pauses = spyOn(Bun, "sleep").mockImplementation((ms) => {
-      setSystemTime(Date.now() + Number(ms));
-      return Promise.resolve();
+    expect(
+      verdictOf(await testDatabaseUrl(unreachableUrl, await testing()))
+    ).toEqual({
+      failure: "refused",
+      kind: "unreachable",
     });
-    try {
-      expect(
-        verdictOf(await testDatabaseUrl(unreachableUrl, await testing()))
-      ).toEqual({
-        failure: "refused",
-        kind: "unreachable",
-      });
-      expect(Date.now() - started).toBeLessThan(5000);
-    } finally {
-      pauses.mockRestore();
-      setSystemTime();
-    }
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   test.each(["mysql://x", "not a url"])(
