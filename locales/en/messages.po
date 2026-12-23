@@ -2444,19 +2444,15 @@ msgstr "JSON value matches"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_json_exists"
-msgstr "JSON path exists"
+msgstr "JSON value exists"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_json_length"
 msgstr "JSON array length"
 
 #. js-lingui-explicit-id
-msgid "monitor_assertion_json_number"
-msgstr "JSON number"
-
-#. js-lingui-explicit-id
 msgid "monitor_assertion_json_one_of"
-msgstr "JSON value in"
+msgstr "JSON value is one of"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_header_equals"

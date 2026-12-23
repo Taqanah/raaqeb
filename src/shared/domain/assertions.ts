@@ -11,7 +11,7 @@ export const assertionLabels: Readonly<Record<Assertion["kind"], MessageId>> = {
   json_exists: "monitor_assertion_json_exists",
   json_length: "monitor_assertion_json_length",
   json_matches: "monitor_assertion_json_matches",
-  json_number: "monitor_assertion_json_number",
+  json_number: "monitor_assertion_json",
   json_one_of: "monitor_assertion_json_one_of",
   resolved_ip: "monitor_assertion_resolved_ip",
   response_time_under: "monitor_assertion_response_time_under",

@@ -518,7 +518,7 @@ describe("the problem a monitor's page leads with", () => {
       "$.queue.depth",
       ""
     );
-    expect(path).toContain("JSON path exists $.queue.depth");
+    expect(path).toContain("JSON value exists $.queue.depth");
   });
 
   test("a credential the check masked in the expected value stays masked in the rule", () => {

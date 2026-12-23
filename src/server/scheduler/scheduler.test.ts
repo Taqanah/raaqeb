@@ -1712,7 +1712,7 @@ describe("what a message says the check saw", () => {
     ],
     [
       { kind: "json_exists", path: "queue.depth" },
-      "JSON path exists queue.depth",
+      "JSON value exists queue.depth",
       "empty",
     ],
     [
@@ -1722,17 +1722,17 @@ describe("what a message says the check saw", () => {
     ],
     [
       { comparison: "<", kind: "json_number", path: "load", value: 5 },
-      "JSON number load < 5",
+      "JSON value load < 5",
       "9",
     ],
     [
       { comparison: "<", kind: "json_number", path: "disk", value: 5 },
-      "JSON number disk < 5",
+      "JSON value disk < 5",
       "degraded",
     ],
     [
       { kind: "json_one_of", path: "disk", values: ["ok", "idle"] },
-      "JSON value in disk = ok, idle",
+      "JSON value is one of disk = ok, idle",
       "degraded",
     ],
     [

@@ -2444,15 +2444,11 @@ msgstr "قيمة JSON تطابق النمط"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_json_exists"
-msgstr "مسار JSON موجود"
+msgstr "قيمة JSON موجودة"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_json_length"
 msgstr "طول صفيفة JSON"
-
-#. js-lingui-explicit-id
-msgid "monitor_assertion_json_number"
-msgstr "عدد JSON"
 
 #. js-lingui-explicit-id
 msgid "monitor_assertion_json_one_of"

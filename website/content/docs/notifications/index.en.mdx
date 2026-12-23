@@ -115,7 +115,7 @@ Its subject is `Main website is down: status 503`. The lines each event carries:
 - When a monitor is checked from several [locations](/en/docs/monitors/locations), its down notification names those that saw it down on a Seen down from line.
 - A monitor with a description has a Description line, the last before the links. Where a channel limits a message's length, the description is what gets cut.
 - The reason is the [reason](/en/docs/monitors) the check ended with, in words, then what it saw: `status 503`, `timed out`, or `an assertion failed, degraded`. A value past 60 characters is cut there and whole on its Observed line, which holds up to 200.
-- For a failed assertion, Expected is the rule in words: `Body does not contain error`, `Header equals x-cache: HIT`, `JSON number queue.depth < 5`. A value that came back empty, or a header or a path that is not there, is observed as `empty`.
+- For a failed assertion, Expected is the rule in words: `Body does not contain error`, `Header equals x-cache: HIT`, `JSON value queue.depth < 5`. A value that came back empty, or a header or a path that is not there, is observed as `empty`.
 - Expected and Observed are there only when the reason has them: a timeout or a refused connection has none. A job that reported a failure has its Exit code and Message instead.
 - A credential the monitor sends, such as a token or a password, is replaced with `[REDACTED]` when the target's answer repeats it.
 - A reminder says what the check that opened the outage saw. After a restart it says the reason alone.
