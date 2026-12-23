@@ -606,6 +606,56 @@ describe("the raaqeb command", () => {
     }
   });
 
+  test("an address written in another letter case: its body meets the limit its lower-case spelling meets", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    const dir = await serverBuild({
+      "server/handler.js":
+        "export default { fetch: async (r) => new Response('read ' + (await r.arrayBuffer()).byteLength) };",
+    });
+    await withServer(
+      ["--port", "0", "--data-dir", dataDir],
+      {},
+      dir,
+      async (server) => {
+        const post = (path: string, body: BodyInit) =>
+          fetch(`http://127.0.0.1:${server.port}${path}`, {
+            body,
+            method: "POST",
+          });
+        const chunked = () =>
+          new ReadableStream<Uint8Array>({
+            start: (controller) => {
+              controller.enqueue(new Uint8Array(10));
+              controller.close();
+            },
+          });
+        // The router takes each of these as its lower-case route.
+        const past = new Uint8Array(100 * 1024);
+        for (const path of ["/API/V1/monitors", "/Api/Probe/v1/results"]) {
+          // biome-ignore lint/performance/noAwaitInLoops: one request at a time, each judged alone
+          expect(await (await post(path, past)).text()).toBe(
+            `read ${past.length}`
+          );
+        }
+        expect(
+          await (await post("/API/HEARTBEAT/a-token", chunked())).text()
+        ).toBe("read 10");
+        const upload = new Uint8Array(9 * 1024 * 1024);
+        expect(await (await post("/ADMIN/IMPORT", upload)).text()).toBe(
+          `read ${upload.length}`
+        );
+        // And the smaller limit of a sign-in address holds in any spelling.
+        const signIn = new Uint8Array(9 * 1024);
+        expect((await post("/api/auth/sign-in/email", signIn)).status).toBe(
+          413
+        );
+        expect((await post("/API/AUTH/sign-in/email", signIn)).status).toBe(
+          413
+        );
+      }
+    );
+  });
+
   test("a heartbeat call whose body streams with no length reaches the route, whose own read stops at a kilobyte; a declared body over 8 MB is still refused there", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({

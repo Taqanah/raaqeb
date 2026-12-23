@@ -420,7 +420,8 @@ async function oversized(
   request: Request,
   stranger: () => Promise<boolean>
 ): Promise<boolean> {
-  const { pathname } = new URL(request.url);
+  // The router matches an address in any letter case, so the limits read it in one.
+  const pathname = new URL(request.url).pathname.toLowerCase();
   if (pathname === importPath) {
     return false;
   }
@@ -440,7 +441,7 @@ async function oversized(
     bytes > strangerBodyLimitBytes &&
     !keyedApi.test(pathname) &&
     !heartbeat &&
-    !(pathname.startsWith(serverFunctions) && !(await stranger()))
+    !(pathname.startsWith(serverFunctions.toLowerCase()) && !(await stranger()))
   );
 }
 
@@ -515,7 +516,7 @@ async function entering(
   addressed: Request,
   stranger: () => Promise<boolean>
 ): Promise<Request | Response> {
-  const { pathname } = new URL(request.url);
+  const pathname = new URL(request.url).pathname.toLowerCase();
   if (pathname.length > pathMaxLength) {
     return plainAnswer("URI Too Long", 414);
   }
