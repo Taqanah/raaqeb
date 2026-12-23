@@ -14,14 +14,15 @@ import {
   coveredSpans,
   coveredUntil,
   coveredWhenSealed,
+  runningPause,
 } from "@/server/status/maintenance.ts";
+import type { BarDay } from "@/server/status/uptime.ts";
 import { CertificateShapeError } from "@/server/storage/certificates.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { zoomedChart } from "@/shared/domain/chart.ts";
-import { grouped } from "@/shared/domain/grouped.ts";
-import { retentionBounds, utcDayStart } from "@/shared/domain/retention.ts";
+import { retentionBounds } from "@/shared/domain/retention.ts";
 import {
   coveredFrom,
   isGap,
@@ -34,7 +35,7 @@ import {
   uptimeWindowMs,
   without,
 } from "@/shared/domain/uptime.ts";
-import type { Check, FailureDetail } from "@/shared/schemas/check.ts";
+import type { FailureDetail } from "@/shared/schemas/check.ts";
 import {
   type AcknowledgeInput,
   type AcknowledgeResult,
@@ -130,15 +131,6 @@ export function shapeError(error: unknown): string | undefined {
   }
 }
 
-/** The check recorded last: a clock set back leaves earlier ones dated later. */
-function recordedLast(
-  storage: DetailStorage,
-  id: string,
-  [newest]: readonly Check[]
-): Check | undefined {
-  return newest && (storage.checks.lastRecorded(id) ?? newest);
-}
-
 export async function readMonitorDetail(
   storage: DetailStorage,
   id: string,
@@ -175,9 +167,10 @@ export async function readMonitorDetail(
     const rawFrom = rawChecksFrom(storage, monitor, now);
     const [
       coverage,
-      hours,
+      { days, hours },
       outages,
       newest,
+      [last],
       buckets,
       certificate,
       registration,
@@ -196,10 +189,11 @@ export async function readMonitorDetail(
         gapLimits
       ),
       // An hour the longest window's start cuts counts in part, so the read starts an hour early; it runs to now, since a size-budget delete may have left only rollups inside the raw window.
-      hoursOf(storage, id, since - 3_600_000, now),
+      sealedTime(storage, id, since - 3_600_000, now),
       storage.outages.list(id, since),
       // One check past the page says whether older ones remain.
       storage.checks.recent(id, recentChecksShown + 1),
+      storage.checks.latest(id),
       storage.checks.series(id, chartFrom, chartTo, bucketMs, tier),
       storage.certificates.find(id),
       storage.registrations.find(id),
@@ -215,11 +209,15 @@ export async function readMonitorDetail(
       storage.monitors.tellingNoOne(),
     ]);
     const recent = newest.slice(0, recentChecksShown);
+    const bar = barDays.get(id) ?? [];
     const history = {
       coverage,
       gapLimits,
       hours,
-      rawFrom: rawFromOf(coverage, now, rawWindowMs),
+      rawFrom: Math.max(
+        rawFromOf(coverage, now, rawWindowMs),
+        firstObserved(bar, now)
+      ),
     };
     const chart = chartOf(monitor, newest, {
       bucketMs,
@@ -229,7 +227,6 @@ export async function readMonitorDetail(
       range,
       to: chartTo,
     });
-    const last = recordedLast(storage, id, newest);
     const stale = noRecentResult(monitor, last?.startedAt, now);
     // A check before the raw window waits only for the nightly purge; the list never shows it.
     const kept = newest.filter((each) => each.startedAt >= rawStartsAt);
@@ -241,7 +238,7 @@ export async function readMonitorDetail(
         certificate,
         registration,
         covered: coveredMonitors(windows, components).has(id),
-        days: (barDays.get(id) ?? []).map((each) => ({
+        days: bar.map((each) => ({
           ...dayView(each),
           outages: ranOn(outages, each.day),
         })),
@@ -275,13 +272,16 @@ export async function readMonitorDetail(
         ...(stale && { unknown: true }),
         uptime: uptimeReadings({
           ...history,
-          excluded: coveredWhenSealed({
-            days: sealedDaysOf(hours),
-            hours,
-            linked: coveredSpans(windows, components, now).get(id) ?? [],
-            now,
-            windows,
-          }),
+          excluded: [
+            ...coveredWhenSealed({
+              days,
+              hours,
+              linked: coveredSpans(windows, components, now).get(id) ?? [],
+              now,
+              windows,
+            }),
+            ...runningPause(monitor, now),
+          ],
           now,
           outages,
         }),
@@ -296,12 +296,9 @@ export async function readMonitorDetail(
   }
 }
 
-/** The sealed days these hourly rollups are of. */
-function sealedDaysOf(hours: readonly ObservedHour[]): ObservedHour[] {
-  return [...grouped(hours, ({ at }) => utcDayStart(at))].map(([at, each]) => ({
-    at,
-    observedMs: each.reduce((sum, { observedMs }) => sum + observedMs, 0),
-  }));
+/** The first day the bar has data for: a newest check outlives its day's history and is none before it. */
+function firstObserved(bar: readonly BarDay[], now: number): number {
+  return bar.find(({ observedMs }) => observedMs > 0)?.day ?? now;
 }
 
 /** What the check that opened the monitor's latest outage saw, while it is open; one this version cannot read leaves the page its reason. */
@@ -322,13 +319,13 @@ async function readFailure(
   }
 }
 
-/** The hourly rollups of the span; a day without a check that was observed whole keeps a daily one alone, which stands for its hours. */
-async function hoursOf(
+/** The daily rollups of the span and its hourly ones; a day without a check that was observed whole keeps a daily one alone, which stands for its hours. */
+async function sealedTime(
   storage: DetailStorage,
   id: string,
   from: number,
   to: number
-): Promise<ObservedHour[]> {
+): Promise<{ days: readonly ObservedHour[]; hours: ObservedHour[] }> {
   const [hours, days] = await Promise.all([
     storage.checks.rollups(id, "hour", from, to),
     storage.checks.rollups(id, "day", from - dayMs, to),
@@ -336,15 +333,18 @@ async function hoursOf(
   const quiet = days.filter(
     ({ checks, observedMs }) => checks === 0 && observedMs === dayMs
   );
-  return [
-    ...hours,
-    ...quiet.flatMap((day) =>
-      Array.from({ length: 24 }, (_, hour) => ({
-        at: day.at + hour * hourMs,
-        observedMs: hourMs,
-      }))
-    ),
-  ];
+  return {
+    days,
+    hours: [
+      ...hours,
+      ...quiet.flatMap((day) =>
+        Array.from({ length: 24 }, (_, hour) => ({
+          at: day.at + hour * hourMs,
+          observedMs: hourMs,
+        }))
+      ),
+    ],
+  };
 }
 
 /** The time of a chart with no data: what the checks do not cover and, before `rawFrom`, each silence between two hours of rollups that is a gap. */

@@ -262,19 +262,15 @@ describe("the component list", () => {
   });
 
   test("a component whose monitors were paused while down keeps its outage after their checks are purged", async () => {
-    const { at, storage } = await opened();
+    const { at, location, storage } = await opened();
     const monitor = await storage.monitors.create(site);
     await checksEveryMinute(storage, monitor, d0, d0 + hour, "down");
     await storage.outages.open(monitor.id, d0, reasons.timeout);
     at(d0 + hour);
     await storage.monitors.pause([monitor.id]);
     await createComponent(storage, { ...input, monitorIds: [monitor.id] });
-    // Retention takes the checks; the outage the pause closed stays.
-    await storage.checks.purge(monitor.id, {
-      daily: d0 + day,
-      hourly: d0 + day,
-      raw: d0 + day,
-    });
+    // Versions before the newest was kept purged them all; the outage the pause closed stays.
+    await runSql(location, "DELETE FROM checks");
     expect(await storage.checks.latest()).toEqual([]);
     const listed = await listComponents(storage, d0 + 40 * day);
     expect(listed.ok && listed.components[0]?.status).toBe("major_outage");

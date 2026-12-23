@@ -1744,7 +1744,7 @@ describe("sealed days", () => {
       const { checks, monitors } = await repositories();
       const a = await monitors.create(site);
       await history(checks, a.id, d - dayMs, 1, d);
-      await recorded(checks, [up(a.id, d - 3 * dayMs + 5)]);
+      await recorded(checks, [up(a.id, d - 3 * dayMs + 5), up(a.id, d + 5)]);
       expect(await checks.dropOldest(d)).toMatchObject({
         day: d - 3 * dayMs,
         tier: "raw",
@@ -1753,6 +1753,37 @@ describe("sealed days", () => {
         day: d - dayMs,
         tier: "raw",
       });
+    });
+
+    test("a monitor's newest day stays, sealed or in the head: the delete goes on to the rollups, then ends", async () => {
+      const { checks, monitors } = await repositories();
+      const a = await monitors.create(site);
+      const b = await monitors.create({ ...site, name: "B" });
+      const c = await monitors.create({ ...site, name: "C" });
+      await history(checks, a.id, d - 3 * dayMs, 2, d);
+      await history(checks, c.id, d - 4 * dayMs, 1, d);
+      await recorded(checks, [up(b.id, d - 5 * dayMs + 5)]);
+      const tiers: string[] = [];
+      for (let drops = 0; drops < 20; drops += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one delete after another
+        const dropped = await checks.dropOldest(d);
+        if (!dropped) {
+          break;
+        }
+        tiers.push(dropped.tier);
+      }
+      expect(tiers).toEqual([
+        "raw",
+        ...["hourly", "hourly", "hourly"],
+        ...["daily", "daily", "daily"],
+      ]);
+      const latest = await checks.latest();
+      expect(new Set(latest.map(({ monitorId }) => monitorId))).toEqual(
+        new Set([a.id, b.id, c.id])
+      );
+      expect(await checks.range(b.id, 0, d)).toEqual([
+        up(b.id, d - 5 * dayMs + 5),
+      ]);
     });
 
     test("never touches today's head rows: an unsealed closed day counts as a raw day, the open day does not", async () => {

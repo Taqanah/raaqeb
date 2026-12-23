@@ -10,7 +10,7 @@
 
 import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { error as logError, reasonOf } from "@/server/log.ts";
-import { coveredSpans } from "@/server/status/maintenance.ts";
+import { coveredSpans, runningPause } from "@/server/status/maintenance.ts";
 import type { ChecksRepository } from "@/server/storage/checks.ts";
 import {
   ComponentShapeError,
@@ -91,9 +91,11 @@ export async function sealClosedDays(
       continue;
     }
     const gapLimits = gapLimitsOf(monitor, options.timeZone);
-    const excluded = covered.get(monitorId) ?? [];
-    // Paused time is no data, and a pause can outlast every check its silence is judged by.
-    const paused = { from: monitor.pausedAt ?? options.now, to: options.now };
+    // A pause can outlast every check its silence is judged by.
+    const excluded = [
+      ...(covered.get(monitorId) ?? []),
+      ...runningPause(monitor, options.now),
+    ];
     for (const { from, quiet, to } of parts) {
       try {
         // biome-ignore lint/performance/noAwaitInLoops: oldest day first, since each day reads the one before it
@@ -102,7 +104,7 @@ export async function sealClosedDays(
               monitorId,
               { from, to },
               gapLimits,
-              [...excluded, paused],
+              excluded,
               options.now
             )
           : storage.checks.seal(monitorId, from, gapLimits, excluded));

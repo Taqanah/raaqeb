@@ -133,10 +133,8 @@ export interface ChecksRepository {
   hoursOfDays: (
     days: ReadonlyMap<string, readonly number[]>
   ) => Promise<Map<string, ObservedHour[]>>;
-  /** The check of the monitor this process recorded last, from memory; nothing before the first. */
-  lastRecorded: (monitorId: string) => Check | undefined;
-  /** The newest check of every monitor that has one; the most frequent read. It reads the head, and a sealed day only for a monitor with no head row. The check this process recorded last is the newest whatever its time, since the clock may have been set back after an earlier one. */
-  latest: () => Promise<Check[]>;
+  /** The check that says what state each monitor is in, or the one named, for those that have one: its newest, by the process's own order where it recorded one, since the clock may have been set back after. An open outage is down whatever the checks left say: its first failed check then. */
+  latest: (monitorId?: string) => Promise<Check[]>;
   /** The oldest sealed day each monitor still holds, by monitor id. A monitor with none is left out. */
   oldestDays: () => Promise<Map<string, number>>;
   /**
@@ -346,8 +344,17 @@ export function checksRepository(executor: Executor): ChecksRepository {
     failureDetails,
     hourlyRollups,
     monitors,
+    outages,
     sealedDays,
   } = executor.tables;
+  /** A sealed day, or a head row, whose monitor has a later check: its newest says what state it is in, so no delete of old history takes it. */
+  const later = sql.identifier("later");
+  const laterDay = (monitorId: SQLWrapper, at: SQLWrapper) =>
+    sql`EXISTS (SELECT 1 FROM ${sealedDays} AS ${later} WHERE ${later}.${sql.identifier("monitor_id")} = ${monitorId} AND ${later}.${sql.identifier("day")} > ${at})`;
+  const laterRow = (monitorId: SQLWrapper, from: SQL) =>
+    sql`EXISTS (SELECT 1 FROM ${checks} AS ${later} WHERE ${later}.${sql.identifier("monitor_id")} = ${monitorId} AND ${later}.${sql.identifier("started_at")} ${from})`;
+  const notNewestDay = sql`(${laterDay(sealedDays.monitorId, sealedDays.day)} OR ${laterRow(sealedDays.monitorId, sql`>= ${sealedDays.day} + CAST(${dayMs} AS BIGINT)`)})`;
+  const notNewest = sql`(${laterDay(checks.monitorId, checks.startedAt)} OR ${laterRow(checks.monitorId, sql`> ${checks.startedAt}`)})`;
   /** The check this process recorded last for each monitor. */
   const recorded = new Map<string, Check>();
   const columns = sql`${checks.monitorId} AS monitor_id, ${checks.startedAt} AS started_at, ${checks.result} AS result, ${checks.responseMs} AS response_ms, ${checks.statusCode} AS status_code, ${checks.reason} AS reason, ${checks.attempts} AS attempts, ${checks.bytes} AS bytes`;
@@ -763,17 +770,18 @@ export function checksRepository(executor: Executor): ChecksRepository {
       }
       return read;
     },
-    lastRecorded: (monitorId) => recorded.get(monitorId),
-    latest: async () => {
+    latest: async (monitorId) => {
+      const of = (id: SQLWrapper) =>
+        monitorId === undefined ? sql`` : sql` AND ${id} = ${monitorId}`;
       // Driven from the monitors table through a row-value IN, so both planners loop over the monitors and seek the key once each, never scanning the head table (probed with EXPLAIN on both).
       const head = (
         await executor.rows<CheckRow>(
-          sql`SELECT ${columns} FROM ${checks} WHERE (${checks.monitorId}, ${checks.startedAt}) IN (SELECT ${monitors.id}, (SELECT MAX(${sql.identifier("started_at")}) FROM ${checks} AS ${sql.identifier("newest")} WHERE ${sql.identifier("newest")}.${sql.identifier("monitor_id")} = ${monitors.id}) FROM ${monitors})`
+          sql`SELECT ${columns} FROM ${checks} WHERE (${checks.monitorId}, ${checks.startedAt}) IN (SELECT ${monitors.id}, (SELECT MAX(${sql.identifier("started_at")}) FROM ${checks} AS ${sql.identifier("newest")} WHERE ${sql.identifier("newest")}.${sql.identifier("monitor_id")} = ${monitors.id}) FROM ${monitors})${of(checks.monitorId)}`
         )
       ).map(checkOf);
       // A monitor with no head row after its newest sealed day (paused, or not yet checked today) reads that day's last check too, and the newer of the two stands.
       const sealed = await executor.rows<SealedRow>(
-        sql`SELECT ${sealedColumns} FROM ${sealedDays} WHERE ${sealedDays.day} = (SELECT MAX(${sql.identifier("day")}) FROM ${sealedDays} AS ${sql.identifier("newest")} WHERE ${sql.identifier("newest")}.${sql.identifier("monitor_id")} = ${sealedDays.monitorId}) AND NOT EXISTS (SELECT 1 FROM ${checks} WHERE ${checks.monitorId} = ${sealedDays.monitorId} AND ${checks.startedAt} >= ${sealedDays.day} + CAST(${dayMs} AS BIGINT))`
+        sql`SELECT ${sealedColumns} FROM ${sealedDays} WHERE ${sealedDays.day} = (SELECT MAX(${sql.identifier("day")}) FROM ${sealedDays} AS ${sql.identifier("newest")} WHERE ${sql.identifier("newest")}.${sql.identifier("monitor_id")} = ${sealedDays.monitorId}) AND NOT EXISTS (SELECT 1 FROM ${checks} WHERE ${checks.monitorId} = ${sealedDays.monitorId} AND ${checks.startedAt} >= ${sealedDays.day} + CAST(${dayMs} AS BIGINT))${of(sealedDays.monitorId)}`
       );
       const newest = new Map(head.map((check) => [check.monitorId, check]));
       for (const check of sealed.flatMap((row) => lastCheckOfDay(row))) {
@@ -782,9 +790,18 @@ export function checksRepository(executor: Executor): ChecksRepository {
           newest.set(check.monitorId, check);
         }
       }
-      return [...newest.values()].map(
-        (check) => recorded.get(check.monitorId) ?? check
+      const states = new Map(
+        [...newest].map(([id, check]) => [id, recorded.get(id) ?? check])
       );
+      const down = await executor.rows<CheckRow>(
+        sql`SELECT ${outages.monitorId} AS monitor_id, ${outages.startedAt} AS started_at, ${resultCode("down")} AS result, NULL AS response_ms, NULL AS status_code, ${outages.reason} AS reason, 1 AS attempts, 0 AS bytes FROM ${outages} WHERE ${outages.endedAt} IS NULL${of(outages.monitorId)}`
+      );
+      for (const opening of down.map(checkOf)) {
+        if (states.get(opening.monitorId)?.result !== "down") {
+          states.set(opening.monitorId, opening);
+        }
+      }
+      return [...states.values()];
     },
     dropOldest: (before) =>
       executor.transaction(async (tx) => {
@@ -795,10 +812,10 @@ export function checksRepository(executor: Executor): ChecksRepository {
             : dayOf(Number(row.at));
         };
         const sealed = await oldest(
-          sql`SELECT MIN(${sealedDays.day}) AS ${sql.identifier("at")} FROM ${sealedDays} WHERE ${sealedDays.day} < ${before}`
+          sql`SELECT MIN(${sealedDays.day}) AS ${sql.identifier("at")} FROM ${sealedDays} WHERE ${sealedDays.day} < ${before} AND ${notNewestDay}`
         );
         const head = await oldest(
-          sql`SELECT MIN(${checks.startedAt}) AS ${sql.identifier("at")} FROM ${checks} WHERE ${checks.startedAt} < ${before}`
+          sql`SELECT MIN(${checks.startedAt}) AS ${sql.identifier("at")} FROM ${checks} WHERE ${checks.startedAt} < ${before} AND ${notNewest}`
         );
         const rawDays = [sealed, head].filter((day) => day !== undefined);
         if (rawDays.length > 0) {
@@ -806,9 +823,12 @@ export function checksRepository(executor: Executor): ChecksRepository {
           // Everything up to the day's end: the details and captures of days already gone go with it.
           const end = raw + dayMs;
           let rows = await tx.run(
-            sql`DELETE FROM ${sealedDays} WHERE ${sealedDays.day} < ${end}`
+            sql`DELETE FROM ${sealedDays} WHERE ${sealedDays.day} < ${end} AND ${notNewestDay}`
           );
-          for (const table of [checks, failureDetails, captures]) {
+          rows += await tx.run(
+            sql`DELETE FROM ${checks} WHERE ${checks.startedAt} < ${end} AND ${notNewest}`
+          );
+          for (const table of [failureDetails, captures]) {
             // biome-ignore lint/performance/noAwaitInLoops: one statement at a time, a transaction holds one connection
             rows += await tx.run(
               sql`DELETE FROM ${table} WHERE ${table.startedAt} < ${end}`
@@ -854,8 +874,9 @@ export function checksRepository(executor: Executor): ChecksRepository {
     purge: (monitorId, bounds) =>
       executor.transaction(async (tx) => {
         const statements = [
-          sql`DELETE FROM ${sealedDays} WHERE ${sealedDays.monitorId} = ${monitorId} AND ${sealedDays.day} < ${bounds.raw}`,
-          ...[checks, failureDetails, captures].map(
+          sql`DELETE FROM ${sealedDays} WHERE ${sealedDays.monitorId} = ${monitorId} AND ${sealedDays.day} < ${bounds.raw} AND ${notNewestDay}`,
+          sql`DELETE FROM ${checks} WHERE ${checks.monitorId} = ${monitorId} AND ${checks.startedAt} < ${bounds.raw} AND ${notNewest}`,
+          ...[failureDetails, captures].map(
             (table) =>
               sql`DELETE FROM ${table} WHERE ${table.monitorId} = ${monitorId} AND ${table.startedAt} < ${bounds.raw}`
           ),

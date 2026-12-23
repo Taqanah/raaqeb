@@ -11,6 +11,7 @@ import {
 } from "@/shared/domain/uptime.ts";
 import type { Component } from "@/shared/schemas/component.ts";
 import type { MaintenanceWindow } from "@/shared/schemas/maintenance.ts";
+import type { StoredMonitor } from "@/shared/schemas/monitor.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import { unionLength } from "./uptime.ts";
 
@@ -90,6 +91,14 @@ export function coveredSpans(
     }
   }
   return spans;
+}
+
+/** The time of a pause still running, which is no data however long a silence the monitor's schedule allows. */
+export function runningPause(
+  { pausedAt }: Pick<StoredMonitor, "pausedAt">,
+  now: number
+): Span[] {
+  return pausedAt === undefined ? [] : [{ from: pausedAt, to: now }];
 }
 
 /** The parts of the spans inside one stretch. */

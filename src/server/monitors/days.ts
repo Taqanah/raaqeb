@@ -12,6 +12,7 @@ import {
   type ComponentLinks,
   coveredSpans,
   coveredWhenSealed,
+  runningPause,
   type WindowReach,
 } from "@/server/status/maintenance.ts";
 import {
@@ -98,13 +99,14 @@ export async function readMonitorHistories(
   for (const monitor of monitors) {
     const lastSealed = rollups.get(monitor.id)?.at(-1)?.at;
     limits.set(monitor.id, gapLimitsOf(monitor, timeZone));
-    // The checks take over the day after the last sealed one, or at a closed day left unsealed; a check just before covers its start.
+    // The checks take over the day after the last sealed one, or at a closed day left unsealed; a check
+    // just before covers its start. With no sealed day left, a kept newest check is no history.
     coverageFroms.set(
       monitor.id,
       Math.max(
         from,
         Math.min(
-          lastSealed === undefined ? from : lastSealed + dayMs,
+          lastSealed === undefined ? utcDayStart(now) : lastSealed + dayMs,
           firstUnsealed.get(monitor.id) ?? Number.POSITIVE_INFINITY
         )
       )
@@ -154,7 +156,7 @@ export async function readMonitorHistories(
       coverage: summary?.coverage,
       coverageFrom,
       days,
-      excluded,
+      excluded: [...excluded, ...runningPause(monitor, now)],
       from,
       gapLimits: limits.get(monitor.id) ?? [],
       hours: hoursOf,

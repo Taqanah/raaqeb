@@ -2391,6 +2391,44 @@ describe("heartbeat monitors", () => {
     }
   );
 
+  test("a quarterly job down for two months, a restart, then its call: recovered is told once", async () => {
+    const hour = 3_600_000;
+    const h = await harness({}, Date.UTC(2026, 8, 30, 12));
+    await h.storage.settings.set(timeZone, "UTC");
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input(
+        "Drill",
+        {
+          graceMs: hour,
+          schedule: { expression: "0 3 1 */3 *", kind: "cron" },
+          type: "heartbeat",
+        },
+        { channels: [channel] }
+      )
+    );
+    const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+    let s = scheduler(h);
+    const live = async (hours: number) => {
+      for (let index = 0; index < hours; index += 1) {
+        h.advance(hour);
+        // biome-ignore lint/performance/noAwaitInLoops: one hour after another
+        await s.tick();
+        await s.idle();
+      }
+    };
+    await live(24 * 60);
+    await s.stop();
+    s = scheduler(h);
+    await live(2);
+    await h.storage.heartbeats.record(token, h.io.now(), "x");
+    await live(24 * 20);
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => payload.type)
+    ).toEqual(["monitor.down", "monitor.recovered"]);
+    await s.stop();
+  });
+
   test("a dead cron job, a restart every 55 seconds: told a minute after its grace", async () => {
     const runs = Array.from(
       { length: 20 },

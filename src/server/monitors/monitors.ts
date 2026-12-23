@@ -312,7 +312,7 @@ export async function readMonitorStates(
         ? [storage.monitors.list(), storage.checks.latest()]
         : [
             storage.monitors.find(id).then((found) => (found ? [found] : [])),
-            storage.checks.recent(id, 1),
+            storage.checks.latest(id),
           ]
     );
     const checks = new Map(latest.map((check) => [check.monitorId, check]));

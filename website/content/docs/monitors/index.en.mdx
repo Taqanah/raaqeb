@@ -182,7 +182,7 @@ Each monitor keeps check history for its retention: the install default of 90 da
 
 | Kept | For |
 |---|---|
-| Raw checks, with failure details and captures | The smaller of 30 days and the retention. |
+| Raw checks, with failure details and captures | The smaller of 30 days and the retention. A monitor's newest checks stay until newer ones come, so its state is known however long ago they ran. |
 | Hourly rollups | The smaller of 90 days and the retention. |
 | Daily rollups | The whole retention. |
 
