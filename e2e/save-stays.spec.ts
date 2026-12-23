@@ -578,6 +578,69 @@ test("an authenticator app set up when signed out: the page stays, and it says w
   }
 });
 
+const importFile = {
+  buffer: Buffer.from("no export"),
+  mimeType: "application/zstd",
+  name: "raaqeb-export.jsonl.zst",
+};
+
+/** What the export page sends, neither of them a server function, and where each says why it did not go. */
+const transfers = {
+  "an export downloaded beside a chosen file": {
+    press: "[data-slot=export-download]",
+    says: "[data-slot=export-refused]",
+  },
+  "an import": {
+    press: "[data-slot=import-submit]",
+    says: "[data-slot=import-answer]",
+  },
+};
+
+for (const [name, { press, says }] of Object.entries(transfers)) {
+  for (const stop of [
+    "signed_out",
+    "role",
+    "second_step",
+    "database",
+  ] as const) {
+    test(`${name} when ${stop.replace("_", " ")}: the page stays with the file chosen, and says why`, async ({
+      page,
+    }) => {
+      await halfFilled(page, "channel", async (install) => {
+        const path = "/admin/settings/export";
+        await page.goto(install.origin + path);
+        const picker = page.locator("input[name=file]");
+        await picker.setInputFiles(importFile);
+        const chosen = await picker.inputValue();
+        const cookies = await page.context().cookies();
+        await stops[stop](page, install);
+        if (stop === "database") {
+          // A session that cannot be read is no session to the routes.
+          await inDatabase(install, "ALTER TABLE auth_session RENAME TO away");
+        }
+        await page.click(press);
+        await expect(page.locator(`${says} [data-stop]`)).toHaveAttribute(
+          "data-stop",
+          stop
+        );
+        await expect(picker).toHaveValue(chosen);
+        await expect(page.getByText(importFile.name).last()).toBeVisible();
+        await expectPath(page, path);
+        if (stop === "database") {
+          await inDatabase(install, "ALTER TABLE away RENAME TO auth_session");
+        }
+        await recovered(page, install, cookies);
+        // The file still chosen is the one sent.
+        await page.click(transfers["an import"].press);
+        await expect(page.locator(transfers["an import"].says)).toHaveAttribute(
+          "data-state",
+          "invalid"
+        );
+      });
+    });
+  }
+}
+
 /** A command pressed beside a name typed in a form that saves by itself. */
 const besides = {
   "another API key revoked": {

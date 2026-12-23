@@ -42,6 +42,7 @@ function ExportPage() {
   const { record, refused } = Route.useSearch();
   const leftOut = Route.useLoaderData();
   const sizesFn = useServerFn(readSizes);
+  const check = useServerFn(readExportPage);
   const [sizes, setSizes] = useState<ExportSizes | undefined>();
   useEffect(() => {
     sizesFn()
@@ -51,12 +52,13 @@ function ExportPage() {
   return (
     <div className={cn("flex flex-col gap-6", formWidth)}>
       <ExportCard
+        check={check}
         leftOut={leftOut}
         record={record}
         refused={refused}
         sizes={sizes}
       />
-      <ImportCard />
+      <ImportCard check={check} />
     </div>
   );
 }

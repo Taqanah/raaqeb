@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { RefusalWords, wordsOf } from "@/admin/shell/save-footer.tsx";
 import { formatBytes, formatNumber, joinNames } from "@/shared/i18n/format.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
@@ -47,6 +48,12 @@ import {
   FieldLabel,
 } from "@/shared/ui/field.tsx";
 import {
+  held,
+  type Refused,
+  refusedBy,
+  Stopped,
+} from "@/shared/ui/held-page.ts";
+import {
   ChartLineIcon,
   ListIcon,
   TriangleAlertIcon,
@@ -58,6 +65,7 @@ import {
 } from "@/shared/ui/option-card.tsx";
 import { Switch } from "@/shared/ui/switch.tsx";
 import { Token } from "@/shared/ui/token.tsx";
+import { TypedForm } from "@/shared/ui/typed-form.tsx";
 
 const modeLabels: Readonly<Record<(typeof exportModes)[number], MessageId>> = {
   configuration: "setting_export_mode_configuration",
@@ -76,7 +84,11 @@ const exportRefusals: Readonly<Record<ExportRefusal, MessageId>> = {
   unreadable: "setting_export_unreadable",
 };
 
+/** Asks whether the operator may still export and import, and throws why not: the two addresses' own refusals name no reason. */
+type Check = () => Promise<unknown>;
+
 export interface ExportCardProps {
+  readonly check: Check;
   /** The names of the monitors that cannot be read, which the file leaves out. */
   readonly leftOut: readonly string[];
   /** Why the last download could not start, from the page's search. */
@@ -87,12 +99,27 @@ export interface ExportCardProps {
 }
 
 export function ExportCard({
+  check,
   leftOut,
   record,
   refused,
   sizes,
 }: ExportCardProps): ReactNode {
   const { locale, t } = useMessages();
+  const [stopped, setStopped] = useState<Refused["reason"]>();
+  const onSubmit = useCallback(
+    (event: SubmitEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      setStopped(undefined);
+      held(check()).then(
+        () => form.submit(),
+        (thrown: unknown) => setStopped(refusedBy(thrown).reason)
+      );
+    },
+    [check]
+  );
+  const refusal = stopped ?? refused;
   // The size under each mode's line, so the choice is made knowing it; nothing when the export cannot start, which the download says.
   const sizeOf = (mode: (typeof exportModes)[number]) => {
     if (!sizes) {
@@ -109,7 +136,7 @@ export function ExportCard({
         <CardDescription>{t("setting_export_lead")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form action={exportPath} method="get">
+        <form action={exportPath} method="get" onSubmit={onSubmit}>
           <FieldGroup>
             {/* Each mode a card with what the file holds. */}
             <OptionCards
@@ -161,10 +188,12 @@ export function ExportCard({
               </Button>
               <Token>{exportFileName}</Token>
             </div>
-            {refused ? (
+            {refusal ? (
               <FieldError data-slot="export-refused">
-                {t(exportRefusals[refused])}
-                {refused === "unreadable" && record ? (
+                <RefusalWords
+                  id={wordsOf(exportRefusals, refusal, "app_action_failed")}
+                />
+                {refusal === "unreadable" && record ? (
                   <>
                     {" "}
                     <Token>{record}</Token>
@@ -198,19 +227,26 @@ type ImportState =
   | { readonly kind: "done"; readonly answer: ImportAnswer }
   | {
       readonly kind: "failed";
-      readonly reason: "too_large" | "no_file" | "empty_file";
+      readonly reason:
+        | "too_large"
+        | "no_file"
+        | "empty_file"
+        | Refused["reason"];
     };
 
-/** What the upload's answer says, or why it has none. */
-async function upload(file: File, hold: boolean): Promise<ImportState> {
+/** What the upload's answer says; throws why when it was not allowed. */
+async function upload(
+  file: File,
+  hold: boolean,
+  check: Check
+): Promise<ImportState> {
   const response = await fetch(`${importPath}?hold=${hold}`, {
     body: file,
     headers: { "content-type": "application/zstd" },
     method: "POST",
   });
   if (response.status === 401) {
-    window.location.assign("/sign-in");
-    return { kind: "importing" };
+    await check();
   }
   if (response.status === 413) {
     return { kind: "failed", reason: "too_large" };
@@ -220,13 +256,13 @@ async function upload(file: File, hold: boolean): Promise<ImportState> {
   );
   return answer.success
     ? { answer: answer.data, kind: "done" }
-    : { answer: { ok: false, reason: "unavailable" }, kind: "done" };
+    : { kind: "failed", reason: "failed" };
 }
 
 /** The answer line's state for the browser tests: the kind, or for an answer its refusal or "ok". */
 function stateOf(state: ImportState): string {
   if (state.kind === "failed") {
-    return state.reason;
+    return state.reason instanceof Stopped ? "stopped" : state.reason;
   }
   if (state.kind !== "done") {
     return state.kind;
@@ -234,7 +270,7 @@ function stateOf(state: ImportState): string {
   return state.answer.ok ? "ok" : state.answer.reason;
 }
 
-export function ImportCard(): ReactNode {
+export function ImportCard({ check }: { readonly check: Check }): ReactNode {
   const { locale, t } = useMessages();
   const [state, setState] = useState<ImportState>({ kind: "idle" });
   const picker = useRef<HTMLInputElement>(null);
@@ -258,16 +294,13 @@ export function ImportCard(): ReactNode {
         return;
       }
       setState({ kind: "importing" });
-      upload(file, hold)
+      upload(file, hold, check)
         .then(setState)
-        .catch(() =>
-          setState({
-            answer: { ok: false, reason: "unavailable" },
-            kind: "done",
-          })
+        .catch((thrown: unknown) =>
+          setState({ kind: "failed", reason: refusedBy(thrown).reason })
         );
     },
-    [hold]
+    [check, hold]
   );
   const answer = state.kind === "done" ? state.answer : undefined;
   return (
@@ -277,7 +310,7 @@ export function ImportCard(): ReactNode {
         <CardDescription>{t("setting_import_lead")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form method="post" noValidate onSubmit={onSubmit}>
+        <TypedForm method="post" noValidate onSubmit={onSubmit}>
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="import-file">
@@ -372,12 +405,20 @@ export function ImportCard(): ReactNode {
                   </FieldError>
                 ) : null}
                 {state.kind === "failed" ? (
-                  <FieldError>{t(importRefusals[state.reason])}</FieldError>
+                  <FieldError>
+                    <RefusalWords
+                      id={wordsOf(
+                        importRefusals,
+                        state.reason,
+                        "app_action_failed"
+                      )}
+                    />
+                  </FieldError>
                 ) : null}
               </output>
             </div>
           </FieldGroup>
-        </form>
+        </TypedForm>
       </CardContent>
     </Card>
   );

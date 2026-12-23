@@ -195,10 +195,12 @@ test("the export without the check history holds the configuration alone", {
   await page.click(
     "[data-slot=export-card] [role=radio][data-value=configuration]"
   );
+  const button = page.locator("[data-slot=export-download]");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.click("[data-slot=export-download]"),
+    button.press("Enter"),
   ]);
+  await expect(button).toBeFocused();
   const file = Bun.file(await download.path());
   const lines = new TextDecoder()
     .decode(Bun.zstdDecompressSync(new Uint8Array(await file.arrayBuffer())))
