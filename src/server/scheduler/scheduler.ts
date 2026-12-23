@@ -259,9 +259,9 @@ export interface OutageRequests {
   readonly acknowledge: (outage: Outage) => void;
 }
 
-/** A channel the operator changed, or whose test went through: what it holds goes now. */
+/** A channel the operator changed, or whose test was delivered: what it holds goes now. */
 export interface ChannelRequests {
-  readonly retryChannel: (channelId: string) => void;
+  readonly retryChannel: (channelId: string, delivered?: boolean) => void;
 }
 
 /** What a monitor's page asks of its notifications. */
@@ -1953,6 +1953,7 @@ export function createScheduler(
     }
     clockOffset = offset;
     timesInDoubt = true;
+    queue.clockMoved(step);
     pullBackAt = Number.NEGATIVE_INFINITY;
     logInfo(
       `the clock moved ${step < 0 ? "back" : "on"} by ${Math.round(Math.abs(step) / 1000)} seconds; the checks go on at their intervals`
@@ -2226,6 +2227,7 @@ export function createScheduler(
         .map(({ nextDueAt }) => nextDueAt);
       return now - Math.min(now, ...due);
     },
+    failingChannels: queue.failingChannels,
     recording: () => ({
       ...recording.now(),
       networkGoneSince: ownNetwork.goneSince(),
@@ -2260,7 +2262,8 @@ export function createScheduler(
       ]);
       await bumps;
     },
-    retryChannel: (channelId) => track(queue.retry(channelId, io.now())),
+    retryChannel: (channelId, delivered) =>
+      track(queue.retry(channelId, io.now(), delivered)),
     subscribers,
     tick,
     watch,

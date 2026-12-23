@@ -67,7 +67,7 @@ A channel has the same switches under **Advanced**. An event goes to a channel w
 - A new on-call tool or phone starts with only **Down** and **Recovered** on. Every other new channel starts with all of them on, and a channel saved before this choice existed takes everything.
 - A reminder goes with **Down**.
 - An on-call tool with **Recovered** off opens alerts that it never resolves. The same goes for **Degraded ended**.
-- A notice that a probe is silent or reporting again always goes. It is about the install, not one of the monitor events.
+- A notice that a probe is silent or reporting again always goes, and so does one that [another channel stops delivering](#a-channel-that-stops-delivering) or delivers again, a phone and an on-call tool included. They are about the install, not one of the monitor events.
 - A change applies to the next event. Notifications already queued still go.
 
 Raaqeb sends one notification per monitor event and per channel. It does not group several monitors into one message.
@@ -164,7 +164,7 @@ Every notification is stored in the database before it is sent.
 - **At least once.** A send still on the network when Raaqeb stops is sent again at the next boot. A webhook receiver sees the same `webhook-id` on every attempt of one notification, and an email keeps the same `Message-ID`, so a receiver can drop a duplicate.
 - **Timeouts.** One attempt gives up after 10 seconds, or 30 seconds for email.
 
-**Recent notifications** on the channel's page lists the 20 newest notifications. Each shows its status, its event, when it finished, the number of attempts and, while it waits for a retry, **Next attempt**. Each channel keeps its 50 newest finished notifications; older ones are deleted.
+**Recent notifications** on the channel's page lists the 20 newest notifications. Each shows its status, its event, when it finished, the number of attempts and, while it waits for a retry, **Next attempt**. Each channel keeps its 50 newest finished notifications, and the 50 newest about other channels beside them; older ones are deleted.
 
 | Status | Meaning |
 | --- | --- |
@@ -189,6 +189,29 @@ A failed attempt records a reason, what it saw, and the receiver's own text, wit
 | `unknown` | Unknown error | Anything else, including secrets the install key cannot open. **Error text** says what happened. |
 
 Certificates are always verified. There is no option to skip verification.
+
+### A channel that stops delivering
+
+A webhook may be revoked, or a mail server may refuse the password, and the channel cannot say so itself. When a channel has refused everything it was sent for 12.5 minutes, the time four attempts take, Raaqeb tells every other channel once. The message names the channel, what its receiver answered and the first notification it did not take:
+
+```text
+Notifications to this channel do not arrive, so you may miss an alert. Look at its settings in the admin area.
+
+Channel: Ops chat
+Observed: 404
+Error: no_service
+Not delivered: Main website is down: timed out
+Time: Sep 25, 2026, 18:49 (UTC)
+```
+
+Its subject is `Ops chat: not delivering, status 404`. Once the channel has taken everything for 12.5 minutes, the same channels get `Ops chat: delivering again`. A **Send test** that goes through does it at once.
+
+After a restart, a channel that last refused more than an hour ago is shown in the admin area, and the others are told only if it refuses again.
+
+- These go to every other channel of the install, whichever monitors use it, and there is no switch for them: the channel that should have told you cannot.
+- A channel that is itself not delivering is left out. It is told once it delivers again, if the first one still does not. One that was not tried for over an hour is tried once, since it may be back.
+- Every page of the admin area says so while it lasts, with a link to the channel, whether or not another channel could be told. `GET /health` answers `"channels":"failing"`.
+- With no other channel, nothing is sent. Add a second channel of another kind, so that one can speak for the other.
 
 ## How secrets are stored
 

@@ -290,12 +290,21 @@ function networked(seed: number): Plan {
 
 /** What a channel received: once for each notification, however often it was sent. */
 interface Received {
+  /** The other channel it is about, for one that tells of a channel. */
+  readonly about: number;
   readonly at: number;
   readonly channel: number;
   /** When what it tells happened, on the clock no step moves. */
   readonly happened: number;
   readonly monitor: number;
   readonly type: string;
+}
+
+/** One attempt at a channel, and whether it answered yes. */
+interface Attempt {
+  readonly at: number;
+  readonly channel: number;
+  readonly taken: boolean;
 }
 
 interface Seen {
@@ -306,6 +315,7 @@ interface Seen {
 
 /** What a run left to judge. */
 interface Day {
+  readonly attempts: readonly Attempt[];
   /** The operator's changes that the database took. */
   readonly changes: readonly Change[];
   readonly checks: readonly Seen[];
@@ -403,6 +413,10 @@ async function live(plan: Plan): Promise<Day> {
     },
   };
   const ids = await install(plan, storage, now());
+  const channelIds = (await storage.channels.list())
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+    .map(({ id }) => id);
+  const attempts: Attempt[] = [];
   if (plan.network) {
     await storage.settings.set(referenceAddresses, ["192.0.2.1", "192.0.2.2"]);
   }
@@ -551,6 +565,8 @@ async function live(plan: Plan): Promise<Day> {
       const fault = plan.channels[index]?.find(
         (each) => within(each, at) && (each.monitor ?? monitor) === monitor
       );
+      const refuses = fault !== undefined || cutAt(plan, at);
+      attempts.push({ at, channel: index, taken: !refuses });
       if (fault?.kind === "unreachable" || cutAt(plan, at)) {
         throw unreachable();
       }
@@ -563,7 +579,18 @@ async function live(plan: Plan): Promise<Day> {
         // The one notification of an outage its channel heard nothing of.
         const both = payload.type === "monitor.recovered" && payload.data.down;
         const type = both ? "both" : payload.type;
-        received.set(id, { at, channel: index, happened, monitor, type });
+        const about =
+          "channel" in payload.data
+            ? channelIds.indexOf(payload.data.channel.id)
+            : -1;
+        received.set(id, {
+          about,
+          at,
+          channel: index,
+          happened,
+          monitor,
+          type,
+        });
       }
       return new Response("");
     };
@@ -692,6 +719,7 @@ async function live(plan: Plan): Promise<Day> {
   );
   const sealing = await sealed(storage, ids, recorded, late, now());
   return {
+    attempts,
     changes,
     checks,
     judged: ended
@@ -904,9 +932,9 @@ const clockOf = (at: number) =>
     : "now";
 
 /**
- * Each way the day breaks a rule: (1) an outage is recorded, and told in a minute; (2) no "recovered"
- * without "down", nor a "down" that is over, old, or the monitor's no more; (3) no monitor goes
- * unchecked; (4) sealed days equal raw checks; (5) no reporting probe is silent.
+ * Each way the day breaks a rule: (1) an outage is recorded and told in time; (2) no lone "recovered",
+ * nor a "down" that is over; (3) no monitor unchecked; (4) sealed days equal raw checks; (5) no
+ * reporting probe silent; (6) a dead channel told of once.
  */
 function broken(lived: Day): string[] {
   const { changes, checks, lives, plan, received, sealing, spun, struck } =
@@ -1293,6 +1321,7 @@ function broken(lived: Day): string[] {
   return [
     ...wrong,
     ...brokenTroubles(lived, { accepts, calm, checksOf, covered, windows }),
+    ...untoldChannels(lived, { calm }),
   ];
 }
 
@@ -1436,6 +1465,75 @@ function troublesOf(
   return from === undefined
     ? troubles
     : [...troubles, { from, to: Number.POSITIVE_INFINITY }];
+}
+
+/** The four attempts of a notification take this long, and so does calling a channel failing or back. */
+const channelTurns = 750_000;
+
+/** Rule 6, for each channel and each other one that should hear of it. */
+function untoldChannels(
+  { attempts, plan, received }: Day,
+  {
+    calm,
+  }: {
+    readonly calm: (from: number, to: number) => boolean;
+  }
+): string[] {
+  const wrong: string[] = [];
+  const pairs = plan.channels.flatMap((_, about) =>
+    plan.channels.flatMap((__, to) => (to === about ? [] : [{ about, to }]))
+  );
+  for (const { about, to } of pairs) {
+    const words = received.filter(
+      (each) => each.about === about && each.channel === to
+    );
+    for (const [index, { at, type }] of words.entries()) {
+      if (type === (words[index - 1]?.type ?? "channel.recovered")) {
+        wrong.push(
+          `rule 6: c${to} got "${type}" of c${about} at ${clockOf(at)} out of turn`
+        );
+      }
+    }
+    const own = attempts.filter(({ channel }) => channel === about);
+    let before = Number.NEGATIVE_INFINITY;
+    for (const [index, { at: from, taken }] of own.entries()) {
+      if (own[index - 1]?.taken === taken) {
+        continue;
+      }
+      const lasted = (own[index - 1]?.at ?? from) - before;
+      before = from;
+      // One that refused last hears of others once it delivers; it is tried for a channel that turned, not for one that refused a moment.
+      const deaf =
+        lasted < channelTurns &&
+        attempts.findLast(({ at, channel }) => channel === to && at < from)
+          ?.taken === false;
+      // A down notification withdrawn as its monitor recovers starts the four attempts again.
+      const by = from + (taken ? 1 : 2) * channelTurns + 2 * minute;
+      const until = own.find(
+        (each) => each.at >= from && each.taken !== taken
+      )?.at;
+      const last = words.findLast(({ at }) => at <= by)?.type;
+      if (
+        by < (until ?? plan.end) &&
+        // What it refused may be withdrawn, and then nothing was lost.
+        (taken ||
+          own.some(
+            (each) => each.at >= from + channelTurns && each.at <= by
+          )) &&
+        calm(from - minute, by) &&
+        !deaf &&
+        ![...(plan.channels[to] ?? []), ...(plan.network?.cuts ?? [])].some(
+          (fault) => overlaps(fault, from - 3 * channelTurns, by)
+        ) &&
+        (last === "channel.failing") === taken
+      ) {
+        wrong.push(
+          `rule 6: c${to} was not told that c${about} ${taken ? "delivers again" : "is not delivering"} from ${clockOf(from)}`
+        );
+      }
+    }
+  }
+  return wrong;
 }
 
 /** Lives the seed's day and answers what it broke. */

@@ -955,6 +955,10 @@ function webhook(
 
 /** When a webhook channel gets each notification, as the notifications docs say it. */
 const sentWhen: Readonly<Record<NotificationType, string>> = {
+  "channel.failing":
+    "Sent once to every other channel that delivers when a channel has lost a notification and refused everything for twelve and a half minutes, the time a notification's four attempts take. A channel that was not delivering then gets it once it delivers again, if the first still does not.",
+  "channel.recovered":
+    "Sent once to each channel that got `channel.failing`, when the channel has taken everything for as long, or at once when a test sent to it goes through.",
   "channel.test": "Sent when the operator presses the channel's send test.",
   "monitor.certificate_expiring":
     "Sent when the certificate of an HTTPS monitor, or of a TCP monitor over TLS, enters the monitor's warning days, or the last quarter of its life when that is shorter, then once more within one day of expiry. An intermediate certificate the server sends beside it, once in the monitor's warning days, or the last eighth of its life when that is shorter, is sent the same way, by name. A new certificate starts over.",

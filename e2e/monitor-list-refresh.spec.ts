@@ -444,7 +444,7 @@ test("the banner of checks not recorded shows only when the health answer says s
       await expect(banner).toHaveCount(0);
     }
     await next((route) =>
-      route.fulfill({ json: { ...well, checks: "failing" } })
+      route.fulfill({ json: { ...well, channels: "ok", checks: "failing" } })
     );
     await expect(banner).toBeVisible();
     for (const answer of unknown) {
@@ -452,7 +452,9 @@ test("the banner of checks not recorded shows only when the health answer says s
       await next(answer);
       await expect(banner).toBeVisible();
     }
-    await next((route) => route.fulfill({ json: { ...well, checks: "ok" } }));
+    await next((route) =>
+      route.fulfill({ json: { ...well, channels: "ok", checks: "ok" } })
+    );
     await expect(banner).toHaveCount(0);
   });
 });
@@ -480,6 +482,7 @@ test("a refresh while the database is away stays on the list, though it reads as
       }
       await route.fulfill({
         json: {
+          channels: "ok",
           checks: "ok",
           database: "unreachable",
           ok: false,

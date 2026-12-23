@@ -30,6 +30,8 @@ const colours: Readonly<
     "Attention" | "Good" | "Warning"
   >
 > = {
+  "channel.failing": "Warning",
+  "channel.recovered": "Good",
   "monitor.certificate_expiring": "Warning",
   "monitor.degraded_ended": "Good",
   "monitor.degraded_started": "Warning",

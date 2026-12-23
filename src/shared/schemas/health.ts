@@ -13,6 +13,11 @@ export const healthReportSchema = z.union([
       .describe("The install is in onboarding: no database is open yet."),
   }),
   z.object({
+    channels: z
+      .enum(["ok", "failing"])
+      .describe(
+        "Whether the notification channels deliver: failing once one has refused everything for twelve and a half minutes, until it has taken everything for as long or a test sent to it goes through. It never says which. The answer stays 200."
+      ),
     checks: z
       .enum(["ok", "failing", "no_network"])
       .describe(

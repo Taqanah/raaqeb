@@ -19,9 +19,9 @@ import {
 } from "react";
 import { OperatorCalendarProvider } from "@/admin/shell/calendar.tsx";
 import { InstallLanguageProvider } from "@/admin/shell/content.tsx";
+import { HealthBanners } from "@/admin/shell/health-banners.tsx";
 import { HoldBanner } from "@/admin/shell/hold-banner.tsx";
 import { IdentitiesBanner } from "@/admin/shell/identities-banner.tsx";
-import { RecordingBanner } from "@/admin/shell/recording-banner.tsx";
 import { FormGate, RoleProvider, useCan } from "@/admin/shell/role.tsx";
 import { AdminShell } from "@/admin/shell/shell.tsx";
 import { ssoIssuerOf } from "@/server/auth/auth.ts";
@@ -31,6 +31,7 @@ import { checksVerdict } from "@/server/scheduler/health.ts";
 import { readNotificationHold } from "@/server/settings/hold.ts";
 import { readInstallLanguage } from "@/server/settings/language.ts";
 import { readOperatorClock } from "@/server/settings/operator.ts";
+import type { Storage } from "@/server/storage/storage.ts";
 import { countMarkedIdentities } from "@/server/team/team.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import type { Calendar } from "@/shared/schemas/clock.ts";
@@ -72,6 +73,11 @@ interface ShellData {
   readonly calendar: Calendar;
   /** Whether the checks are recorded and judged. */
   readonly checks: ChecksVerdict;
+  /** The channels that are not delivering; none until the operator's second step. */
+  readonly failingChannels: readonly {
+    readonly id: string;
+    readonly name: string;
+  }[];
   /** Whether an import's notification hold lasts. */
   readonly held: boolean;
   /** Whose text install-wide content requires. */
@@ -83,6 +89,17 @@ interface ShellData {
   readonly pending: boolean;
   readonly release: Release | undefined;
   readonly sidebarOpen: boolean;
+}
+
+async function namesOf(
+  storage: Pick<Storage, "channels">,
+  ids: readonly string[]
+): Promise<ShellData["failingChannels"]> {
+  return ids.length === 0
+    ? []
+    : (await storage.channels.list())
+        .filter(({ id }) => ids.includes(id))
+        .map(({ id, name }) => ({ id, name }));
 }
 
 // What the shell needs for its first paint: the operator, the release, the
@@ -109,6 +126,12 @@ const readShell = createServerFn({ method: "GET" })
       calendar: (
         await readOperatorClock(context.storage, context.operator.preferences)
       ).calendar,
+      failingChannels: pending
+        ? []
+        : await namesOf(
+            context.storage,
+            context.scheduler?.failingChannels() ?? []
+          ),
       held: (await readNotificationHold(context.storage)) !== undefined,
       installLanguage: await readInstallLanguage(context.storage),
       markedIdentities: pending
@@ -165,6 +188,7 @@ function AdminLayout() {
   const {
     calendar,
     checks,
+    failingChannels,
     held,
     installLanguage,
     markedIdentities,
@@ -176,6 +200,12 @@ function AdminLayout() {
   // Through useServerFn, a redirect the session check throws navigates (an expired session goes to sign-in).
   const readMonitors = useServerFn(readMonitorChoicesFn);
   const router = useRouter();
+  const onChannels = useCallback(() => {
+    // The shell alone, since this comes every minute while a channel fails.
+    router
+      .invalidate({ filter: ({ routeId }) => routeId === "/admin" })
+      .catch(() => undefined);
+  }, [router]);
   const pathname = useLocation({ select: (location) => location.pathname });
   // Each page's skeleton is a chunk of its own (vite.config.ts); loaded once the shell is up, it is there when a click asks for it.
   useEffect(() => {
@@ -188,7 +218,11 @@ function AdminLayout() {
       <AdminShell
         banners={
           <>
-            <RecordingBanner checks={checks} />
+            <HealthBanners
+              channels={failingChannels}
+              checks={checks}
+              onChannels={onChannels}
+            />
             {held ? <Hold /> : null}
             {markedIdentities > 0 ? (
               <IdentitiesBanner count={markedIdentities} />

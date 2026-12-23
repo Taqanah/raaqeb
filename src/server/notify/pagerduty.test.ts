@@ -274,6 +274,28 @@ describe("the PagerDuty channel", () => {
     expect(closed.dedup_key).toBe(opened.dedup_key);
   });
 
+  test("a channel that is not delivering: a warning under its own dedup key, resolved when it delivers again", async () => {
+    const channel = { id: "c1", name: "Ops Slack" };
+    const opened = (
+      await posted({
+        data: {
+          channel,
+          lost: { name: "Payments", type: "monitor.down" },
+          reason: "timeout",
+        },
+        timestamp,
+        type: "channel.failing",
+      })
+    ).body;
+    expect(opened.event_action).toBe("trigger");
+    expect(opened.payload.severity).toBe("warning");
+    const closed = (
+      await posted({ data: { channel }, timestamp, type: "channel.recovered" })
+    ).body;
+    expect(closed.event_action).toBe("resolve");
+    expect(closed.dedup_key).toBe(opened.dedup_key);
+  });
+
   test("a reminder triggers again under the outage's dedup key, so it joins the open alert instead of opening a second", async () => {
     const { body } = await posted(reminder);
     expect(body.event_action).toBe("trigger");

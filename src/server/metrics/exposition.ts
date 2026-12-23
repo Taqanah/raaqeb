@@ -166,7 +166,7 @@ export function installExposition(install: InstallSample): string {
     ),
     ...gauge(
       "raaqeb_failed_notifications",
-      "How many of the channel's last 50 finished notifications failed for good.",
+      "How many of the channel's kept notifications failed for good: its last 50, and its last 50 about other channels.",
       install.failedByChannel.map(
         ({ failed, id, name }) =>
           `raaqeb_failed_notifications{channel="${labelValue(name)}",channel_id="${labelValue(id)}"} ${failed}`

@@ -23,6 +23,7 @@ import type {
 } from "@/shared/schemas/notification.ts";
 import type { SubscriberPayload } from "@/shared/schemas/subscription.ts";
 import { type DeliverIo, deliver, type SendOutcome } from "./channel.ts";
+import { createChannelHealth } from "./channel-health.ts";
 import { notificationChannels } from "./registry.ts";
 import { channelValues, unreadableSecrets } from "./secrets.ts";
 import { sendToSubscriber } from "./subscribers.ts";
@@ -75,6 +76,8 @@ export interface QueueOptions {
 }
 
 export interface NotificationQueue {
+  /** The clock was set, `step` later or earlier. */
+  clockMoved: (step: number) => void;
   /** The clock was set, or its future times are in doubt after a boot: a retry waits its backoff at most, never until the clock catches up. */
   clockSet: (now: number) => Promise<void>;
   /** Queues an operator notification for each channel, due at `now`. */
@@ -89,14 +92,16 @@ export interface NotificationQueue {
     payload: SubscriberPayload,
     now: number
   ) => Promise<void>;
+  /** The channels that are not delivering. */
+  failingChannels: () => readonly string[];
   /** Waits for a settlement under way; once the scheduler stops, the last thing the queue does to storage. Never waits for an attempt on the network. */
   flush: () => Promise<void>;
   /** Whether a notification hold keeps operator notifications from being queued. */
   held: () => Promise<boolean>;
   /** Resolves once no delivery is in flight and no read is under way; tests wait on it. */
   idle: () => Promise<void>;
-  /** The operator changed the channel or a test of it went through: everything it holds goes at once. Never throws. */
-  retry: (channelId: string, now: number) => Promise<void>;
+  /** The operator changed the channel or a test of it was delivered: everything it holds goes at once. Never throws. */
+  retry: (channelId: string, now: number, delivered?: boolean) => Promise<void>;
   /** On the tick: starts what is due, up to the cap. Never waits for it and never throws; a failure is logged. */
   run: (now: number) => void;
   /** One attempt at a channel with nothing stored, for what the database refuses to queue; answers whether it went, or a hold drops it. Never throws. */
@@ -226,6 +231,7 @@ export function createNotificationQueue(
       return true;
     }
     const lane = notification.channelId;
+    health.note(lane, outcome, at, notification.payload);
     if (outcome.ok || outcome.final) {
       unanswered.delete(lane);
       if (earlyFrom.delete(lane)) {
@@ -278,6 +284,9 @@ export function createNotificationQueue(
     }
     const stored = await track(storage.notifications.settle(id, settlement));
     unsettled.delete(id);
+    if (notification.kind !== "subscriber") {
+      health.settled(notification, settlement);
+    }
     // A channel or subscription deleted meanwhile took the notification with it; after stop the settlement is the last write.
     if (stored && settlement.status !== "pending" && !options.isStopped()) {
       const kept =
@@ -396,7 +405,37 @@ export function createNotificationQueue(
 
   const held = async () => (await readNotificationHold(storage)) !== undefined;
 
+  async function enqueue(
+    channelIds: readonly string[],
+    payload: NotificationPayload,
+    now: number
+  ): Promise<void> {
+    if (await held()) {
+      return;
+    }
+    const queued = await storage.notifications.enqueue(
+      channelIds,
+      "operator",
+      payload,
+      now
+    );
+    if (queued.length > 0) {
+      lowered(channelIds, now);
+    }
+  }
+
+  const health = createChannelHealth(storage, {
+    held,
+    isStopped: options.isStopped,
+    retryDelaysMs,
+    tell: async (channelIds, payload, now) => {
+      await enqueue(channelIds, payload, now);
+      run(io.now());
+    },
+  });
+
   return {
+    clockMoved: health.clockMoved,
     clockSet: async (now) => {
       readAgainAt = undefined;
       for (const times of [eager, earlyFrom]) {
@@ -414,20 +453,8 @@ export function createNotificationQueue(
       }
       known = false;
     },
-    enqueue: async (channelIds, payload, now) => {
-      if (await held()) {
-        return;
-      }
-      const queued = await storage.notifications.enqueue(
-        channelIds,
-        "operator",
-        payload,
-        now
-      );
-      if (queued.length > 0) {
-        lowered(channelIds, now);
-      }
-    },
+    enqueue,
+    failingChannels: health.failing,
     enqueueSubscribers: async (subscriptionIds, payload, now) => {
       // A person on this install asked for a confirmation, so a hold lets it go.
       if (payload.type !== "subscription.confirmation" && (await held())) {
@@ -444,18 +471,23 @@ export function createNotificationQueue(
     },
     held,
     flush: async () => {
+      await health.idle();
       // A settlement that fails is logged; flush only waits for it.
       await Promise.all(
         [...writes].map((write) => write.catch(() => undefined))
       );
     },
     idle: async () => {
+      await health.idle();
       while (reading !== undefined || inFlight.size > 0) {
         // biome-ignore lint/performance/noAwaitInLoops: a settled delivery may start the next one
         await Promise.all([reading, ...inFlight.values()]);
       }
     },
-    retry: async (channelId, now) => {
+    retry: async (channelId, now, delivered = false) => {
+      if (delivered) {
+        health.delivered(channelId, now);
+      }
       try {
         await storage.notifications.hurry(channelId, now);
       } catch (error) {
@@ -484,7 +516,10 @@ export function createNotificationQueue(
       }
       return outcome.ok;
     },
-    run,
+    run: (now) => {
+      health.watch(now);
+      run(now);
+    },
     wake,
   };
 }

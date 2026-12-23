@@ -376,6 +376,74 @@ describe("the notification queue's table", () => {
     expect(latest.size).toBe(2);
   });
 
+  test("many sends after one about another channel: pruning keeps the one that says what was told", async () => {
+    const repos = await repositories();
+    const { a, b } = await twoChannels(repos);
+    const about: NotificationPayload = {
+      data: { channel: { id: b, name: "b" } },
+      timestamp: new Date(t0).toISOString(),
+      type: "channel.recovered",
+    };
+    for (const [at, payload] of [about, about, down, down, down].entries()) {
+      // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
+      await repos.notifications.record({
+        channelId: a,
+        kind: "operator",
+        payload,
+        queuedAt: t0 + at,
+        settlement: { at: t0 + at, attempts: 1, status: "sent" },
+      });
+    }
+    expect(await repos.notifications.prune(a, 1)).toBe(3);
+    expect(
+      (await repos.notifications.recent(a, 10)).map((each) => each.queuedAt)
+    ).toEqual([t0 + 4, t0 + 1]);
+  });
+
+  test("many messages about other channels: a channel's own sends are still all kept", async () => {
+    const repos = await repositories();
+    const { a, b } = await twoChannels(repos);
+    const about: NotificationPayload = {
+      data: { channel: { id: b, name: "b" } },
+      timestamp: new Date(t0).toISOString(),
+      type: "channel.recovered",
+    };
+    for (const payload of [down, about, about]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
+      await repos.notifications.record({
+        channelId: a,
+        kind: "operator",
+        payload,
+        queuedAt: t0,
+        settlement: { at: t0, attempts: 1, status: "sent" },
+      });
+    }
+    expect(await repos.notifications.cutSince(2, t0)).toEqual(new Set());
+    expect(await repos.notifications.cutSince(1, t0)).toEqual(new Set([a]));
+  });
+
+  test("a notification waiting behind a failed one: the channel's latest is the failed one", async () => {
+    const repos = await repositories();
+    const { a } = await twoChannels(repos);
+    const [failed] = await repos.notifications.enqueue(
+      [a],
+      "operator",
+      down,
+      t0
+    );
+    await repos.notifications.settle(defined(failed).id, {
+      at: t0,
+      attempts: 4,
+      failure: refused,
+      status: "failed",
+    });
+    await repos.notifications.enqueue([a], "operator", down, t0 + 1);
+    expect((await repos.notifications.latest()).get(a)).toMatchObject({
+      id: failed?.id,
+      status: "failed",
+    });
+  });
+
   test("the backlog: each channel's failures, and the oldest one still waiting", async () => {
     const repos = await repositories();
     expect(await repos.notifications.backlog()).toEqual({
@@ -834,6 +902,32 @@ test("a down that goes again is taken: it is stored as sent, and one older than 
   expect((await read()).filter(([, status]) => status === "pending")).toEqual(
     []
   );
+});
+
+test("a recovery withdraws its down, not the message that another channel lost one", async () => {
+  const { channels, notifications } = await repositories();
+  const { a, b } = await twoChannels({ channels });
+  await notifications.enqueue([a], "operator", down, t0);
+  await notifications.enqueue(
+    [a],
+    "operator",
+    {
+      data: {
+        channel: { id: b, name: "b" },
+        lost: { name: "m1", reason: "timeout", type: "monitor.down" },
+        reason: "connection_refused",
+      },
+      timestamp: down.timestamp,
+      type: "channel.failing",
+    },
+    t0
+  );
+  expect(await withdraw(executor(defined(open).connection), ["m1"])).toEqual(
+    new Set([a])
+  );
+  expect(
+    (await notifications.recent(a, 10)).map(({ payload }) => payload.type)
+  ).toEqual(["channel.failing"]);
 });
 
 type Repositories = Awaited<ReturnType<typeof repositories>>;

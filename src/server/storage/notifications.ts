@@ -117,6 +117,8 @@ export interface NotificationBacklog {
 }
 
 export interface NotificationsRepository {
+  /** The channels' notifications that an attempt was made of, and those about a channel, oldest first. */
+  attempted: () => Promise<Notification[]>;
   /** What the queue owes, in one read. */
   backlog: () => Promise<NotificationBacklog>;
   /** The channels whose finished notifications queued from `since` on may have been pruned to the newest `keep`. */
@@ -149,7 +151,7 @@ export interface NotificationsRepository {
   lastSends: (
     subscriptionIds: readonly string[]
   ) => Promise<ReadonlyMap<string, SubscriberNotification>>;
-  /** Each channel's newest notification, by channel id. */
+  /** Each channel's newest notification that an attempt was made of, or its newest when none was, by channel id. */
   latest: () => Promise<ReadonlyMap<string, Notification>>;
   /** The notifications about the monitor queued for these channels from `from` on, newest first. */
   naming: (
@@ -159,7 +161,7 @@ export interface NotificationsRepository {
   ) => Promise<Notification[]>;
   /** When the earliest notification that may go is due (the oldest pending one of each channel), or nothing when none is pending. */
   nextDueAt: () => Promise<number | undefined>;
-  /** Deletes the lane's finished notifications past its newest `keep` finished ones; answers how many went. Pending ones stay. The lane is a channel or a subscription id. */
+  /** Deletes the lane's finished notifications past its newest `keep` finished ones, and as many again of those about a channel, which say what it was told; answers how many went. Pending ones stay. The lane is a channel or a subscription id. */
   prune: (laneId: string, keep: number) => Promise<number>;
   /** Brings back what a clock set back left dated ahead, which would hold a lane until the clock caught up: a pending one to `now`, a retry to `latest`, one to go again within the hour to `again`, and when one finished to `now`. */
   pullBack: (now: number, latest: number, again: number) => Promise<void>;
@@ -273,7 +275,14 @@ export function notificationsRepository(
     }
   };
 
+  // The payload is JSON, which escapes a quote inside a name, so no pattern matches an operator's own words.
+  const aboutChannel = sql`(${notifications.payload} LIKE ${'%"type":"channel.failing"%'} OR ${notifications.payload} LIKE ${'%"type":"channel.recovered"%'})`;
+
   return {
+    attempted: () =>
+      readChannel(
+        sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND (${notifications.attempts} > 0 OR ${aboutChannel}) ORDER BY ${notifications.queuedAt}, ${notifications.id}`
+      ),
     backlog: async () => {
       const pending = sql`SELECT MIN(${other("queued_at")}) FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("status")} = ${"pending"}`;
       // One row more than the channels, for an install that has none: subscribers' notifications wait too.
@@ -295,7 +304,7 @@ export function notificationsRepository(
     },
     cutSince: async (keep, since) => {
       const rows = await executor.rows<{ channel_id: string }>(
-        sql`SELECT ${notifications.channelId} AS channel_id FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND ${notifications.status} <> ${"pending"} GROUP BY ${notifications.channelId} HAVING COUNT(*) >= ${keep} AND MIN(${notifications.queuedAt}) >= ${since}`
+        sql`SELECT ${notifications.channelId} AS channel_id FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND ${notifications.status} <> ${"pending"} AND NOT ${aboutChannel} GROUP BY ${notifications.channelId} HAVING COUNT(*) >= ${keep} AND MIN(${notifications.queuedAt}) >= ${since}`
       );
       return new Set(rows.map((row) => row.channel_id));
     },
@@ -389,8 +398,9 @@ export function notificationsRepository(
       return last;
     },
     latest: async () => {
+      const newer = sql`(${other("queued_at")} > ${notifications.queuedAt} OR (${other("queued_at")} = ${notifications.queuedAt} AND ${other("id")} > ${notifications.id}))`;
       const rows = await readChannel(
-        sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("channel_id")} = ${notifications.channelId} AND (${other("queued_at")} > ${notifications.queuedAt} OR (${other("queued_at")} = ${notifications.queuedAt} AND ${other("id")} > ${notifications.id})))`
+        sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("channel_id")} = ${notifications.channelId} AND ((${other("attempts")} > 0 AND (${notifications.attempts} = 0 OR ${newer})) OR (${notifications.attempts} = 0 AND ${newer})))`
       );
       return new Map(rows.map((row) => [row.channelId, row]));
     },
@@ -413,8 +423,10 @@ export function notificationsRepository(
     },
     prune: (laneId, keep) => {
       const inLane = sql`(${notifications.channelId} = ${laneId} OR ${notifications.subscriptionId} = ${laneId})`;
+      const past = (of: SQL) =>
+        sql`${notifications.id} NOT IN (SELECT ${sql.identifier("id")} FROM (SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} AND ${of} ${newest} LIMIT ${keep}) AS ${sql.identifier("kept")})`;
       return executor.run(
-        sql`DELETE FROM ${notifications} WHERE ${inOneOrder(executor, sql`${inLane} AND ${notifications.status} <> ${"pending"} AND ${notifications.id} NOT IN (SELECT ${sql.identifier("id")} FROM (SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} ${newest} LIMIT ${keep}) AS ${sql.identifier("kept")})`)}`
+        sql`DELETE FROM ${notifications} WHERE ${inOneOrder(executor, sql`${inLane} AND ${notifications.status} <> ${"pending"} AND ${past(sql`NOT ${aboutChannel}`)} AND ${past(aboutChannel)}`)}`
       );
     },
     pullBack: async (now, latest, again) => {

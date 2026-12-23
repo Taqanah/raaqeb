@@ -1047,6 +1047,10 @@ msgid "app_checks_failing_banner"
 msgstr "الفحوص لا تُسجَّل، فقد يفوتك انقطاع. راجع قاعدة البيانات وقرصها."
 
 #. js-lingui-explicit-id
+msgid "app_channels_failing_banner"
+msgstr "بعض الإشعارات لا يصل، فقد يفوتك تنبيه. راجع:"
+
+#. js-lingui-explicit-id
 msgid "app_no_network_banner"
 msgstr "لا شبكة لدى راقب، فلا يجيب أي من العناوين المرجعية. تظهر صفحات الحالة غير مؤكَّدة، ولا يُحكم على الفحص الذي لا يصله جواب، لعشر دقائق على الأكثر."
 
@@ -7824,7 +7828,7 @@ msgstr "توقّف المسبار عن إرسال نتائجه، فحالة مو
 
 #. js-lingui-explicit-id
 msgid "channel_subject_probe_silent"
-msgstr "{probe}: صامت"
+msgstr "المسبار {probe}: صامت"
 
 #. js-lingui-explicit-id
 msgid "channel_text_probe_outdated"
@@ -7832,7 +7836,7 @@ msgstr "المسبار أقدم من أن يطابق الأنماط، فلا ي�
 
 #. js-lingui-explicit-id
 msgid "channel_subject_probe_outdated"
-msgstr "{probe}: يحتاج إلى ترقية"
+msgstr "المسبار {probe}: يحتاج إلى ترقية"
 
 #. js-lingui-explicit-id
 msgid "channel_text_probe_reporting"
@@ -7840,7 +7844,7 @@ msgstr "عاد المسبار يرسل نتائجه."
 
 #. js-lingui-explicit-id
 msgid "channel_subject_probe_reporting"
-msgstr "{probe}: يرسل نتائجه"
+msgstr "المسبار {probe}: يرسل نتائجه"
 
 #. js-lingui-explicit-id
 msgid "channel_line_probe"
@@ -7925,6 +7929,38 @@ msgstr "توقّف تسجيل الفحوص"
 #. js-lingui-explicit-id
 msgid "channel_event_checks_recovered"
 msgstr "عودة تسجيل الفحوص"
+
+#. js-lingui-explicit-id
+msgid "channel_text_channel_failing"
+msgstr "لا تصل الإشعارات إلى هذه القناة، فقد يفوتك تنبيه. راجع إعداداتها في لوحة الإدارة."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_channel_failing"
+msgstr "القناة {channel}: لا تصل إشعاراتها، {reason}"
+
+#. js-lingui-explicit-id
+msgid "channel_text_channel_recovered"
+msgstr "عادت الإشعارات تصل إلى هذه القناة."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_channel_recovered"
+msgstr "القناة {channel}: عادت إشعاراتها تصل"
+
+#. js-lingui-explicit-id
+msgid "channel_line_error"
+msgstr "الخطأ: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_not_delivered"
+msgstr "لم يصل: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_channel_failing"
+msgstr "قناة لا تصل إشعاراتها"
+
+#. js-lingui-explicit-id
+msgid "channel_event_channel_recovered"
+msgstr "قناة عادت إشعاراتها تصل"
 
 #. js-lingui-explicit-id
 msgid "channel_text_network_recovered"

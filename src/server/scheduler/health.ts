@@ -12,8 +12,10 @@ import {
 } from "@/shared/schemas/health.ts";
 import type { CheckRecording } from "./recording.ts";
 
-/** What `/health` and `/metrics` read of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; how late the most overdue check is; and whether its checks are recorded. */
+/** What `/health` and `/metrics` read of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; how late the most overdue check is; whether its checks are recorded, and which channels do not deliver. */
 export interface Liveness {
+  /** The channels that are not delivering, by id. */
+  readonly failingChannels: () => readonly string[];
   readonly lastTickAt: () => number | undefined;
   /** 0 when none is late; nothing before the monitors were read. */
   readonly overdueMs: () => number | undefined;
@@ -54,7 +56,7 @@ export function checksVerdict({
   return networkGoneSince === undefined ? "ok" : "no_network";
 }
 
-/** The report at `now` on the monotonic clock: onboarding without a storage; otherwise the database is asked one question, the last tick is judged, and checks that are not recorded are named, which leaves the answer 200. */
+/** The report at `now` on the monotonic clock: onboarding without a storage; otherwise the database is asked one question, the last tick is judged, and checks that are not recorded and channels that do not deliver are named, which leaves the answer 200. */
 export async function healthReport(
   storage: Pick<Storage, "changeCounter"> | undefined,
   liveness: Omit<Liveness, "overdueMs"> | undefined,
@@ -70,6 +72,7 @@ export async function healthReport(
   const scheduler =
     tickVerdict(liveness?.lastTickAt(), now) === "ok" ? "ok" : "stale";
   return {
+    channels: liveness?.failingChannels().length ? "failing" : "ok",
     checks: liveness ? checksVerdict(liveness.recording()) : "ok",
     database,
     ok: database === "ok" && scheduler === "ok",

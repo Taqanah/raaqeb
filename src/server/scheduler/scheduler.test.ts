@@ -7562,6 +7562,54 @@ describe("a monitor that depends on another", () => {
     expect(await statuses()).toContain("monitor.recovered sent");
   });
 
+  test("the clock set on an hour after a channel's first refusal: it is not called failing", async () => {
+    const h = await harness();
+    const { after, dead, make, s, settled } = await service(h);
+    await make("site");
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    h.step(3_600_000);
+    await after(30_000);
+    await after(1000);
+    expect(s.failingChannels()).toEqual([]);
+  });
+
+  test("a dead channel proven by a test, with nothing waiting: the other channel hears it is back", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, s, settled } = await service(h);
+    const { id: other } = await h.storage.channels.create(
+      {
+        appliesToNew: false,
+        config: {
+          secret: newSigningSecret(),
+          url: `http://127.0.0.1:${h.port}/other`,
+        },
+        locale: undefined,
+        name: "other",
+        type: "webhook",
+      },
+      undefined
+    );
+    await make("site");
+    await settled();
+    dead.add("hook").add("site");
+    await after(60_000);
+    dead.delete("site");
+    for (const wait of [60_000, 30_000, 120_000, 600_000, 1000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await after(wait);
+    }
+    const heard = async () =>
+      (await queuedFor(h, other)).map(({ payload }) => payload.type);
+    expect(await heard()).toEqual(["channel.failing"]);
+    dead.delete("hook");
+    await sendTest(h.storage, key, h.io, channel, s);
+    await s.idle();
+    await after(1000);
+    expect(await heard()).toEqual(["channel.failing", "channel.recovered"]);
+  });
+
   test("a stop as an outage opens: its notification is kept, and a recovery before it left says both", async () => {
     const h = await harness();
     const { again, channel, dead, make, s, sent, settled } = await service(h);

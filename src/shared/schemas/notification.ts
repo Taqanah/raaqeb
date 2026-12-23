@@ -101,6 +101,14 @@ function probeEvent<Type extends string>(type: Type, when: string) {
   });
 }
 
+/** Another channel, as the notifications about it name it. */
+const aboutChannel = z
+  .object({
+    id: z.string().describe("The channel's id."),
+    name: z.string().describe("The channel's name."),
+  })
+  .describe("The channel the event is about, which is not this one.");
+
 /** The checks no longer being recorded, or recorded again: sent to the channels of every unpaused monitor. */
 function recordingEvent<Type extends string>(type: Type, when: string) {
   return z.object({
@@ -310,6 +318,55 @@ export const notificationPayloadSchema = z.discriminatedUnion("type", [
       .describe("What the event is about."),
     timestamp: instant.describe("When the notification was sent, in UTC."),
     type: z.literal("network.recovered").describe("The notification's type."),
+  }),
+  z.object({
+    data: z
+      .object({
+        channel: aboutChannel,
+        error: z
+          .string()
+          .optional()
+          .describe(
+            "What its receiver answered or the connection failed with, with every secret of the channel taken out; absent when neither said anything."
+          ),
+        lost: z
+          .object({
+            name: z
+              .string()
+              .nullable()
+              .describe(
+                "The name of the monitor, probe or channel it was about; null for one about Raaqeb itself."
+              ),
+            reason: reasonNameSchema
+              .optional()
+              .describe(
+                "Why its monitor was down or degraded; absent for any other notification."
+              ),
+            type: z.string().describe("Its notification type."),
+          })
+          .describe("The first notification the channel lost."),
+        observed: z
+          .string()
+          .optional()
+          .describe(
+            "The status its receiver answered with; absent when it did not answer."
+          ),
+        reason: reasonNameSchema.describe("Why its last attempt failed."),
+      })
+      .describe("What the event is about."),
+    timestamp: instant.describe(
+      "When the channel had refused everything for twelve and a half minutes, in UTC."
+    ),
+    type: z.literal("channel.failing").describe("The notification's type."),
+  }),
+  z.object({
+    data: z
+      .object({ channel: aboutChannel })
+      .describe("What the event is about."),
+    timestamp: instant.describe(
+      "When the channel had taken everything for as long, or a test sent to it went through, in UTC."
+    ),
+    type: z.literal("channel.recovered").describe("The notification's type."),
   }),
   z.object({
     data: z

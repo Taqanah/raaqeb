@@ -414,7 +414,7 @@ export async function sendTest(
     });
     await storage.notifications.prune(channel.id, sendsKept);
     if (outcome.ok) {
-      scheduler?.retryChannel(id);
+      scheduler?.retryChannel(id, true);
     }
     const tested = values && channelDeclarations[channel.type].summary(values);
     return { ok: true, send, tested };

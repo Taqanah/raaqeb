@@ -50,7 +50,11 @@ const failing = {
   changeCounter: () => Promise.reject(new Error("database gone")),
 };
 const recorded = { failing: false, lastRecordedAt: t0 };
-const fresh = { lastTickAt: () => t0, recording: () => recorded };
+const fresh = {
+  failingChannels: () => [],
+  lastTickAt: () => t0,
+  recording: () => recorded,
+};
 
 describe("the health report", () => {
   test("during onboarding the process is healthy and says so: nothing to tick yet", async () => {
@@ -62,6 +66,7 @@ describe("the health report", () => {
 
   test("with the database answering and a fresh tick, ok", async () => {
     expect(await healthReport(answering, fresh, t0 + 1000)).toEqual({
+      channels: "ok",
       checks: "ok",
       database: "ok",
       ok: true,
@@ -71,6 +76,7 @@ describe("the health report", () => {
 
   test("a database that does not answer makes the report not ok, naming the database", async () => {
     expect(await healthReport(failing, fresh, t0 + 1000)).toEqual({
+      channels: "ok",
       checks: "ok",
       database: "unreachable",
       ok: false,
@@ -93,6 +99,7 @@ describe("the health report", () => {
         t0 + 1000
       )
     ).toEqual({
+      channels: "ok",
       checks: "ok",
       database: "unreachable",
       ok: false,
@@ -103,7 +110,13 @@ describe("the health report", () => {
 
   test("a stale tick makes the report not ok, naming the scheduler", async () => {
     expect(await healthReport(answering, fresh, t0 + staleAfterMs + 1)).toEqual(
-      { checks: "ok", database: "ok", ok: false, scheduler: "stale" }
+      {
+        channels: "ok",
+        checks: "ok",
+        database: "ok",
+        ok: false,
+        scheduler: "stale",
+      }
     );
   });
 
@@ -113,7 +126,19 @@ describe("the health report", () => {
       recording: () => ({ ...recorded, failing: true }),
     };
     expect(await healthReport(answering, unrecorded, t0 + 1000)).toEqual({
+      channels: "ok",
       checks: "failing",
+      database: "ok",
+      ok: true,
+      scheduler: "ok",
+    });
+  });
+
+  test("a channel that does not deliver: it is said without its name, and the answer stays ok", async () => {
+    const dead = { ...fresh, failingChannels: () => ["the-ops-channel"] };
+    expect(await healthReport(answering, dead, t0 + 1000)).toEqual({
+      channels: "failing",
+      checks: "ok",
       database: "ok",
       ok: true,
       scheduler: "ok",
@@ -143,6 +168,7 @@ describe("the health report", () => {
 
   test("a database with no scheduler beside it reads as stale", async () => {
     expect(await healthReport(answering, undefined, t0)).toEqual({
+      channels: "ok",
       checks: "ok",
       database: "ok",
       ok: false,
@@ -154,6 +180,7 @@ describe("the health report", () => {
 describe("the health response", () => {
   test("an ok report is 200 with the report as JSON, never cached", async () => {
     const response = healthResponse({
+      channels: "ok",
       checks: "ok",
       database: "ok",
       ok: true,
@@ -163,6 +190,7 @@ describe("the health response", () => {
     expect(response.headers.get("content-type")).toBe("application/json");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({
+      channels: "ok",
       checks: "ok",
       database: "ok",
       ok: true,
@@ -172,6 +200,7 @@ describe("the health response", () => {
 
   test("a report that is not ok is 503 with the same body shape", async () => {
     const response = healthResponse({
+      channels: "ok",
       checks: "ok",
       database: "ok",
       ok: false,
@@ -179,6 +208,7 @@ describe("the health response", () => {
     });
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({
+      channels: "ok",
       checks: "ok",
       database: "ok",
       ok: false,
@@ -229,7 +259,13 @@ describe("the health command", () => {
     const answers = (checks: ChecksVerdict) =>
       (() =>
         Promise.resolve(
-          healthResponse({ checks, database: "ok", ok: true, scheduler: "ok" })
+          healthResponse({
+            channels: "ok",
+            checks,
+            database: "ok",
+            ok: true,
+            scheduler: "ok",
+          })
         )) as unknown as typeof fetch;
     try {
       expect(await healthCommand(url, answers("ok"))).toBe(0);

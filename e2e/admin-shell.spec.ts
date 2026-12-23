@@ -6,6 +6,7 @@
 
 import type { Page } from "@playwright/test";
 import { notificationHold } from "@/server/settings/hold.ts";
+import type { Storage } from "@/server/storage/storage.ts";
 import { chooseChannelType } from "./support/channel-type.ts";
 import {
   declineOffer,
@@ -26,6 +27,8 @@ import { type Install, spawnInstall } from "./support/spawn.ts";
 /** The reports, team and audit log pages, each named, since a count of every page grows with the product. */
 const ownersPages =
   "nav a[data-nav=reports], nav a[data-nav=team], nav a[data-nav=audit]";
+
+const channelPage = /\/admin\/channels\/[^/]+$/;
 
 /** A field described by the name field's refusal, among its other lines. */
 const describedByError = /name-error/;
@@ -790,6 +793,109 @@ test("a refused save hands the focus to the first refused field, and the refusal
   await expect(name).not.toHaveAttribute("aria-invalid", "true");
   await expect(refusal).toHaveCount(0);
   await expectPath(page, "/admin/components/new");
+});
+
+/** A channel whose receiver refused its last notification for good an hour ago, and nothing since. */
+async function deadChannel(storage: Storage, name = "Ops chat"): Promise<void> {
+  const { id } = await storage.channels.create({
+    appliesToNew: false,
+    config: {},
+    locale: undefined,
+    name,
+    type: "webhook",
+  });
+  const at = Date.now() - 3_600_000;
+  await storage.notifications.record({
+    channelId: id,
+    kind: "operator",
+    payload: {
+      data: {
+        monitor: { checkType: "http", id: "m", name: "Shop", target: null },
+        reason: "timeout",
+      },
+      timestamp: new Date(at).toISOString(),
+      type: "monitor.down",
+    },
+    queuedAt: at,
+    settlement: {
+      at,
+      attempts: 4,
+      failure: {
+        error: "no_service",
+        params: {
+          expected: ["2xx"],
+          observed: 404,
+          reason: "unexpected_status",
+        },
+        reason: "unexpected_status",
+      },
+      status: "failed",
+    },
+  });
+}
+
+test("a channel that does not deliver, and no other to say so: every admin page does, with a link to it", async ({
+  page,
+}) => {
+  const install = await spawnInstall({
+    account: true,
+    records: (storage) => deadChannel(storage),
+  });
+  try {
+    await expect
+      .poll(async () =>
+        (await fetch(`${install.origin}/health`))
+          .json()
+          .then((read) => read.channels)
+      )
+      .toBe("failing");
+    await signIn(page, install.origin);
+    const banner = page.locator("[data-slot=channels-banner]");
+    await expect(banner).toContainText("Ops chat");
+    await page.click("a[data-nav=incidents]");
+    await expect(banner).toBeVisible();
+    await banner.getByRole("link", { name: "Ops chat" }).click();
+    await expect(page).toHaveURL(channelPage);
+    await expect(banner).toBeVisible();
+  } finally {
+    await install.stop();
+  }
+});
+
+test("two channels that do not deliver, and one is deleted elsewhere: the open page names the other alone", async ({
+  page,
+}) => {
+  const install = await spawnInstall({
+    account: true,
+    records: async (storage) => {
+      await deadChannel(storage);
+      await deadChannel(storage, "Pager");
+    },
+  });
+  try {
+    await expect
+      .poll(async () =>
+        (await fetch(`${install.origin}/health`))
+          .json()
+          .then((read) => read.channels)
+      )
+      .toBe("failing");
+    await page.clock.install();
+    await signIn(page, install.origin);
+    const banner = page.locator("[data-slot=channels-banner]");
+    await expect(banner.getByRole("link")).toHaveText(["Ops chat", "Pager"]);
+    const elsewhere = await page.context().newPage();
+    await elsewhere.goto(`${install.origin}/admin/channels`);
+    await elsewhere.getByRole("link", { name: "Pager" }).last().click();
+    await elsewhere.click("[data-slot=delete-channel]");
+    await elsewhere.click("[data-slot=confirm-delete]");
+    await expectPath(elsewhere, "/admin/channels");
+    await expect(banner.getByRole("link")).toHaveCount(2);
+    await page.clock.fastForward(60_000);
+    await expect(banner.getByRole("link")).toHaveText(["Ops chat"]);
+  } finally {
+    await install.stop();
+  }
 });
 
 test("a save that changes the shell shows there though the operator leaves the page before the answer", async ({

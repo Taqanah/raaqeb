@@ -17,7 +17,11 @@ import { directionOf, type Locale } from "@/shared/i18n/locale.ts";
 import { createMessages, type MessageId } from "@/shared/i18n/messages.ts";
 import type { NotificationLink } from "@/shared/schemas/channel.ts";
 import type { NotificationPayload } from "@/shared/schemas/notification.ts";
-import { limitOf, reasonMessageId } from "@/shared/schemas/reason.ts";
+import {
+  limitOf,
+  type ReasonName,
+  reasonMessageId,
+} from "@/shared/schemas/reason.ts";
 import type { ChannelPayload } from "./channel.ts";
 
 /** A URL the text opens: the words a channel that can link shows for it, and the label-value line plain text writes. */
@@ -40,7 +44,7 @@ export interface NotificationText {
 
 type Payload = ChannelPayload["notification"];
 type Told =
-  | Payload["data"]
+  | Exclude<Payload, { type: "channel.failing" }>["data"]
   | NonNullable<
       Extract<Payload, { type: "monitor.recovered" }>["data"]["down"]
     >;
@@ -56,6 +60,8 @@ export function isIntermediate(notification: NotificationPayload): boolean {
 const subjects: Readonly<
   Record<Exclude<Payload["type"], "channel.test">, MessageId>
 > = {
+  "channel.failing": "channel_subject_channel_failing",
+  "channel.recovered": "channel_subject_channel_recovered",
   "checks.failing": "channel_subject_checks_failing",
   "checks.recovered": "channel_subject_checks_recovered",
   "monitor.certificate_expiring": "channel_subject_certificate_expiring",
@@ -78,7 +84,7 @@ function wordsOf(
     Payload,
     {
       type:
-        | "channel.test"
+        | `channel.${string}`
         | "checks.failing"
         | "checks.recovered"
         | "probe.reporting"
@@ -247,12 +253,104 @@ function failureLines(
   return lines;
 }
 
+/** How a text writes a label with its value, and an instant. */
+interface Writers {
+  readonly line: (label: MessageId, value: string) => string;
+  readonly when: (iso: string) => string;
+}
+
+/** A probe gone silent, or reporting again. */
+function aboutProbe(
+  notification: Extract<Payload, { type: "probe.reporting" | "probe.silent" }>,
+  messages: ReturnType<typeof createMessages>,
+  { line, when }: Writers
+): NotificationText {
+  const { lastHeardAt, probe } = notification.data;
+  const { sentence, subject } = probeWording(notification);
+  return {
+    lines: [
+      line("channel_line_probe", probe.name),
+      line("channel_line_last_heard", when(lastHeardAt)),
+      line("channel_line_time", when(notification.timestamp)),
+    ],
+    links: [],
+    sentence: messages._(sentence),
+    subject: messages._(subject, { probe: probe.name }),
+  };
+}
+
+/** Another channel not delivering, with what its receiver answered and the subject of the first message it did not take, or delivering again. */
+function aboutChannel(
+  notification: Extract<
+    Payload,
+    { type: "channel.failing" | "channel.recovered" }
+  >,
+  messages: ReturnType<typeof createMessages>,
+  { line, locale, when }: Writers & { readonly locale: Locale }
+): NotificationText {
+  const { channel } = notification.data;
+  const time = line("channel_line_time", when(notification.timestamp));
+  const named = line("channel_line_channel", channel.name);
+  if (notification.type === "channel.recovered") {
+    return {
+      lines: [named, time],
+      links: [],
+      sentence: messages._("channel_text_channel_recovered"),
+      subject: messages._(subjects[notification.type], {
+        channel: channel.name,
+      }),
+    };
+  }
+  const { error, lost, observed, reason } = notification.data;
+  const words = (why: ReasonName) => lowered(messages._(reasonMessageId(why)));
+  const name = lost.name ?? "";
+  const known: Readonly<Record<string, MessageId>> = subjects;
+  const about = known[lost.type];
+  const said = about
+    ? messages._(about, {
+        channel: name,
+        monitor: name,
+        probe: name,
+        reason: lost.reason ? words(lost.reason) : "",
+      })
+    : name;
+  return {
+    lines: [
+      named,
+      ...(observed === undefined
+        ? []
+        : [line("channel_line_observed", observed)]),
+      ...(error === undefined
+        ? []
+        : [
+            line(
+              "channel_line_error",
+              inOrder(error.replace(lineBreaking, " ").trim(), locale)
+            ),
+          ]),
+      line("channel_line_not_delivered", said),
+      time,
+    ],
+    links: [],
+    sentence: messages._("channel_text_channel_failing"),
+    subject: messages._(subjects[notification.type], {
+      channel: channel.name,
+      reason:
+        observed === undefined
+          ? words(reason)
+          : messages._("channel_reason_status", { value: observed }),
+    }),
+  };
+}
+
 /** What says why: a recovery whose channel heard nothing of the outage carries what the down notification would have said. */
-const toldOf = ({ data }: Payload): Told =>
+const toldOf = ({
+  data,
+}: Exclude<Payload, { type: "channel.failing" }>): Told =>
   ("down" in data && data.down) || data;
 
 const subjectOf = (
-  notification: Exclude<Payload, { type: "channel.test" }>
+  notification: Exclude<Payload, { type: "channel.failing" | "channel.test" }>
 ): MessageId =>
   toldOf(notification) === notification.data
     ? subjects[notification.type]
@@ -360,6 +458,12 @@ export async function notificationText(
       subject: messages._("channel_subject_test"),
     };
   }
+  if (
+    notification.type === "channel.failing" ||
+    notification.type === "channel.recovered"
+  ) {
+    return aboutChannel(notification, messages, { line, locale, when });
+  }
   if (isOfInstall(notification)) {
     return {
       lines: installLines(notification, line, when),
@@ -372,18 +476,7 @@ export async function notificationText(
     notification.type === "probe.silent" ||
     notification.type === "probe.reporting"
   ) {
-    const { lastHeardAt, probe } = notification.data;
-    const said = probeWording(notification);
-    return {
-      lines: [
-        line("channel_line_probe", probe.name),
-        line("channel_line_last_heard", when(lastHeardAt)),
-        line("channel_line_time", when(notification.timestamp)),
-      ],
-      links: [],
-      sentence: messages._(said.sentence),
-      subject: messages._(said.subject, { probe: probe.name }),
-    };
+    return aboutProbe(notification, messages, { line, when });
   }
   const { monitor } = notification.data;
   const lines: string[] = [];

@@ -37,6 +37,8 @@ const updates: Readonly<
   Record<
     Exclude<
       NotificationPayload["type"],
+      | "channel.failing"
+      | "channel.recovered"
       | "channel.test"
       | "checks.failing"
       | "checks.recovered"
@@ -91,6 +93,12 @@ const updates: Readonly<
   },
 };
 
+/** What fails and later works again: a case opens, then closes. */
+const turned = (failing: boolean, severity: "critical" | "warning") => ({
+  action: failing ? ("trigger" as const) : ("resolve" as const),
+  severity: failing ? severity : ("info" as const),
+});
+
 /** The case a notification is about: what to do to it, its key, its severity and the system it names. A test opens an info case of its own, which the next test joins. */
 function updateOf(
   notification: NotificationPayload
@@ -104,14 +112,23 @@ function updateOf(
     };
   }
   if (
+    notification.type === "channel.failing" ||
+    notification.type === "channel.recovered"
+  ) {
+    const { channel } = notification.data;
+    return {
+      ...turned(notification.type === "channel.failing", "warning"),
+      key: `raaqeb:channel:${channel.id}`,
+      source: channel.name,
+    };
+  }
+  if (
     notification.type === "checks.failing" ||
     notification.type === "checks.recovered"
   ) {
-    const failing = notification.type === "checks.failing";
     return {
-      action: failing ? "trigger" : "resolve",
+      ...turned(notification.type === "checks.failing", "critical"),
       key: "raaqeb:checks",
-      severity: failing ? "critical" : "info",
       source: "Raaqeb",
     };
   }
@@ -130,9 +147,8 @@ function updateOf(
   ) {
     const { probe } = notification.data;
     return {
-      action: notification.type === "probe.silent" ? "trigger" : "resolve",
+      ...turned(notification.type === "probe.silent", "warning"),
       key: `raaqeb:probe:${probe.id}:${notification.data.outdated ? "outdated" : "silent"}`,
-      severity: notification.type === "probe.silent" ? "warning" : "info",
       source: probe.name,
     };
   }

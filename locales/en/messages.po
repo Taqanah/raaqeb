@@ -1047,6 +1047,10 @@ msgid "app_checks_failing_banner"
 msgstr "Checks are not being recorded, so an outage may be missed. Look at the database and its disk."
 
 #. js-lingui-explicit-id
+msgid "app_channels_failing_banner"
+msgstr "Some notifications do not arrive, so you may miss an alert. Look at:"
+
+#. js-lingui-explicit-id
 msgid "app_no_network_banner"
 msgstr "Raaqeb has no network: no reference address answers. Status pages are shown as unconfirmed, and for ten minutes at most a check that gets no answer is not judged."
 
@@ -7925,6 +7929,38 @@ msgstr "Checks not recorded"
 #. js-lingui-explicit-id
 msgid "channel_event_checks_recovered"
 msgstr "Checks recorded again"
+
+#. js-lingui-explicit-id
+msgid "channel_text_channel_failing"
+msgstr "Notifications to this channel do not arrive, so you may miss an alert. Look at its settings in the admin area."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_channel_failing"
+msgstr "{channel}: not delivering, {reason}"
+
+#. js-lingui-explicit-id
+msgid "channel_text_channel_recovered"
+msgstr "Notifications to this channel arrive again."
+
+#. js-lingui-explicit-id
+msgid "channel_subject_channel_recovered"
+msgstr "{channel}: delivering again"
+
+#. js-lingui-explicit-id
+msgid "channel_line_error"
+msgstr "Error: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_line_not_delivered"
+msgstr "Not delivered: {value}"
+
+#. js-lingui-explicit-id
+msgid "channel_event_channel_failing"
+msgstr "Channel not delivering"
+
+#. js-lingui-explicit-id
+msgid "channel_event_channel_recovered"
+msgstr "Channel delivering again"
 
 #. js-lingui-explicit-id
 msgid "channel_text_network_recovered"

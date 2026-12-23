@@ -291,6 +291,55 @@ describe("a notification as text", () => {
     expect(text.sentence).not.toBe(silent.sentence);
   });
 
+  test("a channel that is not delivering: what its receiver answered and the message that was lost", async () => {
+    const channel = { id: "c1", name: "Ops Slack" };
+    const failing: NotificationPayload = {
+      data: {
+        channel,
+        error: "no_service\r\n\u202Ehidden",
+        lost: {
+          name: "Payments",
+          reason: "timeout",
+          type: "monitor.down",
+        },
+        observed: "404",
+        reason: "unexpected_status",
+      },
+      timestamp,
+      type: "channel.failing",
+    };
+    const text = await notificationText(sent(failing, "en", utc));
+    expect(text.subject).toBe("Ops Slack: not delivering, status 404");
+    expect(text.lines).toEqual([
+      "Channel: Ops Slack",
+      "Observed: 404",
+      "Error: no_service hidden",
+      "Not delivered: Payments is down: timed out",
+      "Time: Sep 25, 2026, 18:49 (UTC)",
+    ]);
+    const arabic = await notificationText(
+      sent(
+        { ...failing, data: { ...failing.data, error: '{"ok":false}' } },
+        "ar",
+        utc
+      )
+    );
+    expect(arabic.subject).toStartWith("القناة Ops Slack: ");
+    expect(arabic.lines).toContain('الخطأ: \u2066{"ok":false}\u2069');
+    const back = await notificationText(
+      sent(
+        { data: { channel }, timestamp, type: "channel.recovered" },
+        "en",
+        utc
+      )
+    );
+    expect(back.subject).toBe("Ops Slack: delivering again");
+    expect(back.lines).toEqual([
+      "Channel: Ops Slack",
+      "Time: Sep 25, 2026, 18:49 (UTC)",
+    ]);
+  });
+
   test("a failure with only an exit code, or only a message, has only that line", async () => {
     const lines = async (failure: { exitCode?: number; message?: string }) =>
       (

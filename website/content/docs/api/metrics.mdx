@@ -47,7 +47,7 @@ scrape_configs:
 | `raaqeb_last_recorded_check_timestamp_seconds` | وقت تسجيل آخر فحص لأي مراقبة بالثواني منذ بداية عصر Unix. لا يظهر قبل تسجيل أول فحص. |
 | `raaqeb_most_overdue_check_seconds` | مدة تأخر أكثر الفحوص تأخرًا بالثواني، و`0` إذا لم يتأخر أي فحص. |
 | `raaqeb_oldest_pending_notification_seconds` | مدة انتظار أقدم إشعار لم يُرسل بعد بالثواني، و`0` إذا لم يكن هناك إشعار ينتظر. |
-| `raaqeb_failed_notifications` | عدد الإشعارات التي فشلت بعد كل المحاولات من آخر 50 إشعارًا للقناة، ويحمل الوسمين `channel` باسم القناة و`channel_id` بمعرّفها. |
+| `raaqeb_failed_notifications` | عدد الإشعارات التي فشلت بعد كل المحاولات مما تحتفظ به القناة: آخر 50 إشعارًا، وآخر 50 إشعارًا عن [القنوات الأخرى](/docs/notifications#a-channel-that-stops-delivering)، ويحمل الوسمين `channel` باسم القناة و`channel_id` بمعرّفها. |
 | `raaqeb_database_size_bytes` | الحجم المستعمل من قاعدة البيانات بالبايت، وهو ما يُقارن بميزانية التخزين. |
 | `raaqeb_resident_memory_bytes` | الذاكرة التي تشغلها عملية راقب بالبايت. |
 

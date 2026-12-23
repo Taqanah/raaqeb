@@ -8,6 +8,7 @@ test("GET /health on an install: 200, the database and the scheduler ok, its che
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toBe("no-store");
   expect(await response.json()).toEqual({
+    channels: "ok",
     checks: "ok",
     database: "ok",
     ok: true,

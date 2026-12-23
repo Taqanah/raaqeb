@@ -1057,7 +1057,11 @@ describe("the log of a failed send", () => {
           await tickAt(queue, net, from + after);
         }
       }
-      lines.push(...logged.mock.calls.map(([line]) => String(line).trim()));
+      lines.push(
+        ...logged.mock.calls
+          .map(([line]) => String(line).trim())
+          .filter((line) => line.includes("the notification "))
+      );
     } finally {
       logged.mockRestore();
     }
