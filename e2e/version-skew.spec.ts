@@ -205,6 +205,15 @@ async function holdClock(page: Page): Promise<void> {
   await page.clock.pauseAt(Date.now() + 1000);
 }
 
+/** Moves the held clock a second at a time until there are more than `before`: the page starts its pause only once it hears that a request failed, which a busy one does after the test. */
+const passUntil = (page: Page, count: () => number, before: number) =>
+  expect
+    .poll(async () => {
+      await page.clock.runFor(1000);
+      return count();
+    })
+    .toBeGreaterThan(before);
+
 // A deploy's restart, or a network drop: for a moment no server answers at
 // all, so no answer names a build. A read is tried again until one does.
 test("a refresh that meets a dropped connection is read again once the server is back, and the page stays", async ({
@@ -229,11 +238,11 @@ test("a refresh that meets a dropped connection is read again once the server is
   await expect.poll(() => dropped).toBeGreaterThan(0);
 
   await page.unroute("**/_serverFn/**");
-  const answered = page.waitForResponse(
-    (response) => response.url().includes("/_serverFn/") && response.ok()
-  );
-  await page.clock.fastForward(1000);
-  await answered;
+  let answered = 0;
+  page.on("response", (response) => {
+    answered += response.url().includes("/_serverFn/") && response.ok() ? 1 : 0;
+  });
+  await passUntil(page, () => answered, 0);
   await expect(page.locator("[data-slot=monitor-summary]")).toBeVisible();
   await expect(page.locator("[data-slot=page-error]")).toHaveCount(0);
   expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
@@ -266,10 +275,7 @@ test("a read the page no longer wants after a click elsewhere is not tried again
     );
   const first = wanted();
 
-  await page.clock.runFor(1000);
-  await expect.poll(wanted).toBeGreaterThan(first);
-  const second = wanted();
-  await page.clock.runFor(2000);
-  await expect.poll(wanted).toBeGreaterThan(second);
+  await passUntil(page, wanted, first);
+  await passUntil(page, wanted, wanted());
   expect(asked.get(abandoned ?? "")).toBe(1);
 });
