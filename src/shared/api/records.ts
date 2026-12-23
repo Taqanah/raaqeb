@@ -86,7 +86,7 @@ export const monitorRecordSchema = monitorFieldsSchema.extend({
     .string()
     .optional()
     .describe(
-      "The URL, `host:port`, name or container the check reaches; a heartbeat monitor has none."
+      "The URL, `host:port`, name or container the check reaches; a heartbeat or external alert monitor has none."
     ),
   updatedAt,
 });

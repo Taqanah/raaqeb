@@ -92,7 +92,7 @@ export interface LinkableMonitor {
   readonly paused: boolean;
   /** Its latest check's result; nothing before its first check. */
   readonly state: CheckResult | undefined;
-  /** The URL, `host:port` or name it checks; a heartbeat monitor has none. */
+  /** The URL, `host:port` or name it checks; a heartbeat or external alert monitor has none. */
   readonly target: string | undefined;
 }
 

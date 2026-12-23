@@ -1158,7 +1158,7 @@ export interface Monitor extends MonitorFields {
   readonly pausedAt?: number;
   /** When its pause ends by itself; nothing while it runs, and for a pause with no end. */
   readonly resumeAt?: number;
-  /** The URL, `host:port`, name or container the check reaches; a heartbeat monitor has none. */
+  /** The URL, `host:port`, name or container the check reaches; a heartbeat or external alert monitor has none. */
   readonly target: string | undefined;
   readonly updatedAt: number;
 }

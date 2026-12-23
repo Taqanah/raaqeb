@@ -20,7 +20,7 @@ export function addressOf(host: string, port: number): string {
   return `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
 }
 
-/** The URL, `host:port` or name the check reaches, a database monitor's address, a Docker monitor's container; a heartbeat monitor has none. */
+/** The URL, `host:port` or name the check reaches, a database monitor's address, a Docker monitor's container; a heartbeat or external alert monitor has none. */
 export function targetOf(config: MonitorConfig): string | undefined {
   switch (config.type) {
     case "http":

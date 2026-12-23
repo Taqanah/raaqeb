@@ -37,7 +37,7 @@ export const notificationMonitorSchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The URL, `host:port` or name the check reaches; null for a heartbeat monitor."
+      "The URL, `host:port` or name the check reaches; null for a heartbeat or external alert monitor."
     ),
 });
 
