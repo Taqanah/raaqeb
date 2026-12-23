@@ -707,6 +707,10 @@ export function createOperatorNotifications(
     const at = tried ?? now;
     const again = tried !== undefined;
     try {
+      if (await queue.held()) {
+        // Marked as told, only its recovered notification would go once the hold ends.
+        return false;
+      }
       const owed = { at, channelIds: await channelsOf(monitor), payload };
       if (
         !(await storage.outages.announce(monitorId, startedAt, owed, again))
@@ -915,7 +919,12 @@ export function createOperatorNotifications(
       return;
     }
     const kind = slowNeeds(slow.since !== undefined, row, monitor);
-    if (kind && goes(kind, heldOf(id), true)) {
+    // A hold that cannot be read may last: the next check asks again.
+    if (
+      kind &&
+      goes(kind, heldOf(id), true) &&
+      !(await queue.held().catch(() => true))
+    ) {
       const since =
         kind === "degraded_started" ? slow.check.startedAt : undefined;
       slowness.set(id, { ...slow, since });
@@ -1238,7 +1247,8 @@ export function createOperatorNotifications(
         return { at: trouble.toldAt, channelIds: [], payload: undefined };
       }
       return options.parents?.(monitor.id).any ||
-        downNeeds(false, held, checkedAt) !== "send"
+        downNeeds(false, held, checkedAt) !== "send" ||
+        (await queue.held())
         ? undefined
         : {
             at: now,

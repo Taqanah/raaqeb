@@ -3917,6 +3917,9 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     await at.s.stop();
     at.s = scheduler(at.h);
   };
+  const hold = ({ h }: Play) =>
+    h.storage.settings.set(notificationHold, h.io.now());
+  const resume = ({ h }: Play) => h.storage.settings.remove(notificationHold);
   const stopTwoMinutes = async (at: Play) => {
     await restart(at);
     at.h.advance(120_000);
@@ -4237,6 +4240,43 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       ["xxx", cover(6), "..xx..."],
       "xDxx ..xx...R60",
       "xxxD ..xx...R60",
+    ],
+    [
+      "a down once a hold ends over an outage it kept quiet, then its recovered",
+      [hold, "xxxx", resume, "xx.."],
+      " xxxx xDx.R120.",
+      " xxxx xDx..R120",
+    ],
+    [
+      "the same over a restart in the hold",
+      [hold, "xx", restart, "xx", resume, "xx.."],
+      " xx xx xDx.R120.",
+      " xx xx xDx..R120",
+    ],
+    [
+      "nothing for an outage a hold saw begin and end",
+      [hold, "xxxx...", resume, "..."],
+      " xxxx... ...",
+      " xxxx... ...",
+    ],
+    [
+      "no second down after a hold for an outage told before it, and its recovered",
+      ["xxx", hold, "xx", resume, "x.."],
+      "xDxx xx x.R120.",
+      "xxxD xx x..R120",
+    ],
+    [
+      "a slow start once a hold ends, and no end without one",
+      [hold, "sss", resume, "ss.."],
+      " sss sSs..E",
+      " sss sSs..E",
+      { failureThreshold: 3, successThreshold: 2 },
+    ],
+    [
+      "no slow end for a slow period a hold saw begin and end",
+      [hold, "sss...", resume, ".."],
+      " sss... ..",
+      " sss... ..",
     ],
     [
       "a down when the window ended while Raaqeb was stopped",
@@ -4804,7 +4844,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     await now.s.stop();
   });
 
-  /** Runs `before` on one install and `after` on another that imported its export; answers what each sent. */
+  /** Runs `before` on one install and `after` on another that imported its export, with a hold up to a `|` in it; answers what each sent. */
   async function moved(before: string, after: string, older = false) {
     const h = await harness();
     const channel = await webhookChannel(h);
@@ -4819,11 +4859,19 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       (await storage.notifications.recent(channel, 50))
         .toReversed()
         .map(({ payload }) => payload.type);
-    const run = async (s: ReturnType<typeof scheduler>, checks: string) => {
+    const run = async (
+      s: ReturnType<typeof scheduler>,
+      checks: string,
+      { settings }: Storage
+    ) => {
       for (const check of checks) {
+        if (check === "|") {
+          // biome-ignore lint/performance/noAwaitInLoops: one step after another
+          await settings.remove(notificationHold);
+          continue;
+        }
         h.setMode(check === "x" ? "error" : "ok");
         h.advance(20_000);
-        // biome-ignore lint/performance/noAwaitInLoops: one check after another
         await s.tick();
         await s.idle();
       }
@@ -4831,7 +4879,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     };
     const first = scheduler(h);
     await first.tick();
-    await run(first, before);
+    await run(first, before, h.storage);
     const file = await exportInstall(h.storage, key, "full", h.io.now());
     if (!file.ok) {
       throw new Error(file.reason);
@@ -4849,7 +4897,8 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
           target.storage,
           target.key,
           fileOf(lines),
-          h.io.now()
+          h.io.now(),
+          after.includes("|")
         )
       ).toMatchObject({ ok: true });
       await run(
@@ -4858,7 +4907,8 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
           monotonic: h.monotonic,
           refreshPeriodMs: Number.POSITIVE_INFINITY,
         }),
-        after
+        after,
+        target.storage
       );
       return [sent, await types(target.storage)];
     } finally {
@@ -4871,6 +4921,17 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       [],
       ["monitor.down", "monitor.recovered"],
     ]);
+  });
+
+  test("an outage imported with notifications held: its down once they go, then its recovered", async () => {
+    expect(await moved("xx", "xx|xx..")).toEqual([
+      [],
+      ["monitor.down", "monitor.recovered"],
+    ]);
+  });
+
+  test("an outage imported and over while notifications are held: nothing of it", async () => {
+    expect(await moved("xx", "xx..|..")).toEqual([[], []]);
   });
 
   test("an outage exported after it was announced: only its recovered on the new install", async () => {

@@ -5974,7 +5974,7 @@ msgstr "Hold notifications"
 
 #. js-lingui-explicit-id
 msgid "setting_import_hold_hint"
-msgstr "After the import, no notification goes to the channels or to subscribers until an owner or admin resumes them, so the copy does not alert in the original's name."
+msgstr "After the import, no notification goes to the channels or to subscribers until an owner or admin resumes them, so the copy does not alert in the original's name. A monitor still down then, and not told of before, is told as down."
 
 #. js-lingui-explicit-id
 msgid "setting_import_submit"
