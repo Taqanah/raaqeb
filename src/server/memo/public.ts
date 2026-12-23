@@ -18,6 +18,10 @@
  * the memo keeps still, so a scanner's burst costs one render.
  */
 
+import {
+  type AttemptLimiter,
+  createAttemptLimiter,
+} from "@/server/attempts.ts";
 import { verifyPassword } from "@/server/auth/password.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import {
@@ -26,9 +30,9 @@ import {
 } from "@/server/boot/proxies.ts";
 import { busyAnswer } from "@/server/pace.ts";
 import {
-  type AttemptLimiter,
   admits,
-  createAttemptLimiter,
+  attemptPeriodMs,
+  attemptsPerClient,
   issuePass,
   passCookie,
   passwordDigest,
@@ -597,7 +601,9 @@ export function createPublicMemo(options: {
       status: rendered.status,
     });
   };
-  const attempts = options.attempts ?? createAttemptLimiter();
+  const attempts =
+    options.attempts ??
+    createAttemptLimiter(attemptsPerClient, attemptPeriodMs);
 
   return {
     attempt: async (request, storage, renderMissing, check) => {

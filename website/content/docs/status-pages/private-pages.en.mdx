@@ -24,7 +24,7 @@ Anyone signed in to this install sees a private page of any kind. The addresses 
 
 The password is stored as an Argon2id hash, never in clear, and travels as that hash in an export. A visitor who enters it gets a cookie for that page alone, valid for 30 days on that browser. Type a new password and save, and everyone who entered the old one is asked for the new one. Saving with the field empty keeps the password as it is. Leaving password mode forgets it.
 
-A visitor's wrong tries are counted: ten per network in ten minutes, a network being one IPv4 address or one IPv6 `/48`. Past that the page asks them to wait until their oldest try is ten minutes old, the right password included. The right password never counts.
+A visitor's wrong tries are counted: ten per network in ten minutes, a network being one IPv4 address or one IPv6 `/64` (0.3 counted an IPv6 `/48`). Past that the page asks them to wait until their oldest try is ten minutes old, the right password included. The right password never counts.
 
 ## What a visitor without access sees
 

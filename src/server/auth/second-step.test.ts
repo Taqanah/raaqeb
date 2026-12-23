@@ -182,6 +182,45 @@ describe("signing in with the second step on", () => {
     expect(setsSession(late)).toBe(false);
   });
 
+  test("ten wrong emailed codes for an account in a quarter hour: its second step refuses the right one", async () => {
+    const { storage } = await scratch();
+    const { auth, sent } = await withSecondStep(storage);
+    const statuses: number[] = [];
+    // Three wrong codes use one emailed code up, so the ten take four sign-ins, each from an address of its own.
+    for (let signedIn = 0; signedIn < 4; signedIn += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one sign-in after another, as a guesser makes them
+      const { code, cookie } = await pendingSignIn(auth, sent);
+      const wrong = code === "000000" ? "111111" : "000000";
+      for (let tried = 0; tried < 3 && statuses.length < 10; tried += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: each wrong code counts after the one before it
+        const attempt = await call(auth, "/two-factor/verify-otp", {
+          body: { code: wrong, trustDevice: false },
+          cookie,
+        });
+        statuses.push(attempt.status);
+      }
+    }
+    expect(statuses).toEqual(new Array(10).fill(401));
+    const locked = await pendingSignIn(auth, sent);
+    const refused = await call(auth, "/two-factor/verify-otp", {
+      body: { code: locked.code, trustDevice: false },
+      cookie: locked.cookie,
+    });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({
+      code: "ACCOUNT_TEMPORARILY_LOCKED",
+    });
+    expect(setsSession(refused)).toBe(false);
+    setSystemTime(new Date(Date.now() + 15 * minute + 1000));
+    const later = await pendingSignIn(auth, sent);
+    const judged = await call(auth, "/two-factor/verify-otp", {
+      body: { code: later.code, trustDevice: false },
+      cookie: later.cookie,
+    });
+    expect(judged.status).toBe(200);
+    expect(setsSession(judged)).toBe(true);
+  });
+
   test("a code older than five minutes is refused", async () => {
     const { storage } = await scratch();
     const { auth, sent } = await withSecondStep(storage);
@@ -774,6 +813,38 @@ describe("signing in with the authenticator app", () => {
         (code) => code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE"
       ).length
     ).toBe(10);
+  });
+
+  test("fifteen wrong emailed codes sent together, one per sign-in: ten are judged and the second step locks", async () => {
+    const { boot, storage } = await scratch();
+    const { auth, sent } = await withSecondStep(storage);
+    const entry = {
+      handler: (request: Request) =>
+        handleAuth(
+          storage,
+          { ...boot, betterAuthSecrets: testSecrets },
+          request
+        ),
+    };
+    const pending: Awaited<ReturnType<typeof pendingSignIn>>[] = [];
+    for (let signedIn = 0; signedIn < 15; signedIn += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each sign-in reads the code its own mail carried
+      pending.push(await pendingSignIn(auth, sent));
+    }
+    const answers = await Promise.all(
+      pending.map(async ({ code, cookie }) => {
+        const answer = await call(entry, "/two-factor/verify-otp", {
+          body: { code: code === "000000" ? "111111" : "000000" },
+          cookie,
+        });
+        return (await answer.json()).code;
+      })
+    );
+    // An account with emailed codes alone has no row for Better Auth's lock: the count is Raaqeb's, taken inside the turn.
+    expect(
+      answers.filter((code) => code === "ACCOUNT_TEMPORARILY_LOCKED").length
+    ).toBe(5);
+    expect(answers.filter((code) => code === "INVALID_CODE").length).toBe(10);
   });
 
   test("a trusted browser skips the app's code too", async () => {

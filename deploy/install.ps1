@@ -295,7 +295,7 @@
   }
 
   Say 'Raaqeb is running and answers at http://127.0.0.1:3000, unless .env names another address.'
-  Say 'Next: put a reverse proxy in front of it (https://raaqeb.dev/en/docs/operate/reverse-proxy),'
-  Say "or set RAAQEB_HOST=0.0.0.0 in $envFile, allow the port through Windows Firewall, and restart the task."
+  Say 'Next: to face the internet, put a reverse proxy in front of it (https://raaqeb.dev/en/docs/operate/reverse-proxy).'
+  Say "On a private network, or with the proxy on another host, set RAAQEB_HOST=0.0.0.0 in $envFile, allow the port through Windows Firewall, and restart the task."
   Say 'Then open its address in a browser to finish setup.'
 }

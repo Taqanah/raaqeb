@@ -23,7 +23,13 @@ const composeShape = z.object({
   networks: z.object({
     default: z.object({
       ipam: z.object({
-        config: z.array(z.object({ ip_range: z.string(), subnet: z.string() })),
+        config: z.array(
+          z.object({
+            gateway: z.string().optional(),
+            ip_range: z.string(),
+            subnet: z.string(),
+          })
+        ),
       }),
     }),
   }),
@@ -33,6 +39,7 @@ const composeShape = z.object({
     }),
     raaqeb: z.object({
       environment: z.object({ RAAQEB_TRUSTED_PROXIES: z.string() }),
+      ports: z.array(z.string()),
     }),
   }),
 });
@@ -284,6 +291,32 @@ describe("the image and the compose file", () => {
     expect(inRanges([subnet?.subnet ?? ""])(caddy)).toBe(true);
     // Docker gives the other services addresses from ip_range, in any order.
     expect(inRanges([subnet?.ip_range ?? ""])(caddy)).toBe(false);
+  });
+
+  test("the compose file's gateway: named outside the range Docker hands out, as the proxy page trusts it", async () => {
+    const parsed = composeShape.parse(
+      Bun.YAML.parse(await Bun.file(`${repo}/deploy/compose.yaml`).text())
+    );
+    const [network] = parsed.networks.default.ipam.config;
+    const gateway = network?.gateway ?? "no gateway";
+    // Unnamed, Docker takes the range's first address, and the page's advice trusts an address no proxy arrives from.
+    expect(inRanges([network?.subnet ?? ""])(gateway)).toBe(true);
+    expect(inRanges([network?.ip_range ?? ""])(gateway)).toBe(false);
+    for (const page of ["reverse-proxy.en.mdx", "reverse-proxy.mdx"]) {
+      expect(
+        // biome-ignore lint/performance/noAwaitInLoops: two pages
+        await Bun.file(`${repo}/website/content/docs/operate/${page}`).text()
+      ).toContain(
+        `\`RAAQEB_TRUSTED_PROXIES\` ${page.includes(".en.") ? "to" : "على"} \`${gateway}\``
+      );
+    }
+  });
+
+  test("the compose file publishes Raaqeb's port to the host alone, so a proxy is the way in", async () => {
+    const parsed = composeShape.parse(
+      Bun.YAML.parse(await Bun.file(`${repo}/deploy/compose.yaml`).text())
+    );
+    expect(parsed.services.raaqeb.ports).toEqual(["127.0.0.1:3000:3000"]);
   });
 
   test("the compose file's Caddy issues a certificate on demand only once Raaqeb's custom domain route says yes", async () => {

@@ -1,7 +1,8 @@
 # Raaqeb under Docker Compose. `docker compose up -d` in this
 # folder runs Raaqeb alone on SQLite, its data in the named volume
-# raaqeb-data; open port 3000 and onboarding asks the rest. Two optional
-# services, each a profile:
+# raaqeb-data. It answers this machine alone, at http://127.0.0.1:3000, where
+# onboarding asks the rest: a reverse proxy is the way in from the internet.
+# Two optional services, each a profile:
 #   --profile postgres  Postgres beside it. On the onboarding database screen
 #                       choose Postgres with the URL
 #                       postgres://raaqeb:<POSTGRES_PASSWORD>@postgres:5432/raaqeb
@@ -15,10 +16,12 @@ services:
     image: ghcr.io/taqanah/raaqeb:0.3.0
     restart: unless-stopped
     ports:
+      # Published to this machine alone, for a proxy on it: a port open to every interface is a way around the proxy.
       # With the caddy profile, delete this line: Caddy is the way in.
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      # Caddy's address below: only its forwarded headers are believed. The whole subnet would also trust its gateway, which is where traffic to a published port arrives from.
+      # Caddy's address below: only its forwarded headers are believed.
+      # With a proxy on the host instead, name the gateway, 172.31.253.1: the host's proxy arrives from it, and so does everything else on this machine that reaches the published port.
       RAAQEB_TRUSTED_PROXIES: 172.31.253.2
     volumes:
       # A named volume needs nothing. A bind mount (./data:/data) needs the
@@ -47,7 +50,7 @@ services:
       retries: 10
 
   caddy:
-    image: caddy:2.11.4
+    image: caddy:2.11.9
     profiles: [caddy]
     restart: unless-stopped
     ports:
@@ -71,6 +74,8 @@ networks:
     ipam:
       config:
         - subnet: 172.31.253.0/29
+          # Named, or Docker takes the first address of the range below as the gateway.
+          gateway: 172.31.253.1
           # Docker hands out .4 to .6 to the other services, so Caddy's .2 stays free.
           ip_range: 172.31.253.4/30
 

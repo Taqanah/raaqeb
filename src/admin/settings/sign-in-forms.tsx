@@ -36,7 +36,6 @@ import type {
   SecondStepResult,
   SecondStepView,
 } from "@/shared/schemas/settings.ts";
-import { rejectionOf } from "@/shared/schemas/subscription.ts";
 import { Button } from "@/shared/ui/button.tsx";
 import {
   Card,
@@ -89,7 +88,7 @@ export interface AuthEmailFormProps {
 }
 
 type TestState =
-  | { readonly kind: "idle" | "limited" | "pending" | "sent" }
+  | { readonly kind: "idle" | "pending" | "sent" }
   | { readonly kind: "unsent"; readonly words: MessageId | Stopped }
   | {
       readonly kind: "failed";
@@ -137,11 +136,7 @@ export function AuthEmailForm({
         onChanged();
       },
       (thrown: unknown) =>
-        setTest(
-          rejectionOf(thrown) === "limited"
-            ? { kind: "limited" }
-            : { kind: "unsent", words: stopOr(thrown, "app_save_failed") }
-        )
+        setTest({ kind: "unsent", words: stopOr(thrown, "app_save_failed") })
     );
   }, [channelId, onChanged, sendTest]);
   const header = (
@@ -228,11 +223,6 @@ export function AuthEmailForm({
               <FieldError>
                 <RefusalWords id={test.words} />
               </FieldError>
-            ) : null}
-            {test.kind === "limited" ? (
-              <div data-slot="auth-email-test-limited">
-                <FieldError>{t("auth_rate_limited")}</FieldError>
-              </div>
             ) : null}
           </FieldGroup>
         </CardContent>

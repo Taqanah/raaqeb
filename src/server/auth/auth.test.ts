@@ -24,10 +24,9 @@ import {
 import { disabledPaths } from "./paths.ts";
 import { betterAuthSecrets } from "./secret.ts";
 
-// Sign-in, sign-out, sessions, known browsers and password tries over Better Auth's own HTTP
-// handler, on both backends. The handler is called directly
-// with a Request; the Bun.serve entry adds nothing but the client address
-// header, which these requests set themselves.
+// Sign-in, sign-out, sessions and the rate limit over Better Auth's own HTTP handler, on both
+// backends. The handler is called directly with a Request; the Bun.serve entry adds nothing but the
+// client address header, which these requests set themselves.
 
 const uuidV7 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -216,9 +215,10 @@ describe("sign-in", () => {
       },
       log: (line) => lines.push(line),
     });
+    // An address for each account typed: the rate limit takes three sign-ins from one in ten seconds.
     const asked = async (typed: string, tried: string) => {
       const answer = await call(auth, "/sign-in/email", {
-        address: "203.0.113.9",
+        address: typed === email ? "203.0.113.61" : "203.0.113.62",
         body: { email: typed, password: tried },
       });
       return {
@@ -456,6 +456,54 @@ describe("known browsers and password tries", () => {
     expect((await through({ email, password })).status).toBe(429);
   }, 15_000);
 
+  test("forty wrong passwords for one account, four a second, each from its own address: ten are judged", async () => {
+    const { auth, tick } = await install();
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      tick(250);
+      // biome-ignore lint/performance/noAwaitInLoops: one try after another, as a guesser sends them
+      statuses.push((await signIn(auth, { body: wrong })).status);
+    }
+    expect(statuses.filter((status) => status === 401)).toHaveLength(10);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(30);
+  });
+
+  test("160 wrong passwords for one account at once, from 160 addresses and 160 networks: at most ten judged", async () => {
+    const store = await storage();
+    const auth = await authFor(store, boot);
+    await auth.api.signUpEmail({
+      body: { email, name: operatorName, password },
+    });
+    const judged = async (addressOf: (each: number) => string) => {
+      const answers = await Promise.all(
+        Array.from({ length: 160 }, (_, each) =>
+          handleAuth(
+            store,
+            boot,
+            new Request(`${origin}/api/auth/sign-in/email`, {
+              body: JSON.stringify(wrong),
+              headers: {
+                "content-type": "application/json",
+                origin,
+                [clientAddressHeader]: addressOf(each),
+              },
+              method: "POST",
+            })
+          )
+        )
+      );
+      const statuses = answers.map((answer) => answer.status);
+      expect(
+        statuses.filter((status) => status !== 401 && status !== 429)
+      ).toEqual([]);
+      return statuses.filter((status) => status === 401).length;
+    };
+    const fromAddresses = await judged((each) => `198.51.100.${each + 1}`);
+    const fromNetworks = await judged((each) => `2001:db8:1:${each}::1`);
+    expect(fromAddresses).toBeGreaterThan(0);
+    expect(fromAddresses + fromNetworks).toBeLessThanOrEqual(10);
+  });
+
   test("a known browser's cookie ends on the millisecond its 400 days do, and is Secure only on an https address", async () => {
     const { auth, browsers, tick } = await install();
     const { cookie, set } = knownOf(await signIn(auth));
@@ -523,18 +571,102 @@ describe("known browsers and password tries", () => {
 });
 
 describe("the rate limit", () => {
-  test("is off in Better Auth, since the entry's rate rules count every request under /api/auth/ before its body is read: a seventh wrong sign-in from one address inside ten seconds still reaches the password check", async () => {
+  test("the rate limit: on, in memory, and the fourth sign-in from one address inside ten seconds is a 429", async () => {
     const auth = await authWithOperator();
-    expect(auth.options.rateLimit?.enabled).toBe(false);
+    expect(auth.options.rateLimit?.enabled).toBe(true);
+    expect(auth.options.rateLimit?.storage ?? "memory").toBe("memory");
     const bad = { email, password: "wrong password" };
-    for (let attempt = 1; attempt <= 7; attempt += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another, as a person types them
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: the limiter counts requests in order
       const response = await signIn(auth, {
         address: "203.0.113.7",
         body: bad,
       });
       expect(response.status, `attempt ${attempt}`).toBe(401);
     }
+    const fourth = await signIn(auth, { address: "203.0.113.7", body: bad });
+    expect(fourth.status).toBe(429);
+    expect(fourth.headers.get("x-retry-after")).toBeTruthy();
+  });
+
+  test("counts per client address, the one the entry resolved, never a header the client sent", async () => {
+    const auth = await authWithOperator();
+    const bad = { email, password: "wrong password" };
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: the limiter counts requests in order
+      await signIn(auth, { address: "203.0.113.8", body: bad });
+    }
+    const other = await signIn(auth, { address: "203.0.113.9", body: bad });
+    expect(other.status).toBe(401);
+    // A forwarded header alone moves nothing: the entry's header is the key.
+    const forged = await auth.handler(
+      new Request(`${origin}/api/auth/sign-in/email`, {
+        body: JSON.stringify(bad),
+        headers: {
+          "content-type": "application/json",
+          origin,
+          "x-forwarded-for": "198.51.100.1",
+          [clientAddressHeader]: "203.0.113.8",
+        },
+        method: "POST",
+      })
+    );
+    expect(forged.status).toBe(429);
+  });
+
+  test("the rate limit refuses before the body is read: past it nothing is pulled, within it the body is", async () => {
+    const auth = await authWithOperator();
+    /** A sign-in whose body is pulled only when something reads it, and how often it was. */
+    const attempt = () => {
+      const sent = { pulls: 0 };
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull: (controller) => {
+            sent.pulls += 1;
+            controller.enqueue(
+              new TextEncoder().encode(
+                JSON.stringify({ email, password: "wrong password" })
+              )
+            );
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 }
+      );
+      const request = new Request(`${origin}/api/auth/sign-in/email`, {
+        body,
+        headers: {
+          "content-type": "application/json",
+          origin,
+          [clientAddressHeader]: "203.0.113.10",
+        },
+        method: "POST",
+      });
+      return { request, sent };
+    };
+    const read = attempt();
+    expect((await auth.handler(read.request)).status).toBe(401);
+    expect(read.sent.pulls).toBe(1);
+    await auth.handler(attempt().request);
+    await auth.handler(attempt().request);
+    const refused = attempt();
+    expect((await auth.handler(refused.request)).status).toBe(429);
+    expect(refused.sent.pulls).toBe(0);
+  });
+
+  test("an IPv6 /64 is one client, and the next /64 another", async () => {
+    const auth = await authWithOperator();
+    const bad = { email, password: "wrong password" };
+    for (const host of ["1", "2", "3"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: the limiter counts requests in order
+      await signIn(auth, { address: `2001:db8:0:7::${host}`, body: bad });
+    }
+    expect(
+      (await signIn(auth, { address: "2001:db8:0:7::4", body: bad })).status
+    ).toBe(429);
+    expect(
+      (await signIn(auth, { address: "2001:db8:0:8::1", body: bad })).status
+    ).toBe(401);
   });
 });
 

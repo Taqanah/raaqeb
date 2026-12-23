@@ -1,22 +1,73 @@
 # Caddy in front of Raaqeb, the caddy profile of compose.yaml: automatic
 # HTTPS for DOMAIN, and every request passed on with X-Forwarded-For,
 # X-Forwarded-Proto and the host, which Raaqeb believes from this Caddy only.
-# Caddy sets no limit on a request body, so an import's upload passes whole.
+# The limits are the reverse proxy page's (website/content/docs/operate):
+# a body is held here until it is whole, an answer is taken off Raaqeb at
+# once, 64 requests that carry a body and 16 loads of the app's own files
+# reach Raaqeb at a time, and an import's upload streams through.
 {
 	# A status page's custom domain gets its certificate on its first visit,
 	# once Raaqeb answers that a published page holds it.
 	on_demand_tls {
 		ask http://raaqeb:3000/api/custom-domain
 	}
+	servers {
+		timeouts {
+			read_header 10s
+			read_body_idle 30s
+			write_idle 30s
+		}
+	}
+}
+
+(raaqeb) {
+	@import path /admin/import
+	handle @import {
+		reverse_proxy raaqeb:3000
+	}
+	@assets {
+		path /assets/*
+		method GET HEAD
+	}
+	handle @assets {
+		reverse_proxy raaqeb:3000 {
+			response_buffers 1MiB
+			transport http {
+				max_conns_per_host 16
+			}
+		}
+	}
+	@body not method GET HEAD
+	handle @body {
+		request_body {
+			max_size 8MiB
+		}
+		reverse_proxy raaqeb:3000 {
+			request_buffers 128KiB
+			response_buffers 1MiB
+			transport http {
+				max_conns_per_host 64
+			}
+		}
+	}
+	handle {
+		request_body {
+			max_size 8MiB
+		}
+		reverse_proxy raaqeb:3000 {
+			request_buffers 128KiB
+			response_buffers 1MiB
+		}
+	}
 }
 
 {$DOMAIN} {
-	reverse_proxy raaqeb:3000
+	import raaqeb
 }
 
 https:// {
 	tls {
 		on_demand
 	}
-	reverse_proxy raaqeb:3000
+	import raaqeb
 }

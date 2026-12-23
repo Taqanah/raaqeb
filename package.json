@@ -25,6 +25,7 @@
     "image:check": "bun run image && bun scripts/image-check.ts",
     "postinstall": "bun scripts/catalog.ts postinstall",
     "install:check": "bun run binaries && bun scripts/install-check.ts",
+    "proxy:check": "bun scripts/proxy-check.ts",
     "serve:seeded": "bun scripts/serve-seeded.ts",
     "shots": "bun scripts/shots.ts",
     "start": "bun dist/server/server.js",

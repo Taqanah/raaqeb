@@ -112,6 +112,38 @@ describe("a server function's call", () => {
     expect(await refused(endless, { name: anyone })).toBe(true);
   });
 
+  test("a call nested too deep, one that holds too much, and one that is both: each refused with one answer", async () => {
+    const answer = async (body: string) => {
+      const response = await fetch(
+        new URL(
+          "/_serverFn/routes.-pages--savePageFn",
+          install.running.server.url
+        ),
+        {
+          body,
+          headers: {
+            "content-type": "application/json",
+            "sec-fetch-site": "same-origin",
+            "x-tsr-serverfn": "true",
+          },
+          method: "POST",
+        }
+      );
+      return [response.status, await response.text()];
+    };
+    const deep = JSON.parse(`${"[".repeat(101)}${"]".repeat(101)}`);
+    const endless = list(1, again(1, 1));
+    // The entry judges the nesting before the handler counts what a call holds.
+    expect(await answer(callOf(0, { deep }))).toEqual([400, "Bad Request"]);
+    expect(await answer(callOf(endless, { deep }))).toEqual([
+      400,
+      "Bad Request",
+    ]);
+    const [status, refusal] = await answer(callOf(endless));
+    expect(status).toBe(413);
+    expect(refusal).not.toContain("Bad Request");
+  });
+
   test("an address is a call to the entry exactly where it is one to the count", async () => {
     const id = "routes.-pages--savePageFn";
     const spellings = [

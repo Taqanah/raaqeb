@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createAttemptLimiter } from "@/server/attempts.ts";
 import { authEmailChannel } from "@/server/auth/mail.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { decrypt } from "@/server/boot/installkey.ts";
@@ -24,6 +25,7 @@ import {
   readSubscription,
   removeSubscriber,
   type SignUpOptions,
+  signUpPeriodMs,
   subscribe,
   subscriptionFrame,
   subscriptionView,
@@ -114,11 +116,13 @@ function options(
 ): SignUpOptions & { readonly confirmations: string[] } {
   const confirmations: string[] = [];
   return {
+    client: "203.0.113.5",
     confirm: (id) => {
       confirmations.push(id);
       return Promise.resolve(true);
     },
     confirmations,
+    limiter: createAttemptLimiter(Number.POSITIVE_INFINITY, signUpPeriodMs),
     lookup: internet,
     now,
     ...overrides,
@@ -263,6 +267,42 @@ describe("signing up", () => {
       ).toEqual({ ok: false, reason: "unreachable" });
     }
     expect(await s.storage.subscriptions.list(main)).toEqual([]);
+  });
+
+  test("sign-ups given no count: a client gets five in ten minutes, the sixth is limited and stores nothing", async () => {
+    const { main, s } = await world();
+    await emailChannel(s);
+    const at = (client: string, offset: number, address: string) =>
+      subscribe(
+        s.storage,
+        key,
+        email(main, address),
+        options({ client, limiter: undefined, now: now + offset })
+      );
+    for (let n = 0; n < 5; n += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: the limiter counts in order
+      expect(await at("203.0.113.5", n, `r${n}@example.test`)).toEqual({
+        ok: true,
+      });
+    }
+    expect(await at("203.0.113.5", 10, "late@example.test")).toEqual({
+      ok: false,
+      reason: "limited",
+    });
+    expect(
+      (await s.storage.subscriptions.list(main)).map((each) => each.address)
+    ).not.toContain("late@example.test");
+    expect(await at("198.51.100.8", 10, "other@example.test")).toEqual({
+      ok: true,
+    });
+    expect(
+      await at("203.0.113.5", 10 * 60 * 1000 - 1, "soon@example.test")
+    ).toEqual({ ok: false, reason: "limited" });
+    expect(
+      await at("203.0.113.5", 10 * 60 * 1000, "later@example.test")
+    ).toEqual({
+      ok: true,
+    });
   });
 
   test("a confirmation that could not be queued, or a database that fails, answers unavailable", async () => {
@@ -643,19 +683,36 @@ describe("what a confirm or unsubscribe POST answers", () => {
 });
 
 describe("edges of signing up", () => {
-  test("a webhook refused as written, not https or on a private address, is unreachable before any read", async () => {
+  test("a client past its share is limited before any read, so a flood costs no query", async () => {
+    const { main, s } = await world();
+    const limiter = createAttemptLimiter(1, signUpPeriodMs);
+    await subscribe(s.storage, key, webhook(main), options({ limiter }));
+    await s.storage.close();
+    expect(
+      await subscribe(s.storage, key, webhook(main), options({ limiter }))
+    ).toEqual({ ok: false, reason: "limited" });
+  });
+
+  test("a webhook refused as written, not https or private: unreachable before any read, costing no sign-up", async () => {
     const { main, s } = await world();
     await s.storage.close();
+    const limiter = createAttemptLimiter(1, signUpPeriodMs);
     for (const address of [
       "http://hooks.example.com/raaqeb",
       "https://10.0.0.4/raaqeb",
       "not a url",
     ]) {
       expect(
-        // biome-ignore lint/performance/noAwaitInLoops: one sign-up after another
-        await subscribe(s.storage, key, webhook(main, address), options())
+        // biome-ignore lint/performance/noAwaitInLoops: the limiter counts in order
+        await subscribe(
+          s.storage,
+          key,
+          webhook(main, address),
+          options({ limiter })
+        )
       ).toEqual({ ok: false, reason: "unreachable" });
     }
+    expect(limiter.retryAfter("203.0.113.5", now)).toBe(0);
   });
 
   test("an unsubscribed address that signs up again gets a new confirmation", async () => {

@@ -1,19 +1,13 @@
 /**
- * The subscriptions module (CONTEXT.md "Subscriber", "Subscription"): the sign-up behind the subscribe form, the
- * subscription's own page with its confirm and unsubscribe, and the admin's
- * list of a page's subscribers with remove.
- *
- * A sign-up answers the same whether the address was new, pending or
- * already confirmed, so the form never tells who is subscribed: a new or
- * unsubscribed address becomes pending and gets its confirmation, a pending
- * one gets another no sooner than ten minutes after the last, a confirmed
- * one gets nothing. How often a client may sign up is the entry's rate
- * rule for subscribing. A webhook's URL must be https on the public internet; it is sealed with the
- * install key and kept apart from the others by its SHA-256. A link that is
- * 48 hours old no longer confirms, and the nightly job deletes it. Results
- * never throw.
+ * A sign-up answers the same whether the address was new, pending or already confirmed, so the form
+ * never tells who is subscribed. Each client may sign up five times in ten minutes. A webhook's URL
+ * is sealed with the install key and kept apart from the others by its SHA-256. Results never throw.
  */
 
+import {
+  type AttemptLimiter,
+  createAttemptLimiter,
+} from "@/server/attempts.ts";
 import { authEmailChannelOf } from "@/server/auth/mail.ts";
 import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
 import {
@@ -60,11 +54,22 @@ export function offeredChannels(
   );
 }
 
+/** Sign-ups a client may make in one period, and the period. */
+export const signUpsPerClient = 5;
+export const signUpPeriodMs = 10 * 60 * 1000;
+
+/** Every sign-up of this process, counted per client. */
+const signUps = createAttemptLimiter(signUpsPerClient, signUpPeriodMs);
+
 export interface SignUpOptions {
   /** Whether the visitor may see the page, as its page access judges them; without it a private page takes no sign-up. */
   readonly admits?: (page: GuardedPage) => Promise<boolean>;
+  /** The client's address behind the trusted proxies, which the limiter counts by. */
+  readonly client: string | undefined;
   /** Queues the confirmation of the subscription; false when it could not be queued. */
   readonly confirm: (subscriptionId: string) => Promise<boolean>;
+  /** The count the sign-up is held to; the process's own, five in ten minutes, by default. */
+  readonly limiter?: AttemptLimiter;
   /** Resolves a webhook's host; the system's resolver when absent. */
   readonly lookup?: HostLookup;
   readonly now: number;
@@ -80,9 +85,13 @@ export async function subscribe(
   input: SubscribeInput,
   options: SignUpOptions
 ): Promise<SubscribeResult> {
-  // An address refused on sight costs no query.
+  // An address refused on sight costs no sign-up: the visitor fixes a typo without using up the allowance.
   if (input.channel === "webhook" && webhookRefusedAsWritten(input.address)) {
     return { ok: false, reason: "unreachable" };
+  }
+  // Counted before any read, so a flood from one client costs no query.
+  if (!(options.limiter ?? signUps).take(options.client, options.now)) {
+    return { ok: false, reason: "limited" };
   }
   try {
     const [page, mail] = await Promise.all([

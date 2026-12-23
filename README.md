@@ -29,7 +29,7 @@ irm https://raaqeb.dev/install.ps1 | iex
 أو بـ Docker:
 
 ```sh
-docker run -d --name raaqeb --restart unless-stopped -p 3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
+docker run -d --name raaqeb --restart unless-stopped -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
 ```
 
 ## ما يراقبه

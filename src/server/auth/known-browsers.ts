@@ -1,17 +1,7 @@
 /**
- * Known browsers (CONTEXT.md "Known browser"), OWASP's device cookie: a
- * browser that signed in to an account here, or opened a valid reset link,
- * carries a cookie sealed with the install key that names the account by its
- * id, which no later account reuses. At the entry its sign-ins have an
- * allowance besides their network's, one per account however many cookies
- * signing in has given out, and go first when sign-in is busy; ten wrong
- * passwords from browsers known for an account in a quarter of an hour and
- * they count as strangers' again. A try at an account from a
- * browser not known for that account counts against the account's ten in a
- * quarter of an hour and waits for one of the install's few password checks
- * a second, refused before any hash: guessing spread over many networks
- * gains nothing, and the checks keep their CPU. Every count is in memory, on
- * one process, and a restart clears it.
+ * Known browsers, OWASP's device cookie: a browser that signed in to an account here, or opened its
+ * valid reset link, carries a cookie sealed with the install key that names the account's id. A
+ * password try from any other browser counts against that account's ten in a quarter of an hour.
  */
 import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
 import { createRates, type Rate } from "@/server/rates.ts";

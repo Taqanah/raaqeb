@@ -77,6 +77,20 @@ fly certs check raaqeb.example.com
 
 Onboard at the address you mean to keep: the public address is pre-filled from the address the browser is at, and sign-in works only there. Onboarding at `https://<app>.fly.dev` and keeping the custom domain for later means changing the public address on the general settings page once the certificate is ready. A custom status page domain cannot be the public address's host.
 
+## What Fly's proxy holds, and what it leaves to Raaqeb
+
+Fly is a supported way to face the internet, with its limits. Fly's proxy ends TLS, closes a connection that stays idle, and can cap how many requests one machine takes at a time (`[http_service.concurrency]`; the sample sets none, and Fly then enforces no hard limit). It has no limit on a body's size, none on a client that sends slowly, and none by client address.
+
+So on Fly only Raaqeb's own counts apply. Raaqeb refuses from its headers a body over 8 KiB at a sign-in address, over 64 KiB with no live session, and over 8 MiB from anyone; it counts sign-ins, subscriptions and a private page's passwords by client address; and it renders pages for strangers at its own pace. The reverse proxy page lists them: <https://raaqeb.dev/en/docs/operate/reverse-proxy>.
+
+What that leaves open, which the Caddy and Nginx configurations of that page hold and Fly's proxy does not:
+
+- a body that arrives slowly, or stops, reaches Raaqeb as it arrives and keeps its connection until Raaqeb closes it as idle;
+- a client that does not read its answer leaves that answer in Raaqeb's memory;
+- many requests at once all reach the machine, from one address or from many: nothing counts posts, heartbeat calls or requests in flight before Raaqeb does.
+
+Enough of any of the three ends the process on a 256 MB machine, and Fly's restart policy starts it again. An install that must hold against that runs behind one of the two configurations instead.
+
 ## Commands
 
 The image has no shell, but `fly ssh console -C` runs the binary directly:

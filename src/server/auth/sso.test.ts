@@ -843,6 +843,17 @@ describe("starting a sign-in through the provider", () => {
     }
     expect(statuses).toEqual(new Array(8).fill(200));
   });
+
+  test("starting single sign-on: past a hundred in ten seconds from one address the next is a 429", async () => {
+    const auth = await ssoAuth(await scratch());
+    // Addresses no other test here posts from: Better Auth's memory store is the process's, not the instance's.
+    for (let started = 0; started < 100; started += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: the limiter counts requests in order
+      await start(auth, "203.0.113.51");
+    }
+    expect((await start(auth, "203.0.113.51")).status).toBe(429);
+    expect((await start(auth, "203.0.113.52")).status).toBe(200);
+  });
 });
 
 // The provider signed the token, but Raaqeb never asked for it: no state and no nonce tie it to this browser.

@@ -1,29 +1,28 @@
 /**
- * The render pace (CONTEXT.md "Render pace"): a full render of the app keeps
- * memory the allocator gives back only once renders slow down, so the entry
- * runs a stranger's renders one at a time, a gap apart, taking turns between
- * lanes, one per kind of page, so a flood of one kind waits behind itself
- * alone. A render past its lane's waiting room, or while too many renders run
- * past their deadline, is refused, and the entry answers 503. A request with
- * a session is never paced.
+ * The render pace: a full render keeps memory the allocator gives back only once renders slow down,
+ * so a stranger's renders run one at a time, a gap apart. The memo's answers and the other pages
+ * wait in two lines that take turns, so neither crowd holds the other back.
  */
 
-/** How far apart renders start, how long one may hold its turn, how many may run on past it, and how many may wait in each lane. */
-export interface PaceLimits<Lane extends string> {
+/** A render of an answer the memo keeps: `first`, one it holds nothing for yet, refused past the line's waiting room; `refresh`, one that went stale, never refused for room; `overview`, a stale overview, which goes before the line's other renders: it is where an outage shows. */
+export type Kept = "first" | "overview" | "refresh";
+
+/** How far apart renders start, how long one may hold its turn, how many may run on past it, and how many may wait. */
+export interface PaceLimits {
   /** How many renders may start with no gap after an idle spell: one turn saved up for each gap that passed, at most this many. */
   readonly burst: number;
   readonly gapMs: number;
-  /** Renders still running past their turn's deadline; past this many, every lane refuses until one ends. */
+  /** Renders still running past their turn's deadline; past this many, every render is refused until one ends. */
   readonly overrun: number;
   readonly turnMs: number;
-  readonly waiting: Readonly<Record<Lane, number>>;
+  readonly waiting: number;
 }
 
-export interface Pace<Lane extends string> {
-  /** Runs `render` when its lane's turn comes; nothing, and `render` never runs, when there is no room for it. */
+export interface Pace {
+  /** Runs `render` when its turn comes; nothing, and `render` never runs, when there is no room for it. */
   readonly run: <T>(
-    lane: Lane,
-    render: () => Promise<T>
+    render: () => Promise<T>,
+    kept?: Kept
   ) => Promise<T | undefined>;
 }
 
@@ -42,19 +41,21 @@ const realClock: PaceClock = {
 };
 
 /** The pace over a clock. */
-export function createPace<Lane extends string>(
-  limits: PaceLimits<Lane>,
+export function createPace(
+  limits: PaceLimits,
   clock: PaceClock = realClock
-): Pace<Lane> {
-  const lanes = Object.keys(limits.waiting) as Lane[];
-  const queues = new Map<Lane, (() => void)[]>(lanes.map((lane) => [lane, []]));
+): Pace {
+  const memo: (() => void)[] = [];
+  const others: (() => void)[] = [];
+  // How many overviews wait at the head of the memo's line.
+  let overviews = 0;
+  // Whose turn it is when both lines wait: the line that did not go last.
+  let memoNext = true;
   let busy = false;
   let overrunning = 0;
   // Turns saved up: one more for every gap that passes, at most the burst; a start spends one.
   let saved = limits.burst;
   let savedAt = clock.now();
-  // The lane whose render went last: the next turn looks at the lanes after it first.
-  let last = lanes.length - 1;
 
   const ignore = () => undefined;
 
@@ -68,26 +69,20 @@ export function createPace<Lane extends string>(
     savedAt = now;
   };
 
-  /** The next waiting render, the lanes taking turns: the lanes after the last one served come first. */
-  const take = (): (() => void) | undefined => {
-    for (let step = 1; step <= lanes.length; step += 1) {
-      const index = (last + step) % lanes.length;
-      const start = queues.get(lanes[index] as Lane)?.shift();
-      if (start) {
-        last = index;
-        return start;
-      }
-    }
-  };
-
   /** Starts the next waiting render, at least the gap after the one before, once no render holds the turn. */
   const next = (): void => {
     if (busy) {
       return;
     }
-    const start = take();
+    const [turn, other] = memoNext ? [memo, others] : [others, memo];
+    const taken = turn.length > 0 ? turn : other;
+    const start = taken.shift();
     if (!start) {
       return;
+    }
+    memoNext = taken !== memo;
+    if (taken === memo && overviews > 0) {
+      overviews -= 1;
     }
     busy = true;
     const launch = () => {
@@ -134,20 +129,28 @@ export function createPace<Lane extends string>(
   };
 
   return {
-    run: <T>(lane: Lane, render: () => Promise<T>): Promise<T | undefined> => {
-      const queue = queues.get(lane) ?? [];
+    run: <T>(render: () => Promise<T>, kept?: Kept): Promise<T | undefined> => {
+      const line = kept ? memo : others;
       if (
         overrunning >= limits.overrun ||
-        queue.length >= (limits.waiting[lane] ?? 0) + (busy ? 0 : 1)
+        (kept !== "refresh" &&
+          kept !== "overview" &&
+          line.length >= limits.waiting + (busy ? 0 : 1))
       ) {
         return Promise.resolve(undefined);
       }
       return new Promise<T | undefined>((resolve, reject) => {
-        queue.push(() => {
+        const start = () => {
           const answer = render();
           answer.then(resolve, reject);
           turn(answer);
-        });
+        };
+        if (kept === "overview") {
+          memo.splice(overviews, 0, start);
+          overviews += 1;
+        } else {
+          line.push(start);
+        }
         next();
       });
     },
@@ -164,52 +167,4 @@ export function busyAnswer(): Response {
     },
     status: 503,
   });
-}
-
-/** One place in the body budget: `arrived` once its body is in, `leave` gives it back once, and `evicted` fires when a newcomer takes it while the body is still arriving, which gives it back too. */
-export interface Place {
-  readonly arrived: () => void;
-  readonly evicted: AbortSignal;
-  readonly leave: () => void;
-}
-
-/** A place for one more request carrying a body; when every place is taken, the oldest whose body is still arriving gives its place up, and nothing when every body has arrived. */
-export type BodyBudget = () => Place | undefined;
-
-/** A body budget of `total` places. */
-export function createBodyBudget(total: number): BodyBudget {
-  let taken = 0;
-  // The places whose body is still arriving, oldest first: a real form arrives with its request, so only a trickle waits here long.
-  const arriving = new Set<() => void>();
-  return () => {
-    if (taken >= total) {
-      const [oldest] = arriving;
-      if (!oldest) {
-        return;
-      }
-      oldest();
-    }
-    taken += 1;
-    const controller = new AbortController();
-    let given = false;
-    const leave = () => {
-      if (!given) {
-        given = true;
-        taken -= 1;
-        arriving.delete(evict);
-      }
-    };
-    const evict = () => {
-      leave();
-      controller.abort();
-    };
-    arriving.add(evict);
-    return {
-      arrived: () => {
-        arriving.delete(evict);
-      },
-      evicted: controller.signal,
-      leave,
-    };
-  };
 }

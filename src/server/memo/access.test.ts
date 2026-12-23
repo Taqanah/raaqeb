@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createAttemptLimiter } from "@/server/attempts.ts";
 import {
   generateInstallKey,
   type InstallKey,
@@ -10,11 +11,7 @@ import {
 } from "@/server/boot/proxies.ts";
 import { createIncident } from "@/server/incidents/incidents.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
-import {
-  createAttemptLimiter,
-  issuePass,
-  passCookie,
-} from "@/server/pages/access.ts";
+import { issuePass, passCookie } from "@/server/pages/access.ts";
 import { createComponent } from "@/server/pages/components.ts";
 import {
   must,
@@ -710,6 +707,55 @@ describe("a visitor's try at a page password", () => {
       check
     );
     expect(other?.status).toBe(303);
+  });
+
+  test("the memo as the entry makes it: ten wrong tries from a client in ten minutes, the eleventh refused", async () => {
+    const { main, s } = await install();
+    let clock = now;
+    const memo = createPublicMemo({
+      key: await installKey(),
+      now: () => clock,
+    });
+    const route = app();
+    await setAccess(s, main, modes.password);
+    const statuses: (number | undefined)[] = [];
+    for (let tried = 0; tried < 10; tried += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one try after another
+      const answer = await memo.attempt(
+        attempt("/", `wrong ${tried}`),
+        s.storage,
+        route.renderMissing
+      );
+      statuses.push(answer?.status);
+      clock += 1000;
+    }
+    expect(statuses).toEqual(new Array(10).fill(403));
+    const eleventh = await memo.attempt(
+      attempt("/", password),
+      s.storage,
+      route.renderMissing
+    );
+    expect(eleventh?.status).toBe(429);
+    clock = now + 10 * 60 * 1000 - 1;
+    expect(
+      (
+        await memo.attempt(
+          attempt("/", password),
+          s.storage,
+          route.renderMissing
+        )
+      )?.status
+    ).toBe(429);
+    clock = now + 10 * 60 * 1000;
+    expect(
+      (
+        await memo.attempt(
+          attempt("/", password),
+          s.storage,
+          route.renderMissing
+        )
+      )?.status
+    ).toBe(303);
   });
 
   test("Retry-After says the seconds until the client's oldest try leaves the period", async () => {

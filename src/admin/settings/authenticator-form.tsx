@@ -97,7 +97,7 @@ export function AuthenticatorForm({
   const [refusal, setRefusal] = useState<
     Refusal | Refused["reason"] | undefined
   >();
-  // Each call answers a result; a rejected one reads as limited past a rate rule, else as failed.
+  // Each call answers a result; a rejected one reads as failed.
   const run = useCallback(
     <Result extends { ok: boolean }>(
       call: Promise<Result>,

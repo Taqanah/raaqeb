@@ -15,9 +15,9 @@ curl -fsS -H 'content-type: application/json' \
 
 The token is the credential, with every header the monitor asks for when it asks for any. Anyone who has them can open and close the monitor's alerts.
 
-Before the monitor reads a call, the install's own rules answer it: `413` for a body over 64 KB or sent without its length, `408` for one that has not arrived whole within 2 seconds, and `429` with `Retry-After` past the [rate rule](/en/docs/operate/reverse-proxy#rate-rules) of 30 at once, then one every 2 seconds, counted by the token.
+Before the monitor reads a call, the install's own rule answers it: `413` for a body over 64 KB or sent without its length. Raaqeb does not count these calls: that is your [reverse proxy](/en/docs/operate/reverse-proxy)'s to do. The documented Nginx configuration counts them as it counts heartbeat calls, 30 at once to one URL, then one every 2 seconds, and 200 at once from one address, then 20 a second, and answers `429` past either. The documented Caddy configuration counts nothing by address.
 
-A call the monitor refuses after accepting its headers (`400`, `409`, `422`) is kept among its latest 100 calls with the status and the sentence it was answered, never its body. A call with a wrong token (`404`) or without a required header (`401`) keeps nothing: it counts toward the rate rule and no more.
+A call the monitor refuses after accepting its headers (`400`, `409`, `422`) is kept among its latest 100 calls with the status and the sentence it was answered, never its body. A call with a wrong token (`404`) or without a required header (`401`) keeps nothing.
 
 ## Open or close an alert
 

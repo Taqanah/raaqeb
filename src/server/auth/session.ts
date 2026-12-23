@@ -211,20 +211,10 @@ async function liveSession(
   }
 }
 
-/** The id of the account whose live session the request carries, for the entry, which counts some of its saves by account; nothing as `liveSession` says. */
-export async function signedInAccount(
-  storage: Storage | undefined,
-  boot: AuthBoot,
-  headers: Headers
-): Promise<string | undefined> {
-  return (await liveSession(storage, boot, headers, answerLimitMs))?.user.id;
-}
-
 /**
- * Whether the request carries the operator's live session (`liveSession`):
- * for the preview of an unpublished page and its images, which set no
- * cookie. With a `permission`, as for a preview, also whether the operator
- * holds it now, a required second step included, as every admin page asks.
+ * Whether the request carries the operator's live session (`liveSession`): for the entry's pace and
+ * body limit, and for the preview of an unpublished page and its images, which set no cookie. With a
+ * `permission`, also whether the operator holds it now, a required second step included.
  */
 export async function isOperator(
   storage: Storage | undefined,

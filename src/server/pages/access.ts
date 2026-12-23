@@ -1,20 +1,10 @@
 /**
- * Page access (CONTEXT.md "Page access", "Private page", "Page pass"): who
- * may see a published status page. A public page is everyone's. A private
- * one lets in a signed-in user of this install whatever its mode, a visitor
- * from one of its allowed addresses in password and addresses mode, and a
- * visitor holding its page pass in password mode: the cookie a right
- * password earns, sealed with the install key, naming the page, a digest of
- * the password's hash and when it ends, so a new password ends every pass.
- * Anyone else meets the access page. Wrong tries at the password are counted
- * per client network in a table of bounded size, so no stranger grows it.
+ * Page access: who may see a published status page. A private one lets in a signed-in user, a
+ * visitor from an allowed address, and a visitor holding its page pass: a cookie naming a digest of
+ * the password's hash, so a new password ends every pass. Wrong tries are counted per client.
  */
 import { decrypt, encrypt, type InstallKey } from "@/server/boot/installkey.ts";
-import {
-  clientNetwork,
-  inRanges,
-  isProxyEntry,
-} from "@/server/boot/proxies.ts";
+import { inRanges, isProxyEntry } from "@/server/boot/proxies.ts";
 import { passwordDigest as storedDigest } from "@/server/storage/pages.ts";
 import type { PageAccess } from "@/shared/schemas/page.ts";
 
@@ -129,67 +119,6 @@ export function refusedAddress(
   return addresses.find((entry) => !isProxyEntry(entry));
 }
 
-/** Attempts at page passwords: so many wrong ones per client network in a period. A network is an IPv4 address alone, since an office's NAT is one address and a /24 would let one host lock out its neighbours, or an IPv6 site's /48, so the 65,536 /64s one site holds share one share. */
-export interface AttemptLimiter {
-  /** Gives back the try taken at `at`: the right password's, which costs the client nothing. */
-  readonly refund: (client: string | undefined, at: number) => void;
-  /** How long the client waits, in milliseconds, until its oldest try leaves the period; nothing while it has room. */
-  readonly retryAfter: (client: string | undefined, now: number) => number;
-  /** Takes one attempt for the client at `now`; false once it has had its share. */
-  readonly take: (client: string | undefined, now: number) => boolean;
-}
-
-/** Ten attempts per client network in ten minutes. */
+/** A private page's password: ten wrong tries per client in ten minutes. */
 export const attemptsPerClient = 10;
 export const attemptPeriodMs = 10 * 60 * 1000;
-/** The most clients the table holds: past it the client that tried longest ago is forgotten, so a flood of new clients locks no one out; the one-at-a-time verification still bounds how fast anyone guesses. */
-export const attemptClientsMax = 10_000;
-
-export function createAttemptLimiter(
-  limit: number = attemptsPerClient,
-  periodMs: number = attemptPeriodMs,
-  capacity: number = attemptClientsMax
-): AttemptLimiter {
-  /** Each client's tries inside the period, oldest first; the Map's first key is the client that tried longest ago. */
-  const taken = new Map<string, number[]>();
-  // A request with no known client shares one share.
-  const keyOf = (client: string | undefined) =>
-    client === undefined ? "" : clientNetwork(client, 48);
-  const recentOf = (key: string, now: number) =>
-    (taken.get(key) ?? []).filter((at) => now - at < periodMs);
-  return {
-    refund: (client, at) => {
-      const key = keyOf(client);
-      const times = taken.get(key) ?? [];
-      const index = times.lastIndexOf(at);
-      if (index >= 0) {
-        taken.set(key, times.toSpliced(index, 1));
-      }
-    },
-    retryAfter: (client, now) => {
-      const recent = recentOf(keyOf(client), now);
-      const [oldest] = recent;
-      return recent.length < limit || oldest === undefined
-        ? 0
-        : oldest + periodMs - now;
-    },
-    take: (client, now) => {
-      const key = keyOf(client);
-      const recent = recentOf(key, now);
-      // Moved to the end, the client is now the one that tried last.
-      taken.delete(key);
-      if (recent.length >= limit) {
-        taken.set(key, recent);
-        return false;
-      }
-      taken.set(key, [...recent, now]);
-      for (const oldest of taken.keys()) {
-        if (taken.size <= capacity) {
-          break;
-        }
-        taken.delete(oldest);
-      }
-      return true;
-    },
-  };
-}

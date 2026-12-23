@@ -19,10 +19,9 @@ declare global {
 }
 
 /**
- * A client address no other test in the run shares: the English e2e server
- * trusts 127.0.0.1 as a proxy, so this forwarded address is the one the rate
- * rules key on, and a spec's sign-in attempts never spend another spec's
- * budget. The Arabic server trusts no proxy and ignores it.
+ * A client address no other test in the run shares: the English e2e server trusts 127.0.0.1 as a
+ * proxy, so Better Auth's rate limit keys on this forwarded address and a spec's sign-ins never
+ * spend another spec's budget. The Arabic server trusts no proxy and ignores it.
  */
 export function clientAddress(parallelIndex: number): string {
   const low = Math.floor(Math.random() * 254) + 1;

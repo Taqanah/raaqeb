@@ -1,61 +1,195 @@
 ---
 title: Reverse proxy and TLS
-description: What the proxy in front of Raaqeb must pass and allow, with tested snippets for Caddy, Nginx and Traefik, and when to turn on HSTS.
+description: An install on the internet runs behind a reverse proxy. What the proxy must pass, allow and limit, with tested configurations for Caddy and Nginx, and when to turn on HSTS.
 ---
 
-Raaqeb serves plain HTTP and leaves TLS to a reverse proxy. The proxy must pass the host the visitor asked for, and add `X-Forwarded-For` and `X-Forwarded-Proto`. Raaqeb believes those headers only from its trusted proxies, set on the general settings page or by `RAAQEB_TRUSTED_PROXIES`. A proxy on the same server connects from `127.0.0.1` or `::1`. Once the proxy is in place, open the setup check page under settings through it: it names the address the request came from when that address sent forwarded headers without being trusted, and says whether the public address is the address the browser is at.
+Raaqeb serves plain HTTP. An install that anyone on the internet can reach runs behind a reverse proxy. The proxy ends TLS, and it holds the network side of every request: how large a body may be, how long a client may take to send one or to read its answer, and how many requests one address may have. Raaqeb does not do that job. Reached with no proxy it works, on a private network or for a look, but someone who floods it can hold it down or run it out of memory, and that is a documented limit.
 
-The trusted proxies decide the client address that the [rate rules](#rate-rules), the sign-in log lines and a heartbeat's source address read. Without them, behind a proxy, every visitor is the proxy, so every visitor shares one count of each rule.
+From 0.4 this page's two configurations are the supported way to face the internet. Fly.io is supported too, with fewer limits held: its guide, `deploy/fly/README.md`, names what Fly's proxy leaves open. [0.3 counted more itself](#before-0-4); what it still counts is [below](#rate-rules).
+
+## What the proxy passes
+
+The proxy must pass the host the visitor asked for, and add `X-Forwarded-For` and `X-Forwarded-Proto`. Raaqeb believes those headers only from its trusted proxies, set on the general settings page or by `RAAQEB_TRUSTED_PROXIES`. A proxy on the same server connects from `127.0.0.1` or `::1`. Once the proxy is in place, open the setup check page under settings through it: it names the address the request came from when that address sent forwarded headers without being trusted, and says whether the public address is the address the browser is at.
+
+The trusted proxies decide the client address that [Raaqeb's own counts](#rate-rules), the sign-in log lines and a heartbeat's source address read. Without them, behind a proxy, [every visitor is the proxy](#untrusted-proxy).
 
 Three requests need more of the proxy than a page does:
 
-- an import uploads the export file, up to 4 GB, so the proxy must not cap a request body below the file's size;
+- an import uploads the export file, up to 4 GB, at `/admin/import`, so the proxy must let that one address past its body limit and stream it;
 - "test now" on a monitor and "send test" on an email channel hold their request up to 70 seconds while nothing is sent;
 - downloads stream as they are made.
 
-Each snippet below was run in front of a stand-in for Raaqeb: it passes the host and the forwarded headers, a 200 MB upload streams through, a 100-second upload passes whole, and an answer that takes 90 seconds arrives. Each one reaches Raaqeb at `127.0.0.1:3000`, so set the trusted proxies to `127.0.0.1`. Write `127.0.0.1`, not `localhost`, which may resolve to `::1`.
+Each configuration below reaches Raaqeb at `127.0.0.1:3000`. Which address to trust depends on how Raaqeb runs:
+
+- **Raaqeb as a program on the same server:** set the trusted proxies to `127.0.0.1`. Write `127.0.0.1`, not `localhost`, which may resolve to `::1`.
+- **Raaqeb under plain Docker (`docker run`), the proxy on the host:** Raaqeb sees the proxy as its bridge network's gateway, usually `172.17.0.1`, not as `127.0.0.1`. Set the trusted proxies to that gateway: the setup check page names the address the proxy arrives from while it is not trusted. Trust it only with the port published to the host alone, `-p 127.0.0.1:3000:3000`: everything on the host that reaches the published port arrives from it.
+- **Raaqeb under the shipped Docker Compose file, the proxy on the host:** Raaqeb sees the proxy as its network's gateway, `172.31.253.1`, not as `127.0.0.1`. From 0.4 the file names that gateway and publishes the port to the host alone, `"127.0.0.1:3000:3000"`: set `RAAQEB_TRUSTED_PROXIES` to `172.31.253.1`. In an older `compose.yaml`, write both first: `gateway: 172.31.253.1` beside the network's `ip_range`, since Docker otherwise picks the gateway itself, and the `ports` line. Trust the gateway only with the port published that way: everything on the host that reaches the published port arrives from it.
+- **Under the Compose file, the proxy on another host or in another container:** from 0.4 the published port answers the host alone, so such a proxy no longer reaches it. For a proxy on another host, publish the port on the one address that proxy reaches, `"<address>:3000:3000"`, and let the firewall admit that proxy alone. For a proxy in a container, join it to Raaqeb's network with a fixed address, as the file's own Caddy has, and reach `raaqeb:3000`. Either way, trust the address the proxy arrives from: until it is trusted, the request log shows it as `ip=`.
+- **The compose file's own Caddy** (`--profile caddy`) needs neither: the file already trusts it.
+
+## What the proxy holds
+
+| | Caddy | Nginx |
+|---|---|---|
+| A body over 8 MiB, the most Raaqeb takes outside an import | refused with `413` | refused with `413` |
+| A body that arrives slowly | held at Caddy until it is whole, up to 128 KiB | held at Nginx until it is whole |
+| A body that stops arriving | closed after 30 seconds | closed after 30 seconds |
+| Headers that do not arrive | closed after 10 seconds | closed after 10 seconds |
+| A client that does not read its answer | the answer is taken off Raaqeb whole, up to 1 MiB, and the client is closed after 30 seconds | the answer is taken off Raaqeb whole, and the client is closed after 30 seconds |
+| Many posts from one address | not counted: stock Caddy has no rate limit | 40 at once, then 5 a second; the rest get `429`. The keyed APIs are not counted |
+| Many heartbeat or external alert monitor calls | not counted | 200 at once from one address, then 20 a second; 30 at once to one URL, then one every 2 seconds; the rest get `429` |
+| Many requests in flight from one address | not counted | 100; the next gets `429` |
+| Many requests that are not a `GET` in flight, from everyone together | 64 reach Raaqeb at a time; the rest wait at Caddy | not counted |
+| Many loads of the app's scripts and styles in flight, from everyone together | 16 reach Raaqeb at a time; the rest wait at Caddy | not counted |
+| Its own connections to Raaqeb | kept and used again | kept and used again, by the `upstream` block |
+
+`bun run proxy:check` in the source tree runs both configurations as this page writes them, each in a container in front of the built install, on plain HTTP, and shows every row: it sends a 9 MiB body, headers that never end, a body that stalls, one sent a byte a second, a client that reads nothing, sixty posts at once, a hundred heartbeat monitors reporting in the same instant, then a crowd of calls at one monitor's URL and from one address, a hundred requests held open, and twenty requests one after another to count the connections the proxy keeps, and reads Raaqeb's request log for what reached it. It was run on Caddy 2.11.9 and Nginx 1.30.9. With both, Raaqeb counts the client's own address whatever `X-Forwarded-For` the client sent, an import's 9 MiB upload still reaches Raaqeb, and a heartbeat sent as a stream with no length (`curl -T -`) is accepted.
 
 ## Caddy
 
-Caddy gets and renews the certificate itself, passes the host and the forwarded headers, replacing any the client sent, and limits neither a body's size nor a request's time:
+Caddy gets and renews the certificate itself, and passes the host and the forwarded headers, replacing any the client sent. It needs Caddy 2.11.6 or later: an earlier one refuses `read_body_idle` and `write_idle`.
 
 ```text title="Caddyfile"
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body_idle 30s
+			write_idle 30s
+		}
+	}
+}
+
+(raaqeb) {
+	@import path /admin/import
+	handle @import {
+		reverse_proxy 127.0.0.1:3000
+	}
+	@assets {
+		path /assets/*
+		method GET HEAD
+	}
+	handle @assets {
+		reverse_proxy 127.0.0.1:3000 {
+			response_buffers 1MiB
+			transport http {
+				max_conns_per_host 16
+			}
+		}
+	}
+	@body not method GET HEAD
+	handle @body {
+		request_body {
+			max_size 8MiB
+		}
+		reverse_proxy 127.0.0.1:3000 {
+			request_buffers 128KiB
+			response_buffers 1MiB
+			transport http {
+				max_conns_per_host 64
+			}
+		}
+	}
+	handle {
+		request_body {
+			max_size 8MiB
+		}
+		reverse_proxy 127.0.0.1:3000 {
+			request_buffers 128KiB
+			response_buffers 1MiB
+		}
+	}
+}
+
 raaqeb.example.com {
-	reverse_proxy 127.0.0.1:3000
+	import raaqeb
 }
 ```
+
+- **`timeouts`** closes a client whose headers take over 10 seconds, whose body stops arriving for 30 seconds, or who reads nothing of an answer for 30 seconds. A slow sender that keeps sending is not cut, and neither is a download read slowly: only on a line slower than about 6 KB a second can one still be cut.
+- **`request_body`** refuses a body over 8 MiB with `413`. Stock Caddy sets no limit.
+- **`request_buffers`** holds a body of up to 128 KiB at Caddy until it has all arrived, so a body sent a byte at a time never reaches Raaqeb. A stranger's body is at most 64 KiB, and Raaqeb refuses a larger one from its headers.
+- **`response_buffers`** takes an answer of up to 1 MiB off Raaqeb at once, so a client that does not read it holds nothing of Raaqeb's. A larger download streams as the client reads it.
+- **`max_conns_per_host`** passes on to Raaqeb at most 64 requests that are not a `GET` or a `HEAD` at a time, and holds the rest at Caddy until one ends, so bodies that arrive together are read 64 at a time: without it, 480 bodies of 64 KiB at once ended an install on 240 MB. It counts everyone together, not each address, so a crowd of posts makes other posts wait their turn. A `GET` has a `handle` of its own without it: page loads wait at Raaqeb's own pace, and a hundred of them held open from one address would otherwise take every connection from the visitors, the operator and the jobs that report. Each site block counts its own 64, the [custom domains](/en/docs/operate/custom-domains) block included.
+- **The `/assets/` `handle`** passes on to Raaqeb at most 16 loads of the app's scripts and styles at a time. They are the largest answers a stranger can ask for: without it, 400 clients asking for the largest script at once and reading nothing left about 100 MB of answers in Raaqeb's sockets and ended an install on 240 MB. `response_buffers` takes each off Raaqeb whole, so a client that does not read holds none of the 16.
+- **The import** has a `handle` of its own with none of these, so its upload streams through.
+- **Stock Caddy counts nothing by address.** Behind it, [Raaqeb's own counts](#rate-rules) are the only ones. For a count at the proxy, use Nginx, or a Caddy built with a rate limit module.
 
 [Custom domains](/en/docs/operate/custom-domains) adds them to it. Under Docker Compose, `deploy/Caddyfile` is this with Raaqeb's container name.
 
 ## Nginx
 
-```nginx
+A file of the `http` block, such as `/etc/nginx/conf.d/raaqeb.conf`:
+
+```nginx title="/etc/nginx/conf.d/raaqeb.conf"
+map $request_method $raaqeb_post {
+	default "";
+	POST $binary_remote_addr;
+}
+limit_req_zone $raaqeb_post zone=raaqeb_posts:10m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=raaqeb_calls:10m rate=20r/s;
+limit_req_zone $uri zone=raaqeb_urls:10m rate=30r/m;
+limit_conn_zone $binary_remote_addr zone=raaqeb_clients:10m;
+
+upstream raaqeb {
+	server 127.0.0.1:3000;
+	keepalive 64;
+}
+
 server {
 	listen 443 ssl;
 	server_name raaqeb.example.com;
 	# ssl_certificate and ssl_certificate_key, from certbot or your own
-	client_max_body_size 4g;
+
+	client_max_body_size 8m;
+	client_header_timeout 10s;
+	client_body_timeout 30s;
+	send_timeout 30s;
+	limit_conn raaqeb_clients 100;
+	limit_conn_status 429;
+	limit_req_status 429;
+
+	proxy_http_version 1.1;
+	proxy_set_header Connection "";
+	proxy_set_header Host $host;
+	proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+	proxy_set_header X-Forwarded-Proto $scheme;
+	proxy_set_header X-Forwarded-Host $host;
+	proxy_read_timeout 300s;
+
 	location / {
-		proxy_pass http://127.0.0.1:3000;
-		proxy_http_version 1.1;
-		proxy_set_header Host $host;
-		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-		proxy_set_header X-Forwarded-Proto $scheme;
-		proxy_set_header X-Forwarded-Host $host;
+		limit_req zone=raaqeb_posts burst=40 nodelay;
+		proxy_pass http://raaqeb;
+	}
+	location ~ ^/api/(v1|probe)/ {
+		proxy_pass http://raaqeb;
+	}
+	location ~ ^/api/(heartbeat|webhook)/ {
+		limit_req zone=raaqeb_calls burst=200 nodelay;
+		limit_req zone=raaqeb_urls burst=30 nodelay;
+		proxy_pass http://raaqeb;
+	}
+	location = /admin/import {
+		client_max_body_size 4g;
 		proxy_request_buffering off;
-		proxy_read_timeout 300s;
+		proxy_pass http://raaqeb;
 	}
 }
 ```
 
-- `client_max_body_size` is 1 MB by default, which refuses an import.
-- `X-Forwarded-Host` must be set here: Nginx otherwise passes on whatever the client sent, and Raaqeb believes it from a trusted proxy.
-- `proxy_request_buffering off` streams an upload to Raaqeb; without it Nginx writes the whole file to its own disk first.
-- `proxy_read_timeout` is 60 seconds by default, which cuts "test now" short.
+- **`client_max_body_size`** is 1 MB by default, which refuses a large monitor form; 8 MB is the most Raaqeb takes. The import's `location` raises it to the export file's size.
+- **Nginx reads a whole body before it passes the request on,** and a whole answer before it sends it, by default. So a body sent slowly never reaches Raaqeb, and a client that does not read its answer holds nothing of Raaqeb's. The import's `location` turns the first off with `proxy_request_buffering off`, or Nginx would write the whole export file to its own disk first.
+- **The three timeouts** are 60 seconds by default. Each counts the time between two reads or writes, not the whole request.
+- **`limit_req`** counts posts by address: 40 at once, then 5 a second, and the rest are answered `429`. A `GET` is not counted: Raaqeb answers pages from its cache and paces the rest itself. The management and probe APIs have a `location` of their own, since each counts its calls by key. Heartbeat and external alert monitor calls have another, counted for machines, since a refused call reads as a late job or a missed alert: one URL takes 30 calls at once, then one every 2 seconds, and one address 200 at once, then 20 a second. A server whose jobs all end in the same second passes whole; a flood at one URL or from one address does not.
+- **`limit_conn`** lets one address have 100 requests in flight. Over HTTP/2 each request counts as one. Raise both for an office that reaches Raaqeb from one address.
+- **`X-Forwarded-Host`** must be set here: Nginx otherwise passes on whatever the client sent, and Raaqeb believes it from a trusted proxy.
+- **`proxy_read_timeout`** is 60 seconds by default, which cuts "test now" short.
+- **`proxy_http_version 1.1`** is the default from Nginx 1.29.7; an earlier one speaks HTTP/1.0 to Raaqeb without it.
+- **The `upstream` block with `keepalive`, and the empty `Connection` header,** make Nginx keep its connections to Raaqeb and use them again. They are required, not advice. Without them Nginx opens a connection for every request, and under a flood of posts from many addresses those pile up at Raaqeb half-closed faster than it gets to them: sign-ins from 200 addresses left about 9,000 and ended an install on 240 MB. With them Nginx uses a connection again once its answer has come, and opens another only while the ones it holds are busy. It does not queue: 400 posts at once still open about as many connections, and `keepalive 64` is how many idle ones each worker keeps. To see what a running Nginx does, send a request and, within five seconds of it, run `ss -tn state established '( dport = :3000 )'`: it lists the connections Nginx kept, and an empty list means the file lacks these lines. Later it is empty with the right file too, since Raaqeb closes a connection left idle for about ten seconds.
 
 ## Traefik
 
-Traefik passes the host and the forwarded headers, replacing any the client sent. Its entry point reads a whole request within 60 seconds by default, body included, which cuts a slow import's upload; set `readTimeout` in the static configuration. A finite value there caps how long an upload may take.
+This configuration passes requests and sets none of the limits above: it has not been run through `bun run proxy:check`. Traefik's `buffering`, `rateLimit` and `inFlightReq` middlewares are the place for them. Traefik passes the host and the forwarded headers, replacing any the client sent. Its entry point reads a whole request within 60 seconds by default, body included, which cuts a slow import's upload; set `readTimeout` in the static configuration. A finite value there caps how long an upload may take.
 
 ```yaml
 # Static configuration
@@ -114,14 +248,14 @@ raaqeb.example.com {
 		Strict-Transport-Security "max-age=300"
 		defer
 	}
-	reverse_proxy 127.0.0.1:3000
+	import raaqeb
 }
 ```
 
 `defer` sets the header after Raaqeb answers, so it replaces Raaqeb's.
 
 ```nginx
-# Inside the location block above
+# Inside the server block above
 proxy_hide_header Strict-Transport-Security;
 add_header Strict-Transport-Security "max-age=300" always;
 ```
@@ -142,43 +276,52 @@ http:
 
 Traefik sends the header on an https request only, which every request through the `websecure` entry point is.
 
-## Rate rules [#rate-rules]
+## What Raaqeb counts itself [#rate-rules]
 
-From 0.3, Raaqeb counts each request sent with a body, and each request under `/api/auth/`, by its client and its kind, before it reads the request. The client is the address behind your trusted proxies. An IPv6 address counts by its /64, and its /48 together has four times a /64's allowance.
+The proxy's limits come first. Behind them Raaqeb counts the few actions only it can name, by client: the address behind your trusted proxies, an IPv6 address by its /64.
 
-| Request | At once | Then one more every | Counted by |
-|---|---|---|---|
-| Signing in, the second step, setting a new password, accepting an invitation | 6 | 10 seconds | client, then a known browser's own |
-| Asking for a password reset email | 3 | 60 seconds | client |
-| Subscribing to a status page | 5 | 2 minutes | client |
-| A private page's password | 10 | 6 seconds | client |
-| A heartbeat call that carries a body, or a call to an [external alert monitor](/en/docs/monitors/external-alert) | 30 | 2 seconds | its monitor's token |
-| Anything else, starting a sign-in through single sign-on included | 20 | 1 second | client |
+| Action | Allowed | Counted by |
+|---|---|---|
+| Signing in, a second step's code, setting a new password, accepting an invitation | 3 in a row less than 10 seconds apart, each of them on its own | client; a [known browser](#known-browsers) may go on to 12 in a row for sign-in and codes |
+| Asking for a password reset email | 3 in a row less than a minute apart | client |
+| Starting a sign-in through single sign-on, and any other address under `/api/auth/` | 100 in a row less than 10 seconds apart | client |
+| Subscribing to a status page | 5 in 10 minutes | client |
+| A private page's password | 10 wrong tries in 10 minutes; the right one costs nothing | client |
+| A password at sign-in, from a browser [not known for the account](#known-browsers) | 10 tries, then one every 90 seconds; and 5 password checks a second for the whole install | account |
+| The current password, where the settings and team pages ask for it | 5 wrong ones in 15 minutes | account |
+| The second step's code at sign-in | 10 wrong ones in 15 minutes, across sign-ins; then none is judged until the oldest is that old | account |
+| A call to the [management API](/en/docs/api/management) | 120 at once, then one a second | API key |
+| A [probe](/en/docs/api/probes)'s calls | 120 a minute | probe |
+| A wrong probe token | 10 a minute | client |
 
-- **Past its rule,** a request is answered `429` with `Retry-After`, the seconds until it may be sent again. The sign-in form says "Too many attempts. Wait a moment and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."
-- **A signed-in operator's saves** are never counted, but for two kinds counted for their account, from any address: those that send mail, the sign-in email test and changing the email address (5, then one every 2 minutes), and those that check their password, changing it and the second step's settings (6, then one every 10 seconds). Signing in, reset emails, subscribing and a private page's password count for them as for anyone.
-- **A body must arrive whole within two seconds,** or the request is answered `408` and its connection closed. When the requests of one kind already hold every place Raaqeb keeps for them (16), the oldest body still arriving gives its place to the newest request and gets the `408` at once. A real form's body arrives with its request, so only a body sent byte by byte waits.
-- **A browser's post from another site** is answered `403` and counts against nothing, so a page someone opens cannot spend their network's sign-ins. A heartbeat call is the exception, since a job may call from anywhere.
-- **A heartbeat call carrying a body** is let in by its token, before its body is read. A token no monitor has is answered `404` at once, and a job's first call after a restart also counts against its client's "anything else" allowance. A flood from elsewhere cannot spend a monitor's own allowance.
-- **The counts are kept in memory** for at most 10,000 clients, so a restart clears them. Past that many, new clients share one count for each rule.
+- **Past its count,** a sign-in, a reset email or a second step is answered `429`, and the form says "Too many attempts. Wait a moment and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."
+- **Sign-in's counts are Better Auth's own,** and a request past one is refused before its body is read. Its time starts again at each request it allows, so a count is of requests in a row, not of requests in any ten seconds: after three sign-ins each less than ten seconds after the one before, the next waits until ten seconds have passed since the third.
+- **A signed-in operator's saves are not counted,** and neither are heartbeat calls.
+- **A body with no live session is at most 64 KiB,** one to a sign-in address (`/api/auth/`) 8 KiB, and any body 8 MiB; a larger one, or one with no length, is answered `413` and its connection closed. A heartbeat's body and an import's upload may come as a stream.
+- **A stranger's page is rendered one at a time,** half a second apart, status pages and the other pages taking turns. Raaqeb answers a status page from its cache, so only an address it holds nothing for waits, and past 64 waiting the answer is `503` with `Retry-After: 1`. A status page that changed is always rendered again, however many wait.
+- **The counts are kept in memory,** so a restart clears them.
 
 ### Known browsers and password tries [#known-browsers]
 
-- **A known browser:** a browser where someone signed in to an account (with a password and the second step, through single sign-on, or by accepting an invitation), or opened a valid password reset link, is known for that account for 400 days, renewed at each sign-in. The account's known browsers share one allowance besides their networks', for when others on a network have spent it, and are let in even when every place for sign-in is taken. Signing in again does not add to it.
+A proxy sees addresses, not which account a password is tried at, so this count is Raaqeb's own.
+
+- **A known browser:** a browser where someone signed in to an account (with a password and the second step, through single sign-on, or by accepting an invitation), or opened a valid password reset link, is known for that account for 400 days, renewed at each sign-in. It carries the `raaqeb.known` cookie, and its ceiling for sign-ins and second-step codes is higher: the address's count stops anyone else at 3 in a row less than ten seconds apart and a known browser at 12. It is one count for the address, not a separate one: a neighbour's tries stop at 3 and leave the rest to the known browser, and known browsers behind one address share the 12.
 - **Losing it:** ten wrong passwords for the account from its known browsers in a quarter of an hour, and they count as anyone else's again.
-- **Other browsers:** an account takes ten password tries in a quarter of an hour, and the install checks at most five passwords a second, from browsers not known for it. Past either, the try is refused before the password is checked, with the same "too many attempts" sentence, whether or not the address has an account.
-- **Your way in during a flood:** ask for a password reset email, or run [`raaqeb reset-password`](/en/docs/operate/commands) on the server, and open the link. The browser that opens it is known from then on: setting the new password and signing in spend the account's known-browser allowance, which strangers cannot spend, so a flood of others does not refuse them.
+- **Other browsers:** an account takes ten password tries in a quarter of an hour, and the install checks at most five passwords a second, from browsers not known for it, whatever addresses they come from. Past either, the try is refused before the password is checked, with the same "too many attempts" sentence, whether or not the address has an account.
+- **Your way in while someone guesses at your account:** ask for a password reset email, or run [`raaqeb reset-password`](/en/docs/operate/commands) on the server, and open the link. The browser that opens it is known from then on, so its sign-in is not held to the account's ten, and at its address it has the known browser's higher ceiling, 12 in a row less than ten seconds apart.
 
 ### Behind a proxy that is not trusted [#untrusted-proxy]
 
-Every request comes from the proxy, so each rule is one count for everyone together:
+Every request comes from the proxy, so each count is one for everyone together: three sign-ins in a row less than ten seconds apart for the whole world, five subscriptions in ten minutes. Anyone who keeps sending sign-ins keeps every new browser out. A browser already signed in keeps working, and a [known browser](#known-browsers) still signs in: a reset link from [`raaqeb reset-password`](/en/docs/operate/commands), once opened, makes a browser known. The setup check page says so when it sees forwarded headers from an address that is not trusted. The way out is to set the trusted proxies, on the general settings page from a browser still signed in, or with `RAAQEB_TRUSTED_PROXIES` and a restart: then each visitor counts alone.
 
-- **A signed-in operator's saves** are never refused for others' requests: the two kinds above count for their own account.
-- **A visitor** meets "too many" once a few others have used the same form: six sign-ins, then one every ten seconds, for the whole world; five subscriptions, then one every two minutes.
-- **An operator signing in from a known browser** signs in.
-- **On any other browser,** they share those six sign-ins with every stranger, so anyone who keeps sending sign-ins keeps them out; the reset link above is their way in.
-- **Heartbeat calls** keep their own count, by token.
+### Before 0.4 [#before-0-4]
 
-The setup check page says so when it sees forwarded headers from an address that is not trusted. Set the trusted proxies, and each visitor counts alone.
+0.3 counted every request that carried a body by its kind and client, gave a body two seconds to arrive (`408`), kept a number of places for bodies in flight (`503`), counted heartbeat calls by token, and counted a signed-in operator's mail and password saves by account. 0.4 removes all of it: the proxy holds the network side, and the table above is what remains.
 
-**Before 0.3,** sign-in allowed three attempts in ten seconds from one client and subscribing five in ten minutes, and nothing else was counted.
+- **A known browser** keeps its cookie, and an account still takes ten password tries from browsers not known for it: no proxy can count by account. At its address its ceiling is higher, 12 in a row less than ten seconds apart where anyone else stops at 3, so someone else on that address cannot keep it out.
+- **A browser's post from another site, and any request from one under `/api/auth/` except the single sign-on return,** is still refused `403` before anything counts it.
+- **Sign-in** allows three attempts in a row less than ten seconds apart from one client, where 0.3 allowed six and then one every ten seconds.
+- **A heartbeat call** is no longer answered `429` or `408` by Raaqeb.
+- **A proxy configuration from the 0.3 page** passes every request on with no limit, and its Nginx file also streams every body to Raaqeb and opens a connection to it for every request. 0.3 turned a flood away itself, and 0.4 does not: replace the file with this page's. In [the Nginx file](#nginx), the kept connections are as required as the limits.
+
+0.2 and earlier counted sign-in and subscribing as 0.4 does, and nothing else.

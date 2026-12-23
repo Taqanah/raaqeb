@@ -446,8 +446,8 @@ install_macos() {
 
 	listen=$(listen_address)
 	say "Raaqeb is running and answers at http://$listen."
-	say "Next: put a reverse proxy in front of it (Caddy, Nginx or Traefik; https://raaqeb.dev/en/docs/operate/reverse-proxy),"
-	say "or set RAAQEB_HOST=0.0.0.0 in $env_file and run: sudo launchctl kickstart -k system/raaqeb"
+	say "Next: to face the internet, put a reverse proxy in front of it (Caddy or Nginx; https://raaqeb.dev/en/docs/operate/reverse-proxy)."
+	say "On a private network, or with the proxy on another host, set RAAQEB_HOST=0.0.0.0 in $env_file and run: sudo launchctl kickstart -k system/raaqeb"
 	say "Then open its address in a browser to finish setup."
 }
 
@@ -544,8 +544,8 @@ main() {
 
 	listen=$(listen_address)
 	say "Raaqeb is running and answers at http://$listen."
-	say "Next: put a reverse proxy in front of it (Caddy, Nginx or Traefik; https://raaqeb.dev/en/docs/operate/reverse-proxy),"
-	say "or set RAAQEB_HOST=0.0.0.0 in $env_file and restart the service."
+	say "Next: to face the internet, put a reverse proxy in front of it (Caddy or Nginx; https://raaqeb.dev/en/docs/operate/reverse-proxy)."
+	say "On a private network, or with the proxy on another host, set RAAQEB_HOST=0.0.0.0 in $env_file and restart the service."
 	say "Then open its address in a browser to finish setup. From another machine over SSH:"
 	say "  ssh -L 3000:$listen <this server>, then open http://127.0.0.1:3000"
 }

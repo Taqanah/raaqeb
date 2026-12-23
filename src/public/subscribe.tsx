@@ -28,7 +28,6 @@ import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { SubscriptionChannel } from "@/shared/schemas/page.ts";
 import {
-  rejectionOf,
   type SubscribeInput,
   type SubscribeRefusal,
   type SubscribeResult,
@@ -284,8 +283,8 @@ function AddressForm({
             setAddress("");
           }
         })
-        .catch((thrown: unknown) => {
-          setState({ channel, kind: "refused", reason: rejectionOf(thrown) });
+        .catch(() => {
+          setState({ channel, kind: "refused", reason: "unavailable" });
         });
     },
     [address, channel, locale, pageId, subscribe]

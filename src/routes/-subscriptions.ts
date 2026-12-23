@@ -27,7 +27,6 @@ import {
 } from "@/shared/schemas/subscription.ts";
 import type { ViewFrame } from "@/shared/schemas/views.ts";
 
-// The entry counts posts to its address by the rate rule for subscribing (`subscribeId` in server.ts).
 export const subscribeFn = createServerFn({ method: "POST" })
   .validator(subscribeInputSchema)
   .handler(({ context, data }): Promise<SubscribeResult> => {
@@ -53,6 +52,7 @@ export const subscribeFn = createServerFn({ method: "POST" })
           boot.installKey,
           now
         ),
+      client,
       confirm: (id) =>
         scheduler
           ? scheduler.subscribers.confirm(id, now)

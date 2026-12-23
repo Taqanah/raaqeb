@@ -16,8 +16,6 @@ import type { Executor } from "./connection.ts";
 export interface HeartbeatsRepository {
   /** Whether a call the external alert monitor accepted is among those kept: a refused one is kept with the status it was answered. */
   accepted: (monitorId: string) => Promise<boolean>;
-  /** Whether a heartbeat or external alert monitor has this token: one seek of its unique index. */
-  knows: (token: string) => Promise<boolean>;
   /** The newest heartbeat of each of these monitors that reported failure, even when a heartbeat that says the job ran came after it; with `before`, the newest that arrived before that time. */
   lastFailures: (
     monitorIds: readonly string[],
@@ -124,12 +122,6 @@ export function heartbeatsRepository(executor: Executor): HeartbeatsRepository {
       (
         await executor.rows<{ one: number }>(
           sql`SELECT 1 AS one FROM ${heartbeats} WHERE ${heartbeats.monitorId} = ${monitorId} AND ${heartbeats.exitCode} IS NULL LIMIT 1`
-        )
-      ).length > 0,
-    knows: async (token) =>
-      (
-        await executor.rows<{ one: number }>(
-          sql`SELECT 1 AS one FROM ${monitors} WHERE ${monitors.heartbeatToken} = ${token} LIMIT 1`
         )
       ).length > 0,
     latest: async (monitorIds, before) => {

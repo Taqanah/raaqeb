@@ -196,6 +196,26 @@ describe("forgot password", () => {
     await call(auth, "/reset-password", { body: { newPassword, token } });
     expect(await rows()).toEqual([]);
   });
+
+  test("a reset request: the fourth in a minute from one address is refused until the minute is out", async () => {
+    const { storage } = await scratch();
+    const auth = await authWithOperator(storage);
+    const address = "198.51.200.1";
+    const body = { email: "nobody@example.org" };
+    for (let i = 0; i < 3; i += 1) {
+      expect(
+        // biome-ignore lint/performance/noAwaitInLoops: each request counts against the limit after the one before it
+        (await call(auth, "/request-password-reset", { address, body })).status
+      ).toBe(200);
+    }
+    const fourth = await call(auth, "/request-password-reset", {
+      address,
+      body,
+    });
+    expect(fourth.status).toBe(429);
+    // Seconds left in the window: a ten-second window would answer ten at most.
+    expect(Number(fourth.headers.get("x-retry-after"))).toBeGreaterThan(50);
+  });
 });
 
 describe("a reset link that could not go", () => {
@@ -337,6 +357,27 @@ describe("the set-new-password page's reset", () => {
       body: { newPassword, token: "not-a-token" },
     });
     expect(response.status).toBe(400);
+  });
+
+  test("a reset's tries: the fourth token in ten seconds from one address is refused unjudged, no other's is", async () => {
+    const { storage } = await scratch();
+    const auth = await authWithOperator(storage);
+    const address = "198.51.200.2";
+    const statuses: number[] = [];
+    for (let tried = 0; tried < 4; tried += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each try counts after the one before it
+      const answer = await call(auth, "/reset-password", {
+        address,
+        body: { newPassword, token: `made-up-${tried}` },
+      });
+      statuses.push(answer.status);
+    }
+    expect(statuses).toEqual([400, 400, 400, 429]);
+    const other = await call(auth, "/reset-password", {
+      address: "198.51.200.3",
+      body: { newPassword, token: "made-up" },
+    });
+    expect(other.status).toBe(400);
   });
 
   test("a password under eight characters is refused and the link stays usable", async () => {

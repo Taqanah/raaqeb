@@ -9,7 +9,6 @@ import {
   type SaveView,
   useSaveFlow,
 } from "@/admin/shell/save-flow.ts";
-import { rejectionOf } from "@/shared/schemas/subscription.ts";
 import { held, type Refused, refusedBy } from "@/shared/ui/held-page.ts";
 
 export type SaveCall<Input, Refusal extends string> = (
@@ -18,22 +17,18 @@ export type SaveCall<Input, Refusal extends string> = (
   { readonly ok: true } | { readonly ok: false; readonly reason: Refusal }
 >;
 
-/** Why a call that threw failed: a value the server's schema refused, whose issues reach the caller as its error's message in JSON, a rate rule, or anything else, as the server unreachable. */
+/** Why a call that threw failed: a value the server's schema refused, whose issues reach the caller as its error's message in JSON, or anything else, as the server unreachable. */
 export function thrownReason(thrown: unknown): Rejection | Refused["reason"] {
-  if (thrown instanceof Error && thrown.message.startsWith("[")) {
-    return "invalid";
-  }
-  return rejectionOf(thrown) === "limited"
-    ? "limited"
+  return thrown instanceof Error && thrown.message.startsWith("[")
+    ? "invalid"
     : refusedBy(thrown).reason;
 }
 
-export type Rejection = "invalid" | "limited";
+export type Rejection = "invalid";
 
 /** What every settings form says of a refused save. */
 export const saveWords = {
   invalid: "setting_invalid",
-  limited: "auth_rate_limited",
   unavailable: "setting_unavailable",
 } as const;
 

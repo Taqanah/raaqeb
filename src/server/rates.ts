@@ -1,10 +1,7 @@
 /**
- * The rate rules' buckets (CONTEXT.md "Rate rule"): one token bucket per rule
- * and client, in memory, on one process. A bucket that has filled again is
- * the same as no bucket, so the table holds only clients that asked lately:
- * a newcomer sweeps it, at most once a second, and one that still
- * finds it full counts in one bucket shared by every newcomer of its rule, so
- * a flood of new addresses neither grows the table nor resets a known client.
+ * Token buckets, one per rule and client, in memory, on one process. A bucket that has filled again
+ * is the same as no bucket, so the table holds only clients that asked lately; past its capacity a
+ * newcomer counts in one bucket shared by every newcomer of its rule.
  */
 
 /** How many a client may send at once, and how often one more comes back. */

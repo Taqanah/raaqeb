@@ -26,14 +26,14 @@ macOS, Windows, Docker Compose and the bare binary have their own paths in [Inst
 
 ### With Docker
 
-The image keeps its data in the `/data` volume and answers on port 3000:
+The image keeps its data in the `/data` volume and answers on port 3000, published here to the server alone:
 
 ```sh
 docker run -d --name raaqeb --restart unless-stopped \
-  -p 3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
+  -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
 ```
 
-Open `http://<server>:3000` in your browser. Keep the named volume: it holds the database and the install key.
+Only the server itself reaches it there, as with the installer: open it through a reverse proxy, or over SSH as above. Keep the named volume: it holds the database and the install key.
 
 ## 2. Finish onboarding [#onboarding]
 

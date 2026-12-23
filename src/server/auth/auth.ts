@@ -1,13 +1,7 @@
 /**
- * The auth module's interface: one Better Auth instance
- * per open storage, built from `better-auth/minimal` over the storage's
- * adapter, the versioned secret, the public address and the trusted proxies.
- * Sign-in and sign-out go over HTTP through `handleAuth` so Better Auth's
- * origin check and disabled-paths check apply (they run only in its router,
- * never on `auth.api`); the entry's rate rules count each request first,
- * keyed on the client address it resolved behind the trusted proxies
- * (server/boot/proxies.ts). The admin guard reads the session on the server
- * through `readOperator`.
+ * Sign-in and sign-out go over HTTP through `handleAuth`, so Better Auth's rate limit, origin check
+ * and disabled-paths check apply: they run only in its router, never on `auth.api`. The rate limit
+ * keys on the client address the entry resolved behind the trusted proxies (server/boot/proxies.ts).
  */
 
 import type { AuthContext, BetterAuthPlugin } from "better-auth";
@@ -20,6 +14,7 @@ import {
 import { generateRandomString } from "better-auth/crypto";
 import { betterAuth } from "better-auth/minimal";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import { createAttemptLimiter } from "@/server/attempts.ts";
 import { record } from "@/server/audit/audit.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
@@ -102,15 +97,6 @@ export function resetLinkOf(publicAddress: string, token: string): string {
   return `${publicAddress}${resetPagePath}?token=${encodeURIComponent(token)}`;
 }
 
-/** Whether a reset link's token still sets a password: issued, not used and not expired, so the page shows the form or says to ask for a new link. */
-export async function resetLinkOpen(
-  auth: Auth,
-  token: string,
-  now: number
-): Promise<boolean> {
-  return (await resetLinkAccount(auth, token, now)) !== undefined;
-}
-
 /** The issuer of the provider the instance signs in through; none while single sign-on is off or its provider did not answer. */
 export async function ssoIssuerOf(auth: Auth): Promise<string | undefined> {
   const { socialProviders } = await auth.$context;
@@ -140,6 +126,15 @@ const resetTokenRefused: BetterAuthPlugin = {
   },
   id: "raaqeb-reset-token",
 };
+
+/** Whether a reset link's token still sets a password: issued, not used and not expired, so the page shows the form or says to ask for a new link. */
+export async function resetLinkOpen(
+  auth: Auth,
+  token: string,
+  now: number
+): Promise<boolean> {
+  return (await resetLinkAccount(auth, token, now)) !== undefined;
+}
 
 /** The id of the account an open reset link resets; nothing for a link the install would not honour now. */
 export async function resetLinkAccount(
@@ -187,7 +182,7 @@ export interface CreateAuthInput {
   readonly installKey?: InstallKey;
   /** The invitations the accept endpoint takes; none is open by default. */
   readonly invitations?: InvitationGate;
-  /** The counts of known browsers and password tries, which the entry shares; fresh ones by default. */
+  /** The counts of known browsers and password tries, one set per storage; fresh ones by default. */
   readonly knownBrowsers?: KnownBrowsers;
   /** Better Auth's own log lines, already prefixed; routed to stderr by default. */
   readonly log?: (line: string) => void;
@@ -282,6 +277,16 @@ async function guardCodes(ctx: HookContext): Promise<void> {
     // Better Auth answers a missing or spent pending sign-in itself.
     return;
   }
+  // Not judged at all while locked, the right code included: judging it would answer a guess.
+  if (
+    finishingPaths.has(ctx.path) &&
+    wrongCodes.retryAfter(account, Date.now()) > 0
+  ) {
+    throw new APIError("TOO_MANY_REQUESTS", {
+      code: lockedCode,
+      message: "too many wrong codes for this account lately",
+    });
+  }
   if (backupCodePaths.has(ctx.path)) {
     const app = await ctx.context.adapter.findOne<{ verified?: boolean }>({
       model: "twoFactor",
@@ -309,10 +314,32 @@ async function guardCodes(ctx: HookContext): Promise<void> {
   }
 }
 
+/** What a wrong second-step code is answered with. */
+const wrongCodeAnswers = new Set(["INVALID_BACKUP_CODE", "INVALID_CODE"]);
+
 /** The codes that finish a pending sign-in; asking for an emailed code finishes nothing. */
 const finishingPaths = new Set(
   [...secondStepPaths].filter((path) => path !== "/two-factor/send-otp")
 );
+
+/** Counts a wrong code against the account of the pending sign-in it was typed for. */
+async function countWrongCode(
+  ctx: HookContext,
+  returned: APIError
+): Promise<void> {
+  if (
+    !(
+      finishingPaths.has(ctx.path) &&
+      wrongCodeAnswers.has(String(returned.body?.code))
+    )
+  ) {
+    return;
+  }
+  const account = await pendingAccount(ctx);
+  if (account) {
+    wrongCodes.take(account, Date.now());
+  }
+}
 
 /**
  * The endpoints that check the signed-in account's current password. The
@@ -332,31 +359,21 @@ const passwordCheckPaths = new Set([
 const passwordAttempts = 5;
 const passwordWindowMs = 15 * 60 * 1000;
 
+/** Ten wrong second-step codes in a quarter of an hour lock the account's second step for as long: Better Auth keeps its own such count on the authenticator app's row, which an account with emailed codes alone does not have. */
+const wrongCodes = createAttemptLimiter(10, 15 * 60 * 1000);
+/** The code Better Auth's own lock answers with, which the sign-in page words. */
+const lockedCode = "ACCOUNT_TEMPORARILY_LOCKED";
+
 /** The code a check the account's wrong passwords hold back answers with. */
 export const tooManyPasswordsCode = "TOO_MANY_PASSWORD_ATTEMPTS";
 
-// When each account's recent wrong passwords were typed, process-wide like Better Auth's own limit.
-const wrongPasswords = new Map<string, number[]>();
-
-function recentWrong(account: string, now: number): number[] {
-  const recent = (wrongPasswords.get(account) ?? []).filter(
-    (at) => at > now - passwordWindowMs
-  );
-  if (recent.length === 0) {
-    wrongPasswords.delete(account);
-  } else {
-    wrongPasswords.set(account, recent);
-  }
-  return recent;
-}
+// Each account's recent wrong passwords, process-wide like Better Auth's own limit.
+const wrongPasswords = createAttemptLimiter(passwordAttempts, passwordWindowMs);
 
 /** Refuses a password check while the account's wrong passwords hold it back. */
 async function guardPasswordCheck(ctx: HookContext): Promise<void> {
   const session = await getSessionFromCtx(ctx);
-  if (
-    session &&
-    recentWrong(session.user.id, Date.now()).length >= passwordAttempts
-  ) {
+  if (session && wrongPasswords.retryAfter(session.user.id, Date.now()) > 0) {
     throw new APIError("TOO_MANY_REQUESTS", {
       code: tooManyPasswordsCode,
       message: "too many wrong passwords for this account lately",
@@ -368,11 +385,7 @@ async function guardPasswordCheck(ctx: HookContext): Promise<void> {
 async function countWrongPassword(ctx: HookContext): Promise<void> {
   const session = await getSessionFromCtx(ctx);
   if (session) {
-    const now = Date.now();
-    wrongPasswords.set(session.user.id, [
-      ...recentWrong(session.user.id, now),
-      now,
-    ]);
+    wrongPasswords.take(session.user.id, Date.now());
   }
 }
 
@@ -628,7 +641,7 @@ export type AuthAudit = (event: {
   readonly input: unknown;
 }) => Promise<void>;
 
-/** The Better Auth instance for these inputs: minimal build, Argon2id, UUIDv7 ids, 7-day sessions refreshed daily, the disabled-paths list, no rate limit of its own: the entry counts these requests. */
+/** The Better Auth instance for these inputs: minimal build, Argon2id, UUIDv7 ids, 7-day sessions refreshed daily, the disabled-paths list, the in-memory rate limit keyed on the address the entry resolved. */
 export function createAuth(input: CreateAuthInput) {
   const log = input.log ?? logError;
   const invitations = input.invitations ?? closedGate;
@@ -636,6 +649,15 @@ export function createAuth(input: CreateAuthInput) {
   const ssoRequired = input.ssoRequired === true;
   const browsers = input.knownBrowsers ?? createKnownBrowsers();
   const secure = input.baseURL?.startsWith("https://") ?? false;
+  /** A known browser has a larger allowance at its address, 12 in the window: a neighbour stops at the stranger's three and cannot use it up, and a burst from the browser itself is bounded before its wrong passwords are counted. */
+  const moreIfKnown = async (
+    request: Request,
+    rule: { max: number; window: number }
+  ) =>
+    input.installKey &&
+    (await browsers.read(input.installKey, request.headers.get("cookie")))
+      ? { ...rule, max: 12 }
+      : rule;
   /** The known browser a password sign-in comes from, when it is known for the account typed. */
   const knownFor = async (ctx: HookContext) => {
     if (ctx.path !== "/sign-in/email" || !(ctx.request && input.installKey)) {
@@ -778,12 +800,7 @@ export function createAuth(input: CreateAuthInput) {
       message: "this way to sign in is not one Raaqeb knows",
     });
   };
-  /**
-   * What a sign-in that made a session leaves: the account's last sign-in, and
-   * over HTTP a browser known for the account, renewed at each sign-in. A
-   * plugin, so it runs after the two-factor plugin's hook has decided whether
-   * a code is due and taken back the session a password alone would open.
-   */
+  /** What a sign-in that made a session leaves: the account's last sign-in, and over HTTP a browser known for the account. A plugin, so it runs after the two-factor plugin's hook has taken back the session a password alone would open. */
   const signedIn: BetterAuthPlugin = {
     hooks: {
       after: [
@@ -1040,6 +1057,7 @@ export function createAuth(input: CreateAuthInput) {
           ) {
             await countWrongPassword(ctx);
           }
+          await countWrongCode(ctx, returned);
           if (returned.body?.code === wrongPasswordCode) {
             await countKnownWrong(ctx);
           }
@@ -1136,8 +1154,22 @@ export function createAuth(input: CreateAuthInput) {
       signInLog(log, input.audit, providerEmails),
       ...(sso ? [linkKeeper, ssoPlugin(sso, checkLink)] : []),
     ],
-    // The entry's rate rules count every request under /api/auth/ before its body is read (server.ts, `ruleOf`), so Better Auth's own, which counts after, is off.
-    rateLimit: { enabled: false },
+    // Counted in the router's `onRequest`, before a body is read, by the client address and the path.
+    rateLimit: {
+      // A reset request sends an email, so it keeps Better Auth's 3 a minute. Starting single sign-on
+      // checks no secret, so it gets the general 100 in 10 seconds, not the password's 3: a team
+      // behind one NAT would meet those.
+      customRules: {
+        "/sign-in/email": moreIfKnown,
+        "/two-factor/verify-*": moreIfKnown,
+        "/invitation/accept": { max: 3, window: 10 },
+        "/request-password-reset": { max: 3, window: 60 },
+        "/reset-password": { max: 3, window: 10 },
+        "/sign-in/social": { max: 100, window: 10 },
+      },
+      enabled: true,
+      storage: "memory",
+    },
     secrets: parseSecrets(input.secrets),
     session: {
       // How the session signed in, which the second step an owner requires reads.

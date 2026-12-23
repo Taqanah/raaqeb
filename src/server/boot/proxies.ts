@@ -1,12 +1,7 @@
 /**
- * Client addresses behind the trusted proxies: the one
- * place that decides which address a request comes from. The Bun.serve entry
- * asks with the socket peer and the forwarded chain, then writes the answer
- * into one header that the rate rules and Better Auth read
- * (`clientAddressHeader`), overwriting anything a client sent. Better Auth would otherwise believe a
- * bare `x-forwarded-for`, and it drops an invalid trusted-proxy entry with a
- * warning that prints it; here an invalid entry refuses the boot by variable
- * name, and the save of the general page by a reason code.
+ * The one place that decides which address a request comes from. The entry writes the answer into
+ * `clientAddressHeader`, over anything a client sent: Better Auth would otherwise believe a bare
+ * `x-forwarded-for`. An invalid trusted-proxy entry refuses the boot by variable name.
  */
 
 /** The header the entry sets on every request with the resolved client address. */
@@ -120,11 +115,8 @@ function inRange(bytes: Uint8Array, range: Range): boolean {
   return true;
 }
 
-/** The network a client address counts as: an IPv4 address alone, written as IPv4 or as IPv4 in IPv6, an IPv6 address's /64, since one host holds a whole /64, or the wider prefix asked for (a whole site's /48); text that is no address is itself. */
-export function clientNetwork(
-  address: string,
-  ipv6Prefix: 48 | 64 = 64
-): string {
+/** The network a client address counts as: an IPv4 address alone, written as IPv4 or as IPv4 in IPv6, or an IPv6 address's /64, since one host holds a whole /64; text that is no address is itself. */
+export function clientNetwork(address: string): string {
   if (ipv4.test(address)) {
     return address;
   }
@@ -140,7 +132,7 @@ export function clientNetwork(
   ) {
     return [...bytes.slice(12)].join(".");
   }
-  return `${bytes.slice(0, ipv6Prefix / 8).toHex()}/${ipv6Prefix}`;
+  return `${bytes.slice(0, 8).toHex()}/64`;
 }
 
 /** True for `10.0.0.1`, `10.0.0.0/8`, `::1` or `fd00::/8`. */

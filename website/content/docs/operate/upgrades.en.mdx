@@ -7,10 +7,34 @@ Raaqeb migrates its database when it starts, and never starts half-migrated: a f
 
 - installer, on Linux, a Mac or Windows: run the same command again; it installs the latest stable release, or the one `RAAQEB_VERSION` names. It replaces the binary, restarts the service, and keeps the data and the env file.
 - Docker: pull or build the new image, then remove the container and run it again on the same volume.
-- Compose: change the image tag in `compose.yaml`, then `docker compose up -d`.
+- Compose: change the image tag in `compose.yaml`, then `docker compose up -d`. To 0.4 with the release's new `compose.yaml`, follow [the steps below](#compose-to-0-4) instead.
 - Fly.io: the Fly guide.
 
+To 0.4 behind an Nginx of your own, whatever the kind of install, also follow [Behind Nginx, to 0.4](#nginx-to-0-4).
+
 The admin area shows a banner when a newer release exists. It never updates by itself.
+
+## Compose, to 0.4 [#compose-to-0-4]
+
+The 0.4 `compose.yaml` names its network's gateway and publishes port 3000 to the server alone, and its `Caddyfile` holds the reverse proxy's limits. An install that only changes the image tag keeps its old files and needs none of these steps; behind an Nginx of your own it still needs [the ones for Nginx](#nginx-to-0-4).
+
+1. Take the install down, naming every profile in use: `docker compose --profile caddy --profile postgres down`. `down` keeps the data. Do not add `-v`: `down -v` deletes it.
+2. Put the release's `compose.yaml` in place, and with the `caddy` profile its `Caddyfile` too. The two go together: the new `Caddyfile` needs the Caddy the new `compose.yaml` pins, 2.11.9, and stops the old Caddy 2.11.4, and every address with it; the old `Caddyfile` runs but holds none of the limits.
+3. Bring it up with the same profiles: `docker compose --profile caddy --profile postgres up -d`.
+
+The `down` is needed because the named gateway makes Compose rebuild the network, and containers left running through that lose each other's names: Caddy answers `502`, and Raaqeb no longer reaches its Postgres. Every profile in use must be named: with both running and only `--profile caddy` typed, Compose keeps the old network, and the gateway stays the old one.
+
+With the new file, `http://<server>:3000` no longer opens from another machine, and a proxy on another host or in another container that came in through the host's port no longer reaches Raaqeb: [the reverse proxy page](/en/docs/operate/reverse-proxy) says what to write for each.
+
+## Behind Nginx, to 0.4 [#nginx-to-0-4]
+
+From 0.4 Raaqeb leaves the network side of a request to the proxy. An Nginx file written from the 0.3 page is no longer enough: it sets no limit, streams every body to Raaqeb, and opens a connection to Raaqeb for every request, which a flood of posts turns into thousands of closed connections for Raaqeb to clear.
+
+1. Replace the file with [the reverse proxy page's](/en/docs/operate/reverse-proxy#nginx), keeping your `server_name` and certificate lines. To keep a file of your own instead, add what that page calls required: the `upstream raaqeb` block with `keepalive 64`, `proxy_set_header Connection "";` beside `proxy_http_version 1.1;`, and `proxy_pass http://raaqeb;` in every `location`. The limits are that page's too.
+2. Check the file and load it: `nginx -t`, then `nginx -s reload`.
+3. See that it is in effect: open a page, and within five seconds run `ss -tn state established '( dport = :3000 )'` on the server. It lists the connections Nginx kept to Raaqeb. An empty list that soon after a request means Nginx still opens one for every request.
+
+The new file can go in before Raaqeb is upgraded. A Caddyfile written from the 0.3 page keeps its connections but holds none of the limits: replace it with that page's as well.
 
 ## After the first 0.3 release, with single sign-on [#linked-identities]
 

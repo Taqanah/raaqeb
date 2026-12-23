@@ -48,7 +48,7 @@ The script:
 7. writes the service and starts it: a hardened systemd unit at `/etc/systemd/system/raaqeb.service`, or an OpenRC script at `/etc/init.d/raaqeb` under `supervise-daemon`;
 8. waits up to five minutes for `/health` to answer (an upgrade migrates the database first), then prints the next step.
 
-Raaqeb then listens on `127.0.0.1:3000`, this server only. Either put a reverse proxy in front of it ([reverse proxy and TLS](/en/docs/operate/reverse-proxy)), or set `RAAQEB_HOST=0.0.0.0` in `/etc/raaqeb/raaqeb.env` and restart the service. To onboard before a proxy exists, reach it over SSH from your own machine with `ssh -L 3000:127.0.0.1:3000 <server>` and open `http://127.0.0.1:3000`. Onboarding then pre-fills that address as the public address, so type the address you will keep instead and confirm it.
+Raaqeb then listens on `127.0.0.1:3000`, this server only. To face the internet it needs a reverse proxy in front of it ([reverse proxy and TLS](/en/docs/operate/reverse-proxy)). `RAAQEB_HOST=0.0.0.0` in `/etc/raaqeb/raaqeb.env`, with a restart of the service, is for a private network, or for a proxy that runs on another host. To onboard before a proxy exists, reach it over SSH from your own machine with `ssh -L 3000:127.0.0.1:3000 <server>` and open `http://127.0.0.1:3000`. Onboarding then pre-fills that address as the public address, so type the address you will keep instead and confirm it.
 
 A server with neither systemd nor OpenRC gets the binary, the user and the folder, and the script prints how to start Raaqeb by hand.
 
@@ -117,8 +117,10 @@ The image runs the glibc binary on distroless, as uid 65532, with `/data` as its
 
 ```sh
 docker run -d --name raaqeb --restart unless-stopped \
-  -p 3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
+  -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
 ```
+
+The port is published to the server alone, `127.0.0.1:3000`, because an install that faces the internet [runs behind a reverse proxy](/en/docs/operate/reverse-proxy) and an open port is a way around it. Open it from your own machine with `ssh -L 3000:127.0.0.1:3000 <server>`, then `http://127.0.0.1:3000`. To answer other machines directly, on a private network, write `-p 3000:3000`.
 
 A named volume needs nothing more. A bind mount needs the container to run as the folder's owner: `--user "$(id -u):$(id -g)" -v "$PWD/data:/data"`. The image has no shell; `docker exec raaqeb raaqeb <command>` runs the binary directly.
 
@@ -129,7 +131,9 @@ A named volume needs nothing more. A bind mount needs the container to run as th
 - `--profile postgres` adds Postgres 18. Set `POSTGRES_PASSWORD` in a `.env` file beside `compose.yaml`, then on the onboarding database screen choose Postgres with `postgres://raaqeb:<POSTGRES_PASSWORD>@postgres:5432/raaqeb`.
 - `--profile caddy` adds Caddy in front with automatic HTTPS for `DOMAIN`, set in the same `.env`, and certificates on demand for custom domains ([custom domains](/en/docs/operate/custom-domains)). With Caddy in front, delete the `ports` line of the `raaqeb` service, so Caddy is the only way in.
 
-The compose network has a fixed subnet, `172.31.253.0/29`, so Caddy's address, `172.31.253.2`, is known and `RAAQEB_TRUSTED_PROXIES` names it. If it overlaps a network of the host, change the subnet and its `ip_range`, and Caddy's address in both places it appears: the `caddy` service's `ipv4_address` and `RAAQEB_TRUSTED_PROXIES`. A bind mount in place of the named volume needs `user: "<uid>:<gid>"` on the `raaqeb` service.
+From 0.4 the file publishes Raaqeb's port to the server alone, `127.0.0.1:3000`, because an install that faces the internet [runs behind a reverse proxy](/en/docs/operate/reverse-proxy) and an open port is a way around it. Open it from your own machine with `ssh -L 3000:127.0.0.1:3000 <server>`, then `http://127.0.0.1:3000`. To answer other machines directly, on a private network, write `"3000:3000"` on the `ports` line.
+
+The compose network has a fixed subnet, `172.31.253.0/29`, so Caddy's address, `172.31.253.2`, is known and `RAAQEB_TRUSTED_PROXIES` names it. If it overlaps a network of the host, change the subnet, its `gateway` and its `ip_range`, and Caddy's address in both places it appears: the `caddy` service's `ipv4_address` and `RAAQEB_TRUSTED_PROXIES`. A bind mount in place of the named volume needs `user: "<uid>:<gid>"` on the `raaqeb` service.
 
 ```sh
 docker compose --profile caddy up -d

@@ -96,6 +96,10 @@ function oneLineServerFnErrors(): void {
       logError(`a server function failed: ${reasonOf(thrown)}`);
       return;
     }
+    // Better Auth's router prints an error not its own as a stack under this mark, after `onAPIError` wrote its line.
+    if (parts[0] === "# SERVER_ERROR: ") {
+      return;
+    }
     write(...parts);
   };
 }
