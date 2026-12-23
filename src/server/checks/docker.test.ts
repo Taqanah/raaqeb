@@ -475,15 +475,12 @@ describe("a Docker check over an Engine API's URL", () => {
   });
 
   test("is down as connection refused with the URL's host and port when nothing listens", async () => {
-    const held = Bun.serve({ fetch: () => new Response(), port: 0 });
-    const port = held.port ?? 0;
-    await held.stop(true);
     const { detail } = await check("running", {
-      endpoint: `http://127.0.0.1:${port}`,
+      endpoint: "http://127.0.0.1:1",
     });
     expect(detail?.params).toEqual({
       host: "127.0.0.1",
-      port,
+      port: 1,
       reason: "connection_refused",
     });
   });

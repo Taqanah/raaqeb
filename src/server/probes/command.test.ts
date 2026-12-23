@@ -82,6 +82,34 @@ const monitor = (
   ...overrides,
 });
 
+/** The built install over this data directory, once it says it listens; answers its port. */
+async function startInstall(dir: string): Promise<number> {
+  const port = freePort();
+  const install = Bun.spawn(["bun", entry], {
+    env: { ...process.env, RAAQEB_DATA_DIR: dir, RAAQEB_PORT: String(port) },
+    stderr: Bun.file(`${dir}/install.err`),
+    stdout: Bun.file(`${dir}/install.log`),
+  });
+  cleanups.push(async () => {
+    install.kill();
+    await install.exited;
+  });
+  // The install's own word: another process can take the port first and answer a request to it.
+  const listens = await until(async () => {
+    const ended = install.exitCode !== null;
+    const said = await logOf(`${dir}/install.log`)();
+    return said.includes("raaqeb: listening") || (ended ? false : undefined);
+  }, "the install to listen or end");
+  if (listens) {
+    return port;
+  }
+  const why = await logOf(`${dir}/install.err`)();
+  if (why.includes("cannot listen")) {
+    return startInstall(dir);
+  }
+  throw new Error(`the install did not start: ${why}`);
+}
+
 describe("a probe process beside the install", () => {
   test("registers with its token, checks the monitors assigned to it, and its results open the outages they confirm", async () => {
     if (!(await Bun.file(entry).exists())) {
@@ -132,23 +160,9 @@ describe("a probe process beside the install", () => {
       })
     );
 
-    const port = freePort();
-    const install = Bun.spawn(["bun", entry], {
-      env: { ...process.env, RAAQEB_DATA_DIR: dir, RAAQEB_PORT: String(port) },
-      stderr: Bun.file(`${dir}/install.err`),
-      stdout: Bun.file(`${dir}/install.log`),
-    });
-    cleanups.push(async () => {
-      install.kill();
-      await install.exited;
-    });
+    const port = await startInstall(dir);
     const installLog = logOf(`${dir}/install.log`);
-    await until(
-      async () =>
-        (await fetch(`http://127.0.0.1:${port}/health`).catch(() => undefined))
-          ?.ok || undefined,
-      "the install's health"
-    );
+    expect((await fetch(`http://127.0.0.1:${port}/health`)).ok).toBe(true);
 
     const probe = Bun.spawn(["bun", entry, "probe"], {
       env: {

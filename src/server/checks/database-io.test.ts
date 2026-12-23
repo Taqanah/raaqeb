@@ -287,18 +287,6 @@ describe("the first value of a SQL answer", () => {
   });
 });
 
-/** A port nothing listens on: bound once, then released. */
-function freePort(): number {
-  const server = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: { data: () => undefined },
-  });
-  const { port } = server;
-  server.stop(true);
-  return port;
-}
-
 describe("one query over Bun's drivers, with no server", () => {
   const types = ["postgres", "mysql", "redis"] as const;
   const schemes = { mysql: "mysql", postgres: "postgres", redis: "redis" };
@@ -319,7 +307,6 @@ describe("one query over Bun's drivers, with no server", () => {
   });
 
   test("a port that refuses rejects as refused, but for Redis, which Bun reports as closed", async () => {
-    const port = freePort();
     const codes = {
       mysql: "ERR_MYSQL_CONNECTION_REFUSED",
       postgres: "ERR_POSTGRES_CONNECTION_REFUSED",
@@ -332,7 +319,7 @@ describe("one query over Bun's drivers, with no server", () => {
           query: "SELECT 1",
           timeoutMs: 2000,
           type,
-          url: `${schemes[type]}://u:p@127.0.0.1:${port}${type === "redis" ? "" : "/app"}`,
+          url: `${schemes[type]}://u:p@127.0.0.1:1${type === "redis" ? "" : "/app"}`,
         },
         liveDrivers
       ).catch((error: unknown) => error);
@@ -987,7 +974,7 @@ describe.if(mongo.open !== undefined)(
 
 describe("a MongoDB server that cannot be reached", () => {
   test("is down as connection refused at a port nothing listens on", async () => {
-    const outcome = await check("mongodb", `mongodb://127.0.0.1:${freePort()}`);
+    const outcome = await check("mongodb", "mongodb://127.0.0.1:1");
     expect(outcome.detail?.params).toMatchObject({
       reason: "connection_refused",
     });

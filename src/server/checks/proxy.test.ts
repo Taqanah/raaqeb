@@ -299,7 +299,7 @@ describe("a proxy that fails the check", () => {
     restore = setProxyEnvironment({});
     const outcomes = await Promise.all(
       [config.url, "https://secure.example.test/"].map((url) =>
-        runCheck(http({ proxy: deadProxyUrl(), url }), liveIo())
+        runCheck(http({ proxy: deadProxyUrl, url }), liveIo())
       )
     );
     for (const outcome of outcomes) {
@@ -310,8 +310,8 @@ describe("a proxy that fails the check", () => {
 
   test("the install's proxy that is down is the proxy's failure too", async () => {
     restore = setProxyEnvironment({
-      HTTP_PROXY: deadProxyUrl(),
-      HTTPS_PROXY: deadProxyUrl(),
+      HTTP_PROXY: deadProxyUrl,
+      HTTPS_PROXY: deadProxyUrl,
     });
     const outcomes = await Promise.all(
       [config.url, "https://secure.example.test/"].map((url) =>
@@ -387,26 +387,24 @@ describe("a proxy that fails the check", () => {
   });
 
   test("a target NO_PROXY sends direct that refuses the connection is still the target's refusal, the install's proxy down or not", async () => {
-    const closed = new URL(deadProxyUrl());
     restore = setProxyEnvironment({
-      HTTP_PROXY: deadProxyUrl(),
+      HTTP_PROXY: deadProxyUrl,
       NO_PROXY: "127.0.0.1",
     });
     const outcome = await runCheck(
-      http({ url: `http://127.0.0.1:${closed.port}/` }),
+      http({ url: "http://127.0.0.1:1/" }),
       liveIo()
     );
     expect(outcome?.detail?.params).toEqual({
       host: "127.0.0.1",
-      port: Number(closed.port),
+      port: 1,
       reason: "connection_refused",
     });
   });
 
   test("a redirect to a host NO_PROXY sends direct is judged by that hop: its refusal is the target's", async () => {
-    const closed = new URL(deadProxyUrl());
     const own = proxy(() => ({
-      headers: { location: `http://127.0.0.1:${closed.port}/` },
+      headers: { location: "http://127.0.0.1:1/" },
       status: 302,
     }));
     restore = setProxyEnvironment({

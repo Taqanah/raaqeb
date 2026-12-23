@@ -3873,12 +3873,7 @@ describe("the raaqeb command", () => {
         ).toBe(0);
       }
     );
-    const idle = Bun.serve({ fetch: () => new Response("x"), port: 0 });
-    const freePort = idle.port;
-    await idle.stop(true);
-    expect(
-      await runCommand(["health", "--port", String(freePort)], {}, "")
-    ).toBe(1);
+    expect(await runCommand(["health", "--port", "1"], {}, "")).toBe(1);
   });
 
   test("--version prints the version and --help the commands, both exit 0 and touch no data directory", async () => {

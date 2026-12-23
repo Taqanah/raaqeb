@@ -169,10 +169,7 @@ describe("an email over SMTP", () => {
   });
 
   test("a refused connection rejects with ECONNREFUSED", async () => {
-    const server = serve();
-    const { port } = server;
-    server.stop();
-    const error = await rejection(send(plain(port), message, 5000));
+    const error = await rejection(send(plain(1), message, 5000));
     expect(codeOf(error)).toBe("ECONNREFUSED");
   });
 

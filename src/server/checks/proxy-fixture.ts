@@ -75,17 +75,8 @@ export function startProxy(
   };
 }
 
-/** The address of a proxy that is down: a loopback port that was free a moment ago and has nothing listening now. */
-export function deadProxyUrl(): string {
-  const listener = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: { data: () => undefined },
-  });
-  const { port } = listener;
-  listener.stop(true);
-  return `http://127.0.0.1:${port}`;
-}
+/** The address of a proxy that is down. A port found free and let go can be another process's by the time it is asked; port 1 is never handed out. */
+export const deadProxyUrl = "http://127.0.0.1:1";
 
 const names = [
   "ALL_PROXY",

@@ -155,7 +155,7 @@ describe("a channel's send the install's proxy fails", () => {
   });
 
   test("a proxy that is down is the proxy's failure, never the destination refusing the connection", async () => {
-    restore = setProxyEnvironment({ HTTPS_PROXY: deadProxyUrl() });
+    restore = setProxyEnvironment({ HTTPS_PROXY: deadProxyUrl });
     const outcome = await send();
     expect(outcome.ok || outcome.failure).toMatchObject({
       params: { reason: "proxy_failed" },

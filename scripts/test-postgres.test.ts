@@ -19,18 +19,6 @@ const scriptPath = `${import.meta.dir}/test-postgres.ts`;
 const composeServer = "postgres://raaqeb:raaqeb@localhost:5432";
 const checkout = "/home/someone/raaqeb";
 
-/** A port nothing listens on: bound once by a throwaway server, then released. */
-function freePort(): number {
-  const server = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: { data: () => undefined },
-  });
-  const { port } = server;
-  server.stop(true);
-  return port;
-}
-
 describe("the Postgres test run", () => {
   test("targets RAAQEB_TEST_DATABASE_URL when it is set", () => {
     const url = "postgres://u:p@db.example:6543/raaqeb";
@@ -170,9 +158,9 @@ describe("the Postgres test run", () => {
   });
 
   test("finds nothing when the port is closed", async () => {
-    expect(
-      await listening(`postgres://raaqeb:raaqeb@127.0.0.1:${freePort()}/raaqeb`)
-    ).toBe(false);
+    expect(await listening("postgres://raaqeb:raaqeb@127.0.0.1:1/raaqeb")).toBe(
+      false
+    );
   });
 
   test("the failure names the variable and the compose command, never the URL", () => {
@@ -189,7 +177,8 @@ describe("the Postgres test run", () => {
     const run = Bun.spawn(["bun", scriptPath], {
       env: {
         ...process.env,
-        RAAQEB_TEST_DATABASE_URL: `postgres://raaqeb:hunter2@127.0.0.1:${freePort()}/raaqeb`,
+        RAAQEB_TEST_DATABASE_URL:
+          "postgres://raaqeb:hunter2@127.0.0.1:1/raaqeb",
       },
       stderr: "pipe",
       stdout: "pipe",
@@ -251,9 +240,9 @@ describe("the Mailpit the Postgres run also needs", () => {
     const run = Bun.spawn(["bun", scriptPath], {
       env: {
         ...process.env,
-        RAAQEB_TEST_DATABASE_URL: `postgres://raaqeb:raaqeb@127.0.0.1:${freePort()}/raaqeb`,
-        RAAQEB_TEST_MAILPIT_API: `http://127.0.0.1:${freePort()}`,
-        RAAQEB_TEST_MAILPIT_SMTP: `smtp://127.0.0.1:${freePort()}`,
+        RAAQEB_TEST_DATABASE_URL: "postgres://raaqeb:raaqeb@127.0.0.1:1/raaqeb",
+        RAAQEB_TEST_MAILPIT_API: "http://127.0.0.1:1",
+        RAAQEB_TEST_MAILPIT_SMTP: "smtp://127.0.0.1:1",
       },
       stderr: "pipe",
       stdout: "pipe",

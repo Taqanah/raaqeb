@@ -371,13 +371,8 @@ describe("one command to a MongoDB server", () => {
 
 describe("a seed list", () => {
   test("is answered by the first server that says hello, past one that refuses", async () => {
-    const refused = fakeServer(standalone());
-    const { port } = refused;
-    refused.stop();
     const server = fakeServer(standalone());
-    expect(
-      await ask(`mongodb://127.0.0.1:${port},127.0.0.1:${server.port}`)
-    ).toBe(1);
+    expect(await ask(`mongodb://127.0.0.1:1,127.0.0.1:${server.port}`)).toBe(1);
   });
 
   test("closes the slower servers' connections once one answers", async () => {
@@ -418,25 +413,13 @@ describe("a seed list", () => {
   });
 
   test("tries the servers past the first five once those five fail", async () => {
-    const gone = Array.from({ length: 5 }, () => fakeServer(standalone()));
-    const ports = gone.map((each) => each.port);
-    for (const each of gone) {
-      each.stop();
-    }
     const live = fakeServer(standalone());
-    const hosts = [...ports, live.port].map((port) => `127.0.0.1:${port}`);
+    const hosts = [1, 2, 3, 4, 5, live.port].map((port) => `127.0.0.1:${port}`);
     expect(await ask(`mongodb://${hosts.join(",")}`)).toBe(1);
   });
 
   test("that no server answers fails with the first server's error", async () => {
-    const one = fakeServer(standalone());
-    const two = fakeServer(standalone());
-    const ports = [one.port, two.port];
-    one.stop();
-    two.stop();
-    const error = await failure(
-      ask(`mongodb://127.0.0.1:${ports[0]},127.0.0.1:${ports[1]}`)
-    );
+    const error = await failure(ask("mongodb://127.0.0.1:1,127.0.0.1:2"));
     expect(error.code).toBe("ECONNREFUSED");
   });
 });

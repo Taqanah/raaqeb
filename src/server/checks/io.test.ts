@@ -743,7 +743,7 @@ describe("the live bundle", () => {
     await expect(
       liveIo().connect({
         host: "127.0.0.1",
-        port: server.port,
+        port: 1,
         timeoutMs: 2000,
       })
     ).rejects.toMatchObject({ code: "ECONNREFUSED" });
@@ -1074,10 +1074,9 @@ describe("asking a WHOIS server", () => {
   });
 
   test("a server that refuses the connection rejects with the platform's error", async () => {
-    const { connect, server } = whoisServer([]);
-    server.stop(true);
+    // Nothing listens on the loopback's port 43.
     await expect(
-      askWhois("127.0.0.1", "example.so", connect, 2000)
+      askWhois("127.0.0.1", "example.so", Bun.connect, 2000)
     ).rejects.toMatchObject({ code: "ECONNREFUSED" });
   });
 });
