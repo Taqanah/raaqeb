@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { createChannel } from "@/server/notify/channels.ts";
+import { fakeSmtp } from "@/server/notify/fixture.ts";
 import { runSql } from "@/server/storage/fixture.ts";
 import {
   createAuth,
@@ -22,6 +24,7 @@ import {
   testSecrets,
 } from "./fixture.ts";
 import { authMailOver } from "./mail.ts";
+import { chooseAuthEmailChannel } from "./second-step.ts";
 
 // Password recovery with email: "forgot password" through Better
 // Auth's core request endpoint, the link to the set-new-password page, and
@@ -34,6 +37,7 @@ async function scratch(): Promise<Scratch> {
   return open;
 }
 afterEach(async () => {
+  setSystemTime();
   await open?.cleanup();
   open = undefined;
 });
@@ -218,6 +222,180 @@ describe("forgot password", () => {
     expect(fourth.status).toBe(429);
     // Seconds left in the window: a ten-second window would answer ten at most.
     expect(Number(fourth.headers.get("x-retry-after"))).toBeGreaterThan(50);
+  });
+});
+
+describe("the reset links an account is mailed", () => {
+  /** An email channel that sends through the SMTP test server at the port. */
+  async function emailChannel(s: Scratch, name: string, port: number) {
+    const created = await createChannel(s.storage, s.boot.installKey, {
+      appliesToNew: false,
+      name,
+      type: "email",
+      values: {
+        from: "raaqeb@example.com",
+        host: "127.0.0.1",
+        port: String(port),
+        security: "none",
+        to: "team@example.com",
+      },
+    });
+    if (!created.ok) {
+      throw new Error("the email channel was not created");
+    }
+    return created.channel.id;
+  }
+
+  /** The operator and another account, their reset links mailed through an SMTP test server. */
+  async function withMailedLinks() {
+    const s = await scratch();
+    const smtp = fakeSmtp();
+    await emailChannel(s, "Mail", smtp.port);
+    const auth = await authWithOperator(
+      s.storage,
+      authMailOver(
+        s.storage,
+        s.boot.installKey,
+        { fetch, now: Date.now },
+        () => undefined
+      )
+    );
+    const other = "other@example.com";
+    await auth.api.signUpEmail({
+      body: { email: other, name: "", password: "a password" },
+    });
+    return {
+      ask: (email: string) =>
+        call(auth, "/request-password-reset", { body: { email } }),
+      mails: async () => {
+        await mailSettled();
+        return smtp.messages.length;
+      },
+      other,
+      smtp,
+    };
+  }
+
+  /** An answer as a client reads it: its status, its headers and its body. */
+  const read = async (answer: Response) => [
+    answer.status,
+    [...answer.headers].sort(),
+    await answer.text(),
+  ];
+
+  test("forty asks at once for one account's reset link, each from its own address: five are mailed", async () => {
+    const { ask, mails, other, smtp } = await withMailedLinks();
+    try {
+      const started = Date.now();
+      setSystemTime(started);
+      const answers = await Promise.all(
+        Array.from({ length: 40 }, () => ask(testEmail))
+      );
+      expect(answers.map((answer) => answer.status)).toEqual(
+        new Array(40).fill(200)
+      );
+      expect(await mails()).toBe(5);
+      // Another account's link is its own.
+      await ask(other);
+      expect(await mails()).toBe(6);
+      // A link lasts an hour, and so does the count.
+      setSystemTime(started + 60 * 60 * 1000 - 1);
+      await ask(testEmail);
+      expect(await mails()).toBe(6);
+      setSystemTime(started + 60 * 60 * 1000);
+      await ask(testEmail);
+      expect(await mails()).toBe(7);
+    } finally {
+      smtp.stop();
+    }
+  });
+
+  test("five asks while the mail server refuses the account's address: the next, once mail goes, is mailed", async () => {
+    const s = await scratch();
+    const down = fakeSmtp({ refuseRecipient: testEmail });
+    const up = fakeSmtp();
+    try {
+      const refusing = await emailChannel(s, "Down", down.port);
+      const working = await emailChannel(s, "Up", up.port);
+      await chooseAuthEmailChannel(s.storage, refusing);
+      const auth = await authWithOperator(
+        s.storage,
+        authMailOver(
+          s.storage,
+          s.boot.installKey,
+          { fetch, now: Date.now },
+          () => undefined
+        )
+      );
+      const ask = () =>
+        call(auth, "/request-password-reset", { body: { email: testEmail } });
+      for (let asked = 1; asked <= 5; asked += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one ask after another
+        expect((await ask()).status).toBe(200);
+      }
+      await mailSettled();
+      // Each of the five reached the server and was refused there.
+      expect(
+        down.commands.filter((line) => line.startsWith("RCPT TO:"))
+      ).toHaveLength(5);
+      expect(down.messages).toHaveLength(0);
+      await chooseAuthEmailChannel(s.storage, working);
+      await ask();
+      await mailSettled();
+      expect(up.messages).toHaveLength(1);
+    } finally {
+      down.stop();
+      up.stop();
+    }
+  });
+
+  test("the fifth reset link mailed to an account in an hour: one log line, with no address in it", async () => {
+    const { storage } = await scratch();
+    const lines: string[] = [];
+    const auth = createAuth({
+      baseURL: testOrigin,
+      database: storage.authDatabase,
+      log: (line) => lines.push(line),
+      mail: capturingMail().mail,
+      secrets: testSecrets,
+    });
+    await auth.api.signUpEmail({
+      body: { email: testEmail, name: operatorName, password: "a password" },
+    });
+    const ask = () =>
+      call(auth, "/request-password-reset", { body: { email: testEmail } });
+    for (let asked = 1; asked <= 4; asked += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one ask after another
+      await ask();
+    }
+    await mailSettled();
+    expect(lines).toEqual([]);
+    await Promise.all(Array.from({ length: 20 }, ask));
+    await mailSettled();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("reset links");
+    expect(lines[0]).not.toContain(testEmail);
+  });
+
+  test("an ask past the account's five: answered as the first was, and as an address with no account is", async () => {
+    const { ask, mails, smtp } = await withMailedLinks();
+    try {
+      setSystemTime(Date.now());
+      const first = await read(await ask(testEmail));
+      for (let asked = 2; asked <= 5; asked += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one ask after another
+        await ask(testEmail);
+      }
+      expect(await mails()).toBe(5);
+      const past = await read(await ask(testEmail));
+      const unknown = await read(await ask("nobody@example.org"));
+      expect(await mails()).toBe(5);
+      expect(first[0]).toBe(200);
+      expect(past).toEqual(first);
+      expect(unknown).toEqual(first);
+    } finally {
+      smtp.stop();
+    }
   });
 });
 

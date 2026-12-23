@@ -284,6 +284,7 @@ The proxy's limits come first. Behind them Raaqeb counts the few actions only it
 |---|---|---|
 | Signing in, a second step's code, setting a new password, accepting an invitation | 3 in a row less than 10 seconds apart, each of them on its own | client; a [known browser](#known-browsers) may go on to 12 in a row for sign-in and codes |
 | Asking for a password reset email | 3 in a row less than a minute apart | client |
+| A password reset email sent | 5 in an hour, the time a link lasts | account |
 | Starting a sign-in through single sign-on, and any other address under `/api/auth/` | 100 in a row less than 10 seconds apart | client |
 | Subscribing to a status page | 5 in 10 minutes | client |
 | A private page's password | 10 wrong tries in 10 minutes; the right one costs nothing | client |
@@ -297,6 +298,7 @@ The proxy's limits come first. Behind them Raaqeb counts the few actions only it
 | A wrong probe token | 10 a minute | client |
 
 - **Past its count,** a sign-in, a reset email or a second step is answered `429`, and the form says "Too many attempts. Wait a moment and try again." Past the codes an account is mailed, the second step's form says "Too many codes were sent. Wait 5 minutes and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."
+- **Past an account's five reset emails** the page answers as it always does and nothing is sent, so the answer never tells who has an account. Each link already in the account's mail stays good for its hour, a link that could not be sent is not counted, and [`raaqeb reset-password`](/en/docs/operate/commands) on the server is not counted either. The log says once when an account's fifth link goes out.
 - **Sign-in's counts are Better Auth's own,** and a request past one is refused before its body is read. Its time starts again at each request it allows, so a count is of requests in a row, not of requests in any ten seconds: after three sign-ins each less than ten seconds after the one before, the next waits until ten seconds have passed since the third.
 - **A signed-in operator's other saves are not counted,** and neither are heartbeat calls. An owner's or an admin's mail is not counted either: they may send a channel's test message to any address already.
 - **A body with no live session is at most 64 KiB,** one to a sign-in address (`/api/auth/`) 8 KiB, and any body 8 MiB; a larger one, or one with no length, is answered `413` and its connection closed. A heartbeat's body and an import's upload may come as a stream.

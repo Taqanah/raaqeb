@@ -90,6 +90,9 @@ export async function mailSettled(): Promise<void> {
   }
 }
 
+/** Five reset links mailed to an account in the hour a link lasts. Anyone who knows the address spends them, and while they are spent a link under an hour old is in the account's mail. */
+const resetMails = createAttemptLimiter(5, 60 * 60 * 1000);
+
 /** The set-new-password page; the reset link points at it with the token. */
 export const resetPagePath = "/reset-password";
 
@@ -1071,10 +1074,29 @@ export function createAuth(input: CreateAuthInput) {
           log("the reset link was not sent: no public address is stored");
           return;
         }
-        await input.mail.resetLink(
-          user.email,
-          resetLinkOf(input.baseURL, token)
-        );
+        // Past the account's five the answer is the same and nothing is mailed, so it never says who has an account.
+        const at = Date.now();
+        if (!resetMails.take(user.id, at)) {
+          return;
+        }
+        const fifth = resetMails.retryAfter(user.id, at) > 0;
+        let went = false;
+        try {
+          went = await input.mail.resetLink(
+            user.email,
+            resetLinkOf(input.baseURL, token)
+          );
+        } finally {
+          // A link that never left gives its place back, or an outage of the mail would cost the account an hour.
+          if (!went) {
+            resetMails.refund(user.id, at);
+          }
+        }
+        if (went && fifth) {
+          log(
+            "an account was mailed five reset links in an hour: its next asks send none until the oldest is an hour old"
+          );
+        }
       },
     },
     experimental: { instrumentation: { enabled: false } },
