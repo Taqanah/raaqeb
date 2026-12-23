@@ -5993,6 +5993,10 @@ msgid "setting_import_done"
 msgstr "اكتمل الاستيراد. المراقبات: {monitors}، صفحات الحالة: {pages}، سطور السجل: {records}."
 
 #. js-lingui-explicit-id
+msgid "setting_import_left_out"
+msgstr "لا يضم الملف المراقبات التي تعذّرت قراءتها عند تصديره: ⁨{names}⁩."
+
+#. js-lingui-explicit-id
 msgid "setting_import_not_empty"
 msgstr "هذا التثبيت فيه مراقبات أو صفحات حالة أو مكوّنات أو حوادث أو أوقات صيانة، والاستيراد لا يعمل إلا في تثبيت فارغ. لم يُستورد شيء."
 

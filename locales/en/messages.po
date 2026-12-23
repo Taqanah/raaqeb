@@ -5993,6 +5993,10 @@ msgid "setting_import_done"
 msgstr "Imported. Monitors: {monitors}, status pages: {pages}, history records: {records}."
 
 #. js-lingui-explicit-id
+msgid "setting_import_left_out"
+msgstr "The file leaves out the monitors that could not be read when it was made: ⁨{names}⁩."
+
+#. js-lingui-explicit-id
 msgid "setting_import_not_empty"
 msgstr "This install already holds monitors, status pages, components, incidents or maintenance windows, and import works only into an empty one. Nothing was imported."
 

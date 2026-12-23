@@ -328,7 +328,7 @@ describe("an export", () => {
     ["an interval below zero", "interval_ms", -5],
     ["a timeout that is text", "timeout_ms", "long"],
   ])(
-    "a monitor with %s: left out by name, and an import takes the file",
+    "a monitor with %s: left out, named in the file's first line and by the import that takes it",
     async (_, column, value) => {
       const install = await source();
       const { storage } = install;
@@ -360,6 +360,7 @@ describe("an export", () => {
         ),
       ]);
       expect(configurationOf(header)).toEqual(Object.fromEntries(kept));
+      expect(header?.leftOut).toEqual(["API"]);
       expect(history).not.toBeEmpty();
       expect(history.filter(({ monitor }) => monitor === api)).toEqual([]);
 
@@ -371,13 +372,32 @@ describe("an export", () => {
       }
       expect(
         await importInstall(target.storage, target.key, started.body, now)
-      ).toMatchObject({ monitors: monitors.length - 1, ok: true });
+      ).toMatchObject({
+        leftOut: ["API"],
+        monitors: monitors.length - 1,
+        ok: true,
+      });
     }
   );
 
+  test("a monitor whose settings and name are both damaged: named by its id, and the file is written", async () => {
+    const install = await source();
+    const { api } = install.ids;
+    await runSql(
+      install.location,
+      "UPDATE monitors SET config = '{', name = x'fffe00' WHERE id = ?",
+      [api]
+    );
+    expect(await leftOutOf(install.storage)).toEqual([api]);
+    const [header] = await exported(install);
+    expect(header?.leftOut).toEqual([api]);
+  });
+
   test("every monitor readable: nothing is said to be left out", async () => {
-    const { storage } = await source();
-    expect(await leftOutOf(storage)).toEqual([]);
+    const install = await source();
+    expect(await leftOutOf(install.storage)).toEqual([]);
+    const [header] = await exported(install);
+    expect(header?.leftOut).toEqual([]);
   });
 
   test("breaks off, rather than hangs, when the database stops answering while the history streams", async () => {

@@ -123,12 +123,14 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** The first part of the configuration its schema refused; a file of an earlier version has its version refused beside it. */
+/** The first part of the configuration, or of the names beside it, that the schema refused; a file of an earlier version has its version refused beside it. */
 function configurationIssue(
   { issues }: z.ZodError,
   file: unknown
 ): Issue | undefined {
-  const issue = issues.find(({ path }) => path[0] === "configuration");
+  const issue = issues.find(
+    ({ path }) => path[0] === "configuration" || path[0] === "leftOut"
+  );
   return issue && issueOf(issue, file);
 }
 
@@ -286,7 +288,7 @@ async function importOnce(
     if (!header.success) {
       throw new InvalidLineError(1, configurationIssue(header.error, json));
     }
-    const { mode } = header.data;
+    const { leftOut, mode } = header.data;
     const pageImages = takenImages(header.data.configuration.pageImages);
     if (
       !(
@@ -337,6 +339,7 @@ async function importOnce(
     await history.finish();
     await storage.transfer.writeSettings(configuration.settings);
     return {
+      ...(leftOut.length > 0 && { leftOut }),
       monitors: configuration.monitors.length,
       ok: true,
       pages: configuration.statusPages.length,

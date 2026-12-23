@@ -445,6 +445,7 @@ describe("what an upgrade may change in the export", () => {
     const first = headerSchema.encode({
       configuration: rows,
       exportedAt: at,
+      leftOut: [],
       mode: "full",
       raaqeb: "export",
       version: exportVersion,
@@ -463,9 +464,10 @@ describe("what an upgrade may change in the export", () => {
       tables?: Record<string, unknown[]>;
     } = {}
   ): ExportLine[] {
-    const first = headerSchema.encode({
+    const { leftOut: _l, ...first } = headerSchema.encode({
       configuration,
       exportedAt,
+      leftOut: [],
       mode: "full",
       raaqeb: "export",
       version: exportVersion,
@@ -515,7 +517,7 @@ describe("what an upgrade may change in the export", () => {
     });
     expect(upgradeDifferences(version1(), after)).toEqual({
       allowed: [
-        "the header's version changed: what the new version reads into the old file",
+        "the header's leftOut, version changed: what the new version reads into the old file",
         "monitors m1 changed: confirmations, events, failureThreshold, fromMain, shareCredentials, successThreshold: what the new version reads into the old file",
         "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt, announcedAt: what the new version reads into the old file",
         "operatorAccounts a1 appeared: the old file does not carry operatorAccounts",
@@ -546,7 +548,7 @@ describe("what an upgrade may change in the export", () => {
       )
     ).toEqual({
       allowed: [
-        "the header's version changed: what the new version reads into the old file",
+        "the header's leftOut, version changed: what the new version reads into the old file",
         "monitors m1 changed: confirmations, events, failureThreshold, fromMain, shareCredentials, successThreshold: what the new version reads into the old file",
         "outage m1 2026-09-28T09:00:00.000Z changed: acknowledgedAt, announcedAt: what the new version reads into the old file",
       ],

@@ -175,7 +175,7 @@ export function ExportCard({
             {leftOut.length > 0 ? (
               <Alert data-slot="export-left-out" variant="warning">
                 <TriangleAlertIcon />
-                <AlertDescription>
+                <AlertDescription className="wrap-anywhere">
                   {t("setting_export_left_out", {
                     names: joinNames(locale, leftOut),
                   })}
@@ -268,6 +268,31 @@ function stateOf(state: ImportState): string {
     return state.kind;
   }
   return state.answer.ok ? "ok" : state.answer.reason;
+}
+
+/** What an import wrote, and what its file says it leaves out. */
+export function Imported({
+  answer,
+}: {
+  readonly answer: Extract<ImportAnswer, { ok: true }>;
+}): ReactNode {
+  const { locale, t } = useMessages();
+  return (
+    <span className="text-xs">
+      {t("setting_import_done", {
+        monitors: formatNumber(locale, answer.monitors),
+        pages: formatNumber(locale, answer.pages),
+        records: formatNumber(locale, answer.records),
+      })}
+      {answer.leftOut ? (
+        <span className="wrap-anywhere mt-1 block" data-slot="import-left-out">
+          {t("setting_import_left_out", {
+            names: joinNames(locale, answer.leftOut),
+          })}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 export function ImportCard({ check }: { readonly check: Check }): ReactNode {
@@ -376,15 +401,7 @@ export function ImportCard({ check }: { readonly check: Check }): ReactNode {
                 data-slot="import-answer"
                 data-state={stateOf(state)}
               >
-                {answer?.ok ? (
-                  <span className="text-xs">
-                    {t("setting_import_done", {
-                      monitors: formatNumber(locale, answer.monitors),
-                      pages: formatNumber(locale, answer.pages),
-                      records: formatNumber(locale, answer.records),
-                    })}
-                  </span>
-                ) : null}
+                {answer?.ok ? <Imported answer={answer} /> : null}
                 {answer && !answer.ok ? (
                   <FieldError>
                     {t(importRefusals[answer.reason])}

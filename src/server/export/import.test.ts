@@ -1098,6 +1098,49 @@ describe("an import", () => {
     ).toEqual({ line: 1, ok: false, reason: "invalid" });
   });
 
+  test("a file written before it named the monitors it leaves out: imports, and names none", async () => {
+    const from = await source();
+    const into = await target();
+    const header = JSON.parse(
+      (await exportLines(from, "configuration"))[0] ?? "{}"
+    );
+    expect(header.leftOut).toEqual([]);
+    const { leftOut: _, ...before } = header;
+    const answer = await importInstall(
+      into.storage,
+      into.key,
+      fileOf([JSON.stringify(before)]),
+      now
+    );
+    expect(answer).toMatchObject({
+      monitors: header.configuration.monitors.length,
+      ok: true,
+    });
+    expect(answer).not.toHaveProperty("leftOut");
+  });
+
+  test.each([
+    ["a text in place of the list", "API", []],
+    ["a name that is no text", ["API", 7], [1]],
+  ])(
+    "a first line whose left out monitors are %s: refused at its place",
+    async (_, leftOut, at) => {
+      const from = await source();
+      const into = await target();
+      const header = JSON.parse(
+        (await exportLines(from, "configuration"))[0] ?? "{}"
+      );
+      const file = fileOf([JSON.stringify({ ...header, leftOut })]);
+      expect(await importInstall(into.storage, into.key, file, now)).toEqual({
+        issue: { code: "wrong_type", path: ["leftOut", ...at] },
+        line: 1,
+        ok: false,
+        reason: "invalid",
+      });
+      expect(await empty(into)).toBe(true);
+    }
+  );
+
   test("with a monitor's key its check type does not have: refused with the rule and its place", async () => {
     const from = await source();
     const into = await target();

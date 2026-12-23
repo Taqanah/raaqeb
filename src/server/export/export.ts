@@ -68,8 +68,14 @@ class UnreadableCredentialsError extends Error {
   }
 }
 
+/** Each by its id when its name is damaged too, since SQLite may hold bytes there, which the file takes no more than the settings. */
 const unreadableMonitors = async (storage: Pick<Storage, "monitors">) =>
-  (await storage.monitors.list()).filter((monitor) => !isReadable(monitor));
+  (await storage.monitors.list())
+    .filter((monitor) => !isReadable(monitor))
+    .map(({ id, name }) => ({
+      id,
+      name: typeof name === "string" ? name : id,
+    }));
 
 /** The names of the monitors an export leaves out: an import refuses a whole file for one whose stored settings cannot be read. */
 export const leftOutOf = async (
@@ -284,6 +290,7 @@ async function exportLines(
       headerSchema.encode({
         configuration: { ...configuration, pageImages: [] },
         exportedAt: now,
+        leftOut,
         mode,
         raaqeb: "export",
         version: exportVersion,

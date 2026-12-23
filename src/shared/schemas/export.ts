@@ -398,6 +398,8 @@ export const headerSchema = z.object({
   version: z.literal(exportVersion),
   mode: exportModeSchema,
   exportedAt: timeCodec,
+  /** The names of the monitors that could not be read when the file was made, which it leaves out. A file written before it named them has none. */
+  leftOut: z.array(plain).default([]),
   configuration: configurationSchema,
 });
 export type Header = z.output<typeof headerSchema>;
@@ -584,6 +586,8 @@ export type ImportRefusal = (typeof importRefusals)[number];
 export const importAnswerSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
+    /** The names of the monitors the file says it leaves out; absent when it names none. */
+    leftOut: z.array(z.string()).optional(),
     monitors: count,
     pages: count,
     records: count,
