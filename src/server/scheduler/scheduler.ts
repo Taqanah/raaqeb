@@ -949,6 +949,7 @@ export function createScheduler(
   /** The monitor events' notifications and the reminders while a monitor stays down, none while a window covers it or a monitor it depends on is down. */
   const operator = createOperatorNotifications(storage, queue, {
     confirm: parentsChecked,
+    checksOf: storage.checks.range,
     context: () => ({ publicAddress }),
     counting,
     covers: (monitorId) => maintenance.covers(monitorId),
@@ -987,8 +988,8 @@ export function createScheduler(
         )
         .catch(() => undefined);
     },
-    onUncovered: (monitorIds, now) =>
-      operator.uncovered(monitorIds, now, monitors, setAside),
+    onUncovered: (monitorIds, now, since) =>
+      operator.uncovered(monitorIds, now, monitors, { setAside, since }),
   });
 
   /** Whether an expiry warning waits: a window covers the monitor or a monitor it depends on is down, and it goes once neither does. */

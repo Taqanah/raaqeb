@@ -101,6 +101,12 @@ function world(
         }
         return Promise.resolve(moved);
       },
+      since: (from: number) =>
+        Promise.resolve(
+          windows.filter(
+            ({ endsAt, stage }) => stage !== "scheduled" && endsAt > from
+          )
+        ),
       unfinished: () => {
         calls.push("unfinished");
         if (faults.read === "shape") {
@@ -116,6 +122,8 @@ function world(
     },
   };
   const moved: MaintenanceWindow[] = [];
+  /** Since when each monitor handed on was covered, in hours from `t0`. */
+  const since: Record<string, number> = {};
   /** Whether the first monitor was covered when each bump ran. */
   const coveredAtBump: boolean[] = [];
   const pass = createMaintenancePass(storage, {
@@ -128,8 +136,11 @@ function world(
     onMoved: (each) => {
       moved.push(each);
     },
-    onUncovered: (monitorIds) => {
+    onUncovered: (monitorIds, _, from) => {
       calls.push(`uncovered ${monitorIds.join(",")}`);
+      for (const [id, at] of from) {
+        since[id] = (at - t0) / hour;
+      }
       return Promise.resolve();
     },
   });
@@ -140,6 +151,7 @@ function world(
     faults,
     moved,
     pass,
+    since,
     stop: () => {
       stopped = true;
     },
@@ -196,6 +208,25 @@ describe("the scheduler's maintenance pass", () => {
     const end = w.calls.slice(w.calls.lastIndexOf("advance"));
     expect(end).toEqual(["advance", "bump", "uncovered site,shared"]);
     expect(w.moved.at(-1)?.stage).toBe("completed");
+  });
+
+  test("a window's end says since when each monitor was covered without a break", async () => {
+    const w = world([
+      window("old", ["web"], t0 - 9 * hour, t0 - 8 * hour, "completed"),
+      window("first", ["web"], t0 + hour, t0 + 3 * hour, "completed"),
+      window("next", ["web"], t0 + 3 * hour, t0 + 5 * hour, "completed"),
+      window("other", ["api"], t0, t0 + 2 * hour, "completed"),
+      window(
+        "last",
+        ["web", "api"],
+        t0 + 4 * hour,
+        t0 + 6 * hour,
+        "in_progress"
+      ),
+    ]);
+    await w.pass.read();
+    await w.pass.run(t0 + 6 * hour);
+    expect(w.since).toEqual({ gateway: 4, shared: 0, site: 1 });
   });
 
   test("a monitor another window in progress still covers is not handed on", async () => {
@@ -342,6 +373,7 @@ describe("the maintenance pass: edge cases", () => {
           },
           extendSeries: () => Promise.resolve(undefined),
           listSeries: () => Promise.resolve([]),
+          since: () => Promise.resolve([]),
           unfinished: () =>
             Promise.resolve([window("w1", ["web"], t0, t0 + hour)]),
         },

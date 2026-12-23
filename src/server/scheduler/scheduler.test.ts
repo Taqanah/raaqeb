@@ -3924,6 +3924,20 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     await restart(at);
     at.h.advance(120_000);
   };
+  /** The recovered it took is no longer kept, as after fifty newer sends: another send stands in its row. */
+  const forgetRecovery = async ({ channel, h }: Play) => {
+    await runSql(
+      h.location,
+      "UPDATE notifications SET payload = ? WHERE payload LIKE '%monitor.recovered%'",
+      [
+        JSON.stringify({
+          data: { channel: { id: channel, name: "ops" } },
+          timestamp: new Date(0).toISOString(),
+          type: "channel.test",
+        }),
+      ]
+    );
+  };
   const set =
     (failureThreshold: number, successThreshold: number) =>
     async ({ h, id }: Play) => {
@@ -3939,7 +3953,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     };
   /** A maintenance window over the monitor for its next `checks` checks, three at least: one shorter than a minute may be refused. */
   const cover =
-    (checks: number) =>
+    (checks: number, after = 0) =>
     async ({ h, id }: Play) => {
       const { id: component } = await h.storage.components.create({
         description: undefined,
@@ -3947,7 +3961,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
         name: { ar: "Web" },
         status: "operational",
       });
-      const now = h.io.now();
+      const now = h.io.now() + after * 20_000;
       const made = await createWindow(
         h.storage,
         {
@@ -4223,10 +4237,110 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "xxxD .....R60",
     ],
     [
+      "the recovered of an outage that ended inside a window, over a restart in it",
+      ["xxx", cover(6), "..", restart, "....."],
+      "xDxx .. .....R60",
+      "xxxD .. .....R60",
+    ],
+    [
+      "the same over a restart at every point of the window",
+      [
+        "xxx",
+        cover(6),
+        restart,
+        ".",
+        restart,
+        ".",
+        restart,
+        "...",
+        restart,
+        "..",
+      ],
+      "xDxx  . . ... ..R60",
+      "xxxD  . . ... ..R60",
+    ],
+    [
+      "the recovered of an outage a window saw end, a short one after it, a restart",
+      ["xxx", cover(7), "..x", restart, "....."],
+      "xDxx ..x .....R60",
+      "xxxD ..x .....R60",
+    ],
+    [
+      "the recovered a window held, a short outage open as it ends, a restart",
+      ["xxx", cover(6), "..", restart, "...xx..."],
+      "xDxx .. ...xxD.R40..",
+      "xxxD .. ...xx..R60.",
+    ],
+    [
+      "nothing at a window's end for an outage a pause ended in it, over a restart",
+      ["xxx", cover(4), (at) => tick(at, 5000), shortPause, restart, "....."],
+      "xDxx    .....",
+      "xxxD    .....",
+    ],
+    [
+      "nothing at a window's end for a recovered that went before it, over a restart",
+      ["xxx..", cover(4), ".", restart, "...."],
+      "xDxx.R60. . ....",
+      "xxxD..R60 . ....",
+    ],
+    [
+      "nothing at a window's end for an outage over before it and never told so, over a restart",
+      ["xxx..", forgetRecovery, cover(4), ".", restart, "...."],
+      "xDxx.R60.  . ....",
+      "xxxD..R60  . ....",
+    ],
+    [
+      "nothing at a later window's end for a recovered no longer kept, over a restart",
+      [
+        "xxx",
+        cover(3),
+        ".....",
+        forgetRecovery,
+        cover(4),
+        ".",
+        restart,
+        ".....",
+      ],
+      "xDxx ....R60.  . .....",
+      "xxxD ....R60.  . .....",
+    ],
+    [
+      "nothing at a later window's end for a recovery a hold dropped, over a restart",
+      ["xxx", hold, cover(3), "....", resume, cover(4), ".", restart, "....."],
+      "xDxx  ....  . .....",
+      "xxxD  ....  . .....",
+    ],
+    [
+      "the recovered of an outage over in the first of two windows that run into each other, a restart",
+      ["xxx", cover(4), "..", cover(5), "..", restart, "....."],
+      "xDxx .. .. ....R60.",
+      "xxxD .. .. ....R60.",
+    ],
+    [
+      "the recovered of an outage over in the first of two windows that both ended while it was stopped",
+      ["xxx", cover(3), cover(2, 4), ".", stopTwoMinutes, "..."],
+      "xDxx  . .R60..",
+      "xxxD  . .R60..",
+    ],
+    [
+      "one recovered for an outage over in a window, a restart in the next with a short one open",
+      ["xxx", cover(3), ".....", cover(4), ".", restart, "..xx.."],
+      "xDxx ....R60. . ..xxD.R40.",
+      "xxxD ....R60. . ..xx..",
+      { failureThreshold: 3 },
+    ],
+    [
       "the recovered whose last good check fell inside a window, when it ends",
       ["xxxx..", cover(6), "......."],
       "xDxxx.R80. .......",
       "xxxDx.. .......R80",
+      { failureThreshold: 3, successThreshold: 5 },
+    ],
+    [
+      "the recovered whose last good check fell inside a window, over a restart after it",
+      ["xxxx..", cover(7), "....", restart, "....."],
+      "xDxxx.R80. .... .....",
+      "xxxDx.. .... ....R80.",
       { failureThreshold: 3, successThreshold: 5 },
     ],
     [
@@ -4496,6 +4610,173 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     });
   }
 
+  test("a recovery inside a long window, a restart an hour later: its recovered has the time it recovered", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel], retries: 0 })
+    );
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    await tick(now, 0);
+    h.setMode("error");
+    await tick(now, 20_000);
+    await cover(400)(now);
+    h.setMode("ok");
+    await tick(now, 20_000);
+    const recoveredAt = h.io.now();
+    for (let check = 0; check < 180; check += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one check after another
+      await tick(now, 20_000);
+    }
+    await restart(now);
+    for (let check = 0; check < 240; check += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one check after another
+      await tick(now, 20_000);
+    }
+    await now.s.stop();
+    expect(
+      (await queuedFor(h, channel)).map(({ payload }) => payload)
+    ).toMatchObject([
+      { type: "monitor.down" },
+      {
+        data: { downtimeMs: 20_000 },
+        timestamp: new Date(recoveredAt).toISOString(),
+        type: "monitor.recovered",
+      },
+    ]);
+  });
+
+  /** One outage told, and over inside a window that ended; what a channel busy with others took after it stands where it was. */
+  async function toldInAWindow() {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { channels: [channel], retries: 0 })
+    );
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    const run = async (mode: Mode, checks: number) => {
+      h.setMode(mode);
+      for (let check = 0; check < checks; check += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one check after another
+        await tick(now, 20_000);
+      }
+    };
+    await tick(now, 0);
+    await run("error", 2);
+    await cover(3)(now);
+    await run("ok", 6);
+    const kept = async (storage = h.storage) =>
+      (await storage.notifications.recent(channel, 100))
+        .map(({ payload }) => payload.type)
+        .filter((type) => type !== "channel.test");
+    expect(await kept()).toEqual(["monitor.recovered", "monitor.down"]);
+    return { channel, h, kept, now, run };
+  }
+
+  test("a weekly window over a busy channel, a restart in each: no recovered of the first again", async () => {
+    const { channel, h, kept, now, run } = await toldInAWindow();
+    for (let week = 0; week < 3; week += 1) {
+      for (let send = 0; send < sendsKept; send += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one send after another
+        await h.storage.notifications.record({
+          channelId: channel,
+          kind: "test",
+          payload: {
+            data: { channel: { id: channel, name: "ops" } },
+            timestamp: new Date(h.io.now()).toISOString(),
+            type: "channel.test",
+          },
+          queuedAt: h.io.now(),
+          settlement: { at: h.io.now(), attempts: 1, status: "sent" },
+        });
+      }
+      await h.storage.notifications.prune(channel, sendsKept);
+      expect(await kept()).toEqual([]);
+      h.advance(7 * 86_400_000);
+      await tick(now, 0);
+      await cover(4)(now);
+      await run("ok", 2);
+      await restart(now);
+      await run("ok", 4);
+      expect(await kept()).toEqual([]);
+    }
+    await now.s.stop();
+  });
+
+  test.each([false, true])(
+    "an import between two windows, notifications held: %p: nothing of what the first saw end",
+    async (held) => {
+      const { h, kept, now } = await toldInAWindow();
+      await now.s.stop();
+      const file = await exportInstall(h.storage, key, "full", h.io.now());
+      if (!file.ok) {
+        throw new Error(file.reason);
+      }
+      const lines = (await linesOf(file.body)).map((line) =>
+        JSON.stringify(line)
+      );
+      const target = await targetInstall();
+      target.at(h.io.now());
+      try {
+        expect(
+          await importInstall(
+            target.storage,
+            target.key,
+            fileOf(lines),
+            h.io.now(),
+            held
+          )
+        ).toMatchObject({ ok: true });
+        const there: Play = {
+          ...now,
+          h: { ...h, storage: target.storage },
+          s: createScheduler(target.storage, h.io, {
+            installKey: target.key,
+            monotonic: h.monotonic,
+            refreshPeriodMs: Number.POSITIVE_INFINITY,
+          }),
+        };
+        await tick(there, 20_000);
+        await target.storage.settings.remove(notificationHold);
+        await cover(3)(there);
+        for (let check = 0; check < 5; check += 1) {
+          // biome-ignore lint/performance/noAwaitInLoops: one check after another
+          await tick(there, 20_000);
+        }
+        await there.s.stop();
+        expect(await kept(target.storage)).toEqual([]);
+      } finally {
+        await target.cleanup();
+      }
+    }
+  );
+
+  test("a window ends over a monitor told down long ago: a handful of its checks are read, not all since", async () => {
+    const { h, now, run } = await toldInAWindow();
+    await run("ok", 300);
+    await run("error", 2);
+    await cover(200)(now);
+    await run("ok", 190);
+    let rows = 0;
+    const { range } = h.storage.checks;
+    const read = spyOn(h.storage.checks, "range").mockImplementation(
+      async (...asked) => {
+        const answer = await range(...asked);
+        rows += answer.length;
+        return answer;
+      }
+    );
+    try {
+      await restart(now);
+      await run("ok", 12);
+    } finally {
+      read.mockRestore();
+    }
+    await now.s.stop();
+    expect(rows).toBeGreaterThan(0);
+    expect(rows).toBeLessThan(10);
+  });
+
   const receiverDies = ({ h }: Play) => Promise.resolve(h.refuseHook(true));
   const receiverIsBack = ({ h }: Play) => Promise.resolve(h.refuseHook(false));
   const quarterHour = ({ h }: Play) => Promise.resolve(h.advance(900_000));
@@ -4559,7 +4840,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "B",
     ],
     [
-      "a recovery inside a window, a dead channel back, a restart before it ends: no down of what is over",
+      "a recovery inside a window, a dead channel back, a restart before it ends: one message for both",
       [
         receiverDies,
         "xxx",
@@ -4571,7 +4852,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
         quarterHour,
         ".",
       ],
-      "",
+      "B",
     ],
     [
       "a recovery inside a window, a dead channel back before it ends: one message for both",
@@ -6991,6 +7272,54 @@ describe("a monitor that depends on another", () => {
       "monitor.down first",
       "monitor.down second",
     ]);
+  });
+
+  test("a check settles as a window's end reads the windows before it: one down", async () => {
+    const h = await harness();
+    const {
+      after,
+      counted,
+      dead,
+      hangs,
+      make,
+      s,
+      sent,
+      settled,
+      slow,
+      windowOver,
+    } = await service(h);
+    const site = await make("site", [], 20_000);
+    await settled();
+    await windowOver([site], h.io.now() + 20_000, 100_000);
+    await after(20_000);
+    dead.add("site");
+    for (let step = 0; step < 4; step += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(20_000);
+    }
+    const answer = Promise.withResolvers<void>();
+    slow.set("site", answer.promise);
+    const checks = await h.count(site);
+    h.advance(19_000);
+    await s.tick();
+    await hangs("site");
+    const { since } = h.storage.maintenance;
+    const read = spyOn(h.storage.maintenance, "since").mockImplementation(
+      async (from) => {
+        answer.resolve();
+        await counted(site, checks + 1);
+        // Time for what the check would send.
+        await Bun.sleep(50);
+        return since(from);
+      }
+    );
+    h.advance(1000);
+    await s.tick();
+    await s.idle();
+    expect(read).toHaveBeenCalled();
+    slow.delete("site");
+    await after(20_000);
+    expect(await sent()).toEqual(["monitor.down site"]);
   });
 
   test("an announcement that could not be recorded is tried again at the next tick", async () => {

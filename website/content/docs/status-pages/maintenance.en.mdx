@@ -79,7 +79,7 @@ While a window is in progress:
 - **No operator notifications.** A covered monitor sends no down, recovered, degraded, certificate or domain notification and no reminder. A certificate or domain expiring warning is raised again once the window ends.
 - **No uptime cost.** The window's time is not observed time for its components or for the covered monitors, so it is neither downtime nor uptime. It shows as no data where nothing else was observed that day.
 
-When the window ends, each covered monitor that is still down sends its down notification then, whether or not one was sent before the window began. One whose down notification had gone and that recovered during the window sends its recovered notification then, with the time it recovered. If Raaqeb restarts between the recovery and the end of the window, that notification is lost.
+When the window ends, each covered monitor that is still down sends its down notification then, whether or not one was sent before the window began. One whose down notification had gone and that recovered during the window sends its recovered notification then, with the time it recovered, also when Raaqeb restarted in between.
 
 A window reaches the monitors linked to its components as the links are now. Linking a monitor to a component later reaches back over a past window until that day is sealed.
 
