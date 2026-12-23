@@ -44,6 +44,18 @@ describe("a history view's uptime over the month", () => {
     expect(second.split("</li>")[0]).not.toContain("0 sec");
   });
 
+  test("an outage nothing saw: under 100%, with no word of how long", () => {
+    const html = history([
+      {
+        ...web,
+        downtimeMs: 1,
+        uptime: { decimals: 5, percent: 99.999_99 },
+      },
+    ]);
+    expect(html).toContain("99.99999%");
+    expect(html).not.toContain("0 sec");
+  });
+
   test("a month with no figure, or a page that hides percentages: no uptime section", () => {
     expect(history([web])).toContain('data-slot="month-uptime"');
     expect(history([])).not.toContain('data-slot="month-uptime"');

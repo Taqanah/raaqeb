@@ -30,6 +30,7 @@ import {
 } from "@/shared/domain/incidents.ts";
 import { errorBudget, reportPeriod } from "@/shared/domain/report.ts";
 import {
+  daysObserved,
   displayedUptime,
   type OutageSpan,
   type Span,
@@ -251,11 +252,22 @@ function degradedOf(monitors: readonly Kept[], range: Span): number {
   return total;
 }
 
-/** One member's measurement, from the days its monitors read. */
+/** The days any of these monitors was observed on. */
+function observedOnOf(
+  monitors: readonly { readonly id: string }[],
+  read: ReadonlyMap<string, Kept>
+): ReadonlySet<number> {
+  return daysObserved(
+    monitors.flatMap(({ id }) => read.get(id)?.history.observed ?? [])
+  );
+}
+
+/** One member's measurement, from the days its monitors read: alone, or as part of a figure observed on more days than its own. */
 function measureMember(
   member: Member,
   read: ReadonlyMap<string, Kept>,
-  records: Records
+  records: Records,
+  observedOn = observedOnOf(member.monitors, read)
 ): Measured {
   const { range } = records;
   const own = member.monitors.flatMap((each) => read.get(each.id) ?? []);
@@ -264,6 +276,7 @@ function measureMember(
     countedOutages({
       covered: records.covered.get(monitor.id) ?? [],
       observed: read.get(monitor.id)?.history.observed,
+      observedOn,
       outages: read.get(monitor.id)?.outages ?? [],
       range,
     })
@@ -291,6 +304,7 @@ function measureMember(
     maintenance: component ? maintenance : [],
     monitors: own.map((each) => each.history),
     now: range.to,
+    observedOn,
   });
   return measure({
     days,
@@ -327,12 +341,9 @@ function lineOf(
 }
 
 /**
- * What the report adds up. A group's members are distinct monitors and a
- * component stands alone, so those add up as they are. A page's components
- * may share monitors, which would count a shared monitor's minutes once for
- * each: its total adds up the page's distinct monitors, each once, and the
- * components with none of their own, with the incidents of its components
- * counted once.
+ * What the report adds up. A group's or a page's total takes each of its monitors once, since a
+ * page's components may share them, and with them the components that have none; the incidents of
+ * its members count once.
  */
 function totalOf(
   kind: ReportSubjectKind,
@@ -341,11 +352,12 @@ function totalOf(
   kept: ReadonlyMap<string, Kept>,
   records: Records
 ): Measured {
-  if (kind !== "page") {
+  if (kind === "monitor" || kind === "component") {
     return combine(measured.map((each) => each.measured));
   }
+  const observedOn = observedOnOf([...monitors.values()], kept);
   const own = monitorMembers([...monitors.values()]).map((member) =>
-    measureMember(member, kept, records)
+    measureMember(member, kept, records, observedOn)
   );
   const bare = measured.filter((each) => each.member.monitors.length === 0);
   const { incidentIds } = combine(measured.map((each) => each.measured));

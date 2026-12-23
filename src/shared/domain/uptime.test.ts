@@ -3,17 +3,21 @@ import {
   coverageOf,
   coveredFrom,
   displayedUptime,
-  downtimeWithin,
   type GapLimits,
   isGap,
   type ObservedHour,
+  type OutageSpan,
+  observedDowntime,
   observedSpans,
   rawFromOf,
   rawWindowMs,
+  type Span,
   spansLength,
   steadyLimit,
+  takenMs,
   uptimeReadings,
   uptimeWindowMs,
+  wholly,
   without,
 } from "./uptime.ts";
 
@@ -113,6 +117,19 @@ describe("observed time", () => {
   });
 });
 
+const downtimeWithin = (
+  outages: readonly OutageSpan[],
+  observed: readonly Span[],
+  now: number,
+  excluded: readonly Span[] = []
+) =>
+  takenMs(
+    observedDowntime(outages, wholly(observed), excluded, {
+      from: t0,
+      to: now,
+    })
+  );
+
 describe("downtime", () => {
   const observed = [
     { from: t0, to: t0 + 10 * minute },
@@ -150,17 +167,19 @@ describe("downtime", () => {
   });
 
   test("an outage inside a maintenance window is not downtime", () => {
+    const window = { from: t0 + 10 * minute, to: t0 + 20 * minute };
     const maintained = observedSpans(
       { first: t0, gaps: [], last: t0 + 59 * minute },
       { from: t0, to: t0 + hour },
       limit,
-      [{ from: t0 + 10 * minute, to: t0 + 20 * minute }]
+      [window]
     );
     expect(
       downtimeWithin(
         [{ endedAt: t0 + 20 * minute, startedAt: t0 + 10 * minute }],
         maintained,
-        t0 + hour
+        t0 + hour,
+        [window]
       )
     ).toBe(0);
   });

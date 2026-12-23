@@ -9,6 +9,7 @@
  * this file: every answer is an `Incident` of shared/schemas.
  */
 import { inArray, type SQL, sql } from "drizzle-orm";
+import { grouped } from "@/shared/domain/grouped.ts";
 import type { Content } from "@/shared/schemas/content.ts";
 import {
   type Incident,
@@ -295,18 +296,6 @@ export function incidentsRepository(
         sql`DELETE FROM ${incidents} WHERE ${incidents.id} = ${id}`
       )) > 0,
   };
-}
-
-/** The rows by key, each list in the rows' order (`Map.groupBy` is outside the TypeScript lib the repo targets). */
-function grouped<Row>(
-  rows: readonly Row[],
-  key: (row: Row) => string
-): Map<string, Row[]> {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows) {
-    groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
-  }
-  return groups;
 }
 
 function incidentOf(

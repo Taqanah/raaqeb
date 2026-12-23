@@ -189,8 +189,8 @@ describe("the component list", () => {
     const listed = await listComponents(storage, d0 + hour);
     const item = listed.ok ? listed.components[0] : undefined;
     expect(item?.days.every((each) => each.downtimeMs === 0)).toBe(true);
-    // One hour down in 2 h 59 min observed: the old span's last check covers nothing after it.
-    expect(item?.uptime).toEqual({ decimals: 2, percent: 66.48 });
+    // 59 minutes down in 2 h 59 min observed: the old span's last check covers nothing after it.
+    expect(item?.uptime).toEqual({ decimals: 2, percent: 67.03 });
   });
 
   test("a component shown by two pages counts both", async () => {

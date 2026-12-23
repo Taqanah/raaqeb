@@ -290,7 +290,7 @@ function MonthUptime({
                 <Prose content={component.name} />
               </span>
               <span className="flex gap-3 text-muted-foreground text-xs tabular-nums">
-                {component.downtimeMs > 0 ? (
+                {component.downtimeMs >= 1000 ? (
                   <span>
                     {t("public_day_downtime", {
                       duration: formatDuration(locale, component.downtimeMs),

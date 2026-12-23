@@ -21,6 +21,7 @@ import {
   coveredFrom,
   type GapLimits,
   isGap,
+  type ObservedHour,
   type Span,
 } from "@/shared/domain/uptime.ts";
 import {
@@ -128,6 +129,10 @@ export interface ChecksRepository {
    * Answers what it took, or nothing when no tier has a day before `before`.
    */
   dropOldest: (before: number) => Promise<DroppedDay | undefined>;
+  /** How long each hour of these UTC days was observed, oldest first, by monitor id. An hour with no check and nothing observed is left out. */
+  hoursOfDays: (
+    days: ReadonlyMap<string, readonly number[]>
+  ) => Promise<Map<string, ObservedHour[]>>;
   /** The check of the monitor this process recorded last, from memory; nothing before the first. */
   lastRecorded: (monitorId: string) => Check | undefined;
   /** The newest check of every monitor that has one; the most frequent read. It reads the head, and a sealed day only for a monitor with no head row. The check this process recorded last is the newest whatever its time, since the clock may have been set back after an earlier one. */
@@ -716,6 +721,47 @@ export function checksRepository(executor: Executor): ChecksRepository {
         params: params.data,
         startedAt,
       };
+    },
+    hoursOfDays: async (days) => {
+      const { hour, monitorId, observedMs } = hourlyRollups;
+      // Days in a row are one span, so a monitor that fails every day is one term of the search.
+      const spans = [...days].flatMap(([id, each]) => {
+        const runs: Span[] = [];
+        for (const day of each.toSorted((a, b) => a - b)) {
+          const last = runs.at(-1);
+          if (last?.to === day) {
+            runs[runs.length - 1] = { from: last.from, to: day + dayMs };
+          } else {
+            runs.push({ from: day, to: day + dayMs });
+          }
+        }
+        return runs.map((run) => ({ ...run, id }));
+      });
+      const read = new Map<string, ObservedHour[]>();
+      for (let at = 0; at < spans.length; at += rangesPerRead) {
+        // biome-ignore lint/performance/noAwaitInLoops: one batch after another holds one connection, not the pool
+        const rows = await executor.rows<{
+          at: number;
+          monitor_id: string;
+          observed_ms: number;
+        }>(
+          sql`SELECT ${monitorId} AS monitor_id, ${hour} AS ${sql.identifier("at")}, ${observedMs} AS observed_ms FROM ${hourlyRollups} WHERE ${sql.join(
+            spans
+              .slice(at, at + rangesPerRead)
+              .map(
+                ({ from, id, to }) =>
+                  sql`(${monitorId} = ${id} AND ${hour} >= ${from} AND ${hour} < ${to})`
+              ),
+            sql` OR `
+          )} ORDER BY ${monitorId}, ${hour}`
+        );
+        for (const row of rows) {
+          const hours = read.get(row.monitor_id) ?? [];
+          hours.push({ at: row.at, observedMs: row.observed_ms });
+          read.set(row.monitor_id, hours);
+        }
+      }
+      return read;
     },
     lastRecorded: (monitorId) => recorded.get(monitorId),
     latest: async () => {

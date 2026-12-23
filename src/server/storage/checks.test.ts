@@ -57,6 +57,7 @@ async function repositories(): Promise<{
   checks: ChecksRepository;
   location: DatabaseLocation;
   monitors: MonitorsRepository;
+  run: Executor;
 }> {
   const scratch = await scratchDatabase();
   const connection = await connectTo(scratch.location);
@@ -75,6 +76,7 @@ async function repositories(): Promise<{
         return `id-${String(nextId).padStart(3, "0")}`;
       }
     ),
+    run,
   };
 }
 
@@ -840,6 +842,47 @@ describe("sealed days", () => {
       (await checks.rollupsOf([a.id], "day", d, d + dayMs)).get(a.id)
     ).toEqual(await checks.rollups(a.id, "day", d, d + dayMs));
     expect(await checks.rollupsOf([], "day", d, d + dayMs)).toEqual(new Map());
+  });
+
+  test("the hours of chosen days of many monitors: one read, of those days alone, days in a row as one span", async () => {
+    const { checks, monitors, run } = await repositories();
+    const a = await monitors.create(site);
+    const b = await monitors.create({ ...site, name: "Other" });
+    const days = [d, d + dayMs, d + 2 * dayMs, d + 3 * dayMs];
+    for (const { id } of [a, b]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+      await recorded(checks, every(id, d, 4 * 72, 20 * minuteMs));
+      for (const day of days) {
+        // biome-ignore lint/performance/noAwaitInLoops: each day is sealed after the one before
+        await checks.seal(id, day, limit, []);
+      }
+    }
+    let statements = 0;
+    const counted: Executor = {
+      ...run,
+      rows: <T>(query: Parameters<Executor["rows"]>[0]) => {
+        statements += 1;
+        return run.rows<T>(query);
+      },
+    };
+    const read = await checksRepository(counted).hoursOfDays(
+      new Map([
+        [a.id, [d + dayMs, d, d + 3 * dayMs]],
+        [b.id, [d + 2 * dayMs]],
+      ])
+    );
+    const hoursOf = (day: number) =>
+      Array.from({ length: 24 }, (_, index) => day + index * hourMs);
+    expect(read.get(a.id)?.map(({ at }) => at)).toEqual(
+      [d, d + dayMs, d + 3 * dayMs].flatMap(hoursOf)
+    );
+    expect(read.get(b.id)?.map(({ at }) => at)).toEqual(hoursOf(d + 2 * dayMs));
+    expect(read.get(b.id)?.[0]?.observedMs).toBe(hourMs);
+    expect(statements).toBe(1);
+    expect(await checksRepository(counted).hoursOfDays(new Map())).toEqual(
+      new Map()
+    );
+    expect(statements).toBe(1);
   });
 
   test("the checks of many monitors read at once, each from its own start, head rows and sealed days merged; one with none and one not asked for are left out", async () => {

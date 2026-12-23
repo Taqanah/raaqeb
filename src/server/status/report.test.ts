@@ -114,7 +114,7 @@ describe("the outages a report counts", () => {
     // Opened at 02:00 on the first day, still open, and the checks stopped after 5 hours observed that day.
     const [counted] = countedOutages({
       covered: [],
-      observed: new Map([[d0, 5 * hour]]),
+      observed: [{ from: d0, observedMs: 5 * hour, to: d0 + day }],
       outages: [outage(d0 + 2 * hour, undefined)],
       range,
     });
@@ -124,7 +124,7 @@ describe("the outages a report counts", () => {
   test("a day's observed time is shared among its outages in proportion, so their sum is the bars' day figure", () => {
     const counted = countedOutages({
       covered: [],
-      observed: new Map([[d0, 6 * hour]]),
+      observed: [{ from: d0, observedMs: 6 * hour, to: d0 + day }],
       outages: [
         outage(d0, d0 + 6 * hour),
         outage(d0 + 10 * hour, d0 + 16 * hour),
@@ -140,7 +140,7 @@ describe("the outages a report counts", () => {
   test("a day observed for longer than its outages leaves them whole, and an outage with no observed day at all is not counted", () => {
     const counted = countedOutages({
       covered: [],
-      observed: new Map([[d0, 24 * hour]]),
+      observed: [{ from: d0, observedMs: 24 * hour, to: d0 + day }],
       outages: [
         outage(d0 + hour, d0 + 3 * hour),
         outage(d0 + day + hour, d0 + day + 3 * hour),

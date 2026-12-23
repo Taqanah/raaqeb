@@ -347,7 +347,7 @@ export function UptimeBar<Day extends OverviewDay>({
 }
 
 /** One day's card in the top layer: floating from the width set by `floatingFrom`, the bar's width below it. */
-function DayCard<Day extends OverviewDay>({
+export function DayCard<Day extends OverviewDay>({
   calendar,
   day,
   floating,
@@ -412,14 +412,16 @@ function DayCard<Day extends OverviewDay>({
             <span>
               {t("public_uptime", { uptime: formatUptime(locale, day.uptime) })}
             </span>
-            <span className="text-muted-foreground">
-              {/* Under a second of downtime would read "0 sec" beside an uptime under 100%. */}
-              {day.downtimeMs >= 1000
-                ? t("public_day_downtime", {
-                    duration: formatDuration(locale, day.downtimeMs),
-                  })
-                : t("public_day_no_downtime")}
-            </span>
+            {/* Under a second, an outage nothing saw: "0 sec" or no downtime would belie an uptime under 100%. */}
+            {day.downtimeMs > 0 && day.downtimeMs < 1000 ? null : (
+              <span className="text-muted-foreground">
+                {day.downtimeMs > 0
+                  ? t("public_day_downtime", {
+                      duration: formatDuration(locale, day.downtimeMs),
+                    })
+                  : t("public_day_no_downtime")}
+              </span>
+            )}
             {day.responseMs === null ? null : (
               <span className="text-muted-foreground">
                 {t("public_day_response", {

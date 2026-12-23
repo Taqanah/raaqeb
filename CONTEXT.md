@@ -78,7 +78,7 @@ One monitor naming another it stands behind, its parent, whose known outage hold
 
 **Downtime**:
 Arabic: زمن التعطّل
-The time a monitor spent in outages inside a window, read from outage records and never from check counts. A maintenance window is not downtime.
+The time a monitor spent in outages inside a window, counted only where that time is observed time, read from outage records and never from check counts. A maintenance window is not downtime.
 
 **External alert monitor**:
 Arabic: مراقبة تنبيه خارجي

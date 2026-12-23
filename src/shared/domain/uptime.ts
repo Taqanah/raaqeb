@@ -13,6 +13,7 @@
  */
 
 import type { GapLimit } from "@/shared/schemas/monitor.ts";
+import { utcDayStart } from "./retention.ts";
 
 /** A span of time, `from` included and `to` not, in UTC milliseconds. */
 export interface Span {
@@ -194,23 +195,159 @@ function cut(spans: readonly Span[], hole: Span): Span[] {
   });
 }
 
-/** The outage time inside the observed spans; an open outage runs to `now`. */
-export function downtimeWithin(
-  outages: readonly OutageSpan[],
-  observed: readonly Span[],
-  now: number
-): number {
-  let total = 0;
-  for (const outage of outages) {
-    const end = outage.endedAt ?? now;
-    for (const span of observed) {
-      total += Math.max(
-        0,
-        Math.min(end, span.to) - Math.max(outage.startedAt, span.from)
-      );
+/** A stretch of time and how much of it was observed: all of it, or a rollup's total, which does not say where. */
+export interface Stretch extends Span {
+  readonly observedMs: number;
+}
+
+const dayMs = 86_400_000;
+
+/** The spans cut at each UTC midnight; one that ends before it starts has no part. */
+export function byUtcDay(spans: readonly Span[]): Span[] {
+  return spans.flatMap(({ from, to }) => {
+    const parts: Span[] = [];
+    let start = from;
+    while (start < to) {
+      const end = Math.min(utcDayStart(start) + dayMs, to);
+      parts.push({ from: start, to: end });
+      start = end;
     }
-  }
-  return total;
+    return parts;
+  });
+}
+
+/** The stretches observed whole. */
+export function wholly(spans: readonly Span[]): Stretch[] {
+  return spans.map((span) => ({ ...span, observedMs: span.to - span.from }));
+}
+
+/**
+ * The stretches with the millisecond of each check that opened an outage and is still `kept`: it saw
+ * the target down, so an outage always counts, even where nothing after that check was observed.
+ */
+export function withOpenings(
+  stretches: readonly Stretch[],
+  outages: readonly OutageSpan[],
+  excluded: readonly Span[],
+  kept: (at: number) => boolean
+): Stretch[] {
+  const inside = (span: Span, at: number) => at >= span.from && at < span.to;
+  const all = stretches.toSorted((a, b) => a.from - b.from);
+  let next = 0;
+  const openings = outages
+    .map(({ startedAt }) => startedAt)
+    .toSorted((a, b) => a - b)
+    .filter((at) => {
+      while ((all[next]?.to ?? at + 1) <= at) {
+        next += 1;
+      }
+      const stretch = all[next];
+      const observed = stretch && inside(stretch, at) && stretch.observedMs > 0;
+      return (
+        !observed && kept(at) && !excluded.some((each) => inside(each, at))
+      );
+    });
+  return openings.length === 0
+    ? all
+    : [
+        ...all,
+        ...wholly(openings.map((from) => ({ from, to: from + 1 }))),
+      ].toSorted((a, b) => a.from - b.from);
+}
+
+/** What one outage took of one stretch. */
+export interface Taken<Outage extends OutageSpan> {
+  readonly downtimeMs: number;
+  readonly outage: Outage;
+  readonly parts: readonly Span[];
+}
+
+/** The UTC days the stretches lie on. */
+export function daysObserved(
+  stretches: readonly Stretch[]
+): ReadonlySet<number> {
+  return new Set(stretches.map(({ from }) => utcDayStart(from)));
+}
+
+/** What an outage counts at least on a day it was open and the figure is observed: the smallest time a figure holds, which keeps it under 100%. */
+export const leastMs = 1;
+
+/**
+ * One monitor's outage time inside its observed time, which every uptime figure counts as downtime.
+ * Outages longer than a rollup's total share that total in proportion, so no figure flatters.
+ * `stretches` are disjoint, oldest first and cut at UTC midnights.
+ */
+export function observedDowntime<Outage extends OutageSpan>(
+  outages: readonly Outage[],
+  stretches: readonly Stretch[],
+  excluded: readonly Span[],
+  window: Span,
+  /** The days the figure is observed on: the monitor's own, or its component's, which another monitor may observe. */
+  observed = daysObserved(stretches)
+): Taken<Outage>[] {
+  const now = window.to;
+  const sorted = outages.toSorted((a, b) => a.startedAt - b.startedAt);
+  let first = 0;
+  const taken = stretches.flatMap(({ from, observedMs, to }) => {
+    // Oldest first, so the ones over by here are over for every later stretch.
+    while ((sorted[first]?.endedAt ?? now) <= from && first < sorted.length) {
+      first += 1;
+    }
+    const inside: Taken<Outage>[] = [];
+    for (let index = first; index < sorted.length; index += 1) {
+      const outage = sorted[index];
+      if (!outage || outage.startedAt >= to) {
+        break;
+      }
+      const start = Math.max(outage.startedAt, from);
+      const end = Math.min(outage.endedAt ?? now, to, now);
+      const parts =
+        start < end ? without([{ from: start, to: end }], excluded) : [];
+      if (parts.length > 0) {
+        inside.push({ downtimeMs: spansLength(parts), outage, parts });
+      }
+    }
+    const total = inside.reduce((sum, each) => sum + each.downtimeMs, 0);
+    return total <= observedMs
+      ? inside
+      : inside.map((each) => ({
+          ...each,
+          downtimeMs: (each.downtimeMs * observedMs) / total,
+        }));
+  });
+  const seen = new Set(
+    taken.map(
+      ({ outage, parts }) =>
+        `${outage.startedAt} ${utcDayStart(parts[0]?.from ?? now)}`
+    )
+  );
+  const unseen = sorted.flatMap((outage) => {
+    const open = {
+      from: Math.max(outage.startedAt, window.from),
+      to: Math.min(outage.endedAt ?? now, now),
+    };
+    return byUtcDay([open]).flatMap((part) => {
+      const day = utcDayStart(part.from);
+      const [span] = without([part], excluded);
+      return span &&
+        observed.has(day) &&
+        !seen.has(`${outage.startedAt} ${day}`)
+        ? [
+            {
+              downtimeMs: leastMs,
+              outage,
+              parts: [{ from: span.from, to: span.from + leastMs }],
+            },
+          ]
+        : [];
+    });
+  });
+  return [...taken, ...unseen];
+}
+
+/** The downtime of these, in whole milliseconds. */
+export function takenMs(taken: readonly Taken<OutageSpan>[]): number {
+  return Math.round(taken.reduce((sum, each) => sum + each.downtimeMs, 0));
 }
 
 /** The total length of disjoint spans. */
@@ -238,23 +375,43 @@ export function uptimeReadings(input: {
 }): UptimeReading[] {
   return uptimeWindows.map((window) => {
     const from = input.now - uptimeWindowMs[window];
-    const observed = observedSpans(
-      input.coverage,
-      { from: Math.max(from, input.rawFrom), to: input.now },
-      input.gapLimits,
-      input.excluded
-    );
-    const rolled = rolledUp(
-      input.hours,
-      { from, to: Math.min(input.rawFrom, input.now) },
+    const { coverage, now, rawFrom } = input;
+    const hours = new Set(input.hours.map(({ at }) => at));
+    const observed = [
+      ...cutHours(input.hours, {
+        from,
+        to: Math.min(input.rawFrom, input.now),
+      }),
+      ...wholly(
+        byUtcDay(
+          observedSpans(
+            input.coverage,
+            { from: Math.max(from, input.rawFrom), to: input.now },
+            input.gapLimits,
+            input.excluded
+          )
+        )
+      ),
+    ].filter(({ observedMs }) => observedMs > 0);
+    const stretches = withOpenings(
+      observed,
       input.outages,
       input.excluded,
-      input.now
+      (at) =>
+        at >= from &&
+        at < now &&
+        (at < rawFrom
+          ? hours.has(Math.floor(at / hourMs) * hourMs)
+          : coverage !== undefined && at >= coverage.first)
     );
     return {
-      downtimeMs:
-        downtimeWithin(input.outages, observed, input.now) + rolled.downtimeMs,
-      observedMs: spansLength(observed) + rolled.observedMs,
+      downtimeMs: takenMs(
+        observedDowntime(input.outages, stretches, input.excluded, {
+          from,
+          to: now,
+        })
+      ),
+      observedMs: stretches.reduce((sum, each) => sum + each.observedMs, 0),
       window,
     };
   });
@@ -263,35 +420,16 @@ export function uptimeReadings(input: {
 /** An hour's length; every hourly rollup spans one. */
 const hourMs = 3_600_000;
 
-/** The observed time and downtime the hourly rollups give a span: each hour counts the part of it inside the span, in proportion, and its downtime is its outage time there, less the excluded spans the rollup already left out of its observed time, capped at that observed time. */
-function rolledUp(
-  hours: readonly ObservedHour[],
-  span: Span,
-  outages: readonly OutageSpan[],
-  excluded: readonly Span[],
-  now: number
-): Pick<UptimeReading, "downtimeMs" | "observedMs"> {
-  let observedMs = 0;
-  let downtimeMs = 0;
-  for (const hour of hours) {
-    const part = {
-      from: Math.max(hour.at, span.from),
-      to: Math.min(hour.at + hourMs, span.to),
-    };
-    if (part.from >= part.to) {
-      continue;
-    }
-    // Whole milliseconds, as every reading is; the displayed figure's arithmetic is in integers.
-    const observed = Math.round(
-      (hour.observedMs * (part.to - part.from)) / hourMs
-    );
-    observedMs += observed;
-    downtimeMs += Math.min(
-      downtimeWithin(outages, without([part], excluded), now),
-      observed
-    );
-  }
-  return { downtimeMs, observedMs };
+/** The hours inside the span; one it cuts counts in proportion, in whole milliseconds. */
+function cutHours(hours: readonly ObservedHour[], span: Span): Stretch[] {
+  return hours
+    .map((hour) => {
+      const from = Math.max(hour.at, span.from);
+      const to = Math.min(hour.at + hourMs, span.to);
+      const observedMs = Math.round((hour.observedMs * (to - from)) / hourMs);
+      return { from, observedMs, to };
+    })
+    .filter(({ from, to }) => from < to);
 }
 
 /** The fewest and most decimals a displayed uptime takes. */

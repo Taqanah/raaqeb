@@ -14,7 +14,9 @@ import {
   componentDays,
   dayDetails,
   type MonitorHistory,
-  monitorObservedDays,
+  observedByDay,
+  observedInPart,
+  observedStretches,
   type ResponseDay,
 } from "@/server/status/uptime.ts";
 import type { DayTally } from "@/server/storage/checks.ts";
@@ -44,6 +46,15 @@ export interface MonitorDays {
   readonly outages: readonly Outage[];
   /** Response times by UTC day start. */
   readonly response: ReadonlyMap<number, ResponseDay>;
+}
+
+/** The starts of the UTC days a span touches. */
+function daysTouched({ from, to }: Span): number[] {
+  const days: number[] = [];
+  for (let day = utcDayStart(from); day < to; day += dayMs) {
+    days.push(day);
+  }
+  return days;
 }
 
 /** Each monitor's days from `from`, a UTC day start, to `now`, by monitor id. */
@@ -91,6 +102,20 @@ export async function readMonitorHistories(
       )
     );
   }
+  const partial = new Map(
+    monitors.flatMap(({ id }) => {
+      const touched = new Set(
+        (outages.get(id) ?? []).flatMap(({ endedAt = now, startedAt }) =>
+          daysTouched({ from: Math.max(startedAt, from), to: endedAt })
+        )
+      );
+      const days = (rollups.get(id) ?? [])
+        .filter((day) => observedInPart(day) && touched.has(day.at))
+        .map(({ at }) => at);
+      return days.length > 0 ? [[id, days] as const] : [];
+    })
+  );
+  const hours = await storage.checks.hoursOfDays(partial);
   const summaries = await storage.checks.summaries(
     new Map(
       monitors.map((monitor) => [
@@ -109,17 +134,24 @@ export async function readMonitorHistories(
     const days = rollups.get(monitor.id) ?? [];
     const summary = summaries.get(monitor.id);
     const excluded = covered.get(monitor.id) ?? [];
-    const observed = monitorObservedDays({
+    const outagesOf = outages.get(monitor.id) ?? [];
+    const observed = observedStretches({
       coverage: summary?.coverage,
       coverageFrom,
       days,
       excluded,
       from,
       gapLimits: limits.get(monitor.id) ?? [],
+      hours: hours.get(monitor.id) ?? [],
       now,
+      outages: outagesOf,
     });
-    const daily = dailyOf(days, summary?.days, coverageFrom, observed);
-    const outagesOf = outages.get(monitor.id) ?? [];
+    const daily = dailyOf(
+      days,
+      summary?.days,
+      coverageFrom,
+      observedByDay(observed)
+    );
     read.set(monitor.id, {
       degraded: daily.degraded,
       history: { covered: excluded, observed, outages: outagesOf },

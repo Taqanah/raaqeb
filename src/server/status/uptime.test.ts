@@ -11,7 +11,8 @@ import {
   dayDetails,
   incidentDowntime,
   type MonitorHistory,
-  monitorObservedDays,
+  observedByDay,
+  observedStretches,
 } from "./uptime.ts";
 
 const day = 86_400_000;
@@ -21,6 +22,14 @@ const minute = 60_000;
 const d0 = Date.UTC(2026, 8, 1);
 const d1 = d0 + day;
 const d2 = d1 + day;
+
+const monitorObservedDays = (
+  input: Omit<Parameters<typeof observedStretches>[0], "hours" | "outages">
+) => observedByDay(observedStretches({ ...input, hours: [], outages: [] }));
+
+/** Days whose rollups say how long each was observed. */
+const daysOf = (observed: readonly [number, number][]) =>
+  observed.map(([from, observedMs]) => ({ from, observedMs, to: from + day }));
 
 describe("a monitor's observed time per UTC day", () => {
   test("today's observed time runs from the checks to now while the last check is recent", () => {
@@ -110,6 +119,54 @@ describe("a monitor's observed time per UTC day", () => {
     expect(days.get(d1)).toBe(hour);
   });
 
+  test("a day's hours stand for it while they add up to it, and once the oldest are deleted the day does", () => {
+    const read = (first: number) =>
+      observedStretches({
+        coverage: undefined,
+        coverageFrom: d1,
+        days: [{ at: d0, observedMs: 2 * hour - minute }],
+        excluded: [],
+        from: d0,
+        gapLimits: steadyLimit(2 * minute),
+        hours: [
+          { at: d0 + 4 * hour, observedMs: hour },
+          { at: d0 + 5 * hour, observedMs: 59 * minute },
+        ].slice(first),
+        now: d1,
+        outages: [],
+      });
+    expect(read(0)).toEqual([
+      { from: d0 + 4 * hour, observedMs: hour, to: d0 + 5 * hour },
+      { from: d0 + 5 * hour, observedMs: 59 * minute, to: d0 + 6 * hour },
+    ]);
+    expect(read(1)).toEqual(daysOf([[d0, 2 * hour - minute]]));
+  });
+
+  test("the check that opened an outage observed its own millisecond, unless its day is gone or covered", () => {
+    const read = (
+      days: readonly [number, number][],
+      excluded: readonly { from: number; to: number }[] = []
+    ) =>
+      observedByDay(
+        observedStretches({
+          coverage: undefined,
+          coverageFrom: d1,
+          days: days.map(([at, observedMs]) => ({ at, observedMs })),
+          excluded,
+          from: d0,
+          gapLimits: steadyLimit(2 * minute),
+          hours: [],
+          now: d1,
+          outages: [{ endedAt: d0 + 9 * hour, startedAt: d0 + 3 * hour }],
+        })
+      );
+    expect(read([[d0, 0]])).toEqual(new Map([[d0, 1]]));
+    expect(read([[d0, 5 * hour]])).toEqual(new Map([[d0, 5 * hour]]));
+    expect(read([])).toEqual(new Map());
+    const window = { from: d0 + 2 * hour, to: d0 + 4 * hour };
+    expect(read([[d0, 0]], [window])).toEqual(new Map());
+  });
+
   test("a day from where the checks take over reads the checks alone, never a rollup beside them", () => {
     const days = monitorObservedDays({
       coverage: { first: d1, gaps: [], last: d1 + hour },
@@ -141,7 +198,7 @@ function history(
   observed: readonly [number, number][],
   outages: MonitorHistory["outages"] = []
 ): MonitorHistory {
-  return { covered: [], observed: new Map(observed), outages };
+  return { covered: [], observed: daysOf(observed), outages };
 }
 
 function cell(days: readonly ComponentDay[], at: number): ComponentDay {
@@ -228,6 +285,25 @@ describe("a component's days", () => {
       downtimeMs: 5 * hour,
       observedMs: 5 * hour,
     });
+  });
+
+  test("two monitors down in an hour observed in part: its place is unknown, so the longer reading stands", () => {
+    // Each was down for 30 minutes of an hour observed for 40, one early and one late.
+    const observed = [{ from: d0, observedMs: 40 * minute, to: d0 + hour }];
+    const down = (from: number) => ({
+      covered: [],
+      observed,
+      outages: [{ endedAt: from + 30 * minute, startedAt: from }],
+    });
+    const days = componentDays({
+      createdAt: d0,
+      from: d0,
+      incidents: [],
+      maintenance: [],
+      monitors: [down(d0), down(d0 + 30 * minute)],
+      now: d1,
+    });
+    expect(cell(days, d0).downtimeMs).toBe(40 * minute);
   });
 
   test("an open outage runs to now", () => {
@@ -575,7 +651,7 @@ describe("maintenance on a component's days", () => {
       monitors: [
         {
           covered: [{ from: d0 + 2 * hour, to: d0 + 5 * hour }],
-          observed: new Map([[d0, 21 * hour]]),
+          observed: daysOf([[d0, 21 * hour]]),
           outages: [{ endedAt: d0 + 6 * hour, startedAt: d0 + 3 * hour }],
         },
       ],
@@ -625,7 +701,7 @@ describe("maintenance on a component's days", () => {
       monitors: [
         {
           covered: [{ from: d0 + 2 * hour, to: d0 + 5 * hour }],
-          observed: new Map([[d0, 21 * hour]]),
+          observed: daysOf([[d0, 21 * hour]]),
           outages: [{ endedAt: d0 + 6 * hour, startedAt: d0 + 3 * hour }],
         },
         history([[d0, day]]),

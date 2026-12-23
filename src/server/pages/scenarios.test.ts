@@ -168,7 +168,7 @@ describe("the domain model's scenarios", () => {
     // The first day is observed up to the last check before the pause, which closed the outage; the next day, paused throughout, is no data.
     expect(cells.at(-2)).toEqual({
       day: d0,
-      downtimeMs: hour,
+      downtimeMs: hour - minute,
       incidents: [],
       maintenance: [],
       observedMs: 12 * hour - minute,

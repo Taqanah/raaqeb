@@ -13,19 +13,30 @@
  * Different from a monitor's uptime (shared/domain/uptime.ts), which this
  * never mixes with. Pure: `now` and every record are parameters.
  */
+import { grouped } from "@/shared/domain/grouped.ts";
 import { incidentStart } from "@/shared/domain/incidents.ts";
 import { utcDayStart } from "@/shared/domain/retention.ts";
 import {
+  byUtcDay,
   type CheckCoverage,
+  daysObserved,
   type GapLimits,
+  leastMs,
+  type ObservedHour,
   type OutageSpan,
+  observedDowntime,
   observedSpans,
   type Span,
+  type Stretch,
   spansLength,
+  takenMs,
+  wholly,
+  withOpenings,
   without,
 } from "@/shared/domain/uptime.ts";
 import type { Content } from "@/shared/schemas/content.ts";
 import type { Incident } from "@/shared/schemas/incident.ts";
+import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import type { StatusLevel } from "@/shared/schemas/status.ts";
 
 const dayMs = 86_400_000;
@@ -45,11 +56,17 @@ export interface ObservedDay {
   readonly observedMs: number;
 }
 
+/** Whether an outage may have run through time the day was not observed for, so that its hours are needed to tell. */
+export function observedInPart(day: ObservedDay): boolean {
+  return day.observedMs > 0 && day.observedMs < dayMs;
+}
+
 /**
- * One monitor's observed time by UTC day start over `[from, now)`: from the daily rollups before
- * `coverageFrom`, from the checks' coverage after.
+ * One monitor's observed time over `[from, now)`, oldest first and no stretch across a UTC midnight:
+ * the checks' from `coverageFrom` on, and before it each day's rollup, or its hours where they are
+ * given and still add up to it, which they do until the oldest are deleted.
  */
-export function monitorObservedDays(input: {
+export function observedStretches(input: {
   readonly coverage: CheckCoverage | undefined;
   readonly coverageFrom: number;
   readonly days: readonly ObservedDay[];
@@ -57,31 +74,57 @@ export function monitorObservedDays(input: {
   readonly excluded: readonly Span[];
   readonly from: number;
   readonly gapLimits: GapLimits;
+  readonly hours: readonly ObservedHour[];
   readonly now: number;
-}): Map<number, number> {
-  const observed = new Map<number, number>();
-  for (const each of input.days) {
-    if (
-      each.at >= input.from &&
-      each.at < input.coverageFrom &&
-      each.observedMs > 0
-    ) {
-      observed.set(each.at, each.observedMs);
-    }
-  }
+  readonly outages: readonly OutageSpan[];
+}): Stretch[] {
+  const { coverage, coverageFrom, from, now } = input;
+  const sealed = input.days.filter(({ at }) => at >= from && at < coverageFrom);
+  const hoursOf = grouped(input.hours, ({ at }) => utcDayStart(at));
+  const stretches = sealed.flatMap((day) => {
+    const hours = hoursOf.get(day.at) ?? [];
+    const whole = hours.reduce((sum, { observedMs }) => sum + observedMs, 0);
+    return hours.length > 0 && whole === day.observedMs
+      ? hours.map((hour) => ({ ...hour, length: rollupSpanMs.hour }))
+      : [{ ...day, length: dayMs }];
+  });
   const spans = observedSpans(
-    input.coverage,
-    { from: Math.max(input.from, input.coverageFrom), to: input.now },
+    coverage,
+    { from: Math.max(from, coverageFrom), to: now },
     input.gapLimits,
     input.excluded
   );
-  for (const span of spans) {
-    for (let at = utcDayStart(span.from); at < span.to; at += dayMs) {
-      const part = Math.min(span.to, at + dayMs) - Math.max(span.from, at);
-      observed.set(at, (observed.get(at) ?? 0) + part);
-    }
+  const days = new Set(sealed.map(({ at }) => at));
+  return withOpenings(
+    [
+      ...stretches.map(({ at, length, observedMs }) => ({
+        from: at,
+        observedMs,
+        to: at + length,
+      })),
+      ...wholly(byUtcDay(spans)),
+    ].filter(({ observedMs }) => observedMs > 0),
+    input.outages,
+    input.excluded,
+    (at) =>
+      at >= from &&
+      at < now &&
+      (at < coverageFrom
+        ? days.has(utcDayStart(at))
+        : coverage !== undefined && at >= coverage.first)
+  );
+}
+
+/** The observed time of the stretches by UTC day start. */
+export function observedByDay(
+  stretches: readonly Stretch[]
+): Map<number, number> {
+  const days = new Map<number, number>();
+  for (const { from, observedMs } of stretches) {
+    const day = utcDayStart(from);
+    days.set(day, (days.get(day) ?? 0) + observedMs);
   }
-  return observed;
+  return days;
 }
 
 /** The levels a component is down at; degraded performance is not one. */
@@ -123,8 +166,8 @@ export function incidentDowntime(
 export interface MonitorHistory {
   /** The spans windows covered it (`coveredSpans`): its outages there are never downtime. */
   readonly covered: readonly Span[];
-  /** Observed time by UTC day start. */
-  readonly observed: ReadonlyMap<number, number>;
+  /** Its observed time, oldest first (`observedStretches`). */
+  readonly observed: readonly Stretch[];
   readonly outages: readonly OutageSpan[];
 }
 
@@ -140,8 +183,29 @@ export function componentDays(input: {
   /** Its linked monitors; none for an unlinked component. */
   readonly monitors: readonly MonitorHistory[];
   readonly now: number;
+  /** The days the figure these days join is observed on; their own when left out. */
+  readonly observedOn?: ReadonlySet<number> | undefined;
 }): ComponentDay[] {
-  const { maintenance, now } = input;
+  const {
+    maintenance,
+    now,
+    observedOn = daysObserved(
+      input.monitors.flatMap(({ observed }) => observed)
+    ),
+  } = input;
+  const monitors = input.monitors.map(({ covered, observed, outages }) => ({
+    observed: observedByDay(observed),
+    taken: grouped(
+      observedDowntime(
+        outages,
+        observed,
+        covered,
+        { from: input.from, to: now },
+        observedOn
+      ),
+      ({ parts }) => utcDayStart(parts[0]?.from ?? now)
+    ),
+  }));
   const days: ComponentDay[] = [];
   for (let day = input.from; day < now; day += dayMs) {
     const span = { from: day, to: Math.min(day + dayMs, now) };
@@ -150,16 +214,20 @@ export function componentDays(input: {
     const incidentMs = unionLength(incidents);
     const since = { from: Math.max(span.from, input.createdAt), to: span.to };
     const monitorsMs =
-      input.monitors.length === 0
+      monitors.length === 0
         ? Math.max(0, spansLength(without([since], maintenance)))
-        : Math.max(0, ...input.monitors.map((m) => m.observed.get(day) ?? 0));
+        : Math.max(0, ...monitors.map((m) => m.observed.get(day) ?? 0));
     const observedMs = Math.max(monitorsMs, incidentMs);
     // A covered monitor's outage is no downtime while a window covered it, on any component it drives; its windows hold every window on this component, since reach reads the same links.
-    const outages = input.monitors.flatMap((monitor) =>
-      without(clipped(monitor.outages, span), monitor.covered)
+    const taken = monitors.flatMap((monitor) => monitor.taken.get(day) ?? []);
+    const down = Math.min(
+      unionLength([...taken.flatMap(({ parts }) => parts), ...incidents]),
+      // Less than the union where a rollup's hour was observed in part.
+      takenMs(taken) + incidentMs
     );
-    const down = unionLength([...outages, ...incidents]);
-    days.push({ day, downtimeMs: Math.min(down, observedMs), observedMs });
+    // The least an outage counts stands even on a day only another of the figure's monitors observed.
+    const most = Math.max(observedMs, leastMs);
+    days.push({ day, downtimeMs: Math.min(down, most), observedMs });
   }
   return days;
 }

@@ -127,7 +127,7 @@ A component's status shows as an icon before its name, its word beside it on a w
 
 A component's uptime is one minus its downtime over its observed time:
 
-- **Downtime** is the union of its linked monitors' outages and the time incidents held it at partial outage or major outage, resolved ones included.
+- **Downtime** is the union of its linked monitors' outages and the time incidents held it at partial outage or major outage, resolved ones included. An outage counts only where the monitor was observed: the time Raaqeb was stopped is no data. A day any of the linked monitors was observed on stays under 100% while an outage of one of them was open, even if no check saw it down that day.
 - **Observed time**, for each day, is the largest observed time among its linked monitors that day, or the time incidents held it down if that is longer, less the time its maintenance windows ran. A monitor's observed time leaves out paused time and gaps with no checks. A component with no linked monitors counts every day since it was created.
 - Maintenance time is neither downtime nor observed time, so it never lowers uptime.
 - A status set by hand is not counted. A component set to major outage by hand still reads 100% unless an incident or a monitor says otherwise.

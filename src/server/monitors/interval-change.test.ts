@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
-import { createComponent } from "@/server/pages/components.ts";
 import {
   d0,
   day,
@@ -11,16 +10,12 @@ import {
   scratchPages,
   site,
 } from "@/server/pages/fixture.ts";
-import { readOverview } from "@/server/pages/overview.ts";
-import { createPage, savePage } from "@/server/pages/pages.ts";
-import { readReport } from "@/server/reports/report.ts";
 import { sealClosedDays } from "@/server/scheduler/sealing.ts";
-import type { Storage } from "@/server/storage/storage.ts";
 import { isReadable } from "@/shared/schemas/monitor.ts";
-import { defaultCustomization } from "@/shared/schemas/page.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { readMonitorDays } from "./days.ts";
 import { readMonitorDetail } from "./detail.ts";
+import { figures, record, shownOnPage } from "./fixture.ts";
 import { editMonitor } from "./monitors.ts";
 
 const key = await scratchInstallKey();
@@ -35,27 +30,6 @@ afterEach(async () => {
   scratch = undefined;
 });
 
-/** Records a check of the monitor at each time, up unless the site was down then. */
-async function record(
-  storage: Storage,
-  monitorId: string,
-  times: readonly number[],
-  isDown: (at: number) => boolean = () => false
-): Promise<void> {
-  await storage.transfer.writeChecks(
-    times.map((startedAt) => ({
-      attempts: 1,
-      bytes: 0,
-      monitorId,
-      reason: isDown(startedAt) ? reasons.timeout : reasons.ok,
-      responseMs: isDown(startedAt) ? undefined : 120,
-      result: isDown(startedAt) ? "down" : "up",
-      startedAt,
-      statusCode: undefined,
-    }))
-  );
-}
-
 interface Change {
   readonly after: number;
   readonly before: number;
@@ -68,31 +42,7 @@ async function changedAtNoon({ after, before, silent }: Change, to: number) {
   scratch = await scratchPages(d0);
   const { at, storage } = scratch;
   const { id } = await storage.monitors.create({ ...site, intervalMs: before });
-  const component = await createComponent(storage, {
-    description: undefined,
-    monitorIds: [id],
-    name: { ar: "المتجر" },
-    status: "operational",
-  });
-  must(component);
-  const page = await createPage(storage, {
-    locale: "ar",
-    slug: "main",
-    title: "الحالة",
-  });
-  must(page);
-  const pageId = page.page.id;
-  const saved = await savePage(storage, pageId, {
-    customDomain: undefined,
-    customization: defaultCustomization,
-    isDefault: page.page.isDefault,
-    layout: [{ componentId: component.component.id, kind: "component" }],
-    locale: "ar",
-    published: true,
-    slug: "main",
-    title: { ar: "الحالة" },
-  });
-  must(saved);
+  const pageId = await shownOnPage(storage, [id]);
   await storage.outages.open(id, down.from, reasons.timeout);
   at(noon);
   const edited = await editMonitor(storage, key, id, {
@@ -116,47 +66,21 @@ async function changedAtNoon({ after, before, silent }: Change, to: number) {
   return { id, pageId, storage };
 }
 
-/** The day's figures on every surface that shows them, read at `now`. */
-async function figures(
-  { id, pageId, storage }: Awaited<ReturnType<typeof changedAtNoon>>,
+/** How much of the day the chart of the last 24 hours draws as gaps, read at `now`. */
+async function chartGapMs(
+  { id, storage }: Awaited<ReturnType<typeof changedAtNoon>>,
   now: number
-) {
-  const date = "2026-09-01";
-  const [admin, overview, report] = await Promise.all([
-    readMonitorDetail(storage, id, {
-      now,
-      range: "24h",
-      requestOrigin: undefined,
-    }),
-    readOverview(storage, pageId, now),
-    // The management API's uptime is this report's subject.
-    readReport(
-      storage,
-      { from: date, id, subject: "monitor", target: 99.9, to: date },
-      now
-    ),
-  ]);
-  must(admin);
-  must(overview);
-  must(report);
-  const [item] = overview.document.items;
-  const shown = item?.kind === "component" ? item.component : undefined;
-  const cell = shown?.days?.find((each) => each.date === date);
-  const bar = admin.detail.days.find((each) => each.date === date);
-  return {
-    admin: admin.detail.uptime.find((each) => each.window === "90d"),
-    adminBar: { downtimeMs: bar?.downtimeMs, observedMs: bar?.observedMs },
-    // The chart reads 24 hours, which start before the day's first check.
-    chartGapMs: admin.detail.chart?.gaps
-      .filter((gap) => gap.from >= d0)
-      .reduce((sum, gap) => sum + gap.to - gap.from, 0),
-    publicBar: { downtimeMs: cell?.downtimeMs, observedMs: cell?.observedMs },
-    publicUptime: shown?.uptime?.percent,
-    report: {
-      downtimeMs: report.report.subject.figures.downtimeMs,
-      observedMs: report.report.subject.figures.observedMs,
-    },
-  };
+): Promise<number | undefined> {
+  const read = await readMonitorDetail(storage, id, {
+    now,
+    range: "24h",
+    requestOrigin: undefined,
+  });
+  must(read);
+  // The chart reads 24 hours, which start before the day's first check.
+  return read.detail.chart?.gaps
+    .filter((gap) => gap.from >= d0)
+    .reduce((sum, gap) => sum + gap.to - gap.from, 0);
 }
 
 // 18 hours in, 2 of them down. A silence of 8 minutes is under two five-minute checks and over two of 30 seconds.
@@ -204,16 +128,18 @@ describe("the uptime of the day a monitor's interval changed", () => {
   for (const [title, { observedMs, percent, ...change }] of cases) {
     test(`checked ${title}: each half is judged by its own interval, on every surface`, async () => {
       const now = d0 + 18 * hour;
-      const shown = await figures(await changedAtNoon(change, now), now);
+      const install = await changedAtNoon(change, now);
+      const shown = await figures(install, now);
       const day1 = { downtimeMs: 2 * hour, observedMs };
       expect(shown).toEqual({
         admin: { ...day1, window: "90d" },
         adminBar: day1,
-        chartGapMs: change.silent,
+        outages: 1,
         publicBar: day1,
         publicUptime: percent,
         report: day1,
       });
+      expect(await chartGapMs(install, now)).toBe(change.silent);
     });
 
     test(`checked ${title}: the sealed day says what its checks say`, async () => {

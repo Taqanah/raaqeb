@@ -186,7 +186,7 @@ Each monitor keeps check history for its retention: the install default of 90 da
 | Hourly rollups | The smaller of 90 days and the retention. |
 | Daily rollups | The whole retention. |
 
-A nightly job, 15 minutes after midnight UTC, packs the previous UTC day's checks and writes its rollups, then deletes history past each monitor's retention. Charts over long ranges read rollups. Outages are never deleted by retention or by the size budget, so downtime stays exact after the checks behind it are gone.
+A nightly job, 15 minutes after midnight UTC, packs the previous UTC day's checks and writes its rollups, then deletes history past each monitor's retention. Charts over long ranges read rollups. Outages are never deleted by retention or by the size budget, so an old day keeps its downtime. How exact it is follows what is kept: to the check while the raw checks are there, to the hour while the hourly rollups are, and after them an outage counts at most the time the whole day was observed. A day Raaqeb was stopped for part of can then show more downtime than before.
 
 ## Related pages
 
