@@ -54,6 +54,8 @@ Anything with logic is written test first (ADR-0008).
 - **A feature** goes one behaviour at a time: a failing test at the highest seam that reaches the behaviour, then the least code that passes it, then the next behaviour.
 - **A test has a named loser:** a user, an operator or a named attacker who loses something real, on a path they can reach, when the behaviour breaks. Without one there is no test.
 - **It never asserts how:** no call counts, function identity, driver flags or restated constants. Change the internals and keep the behaviour, and it stays green.
+- **Nothing outside a test decides it:** not the real clock's second, hour or zone, not a port it let go, not another test's records.
+- **It stops what it starts** (a loop, a server, a poller), and does not replace `Bun.sleep`, `setTimeout` or the clock for the whole process while it awaits real I/O: a Postgres run puts many files into one process, where a loop left running then spins.
 - **Its title** is `<situation>: <outcome>`, with its own noun, one behaviour, 100 characters at most.
 - A test is never weakened or deleted to reach green. `bun run flip` breaks one line and says whether a test notices.
 
