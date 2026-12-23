@@ -219,7 +219,12 @@ export async function sendCode(): Promise<CodeResult> {
     return { ok: true };
   }
   if (response.status === 429) {
-    return { failure: "rate_limited", ok: false };
+    // Both are 429: the count of codes mailed to the account names itself; the count by address does not.
+    const { code } = await bodyOf(response);
+    return {
+      failure: code === "TOO_MANY_CODES_SENT" ? "codes_spent" : "rate_limited",
+      ok: false,
+    };
   }
   // A 401 is the sign-in's ten minutes gone: it starts over.
   return {

@@ -488,10 +488,8 @@ describe("the mail an instance sends", () => {
     const mail = authMailOver(s.storage, s.boot.installKey, io, (line) =>
       lines.push(line)
     );
-    await expect(
-      mail.resetLink(testEmail, "http://x/y")
-    ).resolves.toBeUndefined();
-    await expect(mail.code(testEmail, "123456")).resolves.toBeUndefined();
+    await expect(mail.resetLink(testEmail, "http://x/y")).resolves.toBe(false);
+    await expect(mail.code(testEmail, "123456")).resolves.toBe(false);
     expect(lines).toHaveLength(2);
     expect(lines.join("\n")).toContain("no email channel");
   });

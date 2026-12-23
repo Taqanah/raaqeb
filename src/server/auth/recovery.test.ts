@@ -93,10 +93,11 @@ describe("forgot password", () => {
     const held = Promise.withResolvers<void>();
     let sent = false;
     const auth = await authWithOperator(storage, {
-      code: () => Promise.resolve(),
+      code: () => Promise.resolve(true),
       resetLink: async () => {
         await held.promise;
         sent = true;
+        return true;
       },
     });
     const answering = call(auth, "/request-password-reset", {
@@ -120,10 +121,11 @@ describe("forgot password", () => {
     const held = Promise.withResolvers<void>();
     let sent = false;
     const auth = await authWithOperator(storage, {
-      code: () => Promise.resolve(),
+      code: () => Promise.resolve(true),
       resetLink: async () => {
         await held.promise;
         sent = true;
+        return true;
       },
     });
     const answering = call(auth, "/request-password-reset", {
@@ -153,12 +155,13 @@ describe("forgot password", () => {
     const finished: number[] = [];
     let started = 0;
     const auth = await authWithOperator(storage, {
-      code: () => Promise.resolve(),
+      code: () => Promise.resolve(true),
       resetLink: async () => {
         const index = started;
         started += 1;
         await holds[index]?.promise;
         finished.push(index);
+        return true;
       },
     });
     const request = () =>
@@ -263,7 +266,7 @@ describe("a reset link that could not go", () => {
       database: storage.authDatabase,
       log: (line) => lines.push(line),
       mail: {
-        code: () => Promise.resolve(),
+        code: () => Promise.resolve(true),
         resetLink: async () => {
           await Bun.sleep(10);
           throw new Error("the transport broke");

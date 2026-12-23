@@ -6133,6 +6133,10 @@ msgid "auth_code_locked"
 msgstr "Too many wrong codes. Wait 15 minutes and try again."
 
 #. js-lingui-explicit-id
+msgid "auth_code_too_many"
+msgstr "Too many codes were sent. Wait 5 minutes and try again."
+
+#. js-lingui-explicit-id
 msgid "setting_authenticator_title"
 msgstr "Authenticator app"
 

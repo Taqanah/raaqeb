@@ -27,7 +27,7 @@ import {
   testPassword,
   testSecrets,
 } from "./fixture.ts";
-import { authEmailTestedOf } from "./mail.ts";
+import { authEmailTestedOf, authMailOver } from "./mail.ts";
 import {
   chooseAuthEmailChannel,
   confirmApp,
@@ -123,8 +123,9 @@ describe("signing in with the second step on", () => {
         code: async () => {
           await held.promise;
           sent = true;
+          return true;
         },
-        resetLink: () => Promise.resolve(),
+        resetLink: () => Promise.resolve(true),
       },
       sent: [],
     });
@@ -274,6 +275,179 @@ describe("signing in with the second step on", () => {
         cookie: session,
       });
       expect([path, response.status]).toEqual([path, 404]);
+    }
+  });
+});
+
+/** An email channel that sends through the SMTP test server at the port. */
+async function emailChannel(
+  scratchOpen: Scratch,
+  name: string,
+  port: number
+): Promise<string> {
+  const created = await createChannel(
+    scratchOpen.storage,
+    scratchOpen.boot.installKey,
+    {
+      appliesToNew: false,
+      name,
+      type: "email",
+      values: {
+        from: "raaqeb@example.com",
+        host: "127.0.0.1",
+        port: String(port),
+        security: "none",
+        to: "team@example.com",
+      },
+    }
+  );
+  if (!created.ok) {
+    throw new Error("the email channel was not created");
+  }
+  return created.channel.id;
+}
+
+describe("the codes an account is mailed", () => {
+  /** The second step on for the operator and for another account, their codes mailed through an SMTP test server. */
+  async function withMailedCodes() {
+    const s = await scratch();
+    const smtp = fakeSmtp();
+    await emailChannel(s, "Mail", smtp.port);
+    const over = authMailOver(
+      s.storage,
+      s.boot.installKey,
+      { fetch, now: Date.now },
+      () => undefined
+    );
+    // A request answers before its code's send ends, so the sends begun are kept to wait for.
+    const sends: Promise<boolean>[] = [];
+    const { auth } = await withSecondStep(s.storage, {
+      mail: {
+        ...over,
+        code: (to, code) => {
+          const send = over.code(to, code);
+          sends.push(send);
+          return send;
+        },
+      },
+      sent: [],
+    });
+    const other = "other@example.com";
+    await auth.api.signUpEmail({
+      body: { email: other, name: "", password: testPassword },
+    });
+    const pending = async (email = testEmail) =>
+      cookiesOf(
+        await call(auth, "/sign-in/email", {
+          body: { email, password: testPassword },
+        })
+      );
+    await auth.api.enableTwoFactor({
+      body: { method: "otp", password: testPassword },
+      headers: new Headers({ cookie: await pending(other) }),
+    });
+    return {
+      ask: (cookie: string, address?: string) =>
+        call(auth, "/two-factor/send-otp", { address, body: {}, cookie }),
+      mails: async () => {
+        await Promise.all(sends);
+        return smtp.messages.length;
+      },
+      other,
+      pending,
+      smtp,
+    };
+  }
+
+  test("forty asks at once for one pending sign-in, each from its own address: five codes are mailed", async () => {
+    const { ask, mails, other, pending, smtp } = await withMailedCodes();
+    try {
+      const cookie = await pending();
+      const answers = await Promise.all(
+        Array.from({ length: 40 }, () => ask(cookie))
+      );
+      const statuses = answers.map((answer) => answer.status);
+      expect(statuses.filter((status) => status === 200)).toHaveLength(5);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(35);
+      expect(await mails()).toBe(5);
+      // Another account's code is its own.
+      expect((await ask(await pending(other))).status).toBe(200);
+      expect(await mails()).toBe(6);
+    } finally {
+      smtp.stop();
+    }
+  });
+
+  test("five asks for a code while the mail server refuses the address: the next, once mail goes, is mailed", async () => {
+    const s = await scratch();
+    const down = fakeSmtp({ refuseRecipient: testEmail });
+    const up = fakeSmtp();
+    try {
+      const refusing = await emailChannel(s, "Down", down.port);
+      const working = await emailChannel(s, "Up", up.port);
+      await chooseAuthEmailChannel(s.storage, refusing);
+      const { auth } = await withSecondStep(s.storage, {
+        mail: authMailOver(
+          s.storage,
+          s.boot.installKey,
+          { fetch, now: Date.now },
+          () => undefined
+        ),
+        sent: [],
+      });
+      const cookie = cookiesOf(await signIn(auth));
+      const ask = () =>
+        call(auth, "/two-factor/send-otp", { body: {}, cookie });
+      for (let asked = 1; asked <= 5; asked += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one ask after another
+        expect((await ask()).status).toBe(200);
+        await mailSettled();
+      }
+      // Each of the five reached the server and was refused there.
+      expect(
+        down.commands.filter((line) => line.startsWith("RCPT TO:"))
+      ).toHaveLength(5);
+      await chooseAuthEmailChannel(s.storage, working);
+      expect((await ask()).status).toBe(200);
+      await mailSettled();
+      expect(up.messages).toHaveLength(1);
+    } finally {
+      down.stop();
+      up.stop();
+    }
+  });
+
+  test("twelve asks from one address in half a minute: five codes are mailed, and the next five minutes on", async () => {
+    const { ask, mails, pending, smtp } = await withMailedCodes();
+    try {
+      const started = Date.now();
+      setSystemTime(started);
+      const cookie = await pending();
+      const statuses: number[] = [];
+      for (let asked = 0; asked < 12; asked += 1) {
+        // Three in a row, then the ten seconds the count by address asks for.
+        setSystemTime(started + Math.floor(asked / 3) * 10_000);
+        // biome-ignore lint/performance/noAwaitInLoops: one ask after another, as one browser sends them
+        statuses.push((await ask(cookie, "198.51.100.77")).status);
+      }
+      // The second and the third ask of someone whose mail is slow are among the five.
+      expect(statuses).toEqual([
+        ...new Array(5).fill(200),
+        ...new Array(7).fill(429),
+      ]);
+      expect(await mails()).toBe(5);
+      setSystemTime(started + 5 * minute - 1);
+      const refused = await ask(cookie);
+      // The count names itself, so the form can tell it from the count by address.
+      expect([refused.status, (await refused.json()).code]).toEqual([
+        429,
+        "TOO_MANY_CODES_SENT",
+      ]);
+      setSystemTime(started + 5 * minute);
+      expect((await ask(cookie)).status).toBe(200);
+      expect(await mails()).toBe(6);
+    } finally {
+      smtp.stop();
     }
   });
 });
@@ -782,8 +956,13 @@ describe("signing in with the authenticator app", () => {
           request
         ),
     };
+    // Fifteen sign-ins; the five whose emailed code is guessed ask for one, which is all an account is mailed at once.
     const pending = await Promise.all(
-      Array.from({ length: 15 }, () => pendingSignIn(auth, sent))
+      Array.from({ length: 15 }, async (_, index) =>
+        index >= 5 && index < 10
+          ? pendingSignIn(auth, sent)
+          : { cookie: cookiesOf(await signIn(auth)) }
+      )
     );
     const app = appCode(uri) === "000000" ? "111111" : "000000";
     const emailed = sent.some(({ value }) => value === "000000")
@@ -815,7 +994,7 @@ describe("signing in with the authenticator app", () => {
     ).toBe(10);
   });
 
-  test("fifteen wrong emailed codes sent together, one per sign-in: ten are judged and the second step locks", async () => {
+  test("fifteen wrong emailed codes together, three per sign-in: ten are judged and the second step locks", async () => {
     const { boot, storage } = await scratch();
     const { auth, sent } = await withSecondStep(storage);
     const entry = {
@@ -826,19 +1005,22 @@ describe("signing in with the authenticator app", () => {
           request
         ),
     };
+    // Five sign-ins, which is all the codes an account is mailed at once, and each code takes three tries.
     const pending: Awaited<ReturnType<typeof pendingSignIn>>[] = [];
-    for (let signedIn = 0; signedIn < 15; signedIn += 1) {
+    for (let signedIn = 0; signedIn < 5; signedIn += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: each sign-in reads the code its own mail carried
       pending.push(await pendingSignIn(auth, sent));
     }
     const answers = await Promise.all(
-      pending.map(async ({ code, cookie }) => {
-        const answer = await call(entry, "/two-factor/verify-otp", {
-          body: { code: code === "000000" ? "111111" : "000000" },
-          cookie,
-        });
-        return (await answer.json()).code;
-      })
+      pending
+        .flatMap((each) => [each, each, each])
+        .map(async ({ code, cookie }) => {
+          const answer = await call(entry, "/two-factor/verify-otp", {
+            body: { code: code === "000000" ? "111111" : "000000" },
+            cookie,
+          });
+          return (await answer.json()).code;
+        })
     );
     // An account with emailed codes alone has no row for Better Auth's lock: the count is Raaqeb's, taken inside the turn.
     expect(
@@ -1022,32 +1204,6 @@ describe("turning the second step off with the app set up", () => {
 });
 
 describe("the auth settings screen", () => {
-  async function emailChannel(
-    scratchOpen: Scratch,
-    name: string,
-    port: number
-  ): Promise<string> {
-    const created = await createChannel(
-      scratchOpen.storage,
-      scratchOpen.boot.installKey,
-      {
-        appliesToNew: false,
-        name,
-        type: "email",
-        values: {
-          from: "raaqeb@example.com",
-          host: "127.0.0.1",
-          port: String(port),
-          security: "none",
-          to: "team@example.com",
-        },
-      }
-    );
-    if (!created.ok) {
-      throw new Error("the email channel was not created");
-    }
-    return created.channel.id;
-  }
   const io = { fetch, now: Date.now };
 
   test("reads nothing before the operator account exists", async () => {

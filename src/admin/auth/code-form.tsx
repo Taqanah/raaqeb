@@ -3,7 +3,7 @@
  * can no longer finish goes back to the password, or to the identity provider's button.
  */
 import { type ReactNode, type SubmitEvent, useCallback, useState } from "react";
-import { sendCode, verifyCode } from "@/shared/api/auth.ts";
+import { type CodeResult, sendCode, verifyCode } from "@/shared/api/auth.ts";
 import type { MessageId } from "@/shared/i18n/messages.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import type { CodeFailure, CodeMethod } from "@/shared/schemas/auth.ts";
@@ -21,16 +21,17 @@ import { AuthPage } from "./auth-page.tsx";
 export interface CodeFormProps {
   /** An authenticator app is set up: its code is asked first. */
   readonly app: boolean;
+  /** What the first ask for an emailed code at sign-in came to; nothing when none was made. */
+  readonly asked: Notice;
   /** An email channel exists, so a code can be emailed instead of the app's. */
   readonly email: boolean;
   /** Back to the password, when the pending sign-in is gone. */
   readonly onRestart: () => void;
   readonly onSignedIn: () => void;
-  /** Whether the first emailed code went out at sign-in. */
-  readonly sent: boolean;
 }
 
 const failureMessage = {
+  codes_spent: "auth_code_too_many",
   deactivated: "auth_deactivated",
   expired: "auth_code_expired",
   locked: "auth_code_locked",
@@ -51,23 +52,46 @@ const methodText = {
   { readonly intro: MessageId; readonly label: MessageId }
 >;
 
-type Notice = "resent" | "not_sent" | undefined;
+/** What an ask for an emailed code came to: mailed at sign-in, mailed again, not mailed, or refused, by the count by address or for the five the account was mailed. */
+export type Notice =
+  | "sent"
+  | "resent"
+  | "not_sent"
+  | "limited"
+  | "spent"
+  | undefined;
+
+const refusals: Partial<Record<CodeFailure, Notice>> = {
+  codes_spent: "spent",
+  rate_limited: "limited",
+};
+
+/** The notice for an ask's answer. */
+export const noticeOf = (
+  result: CodeResult | undefined,
+  mailed: "sent" | "resent"
+): Notice => {
+  if (result?.ok) {
+    return mailed;
+  }
+  return refusals[result?.failure ?? "unavailable"] ?? "not_sent";
+};
 
 export function CodeForm({
   app,
   email,
   onRestart,
   onSignedIn,
-  sent,
+  asked,
 }: CodeFormProps): ReactNode {
   const { t } = useMessages();
   const [method, setMethod] = useState<CodeMethod>(app ? "app" : "email");
   const [pending, setPending] = useState(false);
   const [trust, setTrust] = useState(false);
   const [failure, setFailure] = useState<CodeFailure | undefined>();
-  const [notice, setNotice] = useState<Notice>(
-    app || sent ? undefined : "not_sent"
-  );
+  const [notice, setNotice] = useState<Notice>(asked);
+  // The line that says a code was sent shows only once one was, in this sign-in.
+  const [mailed, setMailed] = useState(asked === "sent");
   const submit = useCallback(
     (event: SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -98,15 +122,13 @@ export function CodeForm({
     setNotice(undefined);
     sendCode().then(
       (result) => {
-        if (result.ok) {
-          setNotice(method === "email" ? "resent" : undefined);
-          setMethod("email");
-        } else if (result.failure === "expired") {
+        if (!result.ok && result.failure === "expired") {
           onRestart();
-        } else {
-          setNotice("not_sent");
-          setMethod("email");
+          return;
         }
+        setNotice(noticeOf(result, method === "email" ? "resent" : "sent"));
+        setMailed((before) => before || result.ok);
+        setMethod("email");
       },
       () => {
         setNotice("not_sent");
@@ -136,9 +158,14 @@ export function CodeForm({
         onSubmit={submit}
       >
         <FieldGroup>
-          <p className="text-muted-foreground text-sm">
-            {t(methodText[method].intro)}
-          </p>
+          {method === "email" && !mailed ? null : (
+            <p
+              className="text-muted-foreground text-sm"
+              data-slot={method === "email" ? "code-sent" : undefined}
+            >
+              {t(methodText[method].intro)}
+            </p>
+          )}
           <Field>
             <FieldLabel htmlFor="code">
               {t(methodText[method].label)}
@@ -192,6 +219,14 @@ export function CodeForm({
           ) : null}
           {notice === "not_sent" ? (
             <FieldError>{t("auth_code_not_sent")}</FieldError>
+          ) : null}
+          {notice === "limited" ? (
+            <FieldError>{t("auth_rate_limited")}</FieldError>
+          ) : null}
+          {notice === "spent" ? (
+            <FieldError data-slot="codes-spent">
+              {t("auth_code_too_many")}
+            </FieldError>
           ) : null}
           {failure === "start_over" || refusedAccount ? (
             <Button data-slot="sign-in-again" onClick={onRestart} type="button">

@@ -27,8 +27,8 @@ export const testSecrets = "1:test-secret-test-secret-test-secret-test";
 
 /** A mail that sends nothing. */
 export const silentMail: AuthMail = {
-  code: () => Promise.resolve(),
-  resetLink: () => Promise.resolve(),
+  code: () => Promise.resolve(true),
+  resetLink: () => Promise.resolve(true),
 };
 
 /** One message the instance asked to send. */
@@ -48,14 +48,14 @@ export function capturingMail(options: { failResetLink?: boolean } = {}): {
     mail: {
       code: (to, value) => {
         sent.push({ kind: "code", to, value });
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
       resetLink: (to, value) => {
         if (options.failResetLink) {
           return Promise.reject(new Error("the channel refused the message"));
         }
         sent.push({ kind: "reset_link", to, value });
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
     },
     sent,

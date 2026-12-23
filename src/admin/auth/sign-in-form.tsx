@@ -36,7 +36,7 @@ import {
 } from "@/shared/ui/field.tsx";
 import { Input } from "@/shared/ui/input.tsx";
 import { AuthPage } from "./auth-page.tsx";
-import { CodeForm } from "./code-form.tsx";
+import { CodeForm, type Notice, noticeOf } from "./code-form.tsx";
 import { ProviderButton } from "./provider-button.tsx";
 import { SetAddressCommand } from "./set-address-command.tsx";
 
@@ -83,7 +83,7 @@ export function SignInForm({
   const [failure, setFailure] = useState<SignInFailure | undefined>();
   // The second step is due: the app's code is asked, or whether the first emailed code went out.
   const [secondStep, setSecondStep] = useState<
-    { app: boolean; sent: boolean } | undefined
+    { app: boolean; asked: Notice } | undefined
   >();
   const router = useRouter();
   const restart = useCallback(() => {
@@ -105,12 +105,12 @@ export function SignInForm({
       if (result.ok && result.secondStep && result.app) {
         // The app's code is asked first; nothing is emailed unless asked for.
         setPending(false);
-        setSecondStep({ app: true, sent: false });
+        setSecondStep({ app: true, asked: undefined });
       } else if (result.ok && result.secondStep) {
         // The code goes out at once; the form offers a new one.
         const sent = await sendCode().catch(() => undefined);
         setPending(false);
-        setSecondStep({ app: false, sent: sent?.ok === true });
+        setSecondStep({ app: false, asked: noticeOf(sent, "sent") });
       } else if (result.ok) {
         setPending(false);
         onSignedIn();
@@ -149,10 +149,10 @@ export function SignInForm({
     return (
       <CodeForm
         app={secondStep.app}
+        asked={secondStep.asked}
         email={email}
         onRestart={restart}
         onSignedIn={onSignedIn}
-        sent={secondStep.sent}
       />
     );
   }

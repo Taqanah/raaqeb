@@ -173,6 +173,11 @@ describe("the second step from the browser", () => {
     expect(await sendCode()).toEqual({ failure: "rate_limited", ok: false });
   });
 
+  test("an ask refused for the codes an account was mailed: a failure apart from the count by address", async () => {
+    answer = () => Promise.resolve(json(429, { code: "TOO_MANY_CODES_SENT" }));
+    expect(await sendCode()).toEqual({ failure: "codes_spent", ok: false });
+  });
+
   test("a code is posted with the trust choice, Arabic digits made Western, and each refusal is its code", async () => {
     answer = () => Promise.resolve(json(200, { token: "t", user: {} }));
     expect(await verifyCode({ code: "١٢٣٤٥٦", trust: true }, "email")).toEqual({

@@ -291,11 +291,12 @@ The proxy's limits come first. Behind them Raaqeb counts the few actions only it
 | The current password, where the settings and team pages ask for it | 10 checks in a minute, right or wrong; and 5 wrong ones in 15 minutes | account |
 | The sign-in mail test and an address change, from an account below admin | 5 in 10 minutes | account |
 | The second step's code at sign-in | 10 wrong ones in 15 minutes, across sign-ins; then none is judged until the oldest is that old | account |
+| The second step's code sent by mail | 5 in 5 minutes, the time a code lasts, across sign-ins | account |
 | A call to the [management API](/en/docs/api/management) | 120 at once, then one a second | API key |
 | A [probe](/en/docs/api/probes)'s calls | 120 a minute | probe |
 | A wrong probe token | 10 a minute | client |
 
-- **Past its count,** a sign-in, a reset email or a second step is answered `429`, and the form says "Too many attempts. Wait a moment and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."
+- **Past its count,** a sign-in, a reset email or a second step is answered `429`, and the form says "Too many attempts. Wait a moment and try again." Past the codes an account is mailed, the second step's form says "Too many codes were sent. Wait 5 minutes and try again." The subscribe form says "Too many sign-ups from here. Try again in a few minutes."
 - **Sign-in's counts are Better Auth's own,** and a request past one is refused before its body is read. Its time starts again at each request it allows, so a count is of requests in a row, not of requests in any ten seconds: after three sign-ins each less than ten seconds after the one before, the next waits until ten seconds have passed since the third.
 - **A signed-in operator's other saves are not counted,** and neither are heartbeat calls. An owner's or an admin's mail is not counted either: they may send a channel's test message to any address already.
 - **A body with no live session is at most 64 KiB,** one to a sign-in address (`/api/auth/`) 8 KiB, and any body 8 MiB; a larger one, or one with no length, is answered `413` and its connection closed. A heartbeat's body and an import's upload may come as a stream.

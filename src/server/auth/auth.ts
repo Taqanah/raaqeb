@@ -66,10 +66,10 @@ export type AuthBoot = Pick<BootSettings, "betterAuthSecrets" | "installKey">;
 
 /** The mail an instance sends; server/auth/mail.ts builds it over a storage, the reset command captures it. */
 export interface AuthMail {
-  /** The one-time code of the second step. */
-  readonly code: (to: string, code: string) => Promise<void>;
-  /** The reset link; the request answers the same whether it went or not, so a failure is this function's to log. */
-  readonly resetLink: (to: string, link: string) => Promise<void>;
+  /** The one-time code of the second step. Answers whether it went. */
+  readonly code: (to: string, code: string) => Promise<boolean>;
+  /** The reset link; the request answers the same whether it went or not, so a failure is this function's to log. Answers whether it went. */
+  readonly resetLink: (to: string, link: string) => Promise<boolean>;
 }
 
 // The sends Better Auth hands off so a request answers before them; Better Auth catches and logs each one's failure.
@@ -278,6 +278,18 @@ async function guardCodes(ctx: HookContext): Promise<void> {
     // Better Auth answers a missing or spent pending sign-in itself.
     return;
   }
+  if (ctx.path === "/two-factor/send-otp") {
+    const at = Date.now();
+    if (!codeMails.take(account, at)) {
+      throw new APIError("TOO_MANY_REQUESTS", {
+        code: "TOO_MANY_CODES_SENT",
+        message: "too many codes mailed to this account lately",
+      });
+    }
+    if (ctx.request) {
+      codeMailAt.set(ctx.request, at);
+    }
+  }
   // Not judged at all while locked, the right code included: judging it would answer a guess.
   if (
     finishingPaths.has(ctx.path) &&
@@ -360,6 +372,10 @@ const passwordWindowMs = 15 * 60 * 1000;
 
 /** Ten wrong second-step codes in a quarter of an hour lock the account's second step for as long: Better Auth keeps its own such count on the authenticator app's row, which an account with emailed codes alone does not have. */
 const wrongCodes = createAttemptLimiter(10, 15 * 60 * 1000);
+/** Five codes mailed to an account in the five minutes a code lasts, across its sign-ins. Only a pending sign-in, which took the password, spends them. */
+const codeMails = createAttemptLimiter(5, codeMinutes * 60 * 1000);
+// When each ask took its place, so a code that never left gives it back.
+const codeMailAt = new WeakMap<Request, number>();
 /** The code Better Auth's own lock answers with, which the sign-in page words. */
 const lockedCode = "ACCOUNT_TEMPORARILY_LOCKED";
 
@@ -1157,7 +1173,18 @@ export function createAuth(input: CreateAuthInput) {
           allowedAttempts: codeAttempts,
           digits: 6,
           period: codeMinutes,
-          sendOTP: ({ otp, user }) => input.mail.code(user.email, otp),
+          sendOTP: async ({ otp, user }, ctx) => {
+            const at = ctx?.request && codeMailAt.get(ctx.request);
+            let went = false;
+            try {
+              went = await input.mail.code(user.email, otp);
+            } finally {
+              // A code that never left gives its place back, or an outage of the mail would cost the account its five.
+              if (!went && at !== undefined) {
+                codeMails.refund(user.id, at);
+              }
+            }
+          },
           storeOTP: "hashed",
         },
         // A trusted browser lasts Better Auth's default of 30 days, pinned by a test.

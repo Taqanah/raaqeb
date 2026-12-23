@@ -6133,6 +6133,10 @@ msgid "auth_code_locked"
 msgstr "رموز خاطئة أكثر من الحد. انتظر 15 دقيقة ثم حاول مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "auth_code_too_many"
+msgstr "أُرسلت رموز أكثر من الحد. انتظر 5 دقائق ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "setting_authenticator_title"
 msgstr "تطبيق المصادقة"
 

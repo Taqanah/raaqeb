@@ -11,8 +11,8 @@ import { allowedPaths, disabledPaths, unblockablePaths } from "./paths.ts";
 
 /** A mail that sends nothing; the tests of the recovery paths hand their own. */
 const silentMail: AuthMail = {
-  code: () => Promise.resolve(),
-  resetLink: () => Promise.resolve(),
+  code: () => Promise.resolve(true),
+  resetLink: () => Promise.resolve(true),
 };
 
 const scratch = await scratchDatabase();

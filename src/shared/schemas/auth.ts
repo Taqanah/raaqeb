@@ -83,6 +83,8 @@ export type CodeFailure =
   | "start_over"
   /** Too many wrong codes lock the second step for 15 minutes. */
   | "locked"
+  /** The account was mailed its five codes in five minutes. */
+  | "codes_spent"
   | "rate_limited"
   /** Single sign-on was required of the account after its password was typed. */
   | "sso_required"

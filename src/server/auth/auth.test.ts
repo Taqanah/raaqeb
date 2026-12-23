@@ -41,8 +41,8 @@ const boot: AuthBoot = {
 };
 /** A mail that sends nothing; the tests of the recovery paths hand their own. */
 const silentMail: AuthMail = {
-  code: () => Promise.resolve(),
-  resetLink: () => Promise.resolve(),
+  code: () => Promise.resolve(true),
+  resetLink: () => Promise.resolve(true),
 };
 
 // Every call comes from an address of its own, as different visitors would.
@@ -993,7 +993,7 @@ describe("sign-in events in the log", () => {
         ...silentMail,
         code: (_to, code) => {
           codes.push(code);
-          return Promise.resolve();
+          return Promise.resolve(true);
         },
       },
     });

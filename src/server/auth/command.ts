@@ -92,10 +92,10 @@ export async function resetPasswordCommand(
     }
     let link: string | undefined;
     const printing: AuthMail = {
-      code: () => Promise.resolve(),
+      code: () => Promise.resolve(true),
       resetLink: (_to, minted) => {
         link = minted;
-        return Promise.resolve();
+        return Promise.resolve(true);
       },
     };
     const auth = await buildAuth(storage, boot, printing);

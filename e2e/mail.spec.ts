@@ -204,6 +204,53 @@ test("the owner presses the sign-in email test eight times in a row and each pre
   );
 });
 
+test("a sixth code asked for in five minutes: refused in its own words, no new sign-in told one was sent", async ({
+  install,
+  page,
+  smtp,
+}) => {
+  const { origin } = install;
+  await signIn(page, origin);
+  await expectPath(page, "/admin/monitors");
+  await addEmailChannel(page, origin, smtp);
+  await page.goto(`${origin}/admin/settings/sign-in`);
+  await page.click("[data-slot=auth-email-test]");
+  await expect(page.locator("[data-slot=auth-email-test-sent]")).toBeVisible();
+  await page.fill(
+    "[data-slot=second-step-form] input[name=password]",
+    operatorPassword
+  );
+  await page.click("[data-slot=second-step-form] button[type=submit]");
+  await expect(
+    page.locator("[data-slot=second-step-form][data-on=true]")
+  ).toBeVisible();
+  await signOut(page, origin);
+  const before = smtp.messages.length;
+  // The page asks for the first code itself.
+  await signIn(page, origin);
+  const form = page.locator("[data-slot=code-form]");
+  await expect(form.locator("[data-slot=code-sent]")).toBeVisible();
+  // Each ask from an address of its own, so the count by address refuses none.
+  const ask = async () => {
+    await page
+      .context()
+      .setExtraHTTPHeaders({ "x-forwarded-for": clientAddress(8) });
+    await form.locator("[data-slot=resend-code]").click();
+  };
+  for (let asked = 2; asked <= 5; asked += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: one press after another, as someone whose mail is slow presses
+    await ask();
+    await expect.poll(() => smtp.messages.length).toBe(before + asked);
+  }
+  await ask();
+  await expect(form.locator("[data-slot=codes-spent]")).toBeVisible();
+  // A new sign-in while the five are spent.
+  await signIn(page, origin);
+  await expect(form.locator("[data-slot=codes-spent]")).toBeVisible();
+  await expect(form.locator("[data-slot=code-sent]")).toHaveCount(0);
+  expect(smtp.messages).toHaveLength(before + 5);
+});
+
 test("the authenticator app gives new backup codes and turns off, a pending sign-in that lapsed starts over, and the second step turns off in the browser so the password alone signs in", async ({
   install,
   page,

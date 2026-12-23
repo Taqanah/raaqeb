@@ -297,12 +297,14 @@ export function authMailOver(
       if (!sent.ok) {
         log(`the one-time code was not sent: ${describe(sent)}`);
       }
+      return sent.ok;
     },
     resetLink: async (to, link) => {
       const sent = await send({ kind: "reset_link", to, value: link });
       if (!sent.ok) {
         log(`the reset link was not sent: ${describe(sent)}`);
       }
+      return sent.ok;
     },
   };
 }
