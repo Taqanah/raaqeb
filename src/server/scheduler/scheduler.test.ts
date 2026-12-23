@@ -10513,6 +10513,662 @@ describe("the machine's clock being set", () => {
   });
 });
 
+describe("an outage whose write is lost", () => {
+  const minute = 60_000;
+  const hour = 60 * minute;
+
+  /** What becomes of the next write that opens or closes an outage: refused, stored with its answer lost, or never answered as the process dies. */
+  type Fault = "dies" | "lost" | "refused";
+
+  function lose(h: Harness, write: "close" | "open", fault: Fault) {
+    const { outages } = h.storage;
+    const before = outages[write] as (...args: unknown[]) => Promise<unknown>;
+    const calls = { count: 0 };
+    Object.assign(outages, {
+      [write]: async (...args: unknown[]) => {
+        calls.count += 1;
+        Object.assign(outages, { [write]: before });
+        if (fault === "dies") {
+          return await new Promise(() => undefined);
+        }
+        if (fault === "lost") {
+          await before(...args);
+        }
+        throw new Error("the database did not answer");
+      },
+    });
+    return calls;
+  }
+
+  /** Another process on the same database: it knows only what is stored. */
+  async function startAgain(h: Harness) {
+    await h.storage.close();
+    const opened = await openStorage(h.location, { now: h.io.now });
+    if (!(opened.ok && open)) {
+      throw new Error("the storage did not open again");
+    }
+    h.storage = opened.storage;
+    open.storage = opened.storage;
+    return scheduler(h);
+  }
+
+  /** A quarterly job of an hour's grace, up since 1 July 2026 and read on 1 October at 02:00. */
+  async function quarterly(overrides: Partial<MonitorInput> = {}) {
+    const h = await harness({}, Date.UTC(2026, 8, 30, 12));
+    await h.storage.settings.set(timeZone, "UTC");
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input(
+        "Drill",
+        {
+          graceMs: hour,
+          schedule: { expression: "0 3 1 */3 *", kind: "cron" },
+          type: "heartbeat",
+        },
+        { channels: [channel], ...overrides }
+      )
+    );
+    const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+    let s = scheduler(h);
+    const live = async (ms: number, step = hour) => {
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      try {
+        for (let gone = 0; gone < ms; gone += step) {
+          h.advance(step);
+          // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+          await s.tick();
+          await Promise.race([s.idle(), Bun.sleep(50)]);
+        }
+      } finally {
+        quiet.mockRestore();
+      }
+    };
+    await live(2 * hour);
+    return {
+      call: () => h.storage.heartbeats.record(token, h.io.now(), undefined),
+      channel,
+      h,
+      id,
+      live,
+      outage: async () => (await h.storage.outages.list(id))[0],
+      /** The process dies, and another starts. */
+      restart: async () => {
+        s = await startAgain(h);
+      },
+      scheduler: () => s,
+      state: async () => (await h.storage.checks.latest(id))[0]?.result,
+      told: async () =>
+        (await queuedFor(h, channel)).map(({ payload }) => payload.type),
+    };
+  }
+
+  /** The job missed 1 October, was told down, and calls now, an hour later. */
+  async function missed(overrides: Partial<MonitorInput> = {}) {
+    const job = await quarterly(overrides);
+    await job.live(24 * hour);
+    expect(await job.told()).toEqual(["monitor.down"]);
+    await job.call();
+    return job;
+  }
+
+  for (const fault of ["refused", "lost", "dies"] as const) {
+    test(`the close ${fault}: the outage ends at the good check within a minute, and recovered is told once`, async () => {
+      const job = await missed();
+      const calls = lose(job.h, "close", fault);
+      await job.live(minute, minute);
+      const at = job.h.io.now();
+      expect(calls.count).toBe(1);
+      if (fault === "dies") {
+        await job.restart();
+      }
+      await job.live(minute, minute);
+      expect((await job.outage())?.endedAt).toBe(at);
+      expect(await job.state()).toBe("up");
+      expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+      await job.live(24 * hour);
+      expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+    });
+
+    test(`the open ${fault}: the missed job is down from its check on, and told once`, async () => {
+      const job = await quarterly();
+      const calls = lose(job.h, "open", fault);
+      for (let ticks = 0; calls.count === 0 && ticks < 30; ticks += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one hour after another
+        await job.live(hour);
+      }
+      const at = job.h.io.now();
+      if (fault === "dies") {
+        await job.restart();
+      }
+      await job.live(minute, minute);
+      expect(await job.outage()).toMatchObject({
+        endedAt: undefined,
+        startedAt: at,
+      });
+      await job.live(3 * minute, minute);
+      expect(await job.told()).toEqual(["monitor.down"]);
+    });
+  }
+
+  /** Six websites checked every hour, all down, whose next closes the database refuses while `refuses` says so. */
+  async function sixDown(overrides: Partial<MonitorInput> = {}) {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const ids: string[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+      const { id } = await h.storage.monitors.create(
+        input(`Site ${index}`, http(h.port), {
+          channels: [channel],
+          intervalMs: hour,
+          retries: 0,
+          ...overrides,
+        })
+      );
+      ids.push(id);
+    }
+    let s = scheduler(h);
+    /** One tick, which waits for no check. */
+    const beat = async (ms: number) => {
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      h.advance(ms);
+      await s.tick();
+      quiet.mockRestore();
+    };
+    const idle = async () => {
+      const quiet = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      await s.idle();
+      quiet.mockRestore();
+    };
+    const tick = async (ms: number) => {
+      await beat(ms);
+      await idle();
+    };
+    await tick(0);
+    await tick(spreadWindowMs);
+    h.setMode("error");
+    await tick(hour);
+    expect(await h.storage.outages.ongoing()).toHaveLength(6);
+    h.setMode("ok");
+    const { close } = h.storage.outages;
+    const database = {
+      calls: 0,
+      refuses: (_id: string): boolean => true,
+    };
+    Object.assign(h.storage.outages, {
+      close: (...args: Parameters<typeof close>) => {
+        database.calls += 1;
+        return database.refuses(args[0])
+          ? Promise.reject(new Error("read-only"))
+          : close(...args);
+      },
+    });
+    return {
+      beat,
+      channel,
+      database,
+      h,
+      idle,
+      ids,
+      restart: async () => {
+        s = await startAgain(h);
+      },
+      tick,
+    };
+  }
+
+  test("closes the database refuses for a while: one write a tick, and none once all are stored", async () => {
+    const { database, h, tick } = await sixDown();
+    await tick(hour);
+    database.calls = 0;
+    await tick(1000);
+    await tick(1000);
+    expect(database.calls).toBe(2);
+    database.refuses = () => false;
+    await tick(1000);
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    database.calls = 0;
+    await tick(1000);
+    expect(database.calls).toBe(0);
+  });
+
+  test("a close that can never be stored holds back no other", async () => {
+    const { database, h, ids, tick } = await sixDown();
+    await tick(hour);
+    database.refuses = (id) => id === ids[0];
+    await tick(1000);
+    await tick(1000);
+    expect(
+      (await h.storage.outages.ongoing()).map(({ monitorId }) => monitorId)
+    ).toEqual(ids.slice(0, 1));
+  });
+
+  test("closes refused over three good checks, then a restart: each ends at its first, told at once", async () => {
+    const { channel, database, h, ids, restart, tick } = await sixDown({
+      successThreshold: 2,
+    });
+    const [first = ""] = ids;
+    await tick(hour);
+    const [closing] = await h.storage.checks.recent(first, 1);
+    await tick(hour);
+    await tick(hour);
+    await restart();
+    database.refuses = () => false;
+    await tick(1000);
+    expect((await h.storage.outages.list(first))[0]?.endedAt).toBe(
+      closing?.startedAt ?? 0
+    );
+    expect(await h.storage.outages.ongoing()).toEqual([]);
+    const told = (await queuedFor(h, channel)).map(
+      ({ payload }) => payload.type
+    );
+    expect(told.filter((type) => type === "monitor.recovered")).toHaveLength(6);
+    expect(told).toHaveLength(12);
+  });
+
+  test("renamed between the lost close and a restart: the outage still ends at the good check", async () => {
+    const job = await missed();
+    lose(job.h, "close", "dies");
+    await job.live(minute, minute);
+    const at = job.h.io.now();
+    const before = await job.h.storage.monitors.find(job.id);
+    if (!(before && isReadable(before))) {
+      throw new Error("the monitor is gone");
+    }
+    await editMonitor(job.h.storage, key, job.id, {
+      ...before,
+      name: "Renamed",
+    } as MonitorInput);
+    await job.restart();
+    await job.live(minute, minute);
+    expect((await job.outage())?.endedAt).toBe(at);
+    expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+  });
+
+  for (const fault of ["refused", "lost", "dies"] as const) {
+    test(`two good checks asked for, the first one's close ${fault}: recovered waits for the second`, async () => {
+      const job = await missed({ successThreshold: 2 });
+      lose(job.h, "close", fault);
+      await job.live(minute, minute);
+      const at = job.h.io.now();
+      if (fault === "dies") {
+        await job.restart();
+      }
+      await job.live(24 * hour);
+      // An outage ends at its first good check, whatever the threshold; its message counts them.
+      expect((await job.outage())?.endedAt).toBe(at);
+      expect(await job.told()).toEqual(["monitor.down"]);
+      // The call for 1 January, judged that day.
+      job.h.advance(90 * 24 * hour);
+      await job.call();
+      await job.live(24 * hour);
+      expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+    });
+  }
+
+  test("a second call before the close is tried again: closed once and told once", async () => {
+    const job = await missed();
+    lose(job.h, "close", "refused");
+    await job.live(minute, minute);
+    const at = job.h.io.now();
+    job.h.advance(1000);
+    await job.call();
+    await job.live(3 * minute, minute);
+    expect((await job.outage())?.endedAt).toBe(at);
+    expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+  });
+
+  test("under a maintenance window: the outage ends, and recovered is told when the window does", async () => {
+    const job = await missed();
+    const { id: component } = await job.h.storage.components.create({
+      description: undefined,
+      monitorIds: [job.id],
+      name: { ar: "النسخ" },
+      status: "operational",
+    });
+    const now = job.h.io.now();
+    const made = await createWindow(
+      job.h.storage,
+      {
+        componentIds: [component],
+        endsAt: now + 5 * hour,
+        message: { ar: "ترقية" },
+        startsAt: now,
+        title: { ar: "ترقية" },
+      },
+      now
+    );
+    expect(made.ok).toBe(true);
+    lose(job.h, "close", "dies");
+    await job.live(minute, minute);
+    const at = job.h.io.now();
+    await job.restart();
+    await job.live(3 * hour);
+    expect((await job.outage())?.endedAt).toBe(at);
+    expect(await job.told()).toEqual(["monitor.down"]);
+    await job.live(4 * hour);
+    expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+  });
+
+  test("behind a monitor that is down: the outage ends, and neither it nor its end is told", async () => {
+    const job = await quarterly();
+    const parent = await job.h.storage.monitors.create(
+      input("Server", http(job.h.port), { intervalMs: hour, retries: 0 })
+    );
+    const before = await job.h.storage.monitors.find(job.id);
+    if (!(before && isReadable(before))) {
+      throw new Error("the monitor is gone");
+    }
+    await job.h.storage.monitors.update(job.id, {
+      ...before,
+      dependsOn: [parent.id],
+    });
+    await job.h.storage.bump();
+    job.h.setMode("error");
+    await job.live(24 * hour);
+    expect((await job.outage())?.endedAt).toBeUndefined();
+    await job.call();
+    lose(job.h, "close", "refused");
+    await job.live(minute, minute);
+    const at = job.h.io.now();
+    await job.live(3 * hour);
+    expect((await job.outage())?.endedAt).toBe(at);
+    expect(await job.told()).toEqual([]);
+  });
+
+  test("a down still waiting for its channel as the close is lost: one message says both", async () => {
+    const job = await quarterly();
+    job.h.refuseHook(true);
+    const calls = lose(job.h, "close", "dies");
+    // Until a minute past its grace, and before a dead channel would have failed for good.
+    await job.live(14 * hour + 2 * minute, minute);
+    expect(await job.told()).toEqual(["monitor.down"]);
+    await job.call();
+    await job.live(minute, minute);
+    expect(calls.count).toBe(1);
+    await job.restart();
+    await job.live(minute, minute);
+    job.h.refuseHook(false);
+    await job.live(2 * hour, 10 * minute);
+    const sent = (await queuedFor(job.h, job.channel)).map(
+      ({ payload, status }) => [
+        payload.type,
+        status,
+        payload.type === "monitor.recovered" && payload.data.down !== undefined,
+      ]
+    );
+    expect(sent).toEqual([["monitor.recovered", "sent", true]]);
+  });
+
+  test("paused and resumed since it was down, then a restart: its old check opens nothing", async () => {
+    const job = await quarterly();
+    await job.live(24 * hour);
+    await pauseMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    await job.h.storage.monitors.resume([job.id]);
+    await job.h.storage.bump();
+    await job.restart();
+    await job.live(24 * hour);
+    expect((await job.outage())?.endedAt).toBeDefined();
+    expect(await job.told()).toEqual(["monitor.down"]);
+  });
+
+  test("down since the clock was set back over good checks, then a restart: the outage stays open", async () => {
+    const h = await harness();
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), { intervalMs: minute, retries: 0 })
+    );
+    let s = scheduler(h);
+    const live = async (minutes: number) => {
+      for (let index = 0; index < minutes; index += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+        await s.tick();
+        await s.idle();
+        h.advance(minute);
+      }
+    };
+    await live(60);
+    h.step(-30 * minute - 20_000);
+    h.setMode("error");
+    await live(10);
+    await s.stop();
+    s = await startAgain(h);
+    await s.tick();
+    await s.idle();
+    expect(await h.storage.outages.list(id)).toHaveLength(1);
+    expect(await h.storage.outages.ongoing()).toHaveLength(1);
+  });
+
+  /** The next good check is not stored, though its outage closes: a refused row, or a disk with no room for checks. */
+  function loseGoodRow(h: Harness) {
+    const { checks } = h.storage;
+    const { record } = checks;
+    Object.assign(checks, {
+      record: (outcome: Parameters<typeof record>[0]) => {
+        if (outcome.check.result === "down") {
+          return record(outcome);
+        }
+        Object.assign(checks, { record });
+        return Promise.reject(new Error("read-only"));
+      },
+    });
+  }
+
+  for (const misses of [1, 2]) {
+    test(`up since a good check that was not stored, ${misses} missed before: a restart opens nothing`, async () => {
+      const job = await quarterly();
+      await job.live(24 * hour);
+      if (misses === 2) {
+        job.h.advance(91 * 24 * hour);
+        await job.live(24 * hour);
+      }
+      loseGoodRow(job.h);
+      await job.call();
+      await job.live(minute, minute);
+      const before = await job.h.storage.outages.list(job.id);
+      expect(before).toHaveLength(1);
+      expect(before[0]?.endedAt).toBeDefined();
+      await job.restart();
+      const opens = spyOn(job.h.storage.outages, "open");
+      await job.live(24 * hour);
+      expect(opens).not.toHaveBeenCalled();
+      expect(await job.h.storage.outages.list(job.id)).toEqual(before);
+      expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+    });
+  }
+
+  for (const back of [30, 90]) {
+    test(`up since the clock was set back ${back} minutes over failed checks: a restart opens nothing`, async () => {
+      const h = await harness();
+      const channel = await webhookChannel(h);
+      const { id } = await h.storage.monitors.create(
+        input("Site", http(h.port), {
+          channels: [channel],
+          intervalMs: 20 * minute,
+          retries: 0,
+        })
+      );
+      let s = scheduler(h);
+      const live = async (minutes: number) => {
+        for (let index = 0; index < minutes; index += 1) {
+          h.advance(minute);
+          // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+          await s.tick();
+          await s.idle();
+        }
+      };
+      await live(121);
+      h.setMode("error");
+      await live(41);
+      h.setMode("ok");
+      h.step(-back * minute);
+      await live(21);
+      const before = await h.storage.outages.list(id);
+      expect(before).toHaveLength(1);
+      expect(before[0]?.endedAt).toBeDefined();
+      // As the last failed check's time comes round again, and the good one after it is still to come.
+      const failed = (await h.storage.checks.recent(id, 9)).find(
+        ({ result }) => result === "down"
+      );
+      const again = (failed?.startedAt ?? 0) + minute;
+      if (again > h.io.now() && back === 30) {
+        await live(Math.ceil((again - h.io.now()) / minute));
+      }
+      s = await startAgain(h);
+      await live(5);
+      expect(await h.storage.outages.list(id)).toEqual(before);
+      expect(
+        (await queuedFor(h, channel)).map(({ payload }) => payload.type)
+      ).toEqual(["monitor.down", "monitor.recovered"]);
+    });
+  }
+
+  test("a job told down, the clock set back over it, then its call: a restart weeks later opens nothing", async () => {
+    const job = await quarterly();
+    await job.live(14 * hour + 2 * minute, minute);
+    expect(await job.told()).toEqual(["monitor.down"]);
+    job.h.step(-hour);
+    await job.live(minute, minute);
+    await job.call();
+    await job.live(minute, minute);
+    const before = await job.h.storage.outages.list(job.id);
+    expect(before[0]?.endedAt).toBeDefined();
+    await job.live(24 * hour);
+    await job.restart();
+    await job.live(24 * hour);
+    expect(await job.h.storage.outages.list(job.id)).toEqual(before);
+    expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+  });
+
+  test("a job not told yet, the clock set back over it, then its call and a restart: nothing is opened", async () => {
+    const job = await quarterly({ failureThreshold: 2 });
+    await job.live(14 * hour + 2 * minute, minute);
+    expect(await job.outage()).toMatchObject({ announcedAt: undefined });
+    job.h.step(-hour);
+    await job.live(minute, minute);
+    await job.call();
+    await job.live(minute, minute);
+    const before = await job.h.storage.outages.list(job.id);
+    await job.restart();
+    await job.live(5 * minute, minute);
+    expect(await job.h.storage.outages.list(job.id)).toEqual(before);
+  });
+
+  test("closes refused at three good checks with no restart: the outage ends at the first", async () => {
+    const { database, h, ids, tick } = await sixDown();
+    const [first = ""] = ids;
+    await tick(hour);
+    const [closing] = await h.storage.checks.recent(first, 1);
+    await tick(hour);
+    await tick(hour);
+    database.refuses = () => false;
+    database.calls = 0;
+    await tick(1000);
+    // One for each monitor, not one for each check it had waiting.
+    expect(database.calls).toBe(ids.length);
+    expect((await h.storage.outages.list(first))[0]?.endedAt).toBe(
+      closing?.startedAt ?? 0
+    );
+  });
+
+  test("a close refused, and the next check still out: that check writes it, at the first good one", async () => {
+    const { beat, database, h, ids, idle, tick } = await sixDown();
+    const [first = ""] = ids;
+    await tick(hour);
+    const [closing] = await h.storage.checks.recent(first, 1);
+    h.setMode("held");
+    await beat(hour);
+    database.refuses = () => false;
+    database.calls = 0;
+    await beat(1000);
+    expect(database.calls).toBe(0);
+    h.release();
+    await idle();
+    expect((await h.storage.outages.list(first))[0]?.endedAt).toBe(
+      closing?.startedAt ?? 0
+    );
+  });
+
+  test("a close refused, and down again before it is stored: the first outage ends, and another begins", async () => {
+    const { database, h, ids, tick } = await sixDown();
+    const [first = ""] = ids;
+    await tick(hour);
+    const [good] = await h.storage.checks.recent(first, 1);
+    h.setMode("error");
+    await tick(hour);
+    const [bad] = await h.storage.checks.recent(first, 1);
+    database.refuses = () => false;
+    await tick(1000);
+    expect(await h.storage.outages.list(first)).toMatchObject([
+      { endedAt: undefined, startedAt: bad?.startedAt },
+      { endedAt: good?.startedAt },
+    ]);
+  });
+
+  test("a failure over before the database takes writes again: only the first end is stored and told", async () => {
+    const { channel, database, h, ids, tick } = await sixDown();
+    const [first = ""] = ids;
+    await tick(hour);
+    const [good] = await h.storage.checks.recent(first, 1);
+    h.setMode("error");
+    await tick(hour);
+    h.setMode("ok");
+    await tick(hour);
+    database.refuses = () => false;
+    await tick(1000);
+    await tick(1000);
+    expect(await h.storage.outages.list(first)).toMatchObject([
+      { endedAt: good?.startedAt },
+    ]);
+    const told = (await queuedFor(h, channel)).map(
+      ({ payload }) => payload.type
+    );
+    expect(told).toHaveLength(12);
+  });
+
+  test("a close that is slow, with ticks meanwhile: it is written once, and its end is one event", async () => {
+    const { database, h, ids } = await sixDown();
+    database.refuses = () => false;
+    const { close } = h.storage.outages;
+    const answer = Promise.withResolvers<void>();
+    const closes: string[] = [];
+    Object.assign(h.storage.outages, {
+      close: async (...args: Parameters<typeof close>) => {
+        closes.push(args[0]);
+        await answer.promise;
+        return await close(...args);
+      },
+    });
+    const s = scheduler(h);
+    await s.tick();
+    h.advance(hour);
+    await s.tick();
+    await until(() => closes.length === ids.length);
+    h.advance(1000);
+    await s.tick();
+    h.advance(1000);
+    await s.tick();
+    answer.resolve();
+    await s.idle();
+    expect(closes.toSorted(byText)).toEqual(ids.toSorted(byText));
+  });
+
+  test("a monitor that is really down over a restart, its last good check before the outage: it stays down", async () => {
+    const job = await quarterly();
+    await job.live(24 * hour);
+    await job.restart();
+    await job.live(48 * hour);
+    expect((await job.outage())?.endedAt).toBeUndefined();
+    expect(await job.told()).toEqual(["monitor.down"]);
+  });
+});
+
 /** Makes the database refuse each new row and change of these tables, as one that reads but takes no write does. */
 async function refuseWrites(h: Harness, tables: readonly string[]) {
   const triggers = tables.flatMap((table) =>

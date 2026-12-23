@@ -973,6 +973,38 @@ function broken(lived: Day): string[] {
     const sound = before.findLastIndex(({ failing }) => !failing);
     return { ...outage, from: before[sound + 1]?.at ?? outage.from };
   });
+  // One opened at a start for a failed check of an outage that is over.
+  for (const { from, monitor, to } of outages) {
+    const other = outages.find(
+      (each) =>
+        each.monitor === monitor &&
+        (each.from !== from || each.to !== to) &&
+        within(each, from)
+    );
+    if (other) {
+      wrong.push(
+        `rule 1: the outage of m${monitor} from ${clockOf(from)} began in its outage from ${clockOf(other.from)} to ${clockOf(other.to)}`
+      );
+    }
+  }
+  // A clock step puts the stored checks out of order, and a refused outage may fail again before it is written.
+  if (plan.clock.length === 0) {
+    for (const { from, monitor, to } of outages) {
+      const good = lived.judged.find(
+        (each) =>
+          each.monitor === monitor &&
+          !each.failing &&
+          each.at > from &&
+          each.at < to &&
+          !plan.refusals.some((refusal) => within(refusal, each.at))
+      );
+      if (good && good.at < plan.end) {
+        wrong.push(
+          `rule 1: the outage of m${monitor} from ${clockOf(from)} was still open after the good check at ${clockOf(good.at)}`
+        );
+      }
+    }
+  }
   // A window's times are times of day, so a clock step moves them; one begun or over stays so.
   const windows = plan.windows.map((window) => {
     const first = (reached: number, since: number) => {
@@ -1676,6 +1708,20 @@ const rows: Readonly<
           ]),
         ],
         strikes: [{ at: 65 * minute, backAfter: 0, calls: 1, lands: true }],
+      },
+    },
+  "a good check the database refuses as its outage ends, and a process that dies after":
+    {
+      known: [],
+      plan: {
+        ...plain,
+        monitors: [site([{ from: hour, to: hour + 10 * minute }])],
+        refusals: [
+          { from: 70 * minute, table: "checks", to: 70 * minute + 2 * step },
+        ],
+        strikes: [
+          { at: 70 * minute + 2 * step, backAfter: 0, calls: 1, lands: true },
+        ],
       },
     },
   "a database that refuses the checks for an hour": {

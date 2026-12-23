@@ -34,6 +34,7 @@ import {
   referencesCounted,
 } from "@/server/settings/references.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
+import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   countOn,
@@ -174,6 +175,16 @@ export type SchedulerStorage = Pick<
 interface Settled {
   readonly locations?: readonly SeenFrom[];
   readonly outcome: CheckOutcome;
+}
+
+/** A settled check, and what its monitor's outage and notifications are told by. */
+interface Said
+  extends Pick<
+    Settlement,
+    "check" | "detail" | "failure" | "locations" | "previous"
+  > {
+  /** When the check behind the result began. */
+  readonly began: number;
 }
 
 /** What the caller knows of a heartbeat monitor's evaluation: what it heard, and what brought it forward from the window's end. */
@@ -390,6 +401,8 @@ export function createScheduler(
   /** The state before the next check of each monitor, seeded once from the latest checks. */
   const states = new Map<string, CheckResult>();
   let statesSeeded = false;
+  /** What checks said that the monitor's outages do not say yet, in order: a write was refused, or the process before died first. The next tick writes it, since a job's next check may be months away. */
+  const unwritten = new Map<string, readonly Said[]>();
   /** Whether the heartbeat windows stand where they did before the restart; only the boot moves them. */
   let windowsResumed = false;
   /** The jobs whose miss an earlier run already gave its minute. */
@@ -677,7 +690,7 @@ export function createScheduler(
   /** Seeds the state of each monitor the scheduler does not know yet before its next check; a failed read is tried again next tick, a row this version cannot read is logged and given up on. */
   async function seedStates(): Promise<boolean> {
     try {
-      const latest = await storage.checks.latest();
+      const latest = await withUnwritten(await storage.checks.latest());
       if (!windowsResumed) {
         await resumeHeartbeats(latest);
       }
@@ -694,6 +707,86 @@ export function createScheduler(
       );
       return error instanceof CheckShapeError;
     }
+  }
+
+  /** The latest checks, with the newest of each monitor whose outage outlived a good one. At a start it finds the outages that are behind their checks: one read of the open ones, and one small read for each monitor that reads down. */
+  async function withUnwritten(latest: readonly Check[]): Promise<Check[]> {
+    const down = latest.filter(
+      ({ monitorId, result }) =>
+        result === "down" && !states.has(monitorId) && schedule?.has(monitorId)
+    );
+    if (down.length === 0) {
+      return [...latest];
+    }
+    let open: Map<string, Outage>;
+    try {
+      open = new Map(
+        (await storage.outages.ongoing()).map((each) => [each.monitorId, each])
+      );
+    } catch (error) {
+      if (error instanceof OutageShapeError) {
+        return [...latest];
+      }
+      throw error;
+    }
+    const good = new Map<string, Check>();
+    const now = io.now();
+    await Promise.all(
+      down.map(async (check) => {
+        const { monitorId, startedAt: began } = check;
+        const outage = open.get(monitorId);
+        if (!outage) {
+          // Any other monitor is checked again within the start's spread, which says it better.
+          const isJob =
+            schedule?.get(monitorId)?.monitor.config.type === "heartbeat";
+          if (isJob && began <= now && !(await isToldSince(monitorId, began))) {
+            unwritten.set(monitorId, [{ began, check, previous: undefined }]);
+          }
+          return;
+        }
+        const newest = await goodSince(outage);
+        if (newest) {
+          good.set(monitorId, newest);
+        }
+      })
+    );
+    return latest.map((check) => good.get(check.monitorId) ?? check);
+  }
+
+  /** Whether an outage speaks of a failed check begun at `at` already: one ended since, where the good check's own row was lost, or told since, where the clock was set back after and moved its times. */
+  async function isToldSince(monitorId: string, at: number): Promise<boolean> {
+    const page = { limit: 1, offset: 0 };
+    const { outages } = await storage.outages.matching({ monitorId }, page);
+    return outages.some(
+      ({ announcedAt = 0, endedAt = 0 }) => Math.max(announcedAt, endedAt) >= at
+    );
+  }
+
+  /** The newest check of a monitor whose outage is open though it was found good since; the tick closes that outage at the first good one. */
+  async function goodSince(outage: Outage): Promise<Check | undefined> {
+    const { monitorId, startedAt } = outage;
+    const since = await storage.checks.recent(monitorId, thresholdMax + 1, {
+      from: startedAt,
+      to: io.now() + 1,
+    });
+    const failed = since.findIndex(({ result }) => result === "down");
+    const good = failed === -1 ? since : since.slice(0, failed);
+    const [newest] = good;
+    const first = good.at(-1);
+    const monitor = schedule?.get(monitorId)?.monitor;
+    if (
+      !(newest && first && monitor) ||
+      // A good check before a failed one: a clock set back left them out of order, and nothing says which came last.
+      since.slice(good.length).some(({ result }) => result !== "down")
+    ) {
+      return;
+    }
+    const after = { ...newest, startedAt: newest.startedAt + 1 };
+    inARow.set(monitorId, await storedInARow(monitor, after));
+    unwritten.set(monitorId, [
+      { began: first.startedAt, check: first, previous: "down" },
+    ]);
+    return newest;
   }
 
   /** Whether the monitor is known to be down now: by a check settled in this run since it last changed or, checked from probes alone, by their verdict as it stands. A state only remembered holds nothing. */
@@ -1133,14 +1226,59 @@ export function createScheduler(
     } else if (detail?.params.reason === "alert_open") {
       failure = { exitCode: undefined, message: detail.error };
     }
-    const began = beganAt(monitor, settled);
-    const seen = {
+    // Before the outage opens or closes, since what that owes depends on the count.
+    await countCheck(monitor, check);
+    if (monitor.degradedMs !== undefined) {
+      await operator.saw(monitor, check);
+    }
+    await writeOutages(monitor, {
+      began: beganAt(monitor, settled),
       check,
       detail,
       failure,
       locations: settled.locations,
       previous,
-    };
+    });
+  }
+
+  /** Writes what the monitor's checks said, what was refused before first, so an outage ends at its first good check. A failure over before it could be written is left out: its down and its end would be told together. A refusal keeps the rest, in order. */
+  async function writeOutages(monitor: Monitor, said?: Said): Promise<void> {
+    const refused = unwritten.get(monitor.id) ?? [];
+    unwritten.delete(monitor.id);
+    const isDown = (each?: Said) => each?.check.result === "down";
+    const all = (said ? [...refused, said] : refused).filter(
+      (each, at, list) =>
+        !isDown(each) || at === list.length - 1 || isDown(list[at + 1])
+    );
+    for (const [index, each] of all.entries()) {
+      try {
+        // biome-ignore lint/performance/noAwaitInLoops: an outage ends before the next one begins
+        await writeOutage(monitor, each, refused.includes(each));
+      } catch (error) {
+        // Of checks in a row that say the same, the first says it.
+        unwritten.set(
+          monitor.id,
+          all
+            .slice(index)
+            .filter(
+              (one, at, left) =>
+                at === 0 || isDown(one) !== isDown(left[at - 1])
+            )
+        );
+        throw error;
+      }
+    }
+  }
+
+  /** Opens or closes the monitor's outage as its check says, with what that owes, and tells it. `again` when a write before may have gone through, its answer lost. */
+  async function writeOutage(
+    monitor: Monitor,
+    said: Said,
+    again = false
+  ): Promise<void> {
+    const { began, ...seen } = said;
+    const { check } = said;
+    const now = io.now();
     /** What the outage's change owes the channels, by the event it raises. */
     const owes = async (change: Pick<Settlement, "closed" | "opened">) => {
       const event = eventsOf({ ...seen, ...change }).find(
@@ -1149,11 +1287,6 @@ export function createScheduler(
       );
       return event && (await operator.owed(event, monitor, now, began));
     };
-    // Before the outage opens or closes, since what that owes depends on the count.
-    await countCheck(monitor, check);
-    if (monitor.degradedMs !== undefined) {
-      await operator.saw(monitor, check);
-    }
     const isDown = check.result === "down";
     let announcedAt: number | undefined;
     const opened =
@@ -1173,17 +1306,50 @@ export function createScheduler(
           return owed;
         }
       ));
-    const closed = isDown
+    let closed = isDown
       ? undefined
       : await storage.outages.close(monitor.id, check.startedAt, (outage) =>
           owes({ closed: outage, opened: false })
         );
+    if (again && !(isDown || closed)) {
+      closed = (await storage.outages.list(monitor.id)).find(
+        ({ endedAt }) => endedAt === check.startedAt
+      );
+    }
     const settlement = { ...seen, announcedAt, closed, opened };
     const raised = raiseEvents(monitor, settlement, began, now);
     track(raised);
     // A dependent's announcement may wait for a parent's check: its own next checks do not, so its history stays true.
     if (!parents.has(monitor.id)) {
       await raised;
+    }
+  }
+
+  /** On the tick: writes the outages that are behind their checks, until the database refuses one. */
+  async function writeUnwritten(): Promise<void> {
+    for (const id of [...unwritten.keys()]) {
+      const monitor = schedule?.get(id)?.monitor;
+      if (!monitor) {
+        unwritten.delete(id);
+        continue;
+      }
+      // A check that is out writes them itself.
+      if (inFlight.has(id)) {
+        continue;
+      }
+      let isRefused = false;
+      const writing = writeOutages(monitor)
+        // Its first refusal is logged. Kept last now, so one that can never be stored holds back no other.
+        .catch(() => {
+          isRefused = true;
+        })
+        .finally(() => inFlight.delete(id));
+      inFlight.set(id, writing);
+      // biome-ignore lint/performance/noAwaitInLoops: one refusal says enough of the database
+      await writing;
+      if (isRefused) {
+        return;
+      }
     }
   }
 
@@ -1935,6 +2101,7 @@ export function createScheduler(
     await resumeDue(now);
     // Before the checks start, so a check settling from here on meets the windows as they stand.
     await maintenance.run(now);
+    await writeUnwritten();
     if (requested.size > 0) {
       // Read after the monitors, so a paused or deleted one is no longer on the schedule and is dropped.
       schedule = bringForward(schedule, requested, now);
