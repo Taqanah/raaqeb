@@ -22,10 +22,14 @@ import { zoomedChart } from "@/shared/domain/chart.ts";
 import { retentionBounds } from "@/shared/domain/retention.ts";
 import {
   coveredFrom,
+  isGap,
+  observedSpans,
   rawFromOf,
   rawWindowMs,
+  type Span,
   uptimeReadings,
   uptimeWindowMs,
+  without,
 } from "@/shared/domain/uptime.ts";
 import type { Check, FailureDetail } from "@/shared/schemas/check.ts";
 import {
@@ -97,6 +101,7 @@ export interface DetailOptions {
   readonly span?: ChartSpan;
 }
 
+const hourMs = 3_600_000;
 const dayMs = 86_400_000;
 
 /** The outages that ran on the UTC day starting at `day`, oldest first, from `outages` newest first; one that ended as it started ran at its start. */
@@ -150,7 +155,7 @@ export async function readMonitorDetail(
       return { ok: false, reason: "not_found" };
     }
     const { timeZone } = await readClock(storage);
-    const gapLimits = gapLimitsOf(monitor, now, timeZone);
+    const gapLimits = gapLimitsOf(monitor, timeZone);
     const since = now - longestWindow;
     const rawStart = now - rawWindowMs;
     // A span the operator zoomed into is read in its own, finer points; a span too narrow to show is the range.
@@ -207,11 +212,17 @@ export async function readMonitorDetail(
       storage.monitors.tellingNoOne(),
     ]);
     const recent = newest.slice(0, recentChecksShown);
+    const history = {
+      coverage,
+      gapLimits,
+      hours,
+      rawFrom: rawFromOf(coverage, now, rawWindowMs),
+    };
     const chart = chartOf(monitor, newest, {
       bucketMs,
       buckets,
       from: chartFrom,
-      gapLimits,
+      gaps: gapsOf({ from: chartFrom, to: chartTo }, history),
       range,
       to: chartTo,
     });
@@ -260,13 +271,10 @@ export async function readMonitorDetail(
         tellsNoOne: tellingNoOne.includes(id),
         ...(stale && { unknown: true }),
         uptime: uptimeReadings({
-          coverage,
+          ...history,
           excluded: coveredSpans(windows, components, now).get(id) ?? [],
-          gapLimits,
-          hours,
           now,
           outages,
-          rawFrom: rawFromOf(coverage, now, rawWindowMs),
         }),
       },
       ok: true,
@@ -295,6 +303,28 @@ async function readFailure(
     }
     throw error;
   }
+}
+
+/** The time of a chart with no data: what the checks do not cover and, before `rawFrom`, each silence between two hours of rollups that is a gap. */
+function gapsOf(
+  chart: Span,
+  {
+    coverage,
+    gapLimits,
+    hours,
+    rawFrom,
+  }: Omit<Parameters<typeof uptimeReadings>[0], "excluded" | "now" | "outages">
+): Span[] {
+  const turn = Math.min(Math.max(chart.from, rawFrom), chart.to);
+  const rolled = without(
+    [{ from: chart.from, to: turn }],
+    hours.map(({ at }) => ({ from: at, to: at + hourMs }))
+  );
+  const raw = { from: turn, to: chart.to };
+  return [
+    ...rolled.filter((silence) => isGap(silence, gapLimits)),
+    ...without([raw], observedSpans(coverage, raw, gapLimits, [])),
+  ];
 }
 
 /** The chart of a monitor's checks; a called monitor has one once a recent job said how long it ran, whatever the range, so the range stays switchable. */

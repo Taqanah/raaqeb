@@ -85,7 +85,7 @@ export async function sealClosedDays(
       );
       continue;
     }
-    const gapLimits = gapLimitsOf(monitor, options.now, options.timeZone);
+    const gapLimits = gapLimitsOf(monitor, options.timeZone);
     for (const day of days) {
       try {
         // biome-ignore lint/performance/noAwaitInLoops: oldest day first, since each day reads the one before it

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { wallTime } from "@/shared/i18n/timezone.ts";
 import type {
   ResponseBucket,
@@ -47,7 +46,7 @@ function series(buckets: ResponseBucket[]): ResponseSeries {
     bucketMs,
     buckets,
     from: t0,
-    gapLimits: steadyLimit(120_000),
+    gaps: [],
     range: "24h",
     to: t0 + 288 * bucketMs,
   };
@@ -97,33 +96,46 @@ describe("the chart's points", () => {
     expect(geometry.runs[0]?.[1]?.y).toBe(0);
   });
 
-  test("points further apart than the gap limit are not joined: the gap is no data", () => {
+  test("points with a gap between them are not joined: the gap is no data", () => {
     const geometry = chartGeometry(
-      series([bucket(0, 100), bucket(1, 120), bucket(5, 90), bucket(6, 80)]),
+      {
+        ...series([
+          bucket(0, 100),
+          bucket(1, 120),
+          bucket(5, 90),
+          bucket(6, 80),
+        ]),
+        gaps: [{ from: t0 + 1.5 * bucketMs, to: t0 + 5 * bucketMs }],
+      },
       undefined,
       "ltr"
     );
     expect(geometry.runs.map((run) => run.length)).toEqual([2, 2]);
   });
 
-  test("a gap limit wider than a bucket joins buckets it spans", () => {
-    const wide = { ...series([bucket(0, 100), bucket(3, 120)]) };
+  test("a short gap inside the last bucket before a silence: the line still runs on over the silence", () => {
     const geometry = chartGeometry(
-      { ...wide, gapLimits: steadyLimit(4 * bucketMs) },
+      {
+        ...series([bucket(0, 100), bucket(1, 110), bucket(6, 120)]),
+        gaps: [{ from: t0 + 1.2 * bucketMs, to: t0 + 1.8 * bucketMs }],
+      },
+      undefined,
+      "ltr"
+    );
+    expect(geometry.runs.map((run) => run.length)).toEqual([3]);
+  });
+
+  test("points some buckets apart with no gap between them: joined", () => {
+    const geometry = chartGeometry(
+      series([bucket(0, 100), bucket(3, 120)]),
       undefined,
       "ltr"
     );
     expect(geometry.runs.map((run) => run.length)).toEqual([2]);
   });
 
-  test("points from before the interval was shortened: still joined and still pointed at", () => {
-    const shortened = {
-      ...series([bucket(0, 100), bucket(12, 120), bucket(24, 90)]),
-      gapLimits: [
-        { limitMs: 24 * bucketMs, until: t0 + 25 * bucketMs },
-        ...steadyLimit(minuteMs),
-      ],
-    };
+  test("points an hour apart with no gap between them: joined, and pointed at from between", () => {
+    const shortened = series([bucket(0, 100), bucket(12, 120), bucket(24, 90)]);
     expect(
       chartGeometry(shortened, undefined, "ltr").runs.map((run) => run.length)
     ).toEqual([3]);
@@ -260,7 +272,10 @@ describe("a run's area", () => {
 });
 
 describe("the bucket under the pointer", () => {
-  const sparse = series([bucket(0, 100), bucket(1, 120), bucket(3, 90)]);
+  const sparse = {
+    ...series([bucket(0, 100), bucket(1, 120), bucket(3, 90)]),
+    gaps: [{ from: t0 + 4 * bucketMs, to: t0 + 288 * bucketMs }],
+  };
   const middleOf = (index: number, direction: "ltr" | "rtl") =>
     xOf(t0 + (index + 0.5) * bucketMs, sparse, direction);
 

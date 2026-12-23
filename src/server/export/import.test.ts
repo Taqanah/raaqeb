@@ -910,7 +910,6 @@ describe("an import", () => {
     await from.storage.monitors.applyManaged({
       create: [],
       remove: [],
-      timeZone: "UTC",
       update: [
         {
           credentials: await from.storage.monitors.credentialsOf(monitor.id),

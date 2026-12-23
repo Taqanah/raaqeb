@@ -45,8 +45,6 @@ export interface ManagedChanges {
   /** Each with the id it will have, which others of the file may name in `dependsOn`. */
   readonly create: readonly (ManagedWrite & Pick<Monitor, "id">)[];
   readonly remove: readonly SeenMonitor[];
-  /** The zone a heartbeat's schedule is read in, for the gap limit a change ends. */
-  readonly timeZone: string;
   readonly update: readonly (ManagedWrite & SeenMonitor)[];
 }
 interface SeenMonitor {
@@ -79,7 +77,6 @@ class ChangedSince extends Error {}
 interface SaveOptions {
   readonly renewHeartbeatToken?: boolean;
   readonly stale?: readonly Stale[];
-  readonly timeZone?: string;
 }
 
 /** A change to stored monitors but a pause, a resume and a file's throws `ManagedMonitorError` for one a file manages. */
@@ -146,10 +143,7 @@ export interface MonitorsRepository {
   ) => Promise<number | undefined>;
   /** The ids of the monitors that tell no one when they go down: none of their channels takes Down. With `unmanagedOnly`, only those no file manages, which may be given a channel. */
   tellingNoOne: (unmanagedOnly?: boolean) => Promise<string[]>;
-  /**
-   * Replaces every field but the paused state; credentials left out are cleared. A changed gap limit
-   * is kept, read in `timeZone`.
-   */
+  /** Replaces every field but the paused state; credentials left out are cleared. A changed gap limit is kept. */
   update: (
     id: string,
     input: MonitorFields,
@@ -569,12 +563,7 @@ export function monitorsRepository(
     const groupId = await groupIdFor(tx, input.group);
     const placed = placementOf(input);
     const time = now();
-    const past = pastGapLimitsAfter(
-      existing,
-      input,
-      time,
-      options.timeZone ?? "UTC"
-    );
+    const past = pastGapLimitsAfter(existing, input, time);
     const kept = keptBySave(existing, time);
     await tx.run(
       sql`UPDATE ${monitors} SET ${column("name")} = ${input.name}, ${column("description")} = ${input.description ?? null}, ${column("check_type")} = ${input.config.type}, ${column("target")} = ${targetOf(input.config) ?? null}, ${column("config")} = ${JSON.stringify(input.config)}, ${column("interval_ms")} = ${input.intervalMs}, ${column("timeout_ms")} = ${input.timeoutMs}, ${column("retries")} = ${input.retries}, ${column("degraded_ms")} = ${input.degradedMs ?? null}, ${column("retention_days")} = ${input.retentionDays ?? null}, ${column("events")} = ${JSON.stringify(input.events)}, ${column("reminder_ms")} = ${input.reminderMs ?? null}, ${column("from_main")} = ${placed.fromMain}, ${column("confirmations")} = ${placed.confirmations}, ${column("failure_threshold")} = ${input.failureThreshold ?? 1}, ${column("success_threshold")} = ${input.successThreshold ?? 1}, ${column("share_credentials")} = ${placed.share}, ${column("credentials")} = ${credentials ?? null}, ${column("heartbeat_token")} = ${token}, ${column("group_id")} = ${groupId}, ${column("past_gap_limits")} = ${JSON.stringify(past)}, ${column("created_at")} = ${kept.created_at}, ${column("paused")} = ${kept.paused}, ${column("paused_at")} = ${kept.paused_at}, ${column("resume_at")} = ${kept.resume_at}, ${column("updated_at")} = ${time} WHERE ${monitors.id} = ${id}`
@@ -609,12 +598,7 @@ export function monitorsRepository(
     }
   };
 
-  const applyManaged = async ({
-    create,
-    remove,
-    timeZone,
-    update,
-  }: ManagedChanges) => {
+  const applyManaged = async ({ create, remove, update }: ManagedChanges) => {
     try {
       await executor.transaction(async (tx) => {
         for (const each of remove) {
@@ -631,7 +615,6 @@ export function monitorsRepository(
           await claim(tx, each, each.managed);
           await updateOne(tx, each.id, each.fields, each.credentials, {
             stale: each.stale,
-            timeZone,
           });
         }
         for (const each of create) {
@@ -953,12 +936,16 @@ function pastGapLimitsFrom(text: string, now: number): GapLimit[] | undefined {
     .data?.filter((each) => each.until <= now);
 }
 
+const cronOf = (config: MonitorFields["config"]) =>
+  config.type === "heartbeat" && config.schedule.kind === "cron"
+    ? config.schedule.expression
+    : undefined;
+
 /** The past gap limits of a monitor saved with these fields at `now`: the one it had joins them when it changes. */
 function pastGapLimitsAfter(
   row: Pick<MonitorRow, "config" | "interval_ms" | "past_gap_limits">,
   input: Pick<MonitorFields, "config" | "intervalMs">,
-  now: number,
-  timeZone: string
+  now: number
 ): GapLimit[] {
   const past = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
   const config = monitorFieldsSchema.shape.config.safeParse(
@@ -969,12 +956,13 @@ function pastGapLimitsAfter(
     // How long its checks were apart is not known; the save is how an operator repairs it.
     return past;
   }
-  const limitMs = gapLimitMs(
-    { config: config.data, intervalMs: interval.data },
-    now,
-    timeZone
-  );
-  return limitMs === gapLimitMs(input, now, timeZone)
+  const limitMs = gapLimitMs({
+    config: config.data,
+    intervalMs: interval.data,
+  });
+  // Moved days off leave the longest silence as it was, and change where it lies.
+  return limitMs === gapLimitMs(input) &&
+    cronOf(config.data) === cronOf(input.config)
     ? past
     : [...past, { limitMs, until: now }].slice(-pastGapLimitsKept);
 }

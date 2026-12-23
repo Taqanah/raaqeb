@@ -2,7 +2,6 @@
  * Time runs in the reading direction: in Arabic the oldest point is at the right edge and the value
  * axis on the right.
  */
-import { isGap } from "@/shared/domain/uptime.ts";
 import type { Direction } from "@/shared/i18n/locale.ts";
 import { zoneOffsetMs } from "@/shared/i18n/timezone.ts";
 import type { ChartSpan, ResponseSeries } from "@/shared/schemas/detail.ts";
@@ -66,9 +65,20 @@ export function niceTop(maxMs: number): number {
   return step * power;
 }
 
-/** Whether the time between two points held checks: it is no longer than one bucket, or no gap. */
+/** Whether the line runs from one point to the next: they are no more than a bucket apart, or neither a gap nor a bucket of failed checks alone lies between. */
 function joined(series: ResponseSeries, from: number, to: number): boolean {
-  return to - from <= series.bucketMs || !isGap({ from, to }, series.gapLimits);
+  return (
+    to - from <= series.bucketMs ||
+    !(
+      series.gaps.some(
+        (gap) => gap.from < to && gap.to > from + series.bucketMs
+      ) ||
+      series.buckets.some(
+        ({ at, averageMs, down }) =>
+          at > from && at < to && down > 0 && averageMs === undefined
+      )
+    )
+  );
 }
 
 export function chartGeometry(

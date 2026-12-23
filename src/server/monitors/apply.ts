@@ -3,7 +3,6 @@
  * A secret left out is refused, never kept, so whoever may apply a file moves none it did not bring.
  */
 import type { InstallKey } from "@/server/boot/installkey.ts";
-import { readClock } from "@/server/settings/clock.ts";
 import type { ManagedChanges } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { unchangedIf } from "@/shared/domain/audit.ts";
@@ -440,10 +439,8 @@ async function write(
         ]
       : []
   );
-  const { timeZone } = await readClock(storage);
   const changes: ManagedChanges = {
     create: ready.filter(({ now }) => !now),
-    timeZone,
     remove: gone.map(({ id, updatedAt }) => ({ id, seenAt: updatedAt })),
     update,
   };

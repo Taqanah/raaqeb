@@ -146,6 +146,10 @@ async function figures(
   return {
     admin: admin.detail.uptime.find((each) => each.window === "90d"),
     adminBar: { downtimeMs: bar?.downtimeMs, observedMs: bar?.observedMs },
+    // The chart reads 24 hours, which start before the day's first check.
+    chartGapMs: admin.detail.chart?.gaps
+      .filter((gap) => gap.from >= d0)
+      .reduce((sum, gap) => sum + gap.to - gap.from, 0),
     publicBar: { downtimeMs: cell?.downtimeMs, observedMs: cell?.observedMs },
     publicUptime: shown?.uptime?.percent,
     report: {
@@ -205,6 +209,7 @@ describe("the uptime of the day a monitor's interval changed", () => {
       expect(shown).toEqual({
         admin: { ...day1, window: "90d" },
         adminBar: day1,
+        chartGapMs: change.silent,
         publicBar: day1,
         publicUptime: percent,
         report: day1,

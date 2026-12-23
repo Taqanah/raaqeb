@@ -304,9 +304,13 @@ interface LimitSpan {
 function limitSpansOf(read: SummaryRead, to: number): LimitSpan[] {
   let after = startOf(read) - 1;
   const spans: LimitSpan[] = [];
-  for (const { limitMs, until } of read.gapLimits) {
+  for (const { limitMs, until, varies } of read.gapLimits) {
     if (until > after && after < to - 1) {
-      spans.push({ after, limitMs, until: Math.min(until, to - 1) });
+      spans.push({
+        after,
+        limitMs: varies?.leastMs ?? limitMs,
+        until: Math.min(until, to - 1),
+      });
       after = until;
     }
   }

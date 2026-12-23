@@ -7,7 +7,7 @@ import { purgeAudit } from "@/server/audit/audit.ts";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import {
   evaluateHeartbeat,
-  gapLimitMs,
+  gapLimitsOf,
   heartbeatsKept,
 } from "@/server/checks/heartbeat.ts";
 import type { LiveIo } from "@/server/checks/io.ts";
@@ -43,6 +43,7 @@ import {
 import { longestCheckMs } from "@/shared/domain/checks.ts";
 import { holdingParents } from "@/shared/domain/dependencies.ts";
 import { targetHost } from "@/shared/domain/monitors.ts";
+import { isGap } from "@/shared/domain/uptime.ts";
 import { hostTimeZone } from "@/shared/i18n/timezone.ts";
 import type {
   Check,
@@ -342,8 +343,8 @@ export function createScheduler(
   let monitorsRead = false;
   /** The stored public address the notifications' links point at, as last read with the monitors. */
   let publicAddress: string | undefined;
-  /** The outgoing heartbeat's URL, and how long ago the last check may have been recorded for it to go; as last read with the monitors. */
-  let outgoing: { readonly url: string; readonly withinMs: number } | undefined;
+  /** The outgoing heartbeat's URL, and whether it goes at a time with the last check recorded so long before; as last read with the monitors. */
+  let outgoing: Awaited<ReturnType<typeof readOutgoing>>;
   /** When this run's first check is due, its job's longest run included, on the monotonic clock; nothing once it was. Until then none recorded is no fault. */
   let firstDueOn: number | undefined = Number.POSITIVE_INFINITY;
   /** The change counter as the scheduler last saw it; a value it did not expect means the operator changed something. */
@@ -447,7 +448,7 @@ export function createScheduler(
       const behind = [...parents.keys()].filter(parentDown);
       // A paused monitor holds nothing, and is held by nothing.
       parents = holdingParents(monitors.filter((monitor) => !monitor.paused));
-      await readNetwork(now);
+      await readNetwork();
       probeNames = new Map(
         (await storage.probes.list()).map((probe) => [probe.id, probe.name])
       );
@@ -497,29 +498,33 @@ export function createScheduler(
   }
 
   /**
-   * It goes for as long after a check as the most often checked monitor's history may have a gap. One
-   * checked from probes alone sets that only when no other runs: a silent probe is not this install's.
+   * It goes until the silence since the last check is a gap for any monitor. One checked from probes
+   * alone sets that only when no other runs: a silent probe is not this install's.
    */
-  async function readOutgoing(now: number): Promise<typeof outgoing> {
+  async function readOutgoing() {
     const url = await readOutgoingHeartbeat(storage, options.installKey);
-    const gaps = ownOrAll(
+    const judged = ownOrAll(
       monitors.filter((monitor) => !monitor.paused),
       (monitor) => monitor
-    ).map(
-      (monitor) =>
-        gapLimitMs(monitor, now, timeZone) +
-        longestCheckMs(monitor) +
-        // Its window waits for a job that runs, and nothing is recorded meanwhile.
-        (maxRunOf(monitor) ?? 0)
-    );
-    return url === undefined || gaps.length === 0
+    ).map((monitor) => ({
+      // Its window waits for a job that runs, and nothing is recorded meanwhile.
+      aheadMs: longestCheckMs(monitor) + (maxRunOf(monitor) ?? 0),
+      limits: gapLimitsOf(monitor, timeZone),
+    }));
+    return url === undefined || judged.length === 0
       ? undefined
-      : { url, withinMs: Math.min(...gaps) };
+      : {
+          goes: (now: number, quietMs: number) =>
+            !judged.some(({ aheadMs, limits }) =>
+              isGap({ from: now - quietMs, to: now - aheadMs }, limits)
+            ),
+          url,
+        };
   }
 
   /** Reads what the settings say of the install's network: the outgoing heartbeat and the reference addresses. */
-  async function readNetwork(now: number): Promise<void> {
-    outgoing = await readOutgoing(now);
+  async function readNetwork(): Promise<void> {
+    outgoing = await readOutgoing();
     ownNetwork.use(
       (await storage.settings.get(referenceAddresses)) ?? [],
       (await storage.settings.get(referencesCounted)) ?? []
@@ -1871,13 +1876,14 @@ export function createScheduler(
   /** Sends the heartbeat out, while checks are recorded, and from a start until the first is due if they could be; `able` is whether the tick could read the database. */
   function sendHeartbeat(able: boolean): void {
     const on = monotonic();
+    const quietMs = recording.quietMs(on);
     if (firstDueOn !== undefined && on >= firstDueOn) {
       firstDueOn = undefined;
     }
     if (
       outgoing &&
       ((able && firstDueOn !== undefined) ||
-        recording.recordedWithin(outgoing.withinMs, on))
+        (quietMs !== undefined && outgoing.goes(io.now(), quietMs)))
     ) {
       outgoingHeartbeat.run(outgoing.url, on);
     }

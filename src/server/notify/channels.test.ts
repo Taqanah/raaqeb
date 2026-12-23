@@ -1082,7 +1082,6 @@ describe("the monitors a new channel's form offers to use it for", () => {
         },
       ],
       remove: [],
-      timeZone: "UTC",
       update: [],
     });
     expect(await readChannelOffer(store)).toMatchObject({ monitors: 0 });
@@ -1105,7 +1104,6 @@ describe("the monitors a new channel's form offers to use it for", () => {
         },
       ],
       remove: [],
-      timeZone: "UTC",
       update: [],
     });
     const byHand = await store.monitors.create(monitor("Mail", [quiet.id]));

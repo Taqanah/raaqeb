@@ -78,7 +78,7 @@ export async function readMonitorHistories(
   const coverageFroms = new Map<string, number>();
   for (const monitor of monitors) {
     const lastSealed = rollups.get(monitor.id)?.at(-1)?.at;
-    limits.set(monitor.id, gapLimitsOf(monitor, now, timeZone));
+    limits.set(monitor.id, gapLimitsOf(monitor, timeZone));
     // The checks take over the day after the last sealed one, or at a closed day left unsealed; a check just before covers its start.
     coverageFroms.set(
       monitor.id,

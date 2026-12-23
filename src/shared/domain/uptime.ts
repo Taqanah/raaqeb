@@ -21,20 +21,29 @@ export interface Span {
   readonly to: number;
 }
 
-/** The gap limits a monitor had, oldest first; the last holds without end. A silence is judged by the limit in force at the time, never by the present one alone. */
-export type GapLimits = readonly GapLimit[];
+/** The gap limits a monitor had, oldest first; the last holds without end. A silence is judged by the limit in force at the time, never by the present one alone. Where runs are not evenly spaced a silence has the limit its start gives it, from `leastMs` to `limitMs`. */
+export type GapLimits = readonly (GapLimit & {
+  readonly varies?: {
+    readonly after: (from: number) => number;
+    readonly leastMs: number;
+  };
+})[];
 
 /** The gap limits of a monitor whose limit never changed. */
-export function steadyLimit(limitMs: number): GapLimits {
+export function steadyLimit(limitMs: number): readonly [GapLimit] {
   return [{ limitMs, until: Number.POSITIVE_INFINITY }];
 }
 
 /** Whether the silence between two consecutive checks is a gap: the part of it under one gap limit is longer than that limit. */
 export function isGap(silence: Span, limits: GapLimits): boolean {
   let { from } = silence;
-  for (const { limitMs, until } of limits) {
+  for (const { limitMs, until, varies } of limits) {
     if (until > from) {
-      if (Math.min(silence.to, until) - from > limitMs) {
+      const lasted = Math.min(silence.to, until) - from;
+      if (
+        lasted > (varies?.leastMs ?? limitMs) &&
+        lasted > (varies?.after(from) ?? limitMs)
+      ) {
         return true;
       }
       from = until;

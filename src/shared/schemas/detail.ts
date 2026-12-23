@@ -4,7 +4,7 @@
  * detail and capture opened from the recent checks, and "check now".
  */
 import { z } from "zod";
-import type { UptimeReading } from "@/shared/domain/uptime.ts";
+import type { Span, UptimeReading } from "@/shared/domain/uptime.ts";
 import type { CertificateRecord } from "./certificate.ts";
 import type {
   CaptureHeader,
@@ -13,7 +13,7 @@ import type {
   FailureDetail,
 } from "./check.ts";
 import type { HeartbeatView } from "./heartbeat.ts";
-import type { Assertion, GapLimit, StoredMonitor } from "./monitor.ts";
+import type { Assertion, StoredMonitor } from "./monitor.ts";
 import type { NotificationStatus, SendFailure } from "./notification.ts";
 import type { Outage } from "./outage.ts";
 import type { OverviewDay } from "./overview.ts";
@@ -68,8 +68,8 @@ export interface ResponseSeries {
   readonly bucketMs: number;
   readonly buckets: readonly ResponseBucket[];
   readonly from: number;
-  /** Two points with a gap between them are not joined: it is no data. */
-  readonly gapLimits: readonly GapLimit[];
+  /** The time with no data, by the server's reading of the checks: two points with some between them are not joined. */
+  readonly gaps: readonly Span[];
   readonly range: ChartRange;
   readonly to: number;
 }

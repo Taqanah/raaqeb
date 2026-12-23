@@ -10675,6 +10675,204 @@ describe("the heartbeat Raaqeb sends out", () => {
     await service.stop();
   });
 
+  describe("an install that watches one cron job alone", () => {
+    const tuesday = Date.UTC(2026, 11, 8, 10);
+
+    /** The job called for each run; `run` plays minutes and answers in which of them the outgoing heartbeat went. */
+    async function watchedJob(expression: string, start: number) {
+      const h = await harness({}, start);
+      await h.storage.settings.set(timeZone, "UTC");
+      const service = watcher(() => new Response("ok"));
+      const { id } = await h.storage.monitors.create(
+        input("Job", {
+          graceMs: 12_000,
+          schedule: { expression, kind: "cron" },
+          type: "heartbeat",
+        })
+      );
+      const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+      await saveOutgoingHeartbeat(h.storage, key, service.url);
+      const s = scheduler(h);
+      const run = async (minutes: number) => {
+        const went: number[] = [];
+        for (let index = 0; index < minutes; index += 1) {
+          const before = service.calls.length;
+          for (const ms of [13_000, minute - 13_000]) {
+            // biome-ignore lint/performance/noAwaitInLoops: one tick after the other
+            await s.tick();
+            await s.idle();
+            h.advance(ms);
+          }
+          await h.storage.heartbeats.record(token, h.io.now(), "x");
+          if (service.calls.length > before) {
+            went.push(index);
+          }
+        }
+        return went;
+      };
+      return { h, run, s, service };
+    }
+
+    test.each([
+      ["* * * * 1-5", tuesday, 3],
+      ["* * * 1 *", Date.UTC(2027, 0, 12, 10), 3],
+      ["*/5 9-17 * * 1-5", tuesday, 12],
+      ["*/15 * * * 1-5", tuesday, 32],
+    ])(
+      "%s, the database refusing its checks: silent once two runs went unrecorded",
+      async (expression, start, within) => {
+        const { h, run, service } = await watchedJob(expression, start);
+        await run(35);
+        const errors = spyOn(process.stderr, "write").mockImplementation(
+          () => true
+        );
+        try {
+          await refuseWrites(h, ["checks"]);
+          expect((await run(60)).at(-1)).toBeLessThanOrEqual(within);
+        } finally {
+          errors.mockRestore();
+          await service.stop();
+        }
+      }
+    );
+
+    /**
+     * Two weeks of a job due at 09:00 on weekdays, ticked each hour: the days observed and down, and the
+     * hours the outgoing heartbeat stayed silent. The job calls until `dies`; `change` comes at `at`.
+     */
+    async function fortnight(
+      change?: { readonly at: number; readonly kind: "rename" | "restart" },
+      dies = Number.POSITIVE_INFINITY
+    ) {
+      const hour = 60 * minute;
+      const start = Date.UTC(2026, 11, 7);
+      const h = await harness({}, start);
+      await h.storage.settings.set(timeZone, "UTC");
+      const service = watcher(() => new Response("ok"));
+      const job = input("Job", {
+        schedule: { expression: "0 9 * * 1-5", kind: "cron" },
+        type: "heartbeat",
+      });
+      const { id } = await h.storage.monitors.create(job);
+      const token = (await h.storage.monitors.heartbeatTokenOf(id)) ?? "";
+      await saveOutgoingHeartbeat(h.storage, key, service.url);
+      let s = scheduler(h);
+      const silent: number[] = [];
+      for (let at = 0; at < 14 * 24; at += 1) {
+        const day = Math.floor(at / 24) % 7;
+        if (at % 24 === 10 && day < 5 && at < dies) {
+          // biome-ignore lint/performance/noAwaitInLoops: one hour after another
+          await h.storage.heartbeats.record(token, h.io.now(), "x");
+        }
+        if (at === change?.at && change.kind === "rename") {
+          await h.storage.monitors.update(id, { ...job, name: "Report" });
+          await h.storage.bump();
+        } else if (at === change?.at) {
+          await s.stop();
+          s = scheduler(h);
+        }
+        const before = service.calls.length;
+        // The second is the tick a moment later, once what the first found due is recorded.
+        await s.tick();
+        await s.idle();
+        await s.tick();
+        await s.idle();
+        if (service.calls.length === before) {
+          silent.push(at);
+        }
+        h.advance(hour);
+      }
+      const read = await readMonitorDetail(h.storage, id, {
+        now: h.io.now(),
+        range: "24h",
+        requestOrigin: undefined,
+      });
+      const figure = read.ok
+        ? read.detail.uptime.find((each) => each.window === "90d")
+        : undefined;
+      await s.stop();
+      await service.stop();
+      await closeOpen();
+      const days = (ms = 0) => Math.round((ms / (24 * hour)) * 10) / 10;
+      return {
+        down: days(figure?.downtimeMs),
+        observed: days(figure?.observedMs),
+        silent,
+      };
+    }
+
+    test.each([
+      ["Thursday", 3 * 24 + 12],
+      ["Friday", 4 * 24 + 12],
+    ])(
+      "a job of weekdays renamed on %s before its grace ends: as if it was not",
+      async (_, at) => {
+        expect(await fortnight({ at, kind: "rename" })).toEqual(
+          await fortnight()
+        );
+      }
+    );
+
+    test.each([
+      ["Thursday", 3 * 24 + 12],
+      ["Friday", 4 * 24 + 12],
+    ])(
+      "a dead job of weekdays, a restart on %s before its grace ends: as many days down",
+      async (_, at) => {
+        const dies = 24;
+        expect(await fortnight({ at, kind: "restart" }, dies)).toEqual(
+          await fortnight(undefined, dies)
+        );
+      }
+    );
+
+    test("a check whose write never answers: silent once the silence is a gap, though none was refused", async () => {
+      const { h, run, s, service } = await watchedJob("* * * * 1-5", tuesday);
+      await run(10);
+      spyOn(h.storage.checks, "record").mockImplementation(
+        () => new Promise(() => undefined)
+      );
+      let last = 0;
+      for (let index = 0; index < 10; index += 1) {
+        const before = service.calls.length;
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after the other, never idle while the write hangs
+        await s.tick();
+        await Bun.sleep(10);
+        last = service.calls.length > before ? index : last;
+        h.advance(minute);
+      }
+      expect(last).toBeGreaterThan(0);
+      expect(last).toBeLessThanOrEqual(3);
+      await service.stop();
+    });
+
+    test("days off: it goes on each minute", async () => {
+      const friday = Date.UTC(2026, 11, 11, 23, 55);
+      const { h, run, service } = await watchedJob("* * * * 1-5", friday);
+      await run(10);
+      h.advance(36 * 60 * minute);
+      expect(await run(5)).toEqual([0, 1, 2, 3, 4]);
+      await service.stop();
+    });
+
+    test("checks refused since its days off: silent on Monday once two runs went unrecorded", async () => {
+      const friday = Date.UTC(2026, 11, 11, 23, 55);
+      const { h, run, service } = await watchedJob("* * * * 1-5", friday);
+      await run(10);
+      const errors = spyOn(process.stderr, "write").mockImplementation(
+        () => true
+      );
+      try {
+        await refuseWrites(h, ["checks"]);
+        h.advance(Date.UTC(2026, 11, 14) - h.io.now());
+        expect((await run(30)).at(-1)).toBeLessThanOrEqual(4);
+      } finally {
+        errors.mockRestore();
+        await service.stop();
+      }
+    });
+  });
+
   test("with every monitor paused nothing is recorded, and it stops at once", async () => {
     const { h, id, service, tick } = await watchedFromOutside();
     await tick(0);

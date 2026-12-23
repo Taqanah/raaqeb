@@ -796,7 +796,7 @@ describe("the monitor detail's read", () => {
     expect(stale.detail.unknown).toBe(true);
   });
 
-  test("the chart reads the range asked for, in buckets from its start to now, with the monitor's gap limit", async () => {
+  test("the chart reads the range asked for, in buckets from its start to now, with its gaps", async () => {
     const store = await storage();
     const monitor = await store.monitors.create(site);
     const base = monitor.updatedAt + 1000;
@@ -813,10 +813,12 @@ describe("the monitor detail's read", () => {
     expect(day24.detail.chart).toMatchObject({
       bucketMs: 5 * minute,
       from: now - day,
-      gapLimits: steadyLimit(2 * minute),
       range: "24h",
       to: now,
     });
+    // No data before the monitor's first check, all of it since.
+    const { gaps = [] } = day24.detail.chart ?? {};
+    expect([gaps[0]?.from, gaps.at(-1)?.to]).toEqual([now - day, base]);
     const checks = day24.detail.chart?.buckets.reduce(
       (sum, bucket) => sum + bucket.checks,
       0

@@ -1230,7 +1230,6 @@ test.if(fixtureBackend() === "postgres")(
               },
             ],
             remove: [],
-            timeZone: "UTC",
             update: [],
           }),
           Bun.sleep(2000).then(() => "waited"),

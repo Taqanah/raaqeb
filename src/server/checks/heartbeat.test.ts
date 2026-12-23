@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isGap } from "@/shared/domain/uptime.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { HeartbeatConfig } from "@/shared/schemas/monitor.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
@@ -7,9 +8,10 @@ import {
   evaluateHeartbeat,
   evaluationAt,
   gapLimitMs,
-  longestWindowMs,
+  gapLimitsOf,
   nextExpectedAt,
   scheduleFires,
+  windowsOf,
 } from "./heartbeat.ts";
 
 const minute = 60_000;
@@ -176,26 +178,36 @@ describe("one window's check", () => {
 
 describe("a heartbeat monitor's longest window, which sets its gap limit", () => {
   test("every N: the period plus the grace period", () => {
-    expect(longestWindowMs(everyFive, t0, "UTC")).toBe(6 * minute);
-    expect(longestWindowMs({ ...everyFive, graceMs: 30_000 }, t0, "UTC")).toBe(
+    expect(windowsOf(everyFive)?.longest).toBe(6 * minute);
+    expect(windowsOf({ ...everyFive, graceMs: 30_000 })?.longest).toBe(
       5.5 * minute
     );
   });
 
   test("a cron expression: its longest gap between fires plus the grace, so a weekday job's weekend is one window", () => {
-    expect(longestWindowMs(cron("0 9 * * 1-5"), t0, "UTC")).toBe(
-      (3 * day * 6) / 5
-    );
-    expect(longestWindowMs(cron("0 9 * * 1-5", hour), t0, "UTC")).toBe(
-      3 * day + hour
-    );
-    expect(longestWindowMs(cron("* * * * *"), t0, "UTC")).toBe(
-      (minute * 6) / 5
-    );
+    expect(windowsOf(cron("0 9 * * 1-5"))?.longest).toBe((3 * day * 6) / 5);
+    expect(windowsOf(cron("0 9 * * 1-5", hour))?.longest).toBe(3 * day + hour);
+    expect(windowsOf(cron("* * * * *"))?.longest).toBe((minute * 6) / 5);
+  });
+
+  test.each([
+    ["every minute", "* * * * *", minute],
+    [
+      "working hours: over the weekend",
+      "*/5 9-17 * * 1-5",
+      63 * hour + 5 * minute,
+    ],
+    ["the 31st: over a month without one", "0 0 31 * *", 61 * day],
+    ["the first of a month or a Monday: a week", "0 9 1 * 1", 7 * day],
+    ["January alone: the other eleven months", "* * * 1 *", 335 * day + minute],
+    ["once a year: a leap year", "0 0 1 1 *", 366 * day],
+    ["a leap day: four years", "0 0 29 2 *", 1461 * day],
+  ])("%s", (_, expression, silence) => {
+    expect(windowsOf(cron(expression, 0))?.longest).toBe(silence);
   });
 
   test("a schedule that never fires has no window", () => {
-    expect(longestWindowMs(cron("0 0 30 2 *"), t0, "UTC")).toBeUndefined();
+    expect(windowsOf(cron("0 0 30 2 *"))?.longest).toBeUndefined();
   });
 });
 
@@ -203,18 +215,64 @@ describe("the gap limit of observed time", () => {
   const tcp = { host: "example.test", port: 443, type: "tcp" } as const;
 
   test("is twice the interval, or twice a heartbeat monitor's longest window", () => {
-    expect(gapLimitMs({ config: tcp, intervalMs: 5 * minute }, t0, "UTC")).toBe(
+    expect(gapLimitMs({ config: tcp, intervalMs: 5 * minute })).toBe(
       10 * minute
     );
+    expect(gapLimitMs({ config: everyFive, intervalMs: minute })).toBe(
+      12 * minute
+    );
+  });
+
+  test.each([
+    ["a nightly job over the clock changes of a zone", "30 2 * * *", 2026],
+    [
+      "Thursdays of eleven months, a week longer some years",
+      "0 0 * 1-11 4",
+      2000,
+    ],
+  ])("%s: no two evaluations are further apart", (_, expression, year) => {
+    const config = cron(expression, 0);
+    const end = Date.UTC(2028, 0, 1);
+    let longest = 0;
+    let from = Date.UTC(year, 0, 1);
+    while (from < end) {
+      const { at = end } = evaluationAt(config, from, "Europe/Berlin") ?? {};
+      longest = Math.max(longest, at - from);
+      from = at;
+    }
+    const window = windowsOf(config)?.longest ?? 0;
+    expect(longest).toBeGreaterThan(window);
+    expect(longest).toBeLessThan(gapLimitMs({ config, intervalMs: minute }));
+  });
+
+  test("a check just before a run: the silence after it still has twice the shortest window", () => {
+    const limits = gapLimitsOf(
+      { config: cron("*/5 9-17 * * 1-5"), intervalMs: minute },
+      "UTC"
+    );
+    // Wednesday, ten seconds before the run of 12:05; the shortest window is six minutes.
+    const from = t0 + 5 * minute - 10_000;
     expect(
-      gapLimitMs({ config: everyFive, intervalMs: minute }, t0, "UTC")
-    ).toBe(12 * minute);
+      [12, 12.1].map((minutes) =>
+        isGap({ from, to: from + minutes * minute }, limits)
+      )
+    ).toEqual([false, true]);
+  });
+
+  test("a schedule with limits stored from before its edits: they stay as stored, the present one after", () => {
+    const pastGapLimits = [{ limitMs: 36 * hour, until: t0 }];
+    const config = cron("0 9 * * 1-5", 0);
+    expect(
+      gapLimitsOf({ config, intervalMs: minute, pastGapLimits }, "UTC").map(
+        ({ limitMs }) => limitMs
+      )
+    ).toEqual([36 * hour, 6 * day]);
   });
 
   test("a heartbeat schedule that never fires falls back to twice the interval", () => {
-    expect(
-      gapLimitMs({ config: cron("0 0 30 2 *"), intervalMs: minute }, t0, "UTC")
-    ).toBe(2 * minute);
+    expect(gapLimitMs({ config: cron("0 0 30 2 *"), intervalMs: minute })).toBe(
+      2 * minute
+    );
   });
 });
 

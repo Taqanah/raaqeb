@@ -6,7 +6,6 @@ import {
   RouterContextProvider,
 } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
-import { steadyLimit } from "@/shared/domain/uptime.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import { MessagesProvider } from "@/shared/i18n/react.tsx";
@@ -146,7 +145,7 @@ describe("a history download that could not start", () => {
             bucketMs: minute,
             buckets: [],
             from: now - 1440 * minute,
-            gapLimits: steadyLimit(5 * minute),
+            gaps: [],
             range: "24h",
             to: now,
           },
@@ -761,7 +760,7 @@ describe("the checks of a zoomed span", () => {
             bucketMs: minute,
             buckets,
             from: span.from,
-            gapLimits: steadyLimit(5 * minute),
+            gaps: [],
             range: "24h",
             to: span.to,
           },
@@ -874,7 +873,7 @@ describe("the checks of a zoomed span", () => {
             bucketMs: minute,
             buckets: [],
             from: now - 1440 * minute,
-            gapLimits: steadyLimit(5 * minute),
+            gaps: [],
             range: "24h",
             to: now,
           },

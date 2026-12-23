@@ -72,67 +72,108 @@ export function evaluationAt(
   return { at: expected + graceMs, graceMs };
 }
 
-/** A cron schedule's longest window is looked for over this many fires from `from`. */
-export const windowSampleFires = 512;
+const dayMs = 86_400_000;
 
 /**
- * The longest period plus grace period between two evaluations; a cron expression's is looked for
- * over its next `windowSampleFires` fires. Nothing when the schedule never fires.
+ * Four years with a leap day: every shape a cron's days take but a weekday within a month, whose
+ * silence some other year has a week longer. The gap limit, twice the window, has room for it.
  */
-export function longestWindowMs(
-  config: HeartbeatConfig,
-  from: number,
-  timeZone: string
-): number | undefined {
-  const { schedule } = config;
-  let longest: number;
-  if (schedule.kind === "every") {
-    longest = schedule.everyMs;
-  } else {
-    let fire = nextExpectedAt(schedule, from, timeZone);
-    if (fire === undefined) {
-      return;
-    }
-    longest = 0;
-    for (let index = 1; index < windowSampleFires; index += 1) {
-      const next = nextExpectedAt(schedule, fire, timeZone);
-      if (next === undefined) {
-        break;
-      }
-      longest = Math.max(longest, next - fire);
-      fire = next;
-    }
+const sampled = { from: Date.UTC(2000, 0, 1), to: Date.UTC(2004, 0, 1) };
+
+/**
+ * The shortest and the longest time between two fires of a cron expression; nothing when it never
+ * fires. Read in UTC, so a clock change, an hour at the most, is left out of them.
+ */
+function silencesIn(expression: string) {
+  const fireAfter = (at: number) =>
+    nextFire(expression, at, "UTC")?.getTime() ?? Number.POSITIVE_INFINITY;
+  let last = fireAfter(sampled.from - 1);
+  if (last > sampled.to) {
+    return;
   }
+  const found: number[] = [];
+  let day = last - (last % dayMs);
+  // It fires at the same times on each of its days, so one day's are read and then only the days.
+  for (let next = fireAfter(last); next < day + dayMs; next = fireAfter(last)) {
+    found.push(next - last);
+    last = next;
+  }
+  const lastInDay = last - day;
+  while (day < sampled.to) {
+    const next = fireAfter(day + dayMs - 1);
+    found.push(next - day - lastInDay);
+    day = next - (next % dayMs);
+  }
+  return { longest: Math.max(...found), shortest: Math.min(...found) };
+}
+
+/** Each expression's silences, which nothing else decides, so a list of monitors reads them once. */
+const silences = new Map<string, ReturnType<typeof silencesIn>>();
+
+/** The shortest and the longest period plus grace period between two evaluations. Nothing when the schedule never fires. */
+export function windowsOf({ graceMs, schedule }: HeartbeatConfig) {
+  let read: ReturnType<typeof silencesIn>;
+  if (schedule.kind === "every") {
+    read = { longest: schedule.everyMs, shortest: schedule.everyMs };
+  } else {
+    const { expression } = schedule;
+    read = silences.has(expression)
+      ? silences.get(expression)
+      : silencesIn(expression);
+    silences.set(expression, read);
+  }
+  const windowOf = (silenceMs: number) =>
+    silenceMs + (graceMs ?? Math.round(defaultGraceFraction * silenceMs));
   return (
-    longest + (config.graceMs ?? Math.round(defaultGraceFraction * longest))
+    read && {
+      longest: windowOf(read.longest),
+      shortest: windowOf(read.shortest),
+    }
   );
 }
 
 /**
- * The present gap limit alone: a reader of past checks takes `gapLimitsOf`, or a change of the
- * interval rewrites the past.
+ * The present gap limit alone, for a cron job its longest: a reader of past checks takes
+ * `gapLimitsOf`, or a change of the interval rewrites the past.
  */
-export function gapLimitMs(
-  monitor: Pick<StoredMonitor, "config" | "intervalMs">,
-  now: number,
-  timeZone: string
-): number {
-  const window =
-    monitor.config.type === "heartbeat"
-      ? longestWindowMs(monitor.config, now, timeZone)
-      : undefined;
-  return 2 * (window ?? monitor.intervalMs);
+export function gapLimitMs({
+  config,
+  intervalMs,
+}: Pick<StoredMonitor, "config" | "intervalMs">): number {
+  const windows = config.type === "heartbeat" ? windowsOf(config) : undefined;
+  return 2 * (windows?.longest ?? intervalMs);
 }
 
-/** The gap limits a monitor's observed time is judged by: the ones it had, then its present one. */
+/**
+ * The gap limits a monitor's observed time is judged by: the ones it had, then its present one. A
+ * cron job's is twice the window the scheduler opens after each check, long before its days off.
+ */
 export function gapLimitsOf(
   monitor: Pick<StoredMonitor, "config" | "intervalMs" | "pastGapLimits">,
-  now: number,
   timeZone: string
 ): GapLimits {
+  const { config, pastGapLimits = [] } = monitor;
+  const [present] = steadyLimit(gapLimitMs(monitor));
+  const windows = config.type === "heartbeat" ? windowsOf(config) : undefined;
+  if (
+    config.type !== "heartbeat" ||
+    !windows ||
+    windows.shortest === windows.longest
+  ) {
+    return [...pastGapLimits, present];
+  }
+  const after = (from: number) => {
+    const next = evaluationAt(config, from, timeZone);
+    const second = next && evaluationAt(config, next.at, timeZone);
+    return Math.max(
+      2 * ((next?.at ?? from) - from),
+      // A window an edit or a restart opened again leaves no check: one alone is never a gap.
+      second ? second.at + second.graceMs - from : 0
+    );
+  };
   return [
-    ...(monitor.pastGapLimits ?? []),
-    ...steadyLimit(gapLimitMs(monitor, now, timeZone)),
+    ...pastGapLimits,
+    { ...present, varies: { after, leastMs: 2 * windows.shortest } },
   ];
 }
 

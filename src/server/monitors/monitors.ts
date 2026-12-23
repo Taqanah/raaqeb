@@ -512,7 +512,6 @@ export async function editMonitor(
     const sealed = untold
       ? sealedBefore
       : await sealCredentials(key, credentials);
-    const { timeZone } = await readClock(storage);
     // One that could not be read still says its check type, which is all the repair's rule for its open alerts asks.
     const was = before ? { config: before } : await storage.monitors.find(id);
     const monitor = await storage.monitors.update(
@@ -522,7 +521,6 @@ export async function editMonitor(
       {
         renewHeartbeatToken: options.renewHeartbeatUrl,
         stale: was && staleAfter(was, input),
-        timeZone,
       }
     );
     if (!monitor) {

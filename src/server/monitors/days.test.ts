@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  checksEvery,
   checksEveryMinute,
   d0,
   day,
   hour,
+  minute,
   type PagesScratch,
   scratchPages,
   site,
@@ -125,6 +127,37 @@ describe("a monitor's own days for the list's bar", () => {
     expect(days.get(monitor.id)?.map((each) => each.responseMs)).toEqual([
       undefined,
     ]);
+  });
+
+  test("a job of working hours, its past weekend read on each weekday: observed whole each time", async () => {
+    scratch = await scratchPages(d0);
+    const { storage } = scratch;
+    const monitor = await storage.monitors.create({
+      ...site,
+      config: {
+        schedule: { expression: "*/5 9-17 * * 1-5", kind: "cron" },
+        type: "heartbeat",
+      },
+    });
+    const friday = d0 + 3 * day;
+    const sunday = friday + 2 * day;
+    const monday = friday + 3 * day;
+    const record = (from: number, to: number) =>
+      checksEvery(storage, monitor, from, to, "up", 5 * minute);
+    await record(friday + 9 * hour, friday + 18 * hour);
+    // Friday's last run is judged after a grace of a fifth of the weekend.
+    await record(friday + 30.5 * hour, friday + 30.5 * hour + 1);
+    await record(monday + 9 * hour, monday + 18 * hour);
+    const read: (number | undefined)[] = [];
+    for (let weekday = 0; weekday < 5; weekday += 1) {
+      const now = monday + (7 + weekday) * day + 9 * hour + 5 * minute;
+      // biome-ignore lint/performance/noAwaitInLoops: one read after another
+      const days = await readMonitorDays(storage, [monitor], { days: 14, now });
+      read.push(
+        days.get(monitor.id)?.find((each) => each.day === sunday)?.observedMs
+      );
+    }
+    expect(read).toEqual([day, day, day, day, day]);
   });
 
   test("a window that covered the monitor is neither observed time nor downtime, and is named on its day", async () => {
