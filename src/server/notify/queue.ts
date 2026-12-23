@@ -292,24 +292,21 @@ export function createNotificationQueue(
     return (await stillOwed(notification)) ? send(notification) : "dropped";
   }
 
-  /** Whether what tells a channel of an outage is still true at its turn: the monitor uses the channel, and the channel took no later down or reminder of it. Whether the trouble goes on is not asked: what ends one withdraws what waits, in the same write. */
-  async function stillOwed(notification: Notification): Promise<boolean> {
-    const { payload } = notification;
-    const tells =
-      payload.type === "monitor.down" || payload.type === "monitor.reminder";
+  /** Whether what tells a channel of an outage is still true at its turn: the monitor uses the channel. Whether the trouble goes on, or something later told of it, is not asked: what ends one, and what the channel takes, withdraws what waits, in the same write. */
+  async function stillOwed({
+    channelId,
+    payload,
+  }: Notification): Promise<boolean> {
     if (
-      !(tells || (payload.type === "monitor.recovered" && payload.data.down))
+      !(
+        tellsOutage(payload) ||
+        (payload.type === "monitor.recovered" && payload.data.down)
+      )
     ) {
       return true;
     }
-    const { channelId } = notification;
-    const { id } = payload.data.monitor;
-    const monitor = await storage.monitors.find(id);
-    if (!(monitor?.channels.includes(channelId) && tells)) {
-      return monitor?.channels.includes(channelId) ?? false;
-    }
-    const told = await storage.notifications.lastTold(channelId, id);
-    return told === undefined || told <= Date.parse(payload.timestamp);
+    const monitor = await storage.monitors.find(payload.data.monitor.id);
+    return monitor?.channels.includes(channelId) ?? false;
   }
 
   /** The attempt's outcome; a channel that cannot be read fails the attempt, which then waits like any other. */
@@ -502,6 +499,13 @@ function mayHaveArrived({ params }: SendFailure): boolean {
   );
 }
 
+const tellsOutage = (
+  payload: QueuedNotification["payload"]
+): payload is Extract<
+  NotificationPayload,
+  { type: "monitor.down" | "monitor.reminder" }
+> => payload.type === "monitor.down" || payload.type === "monitor.reminder";
+
 /** What an attempt's outcome leaves on its notification: sent, a retry at its backoff, or failed for good, a down one to go again as a new one. One that goes again is not retried within the hour when it may have arrived. */
 function settlementOf(
   { attempts: before, failure, payload }: QueuedNotification,
@@ -510,7 +514,12 @@ function settlementOf(
 ): NotificationSettlement {
   const attempts = before + 1;
   if (outcome.ok) {
-    return { at, attempts, status: "sent" };
+    return {
+      at,
+      attempts,
+      status: "sent",
+      ...(tellsOutage(payload) && { toldOf: payload.data.monitor.id }),
+    };
   }
   const again = before === 0 && failure !== undefined;
   const next =

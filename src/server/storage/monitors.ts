@@ -671,10 +671,7 @@ export function monitorsRepository(
       await tx.run(
         sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedFrom(outages.startedAt, time)} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
       );
-      for (const id of changed) {
-        // biome-ignore lint/performance/noAwaitInLoops: one small write after another in the transaction
-        await withdraw(tx, id);
-      }
+      await withdraw(tx, changed);
       return changed.length;
     });
 

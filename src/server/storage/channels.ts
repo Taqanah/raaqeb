@@ -17,6 +17,7 @@ import {
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import type { Executor } from "./connection.ts";
 import { bumpChangeCounter } from "./counter.ts";
+import { inOneOrder } from "./notifications.ts";
 import { eventsTaken, tellsNoOne } from "./told.ts";
 
 export interface ChannelsRepository {
@@ -142,6 +143,11 @@ export function channelsRepository(
     list: async () => (await select(sql``)).map(channelOf),
     remove: (id) =>
       executor.transaction(async (tx) => {
+        const { notifications } = tx.tables;
+        // Before anything else is locked: left to the channel's own delete, they go in an order of its choosing.
+        await tx.run(
+          sql`DELETE FROM ${notifications} WHERE ${inOneOrder(tx, sql`${notifications.channelId} = ${id}`)}`
+        );
         // A scheduler still naming a deleted channel fails to queue the message for the monitor's others too.
         const read = await tx.rows(
           sql`SELECT ${channels.id} FROM ${channels} WHERE ${channels.id} = ${id} AND (${channels.type} = ${"email"} OR EXISTS (SELECT 1 FROM ${monitorChannels} WHERE ${monitorChannels.channelId} = ${id}))`

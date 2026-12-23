@@ -173,7 +173,7 @@ export function outagesRepository(executor: Executor): OutagesRepository {
     },
     recovered: (monitorId, since, now) =>
       toldRecovered(executor, monitorId, since, now),
-    withdraw: (monitorId) => withdraw(executor, monitorId),
+    withdraw: (monitorId) => withdraw(executor, [monitorId]),
     recover: (monitorId, endedAt, owed) =>
       executor.transaction(async (tx) => {
         if (!(await toldRecovered(tx, monitorId, endedAt, owed.at))) {

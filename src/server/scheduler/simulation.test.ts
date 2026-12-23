@@ -17,6 +17,7 @@ import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { pauseMonitors, resumeMonitors } from "@/server/monitors/monitors.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
 import { referenceAddresses } from "@/server/settings/references.ts";
+import type { UnsealedDay } from "@/server/storage/checks.ts";
 import {
   refuseWrites,
   scratchDatabase,
@@ -32,6 +33,7 @@ import {
 import { notificationPayloadSchema } from "@/shared/schemas/notification.ts";
 import { rollupSpanMs } from "@/shared/schemas/rollup.ts";
 import { holdAtMostMs } from "./own-network.ts";
+import { sealingDelayMs } from "./schedule.ts";
 import { createScheduler } from "./scheduler.ts";
 
 const minute = 60_000;
@@ -307,7 +309,7 @@ interface Day {
   /** The operator's changes that the database took. */
   readonly changes: readonly Change[];
   readonly checks: readonly Seen[];
-  /** What the install recorded of them: one it held while its network was gone says nothing. */
+  /** What the install made of them, whether or not the database took it: one it held while its network was gone says nothing. */
   readonly judged: readonly Seen[];
   /** Each run of the process, from its start to its death or the end. */
   readonly lives: readonly Span[];
@@ -394,6 +396,12 @@ async function live(plan: Plan): Promise<Day> {
     throw new Error(opened.message);
   }
   const { storage } = opened;
+  await using _ = {
+    [Symbol.asyncDispose]: async () => {
+      await storage.close();
+      await scratch.cleanup();
+    },
+  };
   const ids = await install(plan, storage, now());
   if (plan.network) {
     await storage.settings.set(referenceAddresses, ["192.0.2.1", "192.0.2.2"]);
@@ -402,6 +410,10 @@ async function live(plan: Plan): Promise<Day> {
   const lives: { from: number; to: number }[] = [];
   const received = new Map<string, Received>();
   const recorded: Check[] = [];
+  /** The recorded ones and those the database refused or did not answer, whose outages are told all the same. */
+  const ended: Check[] = [];
+  /** The checks that landed after their day was sealed, as the clock went on under them: the next night adds them. */
+  const late = new Set<Check>();
   const struck: number[] = [];
   const strikes = plan.strikes.map((strike) => ({ ...strike }));
   const changes: Change[] = [];
@@ -467,6 +479,13 @@ async function live(plan: Plan): Promise<Day> {
         strikes.splice(strikes.indexOf(hit), 1);
         struck.push(at);
       }
+      const check =
+        name === "checks.record"
+          ? (args as [{ check: Check }])[0].check
+          : undefined;
+      if (check && !(hit && !hit.lands && hit.backAfter !== undefined)) {
+        ended.push(check);
+      }
       if (hit && !hit.lands) {
         return await fall(hit);
       }
@@ -484,8 +503,11 @@ async function live(plan: Plan): Promise<Day> {
       } finally {
         landing.delete(asked);
       }
-      if (name === "checks.record") {
-        recorded.push((args as [{ check: Check }])[0].check);
+      if (check) {
+        recorded.push(check);
+        if (now() - check.startedAt > sealingDelayMs) {
+          late.add(check);
+        }
       }
       if (hit) {
         return await fall(hit);
@@ -645,11 +667,12 @@ async function live(plan: Plan): Promise<Day> {
       }
     }
     if (!process && at >= backAt) {
-      await Promise.allSettled(landing);
       process = boot();
     }
     if (process && !(await process.tick())) {
       process = undefined;
+      // What it asked still lands, and holds the database until it has.
+      await Promise.allSettled(landing);
     }
   }
   at = plan.end;
@@ -667,13 +690,11 @@ async function live(plan: Plan): Promise<Day> {
           : (moments.get(endedAt) ?? -1),
     }))
   );
-  const sealing = await sealed(storage, ids, recorded, now());
-  await storage.close();
-  await scratch.cleanup();
+  const sealing = await sealed(storage, ids, recorded, late, now());
   return {
     changes,
     checks,
-    judged: recorded
+    judged: ended
       .map(({ monitorId, result, startedAt }) => ({
         at: moments.get(startedAt) ?? -1,
         failing: result === "down",
@@ -834,17 +855,28 @@ async function sealed(
   storage: Storage,
   ids: readonly string[],
   recorded: readonly Check[],
+  late: ReadonlySet<Check>,
   now: number
 ): Promise<string[]> {
   const wrong: string[] = [];
   const today = Math.floor(now / day) * day;
-  if ((await storage.checks.unsealed(today)).length > 0) {
+  const unsealed = await storage.checks.unsealed(today);
+  const waits = (each: UnsealedDay) =>
+    [...late].filter(
+      ({ monitorId, startedAt }) =>
+        monitorId === each.monitorId &&
+        within({ from: each.day, to: each.day + day }, startedAt)
+    );
+  const unsummed = new Set(unsealed.flatMap(waits));
+  if (unsealed.some((each) => waits(each).length === 0)) {
     wrong.push("a closed day is not sealed");
   }
   for (const [index, id] of ids.entries()) {
     const raw = recorded
       .filter(({ monitorId }) => monitorId === id)
-      .toSorted((a, b) => a.startedAt - b.startedAt);
+      .toSorted((a, b) => a.startedAt - b.startedAt)
+      // The clock stands still in a tick, so a parent asked again in it has two checks of one start, which read as one.
+      .filter((each, at, all) => each.startedAt !== all[at - 1]?.startedAt);
     // biome-ignore lint/performance/noAwaitInLoops: one monitor's history after another
     const read = await storage.checks.range(id, 0, Number.MAX_SAFE_INTEGER);
     if (!Bun.deepEquals(read, raw)) {
@@ -852,7 +884,9 @@ async function sealed(
         `m${index} reads ${read.length} checks of the ${raw.length} recorded, or not as they were`
       );
     }
-    const closed = raw.filter(({ startedAt }) => startedAt < today);
+    const closed = raw.filter(
+      (check) => check.startedAt < today && !unsummed.has(check)
+    );
     for (const span of await wrongRollups(storage, id, closed, today)) {
       wrong.push(`the ${span} rollups of m${index} are not its raw checks`);
     }
@@ -927,11 +961,13 @@ function broken(lived: Day): string[] {
         Math.max(at, lives.find(({ to }) => to > at)?.from ?? at),
       ])
   );
+  /** What the install took each check for: in a cut what a probe sees does not reach it, and a check it held says nothing. */
+  const made = plan.network ? lived.judged : checks;
   const outages = lived.outages.map((outage) => {
     if (!moved.has(outage.from)) {
       return outage;
     }
-    const before = (plan.network ? lived.judged : checks).filter(
+    const before = made.filter(
       ({ at, monitor }) => monitor === outage.monitor && at < outage.from
     );
     const sound = before.findLastIndex(({ failing }) => !failing);
@@ -966,8 +1002,8 @@ function broken(lived: Day): string[] {
         !(
           fails(plan, parent, from) ||
           fails(plan, parent, to) ||
-          (checksOf[parent] ?? [])
-            .filter((check) => check.at <= to)
+          made
+            .filter((each) => each.monitor === parent && each.at <= to)
             .some(
               (check, index, before) =>
                 check.failing &&
@@ -1351,7 +1387,7 @@ function troublesOf(
 const judged = async (plan: Plan) => broken(await live(plan));
 
 const quieted: { mockRestore: () => void }[] = [];
-beforeAll(() => {
+beforeAll(async () => {
   quieted.push(
     // Every fault is a log line of the scheduler's; the rules are what a run is about.
     spyOn(process.stderr, "write").mockImplementation(() => true),
@@ -1359,6 +1395,8 @@ beforeAll(() => {
     spyOn(crypto.subtle, "importKey").mockResolvedValue(key.cryptoKey),
     spyOn(crypto.subtle, "sign").mockResolvedValue(new ArrayBuffer(32))
   );
+  // The first day of a process may order two sends at once unlike any after it, so nobody judges it.
+  await live(plain);
 });
 afterAll(() => {
   for (const spy of quieted) {
@@ -1436,6 +1474,14 @@ const referenceSeeds: Readonly<Record<number, readonly string[]>> = {
   2: [],
   // A clock step inside a cut, over an outage a probe had confirmed.
   288: [],
+  // A dependent down in a cut, whose parent a probe sees up.
+  858: [],
+  // The clock set on a day under a check that waits.
+  976: [],
+  // The clock set back over an outage whose first checks were refused.
+  1156: [],
+  // A process that dies with a write under way as the database starts to refuse.
+  1276: [],
 };
 
 /** Outages of three minutes, the process dying at the next storage call of each as it opens and as it ends, before and after the call: a delivery's outcome is written at the 22nd. */
@@ -1640,12 +1686,15 @@ if (asked === undefined) {
   }
 } else {
   const [first = 1, last = first] = asked.split("-").map(Number);
+  /** A day that throws is broken too, and the seeds after it still run. */
+  const lines = (plan: Plan) =>
+    judged(plan).catch((error: unknown) => [`the day ended: ${error}`]);
   test(`the seeds from ${first} to ${last}`, async () => {
     let failed = 0;
     for (let seed = first; seed <= last; seed += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: one install after another
-      const alike = await judged(planOf(seed));
-      const named = await judged(networked(seed));
+      const alike = await lines(planOf(seed));
+      const named = await lines(networked(seed));
       const wrong = [
         ...alike,
         ...named.map((line) => `with references: ${line}`),
@@ -1657,6 +1706,7 @@ if (asked === undefined) {
         );
       }
     }
+    console.log(`${last - first + 1} seeds ran, ${failed} broken`);
     expect(failed).toBe(0);
   });
 }

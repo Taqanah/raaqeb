@@ -11,6 +11,7 @@ import {
 import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { dayView, readMonitorDays } from "./days.ts";
+import { readMonitorDetail } from "./detail.ts";
 
 let scratch: PagesScratch | undefined;
 
@@ -69,6 +70,44 @@ describe("a monitor's own days for the list's bar", () => {
       120,
       undefined,
     ]);
+  });
+
+  test("a check that lands after its day was sealed: the day counts it before the next night seals it too", async () => {
+    scratch = await scratchPages(today);
+    const { storage } = scratch;
+    const monitor = await storage.monitors.create(site);
+    const seal = () =>
+      storage.checks.seal(monitor.id, d0, steadyLimit(2 * 60_000), []);
+    await checksEveryMinute(storage, monitor, d0, d0 + hour, "up");
+    await seal();
+    const read = async () => {
+      const days = await readMonitorDays(storage, [monitor], {
+        days: 2,
+        now: noon,
+      });
+      const detail = await readMonitorDetail(storage, monitor.id, {
+        holdOf: () => undefined,
+        now: noon,
+        range: "7d",
+        requestOrigin: undefined,
+      });
+      return {
+        day: days.get(monitor.id)?.[0],
+        uptime: detail.ok && detail.detail.uptime,
+      };
+    };
+    const short = await read();
+    await checksEveryMinute(
+      storage,
+      monitor,
+      d0 + hour,
+      d0 + hour + 60_000,
+      "up"
+    );
+    const late = await read();
+    expect(late.day?.observedMs).toBe((short.day?.observedMs ?? 0) + 60_000);
+    await seal();
+    expect(await read()).toEqual(late);
   });
 
   test("a heartbeat monitor's run times are no response time on its bar", async () => {

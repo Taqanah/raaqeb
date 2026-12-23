@@ -45,6 +45,7 @@ import {
 } from "@/server/settings/references.ts";
 import { retentionDays, sizeBudgetBytes } from "@/server/settings/retention.ts";
 import {
+  fixtureBackend,
   landingAfterRead,
   runSql,
   scratchDatabase,
@@ -4919,6 +4920,58 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     }
   );
 
+  test("a reminder taken in place of a waiting down, a restart: the slow period before reads as ended", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        degradedMs: 100,
+        reminderMs: 900_000,
+        retries: 0,
+      })
+    );
+    const now: Play = { channel, h, id, s: scheduler(h) };
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    const run = async (mode: Mode, checks: number) => {
+      h.setMode(mode, 500);
+      for (let each = 0; each < checks; each += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: one check after another
+        await tick(now, 20_000);
+      }
+    };
+    const kept = async () =>
+      (await queuedFor(h, channel)).map(
+        ({ payload, status }) => `${payload.type} ${status}`
+      );
+    try {
+      await run("slow", 3);
+      h.refuseHook(true);
+      await run("error", 47);
+      h.refuseHook(false);
+      await run("error", 4);
+      const told = [
+        "monitor.degraded_started sent",
+        "monitor.down failed",
+        "monitor.reminder sent",
+      ];
+      expect(await kept()).toEqual(told);
+      await restart(now);
+      await run("error", 2);
+      expect(await kept()).toEqual(told);
+      await run("ok", 3);
+      await run("slow", 3);
+      expect(await kept()).toEqual([
+        ...told,
+        "monitor.recovered sent",
+        "monitor.degraded_started sent",
+      ]);
+      await now.s.stop();
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
   test("a down that waits as its monitor recovers: the message in its place ends the slow period too", async () => {
     expect(
       await slowThen(["slow", "slow", "error", "ok", "restart", "ok", "ok"])
@@ -5926,6 +5979,78 @@ describe("a monitor that depends on another", () => {
         },
       ],
     });
+  });
+
+  // SQLite has one writer at a time, so only Postgres can show the two at once.
+  test.if(fixtureBackend() === "postgres")(
+    "a recovery as its down's last attempt is stored: the channel gets the message that says both",
+    async () => {
+      const h = await harness();
+      const { after, channel, dead, make, s, settled, slow } = await service(h);
+      await make("site", [], 60_000);
+      await settled();
+      dead.add("hook").add("site");
+      for (const wait of [60_000, 30_000, 120_000]) {
+        // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+        await after(wait);
+      }
+      await runSql(
+        h.location,
+        "CREATE FUNCTION linger() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(1); RETURN NEW; END'"
+      );
+      await runSql(
+        h.location,
+        "CREATE TRIGGER linger AFTER INSERT ON notifications FOR EACH ROW WHEN (NEW.reason IS NOT NULL) EXECUTE FUNCTION linger()"
+      );
+      dead.delete("site");
+      const { promise, resolve } = Promise.withResolvers<void>();
+      slow.set("site", promise);
+      h.advance(600_000);
+      await s.tick();
+      await until(
+        async () =>
+          (
+            await runSql(
+              h.location,
+              "SELECT 1 FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND datname = current_database()"
+            )
+          ).length > 0
+      );
+      resolve();
+      await s.idle();
+      expect(
+        (await queuedFor(h, channel)).map(({ payload, status }) => [
+          payload.type,
+          status,
+          "down" in payload.data,
+        ])
+      ).toEqual([
+        ["monitor.down", "failed", false],
+        ["monitor.recovered", "pending", true],
+      ]);
+    }
+  );
+
+  test("a down and a reminder wait, the clock is set back, the channel answers: no down after the reminder", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, settled } = await service(h);
+    await make("site", [], 60_000, { reminderMs: 900_000 });
+    await settled();
+    dead.add("hook").add("site");
+    for (const wait of [60_000, 30_000, 120_000, 600_000, 180_000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await after(wait);
+    }
+    h.step(-10_800_000);
+    await after(1000);
+    dead.delete("hook");
+    await after(60_000);
+    await after(1000);
+    expect(
+      (await queuedFor(h, channel))
+        .filter(({ status }) => status !== "failed")
+        .map(({ payload, status }) => [payload.type, status])
+    ).toEqual([["monitor.reminder", "sent"]]);
   });
 
   test("a waiting down withdrawn by a pause: the next outage's page speaks of its own alone", async () => {

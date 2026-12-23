@@ -9,7 +9,7 @@
  * every answer is a `Notification` or a `SubscriberNotification` of
  * shared/schemas.
  */
-import { inArray, type SQLWrapper, sql } from "drizzle-orm";
+import { inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
 import { eventOf } from "@/shared/domain/events.ts";
 import {
@@ -37,7 +37,13 @@ import { eventsTaken } from "./told.ts";
 
 /** What one attempt left: delivered, given up, or waiting until a later time. */
 export type NotificationSettlement =
-  | { readonly status: "sent"; readonly attempts: number; readonly at: number }
+  | {
+      readonly status: "sent";
+      readonly attempts: number;
+      readonly at: number;
+      /** The monitor whose outage it told of: an older down notification that waits to go again is out of date. */
+      readonly toldOf?: string | undefined;
+    }
   | {
       readonly status: "failed";
       /** When the same payload goes again as a notification of its own. */
@@ -143,11 +149,6 @@ export interface NotificationsRepository {
   lastSends: (
     subscriptionIds: readonly string[]
   ) => Promise<ReadonlyMap<string, SubscriberNotification>>;
-  /** When the latest thing the channel was told of the monitor's outages happened, by a down notification or a reminder it took: never later than it took it, which a clock set back would say. */
-  lastTold: (
-    channelId: string,
-    monitorId: string
-  ) => Promise<number | undefined>;
   /** Each channel's newest notification, by channel id. */
   latest: () => Promise<ReadonlyMap<string, Notification>>;
   /** The notifications about the monitor queued for these channels from `from` on, newest first. */
@@ -223,6 +224,8 @@ export function notificationsRepository(
   const sameLane = sql`(${other("channel_id")} = ${notifications.channelId} OR ${other("subscription_id")} = ${notifications.subscriptionId})`;
   /** A pending notification of the same lane queued before this one. */
   const olderPending = sql`SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${sameLane} AND ${other("status")} = ${"pending"} AND (${other("queued_at")} < ${notifications.queuedAt} OR (${other("queued_at")} = ${notifications.queuedAt} AND ${other("id")} < ${notifications.id}))`;
+  /** One to go again within the hour, dated ahead on purpose: not tried yet, with the failure of the one before it. */
+  const goesAgain = sql`(${notifications.attempts} = 0 AND ${notifications.reason} IS NOT NULL)`;
   /** Newest first, in queue order. */
   const newest = sql`ORDER BY ${notifications.queuedAt} DESC, ${notifications.id} DESC`;
   const read = async (query: ReturnType<typeof sql>) =>
@@ -367,18 +370,8 @@ export function notificationsRepository(
     },
     hurry: async (laneId, now) => {
       await executor.run(
-        sql`UPDATE ${notifications} SET ${column("next_attempt_at")} = ${now} WHERE ${lane} = ${laneId} AND ${notifications.status} = ${"pending"} AND ${notifications.nextAttemptAt} > ${now}`
+        sql`UPDATE ${notifications} SET ${column("next_attempt_at")} = ${now} WHERE ${inOneOrder(executor, sql`${lane} = ${laneId} AND ${notifications.status} = ${"pending"} AND ${notifications.nextAttemptAt} > ${now}`)}`
       );
-    },
-    lastTold: async (channelId, monitorId) => {
-      const rows = await readChannel(
-        sql`SELECT ${columns} FROM ${notifications} WHERE ${notifications.channelId} = ${channelId} AND ${notifications.status} = ${"sent"} AND ${tellsOutageOf(notifications.payload, monitorId)}`
-      );
-      const times = rows.map(({ finishedAt, payload }) => {
-        const at = Date.parse(payload.timestamp);
-        return Math.min(at, finishedAt ?? at);
-      });
-      return times.length === 0 ? undefined : Math.max(...times);
     },
     lastSends: async (subscriptionIds) => {
       const last = new Map<string, SubscriberNotification>();
@@ -421,22 +414,20 @@ export function notificationsRepository(
     prune: (laneId, keep) => {
       const inLane = sql`(${notifications.channelId} = ${laneId} OR ${notifications.subscriptionId} = ${laneId})`;
       return executor.run(
-        sql`DELETE FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} AND ${notifications.id} NOT IN (SELECT ${sql.identifier("id")} FROM (SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} ${newest} LIMIT ${keep}) AS ${sql.identifier("kept")})`
+        sql`DELETE FROM ${notifications} WHERE ${inOneOrder(executor, sql`${inLane} AND ${notifications.status} <> ${"pending"} AND ${notifications.id} NOT IN (SELECT ${sql.identifier("id")} FROM (SELECT ${notifications.id} AS id FROM ${notifications} WHERE ${inLane} AND ${notifications.status} <> ${"pending"} ${newest} LIMIT ${keep}) AS ${sql.identifier("kept")})`)}`
       );
     },
     pullBack: async (now, latest, again) => {
       const atMost = (at: SQLWrapper, most: number) =>
         sql`CASE WHEN ${at} > ${most} THEN ${most} ELSE ${at} END`;
-      // One to go again within the hour is dated ahead on purpose: not tried yet, with the failure of the one before it.
-      const goesAgain = sql`(${notifications.attempts} = 0 AND ${notifications.reason} IS NOT NULL)`;
       await executor.run(
-        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${atMost(notifications.queuedAt, now)}, ${column("next_attempt_at")} = CASE WHEN ${notifications.attempts} = 0 THEN ${atMost(notifications.nextAttemptAt, now)} ELSE ${atMost(notifications.nextAttemptAt, latest)} END WHERE ${notifications.status} = ${"pending"} AND NOT ${goesAgain} AND (${notifications.queuedAt} > ${now} OR ${notifications.nextAttemptAt} > ${latest})`
+        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${atMost(notifications.queuedAt, now)}, ${column("next_attempt_at")} = CASE WHEN ${notifications.attempts} = 0 THEN ${atMost(notifications.nextAttemptAt, now)} ELSE ${atMost(notifications.nextAttemptAt, latest)} END WHERE ${inOneOrder(executor, sql`${notifications.status} = ${"pending"} AND NOT ${goesAgain} AND (${notifications.queuedAt} > ${now} OR ${notifications.nextAttemptAt} > ${latest})`)}`
       );
       await executor.run(
-        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${again}, ${column("next_attempt_at")} = ${again} WHERE ${notifications.status} = ${"pending"} AND ${goesAgain} AND ${notifications.queuedAt} > ${again}`
+        sql`UPDATE ${notifications} SET ${column("queued_at")} = ${again}, ${column("next_attempt_at")} = ${again} WHERE ${inOneOrder(executor, sql`${notifications.status} = ${"pending"} AND ${goesAgain} AND ${notifications.queuedAt} > ${again}`)}`
       );
       await executor.run(
-        sql`UPDATE ${notifications} SET ${column("finished_at")} = ${now} WHERE ${notifications.finishedAt} > ${now}`
+        sql`UPDATE ${notifications} SET ${column("finished_at")} = ${now} WHERE ${inOneOrder(executor, sql`${notifications.finishedAt} > ${now}`)}`
       );
     },
     recent: (channelId, limit) =>
@@ -474,7 +465,19 @@ export function notificationsRepository(
         );
         return changed > 0;
       };
-      const { againAt } = { againAt: undefined, ...settlement };
+      const { againAt, toldOf } = {
+        againAt: undefined,
+        toldOf: undefined,
+        ...settlement,
+      };
+      if (toldOf !== undefined) {
+        // Not in one transaction, whose two rows a recovery may take the other way round. A crash between the two sends this one again, and loses nothing.
+        return executor
+          .run(
+            sql`DELETE FROM ${notifications} WHERE ${notifications.status} = ${"pending"} AND ${goesAgain} AND ${tellsOutageOf(notifications.payload, [toldOf])} AND ${notifications.id} <> ${id} AND ${notifications.channelId} IN (SELECT ${other("channel_id")} FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("id")} = ${id})`
+          )
+          .then(() => write(executor));
+      }
       if (againAt === undefined) {
         return write(executor);
       }
@@ -496,19 +499,33 @@ export function notificationsRepository(
 // The payload is JSON, which escapes a quote inside a name, so no pattern matches an operator's own words.
 const typed = (type: string) => `%"type":"monitor.${type}"%`;
 
-/** Whether the payload is a down notification or a reminder of the monitor. */
-const tellsOutageOf = (payload: SQLWrapper, monitorId: string) =>
-  sql`${payload} LIKE ${`%"id":"${monitorId}"%`} AND (${payload} LIKE ${typed("down")} OR ${payload} LIKE ${typed("reminder")})`;
+/** Whether the payload is a down notification or a reminder of one of the monitors. */
+const tellsOutageOf = (payload: SQLWrapper, monitorIds: readonly string[]) =>
+  sql`EXISTS (SELECT 1 FROM (VALUES ${sql.join(
+    monitorIds.map((id) => sql`(${`%"id":"${id}"%`})`),
+    sql`, `
+  )}) AS ${sql.identifier("named")} WHERE ${payload} LIKE ${sql.identifier("named")}.${sql.identifier("column1")}) AND (${payload} LIKE ${typed("down")} OR ${payload} LIKE ${typed("reminder")})`;
 
-/** Takes back what still waits to tell of the monitor's outages, inside the transaction that ends them; answers the channels that had not taken a down notification. */
+/** The notifications these words choose, for a write that takes several: on Postgres it locks them by id, so no two such writes each hold a row the other waits for. */
+export function inOneOrder(tx: Executor, chosen: SQL): SQL {
+  const { notifications } = tx.tables;
+  const lock = tx.backend === "postgres" ? sql` FOR UPDATE` : sql``;
+  return sql`${notifications.id} IN (SELECT ${notifications.id} FROM ${notifications} WHERE ${chosen} ORDER BY ${notifications.id}${lock})`;
+}
+
+/** Takes back what still waits to tell of these monitors' outages, inside the transaction that ends them; answers the channels that had not taken a down notification. All in one call: one after another would leave the order. */
 export async function withdraw(
   tx: Executor,
-  monitorId: string
+  monitorIds: readonly string[]
 ): Promise<ReadonlySet<string>> {
   const { notifications } = tx.tables;
-  const rows = await tx.rows<{ channel_id: string; is_down: number }>(
-    sql`DELETE FROM ${notifications} WHERE ${notifications.status} = ${"pending"} AND ${notifications.channelId} IS NOT NULL AND ${tellsOutageOf(notifications.payload, monitorId)} RETURNING ${notifications.channelId} AS channel_id, CASE WHEN ${notifications.payload} LIKE ${typed("down")} THEN 1 ELSE 0 END AS is_down`
-  );
+  const take = sql`DELETE FROM ${notifications} WHERE ${inOneOrder(tx, sql`${notifications.status} = ${"pending"} AND ${notifications.channelId} IS NOT NULL AND ${tellsOutageOf(notifications.payload, monitorIds)}`)} RETURNING ${notifications.channelId} AS channel_id, CASE WHEN ${notifications.payload} LIKE ${typed("down")} THEN 1 ELSE 0 END AS is_down`;
+  const rows: { channel_id: string; is_down: number }[] = [];
+  // Twice: on Postgres one that waited for a last attempt to be stored does not see the down that goes again, stored with it.
+  for (const statement of [take, take]) {
+    // biome-ignore lint/performance/noAwaitInLoops: the second sees what the first waited for
+    rows.push(...(await tx.rows<(typeof rows)[number]>(statement)));
+  }
   return new Set(
     rows.filter((row) => row.is_down === 1).map((row) => row.channel_id)
   );
@@ -541,7 +558,7 @@ export async function queueOwed(
   const { enqueue } = notificationsRepository(tx);
   const withdrawn =
     inPlaceOfDown || payload?.type === "monitor.down"
-      ? await withdraw(tx, monitorId)
+      ? await withdraw(tx, [monitorId])
       : new Set<string>();
   const missed = new Set([...untold, ...withdrawn]);
   if (inPlaceOfDown) {

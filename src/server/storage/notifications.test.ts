@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { site } from "@/server/pages/fixture.ts";
 import type {
   NotificationPayload,
   SendFailure,
@@ -8,13 +9,20 @@ import { reasons } from "@/shared/schemas/reason.ts";
 import type { SubscriberPayload } from "@/shared/schemas/subscription.ts";
 import { type ChannelsRepository, channelsRepository } from "./channels.ts";
 import { type Connection, closeConnection, executor } from "./connection.ts";
-import { connectTo, runSql, scratchDatabase } from "./fixture.ts";
+import {
+  connectTo,
+  fixtureBackend,
+  runSql,
+  scratchDatabase,
+} from "./fixture.ts";
 import { migrateDatabase } from "./migrate.ts";
+import { monitorsRepository } from "./monitors.ts";
 import {
   laneOf,
   NotificationShapeError,
   type NotificationsRepository,
   notificationsRepository,
+  withdraw,
 } from "./notifications.ts";
 import { type PagesRepository, pagesRepository } from "./pages.ts";
 import type { DatabaseLocation } from "./storage.ts";
@@ -785,3 +793,223 @@ describe("many subscribers at once", () => {
     expect((await repos.notifications.lastSends(ids)).size).toBe(6000);
   });
 });
+
+test("a down that goes again is taken: it is stored as sent, and one older than a reminder goes", async () => {
+  const { channels, notifications } = await repositories();
+  const { a } = await twoChannels({ channels });
+  const failed = {
+    againAt: t0 + 3_600_000,
+    at: t0,
+    attempts: 4,
+    failure: refused,
+    status: "failed",
+  } as const;
+  const sent = { at: t0, attempts: 1, status: "sent", toldOf: "m1" } as const;
+  const read = async () =>
+    (await notifications.recent(a, 10)).map(({ payload, status }) => [
+      payload.type,
+      status,
+    ]);
+  const [first] = await notifications.enqueue([a], "operator", down, t0);
+  await notifications.settle(defined(first).id, failed);
+  const [again] = await notifications.recent(a, 1);
+  expect(await notifications.settle(defined(again).id, sent)).toBe(true);
+  expect(await read()).toEqual([
+    ["monitor.down", "sent"],
+    ["monitor.down", "failed"],
+  ]);
+  const [second] = await notifications.enqueue([a], "operator", down, t0 + 1);
+  await notifications.settle(defined(second).id, failed);
+  const [reminder] = await notifications.enqueue(
+    [a],
+    "operator",
+    {
+      ...down,
+      data: { ...down.data, downForMs: 1 },
+      type: "monitor.reminder",
+    },
+    t0 + 2
+  );
+  await notifications.settle(defined(reminder).id, sent);
+  expect((await read()).filter(([, status]) => status === "pending")).toEqual(
+    []
+  );
+});
+
+type Repositories = Awaited<ReturnType<typeof repositories>>;
+
+/** This many notifications of another monitor wait for the channel. */
+const waitingFor = (
+  location: DatabaseLocation,
+  channel: string,
+  many: number
+) =>
+  runSql(
+    location,
+    `INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at, next_attempt_at) SELECT 'f' || i, ?, 'operator', ?, 'pending', 0, i, i FROM generate_series(1, ${many}) AS i`,
+    [channel, JSON.stringify(down).replace('"m1"', '"m2"')]
+  );
+
+/** Resolves once a write lingers over a row it has taken. */
+async function holdsRow(location: DatabaseLocation) {
+  let lingering: unknown[];
+  do {
+    // biome-ignore lint/performance/noAwaitInLoops: looks again until one does
+    lingering = await runSql(
+      location,
+      "SELECT 1 FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND datname = current_database()"
+    );
+  } while (lingering.length === 0);
+}
+
+/** Each row of the channel a write has taken is held for a while, so two writes always meet. */
+async function lingerOver(location: DatabaseLocation, channel: string) {
+  await runSql(location, "ANALYZE notifications");
+  await runSql(
+    location,
+    "CREATE FUNCTION linger() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.15); IF TG_OP = ''DELETE'' THEN RETURN OLD; END IF; RETURN NEW; END'"
+  );
+  await runSql(
+    location,
+    `CREATE TRIGGER linger BEFORE UPDATE OR DELETE ON notifications FOR EACH ROW WHEN (OLD.channel_id = '${channel}') EXECUTE FUNCTION linger()`
+  );
+}
+
+// SQLite has one writer at a time, so only Postgres can show who waits for whom. The rows make it leave the index, which would give both writes one order.
+describe.if(fixtureBackend() === "postgres")(
+  "two writes that meet in the queue, among many notifications that wait",
+  () => {
+    const meeting: [
+      title: string,
+      waiting: number,
+      write: (
+        repos: Repositories,
+        channel: string,
+        reminder: string
+      ) => Promise<unknown>,
+    ][] = [
+      [
+        "the reminder is stored as sent",
+        1000,
+        ({ notifications }, _, reminder) =>
+          notifications.settle(reminder, {
+            at: t0 + 40_000,
+            attempts: 1,
+            status: "sent",
+            toldOf: "m1",
+          }),
+      ],
+      [
+        "the channel answers again",
+        1000,
+        ({ notifications }, channel) => notifications.hurry(channel, t0 - 1),
+      ],
+      [
+        "the channel is deleted",
+        5000,
+        ({ channels }, channel) => channels.remove(channel),
+      ],
+    ];
+    test.each(meeting)(
+      "a recovery withdraws a reminder and an older down as %s: both land",
+      async (_, waiting, write) => {
+        const repos = await repositories();
+        const { a, b } = await twoChannels(repos);
+        const { location, notifications } = repos;
+        await waitingFor(location, b, waiting);
+        const [first] = await notifications.enqueue([a], "operator", down, t0);
+        await notifications.settle(defined(first).id, {
+          againAt: t0 + 3_600_000,
+          at: t0,
+          attempts: 4,
+          failure: refused,
+          status: "failed",
+        });
+        const [reminder] = await notifications.enqueue(
+          [a],
+          "operator",
+          {
+            ...down,
+            data: { ...down.data, downForMs: 1 },
+            type: "monitor.reminder",
+          },
+          t0
+        );
+        await lingerOver(location, a);
+        const { connection } = defined(open);
+        const met = await Promise.allSettled([
+          write(repos, a, defined(reminder).id),
+          executor(connection).transaction((tx) => withdraw(tx, ["m1"])),
+        ]);
+        expect(met.map(({ status }) => status)).toEqual([
+          "fulfilled",
+          "fulfilled",
+        ]);
+        expect(
+          (await notifications.recent(a, 10)).filter(
+            ({ status }) => status === "pending"
+          )
+        ).toEqual([]);
+      }
+    );
+
+    test.each([
+      [
+        "the channel answers again",
+        ({ notifications }: Repositories, channel: string) =>
+          notifications.hurry(channel, t0 - 1),
+      ],
+      [
+        "the channel is deleted",
+        ({ channels }: Repositories, channel: string) =>
+          channels.remove(channel),
+      ],
+      [
+        "the clock is set back",
+        ({ notifications }: Repositories) =>
+          notifications.pullBack(
+            t0 - 7_200_000,
+            t0 - 7_100_000,
+            t0 - 3_600_000
+          ),
+      ],
+    ] as const)(
+      "four monitors are paused as %s: both land",
+      async (_, write) => {
+        const repos = await repositories();
+        const { a, b } = await twoChannels(repos);
+        const { location, notifications } = repos;
+        const { connection } = defined(open);
+        const monitors = monitorsRepository(executor(connection), () => t0);
+        const ids: string[] = [];
+        for (const name of ["one", "two", "three", "four"]) {
+          // biome-ignore lint/performance/noAwaitInLoops: created in order
+          ids.push((await monitors.create({ ...site, name })).id);
+        }
+        await waitingFor(location, b, 5000);
+        // The later the monitor, the lower the id of what waits for it.
+        for (const [index, id] of ids.entries()) {
+          const payload = JSON.stringify(down).replace('"m1"', `"${id}"`);
+          // biome-ignore lint/performance/noAwaitInLoops: one row after another
+          await runSql(
+            location,
+            "INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at, next_attempt_at) VALUES (?, ?, 'operator', ?, 'pending', 0, ?, ?)",
+            [`w${9 - index}`, a, payload, t0, t0]
+          );
+        }
+        await lingerOver(location, a);
+        const met = await Promise.allSettled([
+          monitors.pause(ids),
+          holdsRow(location).then(async () => {
+            await write(repos, a);
+          }),
+        ]);
+        expect(met.map(({ status }) => status)).toEqual([
+          "fulfilled",
+          "fulfilled",
+        ]);
+        expect(await notifications.recent(a, 10)).toEqual([]);
+      }
+    );
+  }
+);
