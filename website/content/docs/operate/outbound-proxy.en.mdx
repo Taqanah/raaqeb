@@ -30,8 +30,9 @@ These are not Raaqeb's own settings: the runtime reads them at each request, so 
 ### What goes through it
 
 - HTTP checks, over `http` through the proxy and over `https` through a tunnel the proxy opens (`CONNECT`), each redirect they follow as well, and with "ignore TLS errors" on as with it off. Test now takes the same road as the scheduled check.
-- Notification channels that post over HTTP: webhook, Slack, Discord, ntfy and Telegram.
+- Notification channels that post over HTTP: every type but email.
 - A subscriber's webhook. Raaqeb resolves its host name first and connects to the address it checked, so `NO_PROXY` is matched against that address: list an address or a range, since a host name there does not match.
+- The [outgoing heartbeat](/en/docs/operate/health-and-logs#watched), the requests to your single sign-on provider, and the daily read of a [domain's registration](/en/docs/monitors/domains) over RDAP.
 - The daily check for a newer release.
 
 ### What never goes through it
@@ -43,6 +44,7 @@ A proxy for HTTP is no help to a check that does not speak HTTP, and the install
 - A Docker monitor asks the daemon directly: it is on your own host or network, so its address is never sent to the proxy.
 - Email, the email channel and the sign-in mail, is sent over SMTP straight to the server you chose.
 - The certificate expiry option reads the certificate over its own TLS connection. On a network with no way out but the proxy it cannot read one, and the monitor's own checks still run.
+- The registration of a domain whose TLD has no RDAP server is read over WHOIS, on port 43.
 - `raaqeb health`, which asks the process on its own address.
 
 A network that allows only the proxy out therefore needs a way to reach the servers of these checks, or monitors that do not need one.

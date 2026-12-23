@@ -26,10 +26,11 @@ Checks run as often as every 20 seconds. A check that fails is retried before th
 
 **Status pages.** An install can publish several status pages. Each one shows the components you choose, with their status now and a day bar of their daily uptime, and the incidents and maintenance windows that affect them. A page has a slug, an optional custom domain, its own language with the other one beside it, and its own logo, colours and CSS. Visitors can subscribe by email or webhook, read an Atom feed, embed a status badge, and point a status aggregator at a Statuspage-compatible summary.
 
+**Management API.** Monitors, groups, status pages, components, incidents, maintenance and channels are managed in the admin area, or over HTTP with an API key through the [management API](/en/docs/api/management), which checks the same roles and inputs. In the rest of the [API](/en/docs/api), the status page documents, the summary, badges, feeds and the health check are public, while the addresses for jobs, alerting tools, probes and metrics each need [a token of their own](/en/docs/api#authentication).
+
 ## What it is not
 
-- **Not multi-tenant.** One install serves one organization, and it has one operator account. There are no teams or roles.
-- **A management API.** Monitors, groups, status pages, components, incidents, maintenance and channels are managed in the admin area, or over HTTP with an API key through the [management API](/en/docs/api/management), which checks the same roles and inputs. The rest of the [API](/en/docs/api) is the public, read-only side: the status page documents, the summary, badges, feeds, heartbeat ingest and the health check.
+- **Not multi-tenant.** One install serves one organization. Its operators share it, each with an account and one of [five roles](/en/docs/operate/team).
 - **Not a hosted service.** You run it, and your data stays on your server or in your Postgres.
 - **Not a cluster.** One install is one process. Never run two processes against the same database: each would check every monitor and send every notification.
 - **No automatic incidents.** Raaqeb records outages by itself. An incident is something you write for your visitors.

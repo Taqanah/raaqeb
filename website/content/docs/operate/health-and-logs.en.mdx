@@ -13,13 +13,15 @@ Anyone who can reach Raaqeb can read this answer. To keep it private, refuse `/h
 
 When the server's clock is set, back or on, the checks go on at their intervals. Set back, the same hour is recorded twice: its checks stay in the history beside the new ones, and the status is always that of the check recorded last. An outage open at that moment counts its downtime from there, and a timed pause ends when the clock reaches its end time again.
 
-When the scheduler has not ticked for five minutes, Raaqeb exits with code 1, and `Restart=on-failure`, OpenRC's `supervise-daemon`, launchd's `KeepAlive`, the Windows task's start every minute or Docker's `restart: unless-stopped` starts it again. To be told when it stops for good, [let something outside wait for its calls](/en/docs/monitors/recipes#raaqeb).
+When the scheduler has not ticked for five minutes, Raaqeb exits with code 1, and `Restart=on-failure`, OpenRC's `supervise-daemon`, launchd's `KeepAlive`, the Windows task's start every minute or Docker's `restart: unless-stopped` starts it again. To be told when it stops for good, [let something outside wait for its calls](#watched).
 
 ## Watch Raaqeb from elsewhere [#watched]
 
 Raaqeb cannot tell you that its own host is down. Something elsewhere can, if it expects a call from Raaqeb and says so when none comes.
 
-Set **Outgoing heartbeat URL** on the general settings page. Raaqeb then sends a `GET` to it once a minute, only while its checks are being recorded, or while none has been due since it started: a stopped install, a dead host, a cut link and a database that refuses writes all go silent the same way. So does an install with no monitor running. On an install that only watches jobs, writes refused right after a restart are noticed later, by the job's **Longest run**. Raaqeb follows no redirect, waits 10 seconds for an answer, and writes a failed call to its log at most once an hour.
+From 0.4, set **Outgoing heartbeat URL** on the general settings page. Raaqeb then sends a `GET` to it once a minute, only while its checks are being recorded, or while none has been due since it started: a stopped install, a dead host, a cut link and a database that refuses writes all go silent the same way. So does an install with no monitor running. On an install that only watches jobs, writes refused right after a restart are noticed later, by the job's **Longest run**. Raaqeb follows no redirect, waits 10 seconds for an answer, and writes a failed call to its log at most once an hour.
+
+**On 0.3 and earlier,** which have no such field, add an [HTTP monitor](/en/docs/monitors/http) with the address to call as its **URL** and an **Interval** of 1 minute. Everyone who can sign in to an install sees its monitors' addresses, this one included.
 
 **Two installs that watch each other.** Put them on different hosts, on different networks if you can:
 

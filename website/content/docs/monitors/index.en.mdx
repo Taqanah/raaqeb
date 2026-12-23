@@ -5,7 +5,7 @@ description: What a monitor is, how its checks run, when it goes down and comes 
 
 A monitor is one thing Raaqeb watches. It has a check type, a schedule and a rule for what counts as up. Each scheduled run is a check, and each check ends as up, degraded or down, with a response time, a reason and the number of attempts it took.
 
-Raaqeb has fourteen check types, grouped in the form as eleven choices:
+Raaqeb has thirteen check types. The four databases share a row here:
 
 | Check type | What a check does | Page |
 |---|---|---|
@@ -34,7 +34,7 @@ These fields are common to every check type:
 | **Tags** | Free labels for filtering, separated by commas. | Up to 20 tags of up to 40 characters each. |
 | **Retention** | **The install default** or **Its own** number of days of check history. | The install default, 90 days unless changed. Its own: 1 to 3650 days. |
 | **Notification channels** | The channels this monitor's notifications go to. | A new monitor starts with the channels set to **Apply to new monitors by default**. |
-| **Events that notify** | The monitor events that send a notification. A channel can [take fewer](/en/docs/notifications#events-a-channel-takes). | All five on. |
+| **Events that notify** | The monitor events that send a notification. A channel can [take fewer](/en/docs/notifications#events-a-channel-takes). | All on. |
 | **Remind while down** | Repeats the down notification while the monitor stays down. | Off. **Repeat every** 5 minutes to 24 hours, 1 hour when switched on. Needs the down event on. |
 | **Failing checks before the down notice** | How many checks in a row must be down before the down notification goes. The state, the outage and uptime still follow every check. | 1. From 1 to 10. Not for a heartbeat or external alert monitor. |
 | **Good checks before the recovered notice** | How many checks in a row must succeed before the recovered notification goes, once a down one went. | 1. From 1 to 10. Not for a heartbeat or external alert monitor. |
@@ -76,7 +76,7 @@ Retries are the only confirmation: there is no separate count of failed checks b
 
 ## Monitor events
 
-A monitor reports five monitor events, each switched on or off under **Events that notify**:
+A monitor reports six monitor events, each switched on or off under **Events that notify**:
 
 | Event | When it happens |
 |---|---|
@@ -152,7 +152,6 @@ A monitor holds its dependents only once Raaqeb has seen it down since Raaqeb la
 - A monitor with no notification channel, or with its down event switched off, still holds the monitors that depend on it, and then nobody is told that anything is down.
 - Monitors that depend on each other, directly or through others, all notify, as if none depended on another.
 - A paused monitor silences nothing. Pausing or deleting the other monitor, or unticking it, lets the dependent notify again as its recovery does.
-- Dependencies do not travel in an [export](/en/docs/operate/export-import): tick them again after an import.
 
 ## The monitor's page
 

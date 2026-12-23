@@ -46,4 +46,4 @@ On the first 0.3 release, someone could link their own identity at your provider
 
 **If you replaced your provider while on that release, do the steps above even if nothing looked wrong.** It let someone at the new provider sign in as an account linked under the same ID at the old one. The upgrade does not undo that: their identity counts as the new provider's, so it still signs in, and a session they opened stays open. Remove every marked identity you do not recognise, which also ends the account's sessions. When the account is your own, the session you are using stays.
 
-Links made at the old provider, marked **Another provider**, sign nobody in from this release on. While any other marked identity remains, every admin page shows owners a banner that links to the list.
+Links made at the old provider, marked **Another provider**, sign nobody in after the upgrade. While any other marked identity remains, every admin page shows owners a banner that links to the list.

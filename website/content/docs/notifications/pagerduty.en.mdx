@@ -43,6 +43,7 @@ Raaqeb sends every event to `https://events.pagerduty.com/v2/enqueue`. Each aler
 - A monitor has at most one open outage, so the down and recovered events of an outage share one alert, and the next outage opens a new one once this one is resolved.
 - Nothing tells Raaqeb that a certificate or a domain was renewed, so a certificate or domain alert stays open until you resolve it in PagerDuty. A service's auto-resolve setting can close it for you.
 - A test opens one alert, and the next test adds to it. Resolve it in PagerDuty after you have seen it arrive.
+- The [notices about Raaqeb itself](/en/docs/notifications#events-a-channel-takes) have keys and alerts of their own, resolved when the trouble ends: `critical` for checks not recorded, `warning` for a silent probe, a channel that stops delivering and a monitor that cannot be read. Raaqeb's network back is an `info` alert you resolve.
 - Which events go is set on the monitor and on the channel. See [Notifications](/en/docs/notifications#events-a-channel-takes).
 
 ## The event
@@ -77,7 +78,7 @@ Raaqeb posts this JSON, here for a down notification:
 ```
 
 - **Summary**: the subject, such as `Main website is down: status 503`, cut to PagerDuty's 1024 characters.
-- **Source**: the monitor's target, or its name for a heartbeat monitor, which has none.
+- **Source**: the monitor's target, or its name for a heartbeat or external alert monitor, which has none.
 - **Details**: the label and value lines, without the link lines. See [What a notification says](/en/docs/notifications#what-a-notification-says).
 - **Links**: **Open the monitor**, and on a down notification **Open an incident**. They need a stored public address; without one they are left out.
 

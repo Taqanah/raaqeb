@@ -59,8 +59,8 @@ The body follows the Standard Webhooks envelope: `type`, `timestamp` (when the e
 | --- | --- |
 | `id` | The monitor's id. |
 | `name` | The monitor's name. |
-| `checkType` | `http`, `websocket`, `tcp`, `udp`, `grpc`, `dns`, `postgres`, `mysql`, `redis`, `mongodb`, `docker` or `heartbeat`. |
-| `target` | The URL, `host:port` or name the check reaches; `null` for a heartbeat monitor. |
+| `checkType` | `http`, `websocket`, `tcp`, `udp`, `grpc`, `dns`, `postgres`, `mysql`, `redis`, `mongodb`, `docker`, `heartbeat`, or `webhook` for an external alert monitor. |
+| `target` | The URL, `host:port` or name the check reaches; `null` for a heartbeat or external alert monitor. |
 | `description` | The monitor's description, as you wrote it. Absent when it has none. |
 | `adminUrl` | The monitor's page in the admin area. Absent when the install stores no public address. |
 
@@ -68,7 +68,7 @@ The types and what they add to `data`:
 
 | `type` | Added to `data` |
 | --- | --- |
-| `monitor.down` | `reason`; `expected` and `observed`, what the check expected and saw, as text, absent when the reason has none; `assertion`, the rule that failed, when one did: its `kind`, and the header `name` or the JSON `path` it reads; `observedMs` and `limitMs` in their place when a response-time rule failed or a job ran too long, the time it took, absent while the job still runs, and the limit; `incidentUrl`, the admin page that opens an incident for this monitor, absent without a public address. |
+| `monitor.down` | `reason`; `expected` and `observed`, what the check expected and saw, as text, absent when the reason has none; `assertion`, the rule that failed, when one did: its `kind`, and the header `name` or the JSON `path` it reads; `observedMs` and `limitMs` in their place when a response-time rule failed or a job ran too long, the time it took, absent while the job still runs, and the limit; `failure`, the `exitCode` and `message` a job reported or the alert's `message`; `locations`, each with its `id` and `name`, those that saw it down when it is checked from more than one; `incidentUrl`, the admin page that opens an incident for this monitor, absent without a public address. |
 | `monitor.reminder` | `reason`, the one the outage opened with; the values the check expected and saw, as in the down notification; `downForMs`, how long ago the monitor went down. |
 | `monitor.recovered` | `downtimeMs`, how long the outage lasted; `down`, only when your receiver had not taken the outage's `monitor.down` before the monitor recovered, with its `reason` and the values the check expected and saw, and no `monitor.down` follows. With [thresholds](/en/docs/monitors) above 1, this and `downForMs` count from the first outage the down notification spoke for. |
 | `monitor.degraded_started` | `reason`, always `slow`; `observedMs`, the response time, and `limitMs`, the degraded threshold. |
@@ -76,6 +76,8 @@ The types and what they add to `data`:
 | `monitor.certificate_expiring` | `certificate`: `daysLeft`, whole days left rounded down, so 1 with 35 hours left and 0 under a day; `notAfter`, the expiry instant, for anything finer; and `intermediate`, the name of the intermediate certificate it is about, absent when it is the monitor's own. |
 | `monitor.domain_expiring` | `domain`: `name`, the registered domain; `daysLeft`, whole days left rounded down; and `expiresAt`, the instant the registration ends. |
 | `channel.test` | `channel`: the channel's `id` and `name`. No `monitor`. |
+
+The notices about Raaqeb itself, such as `probe.silent`, `checks.failing`, `network.recovered`, `monitor.unreadable` and `channel.failing`, go to a webhook channel as well. The [webhooks reference](/en/docs/api/webhooks) has every type with its `data`.
 
 `reason` is a reason code such as `timeout`, `dns_failed`, `connection_refused`, `unexpected_status`, `assertion_failed`, `slow` or `heartbeat_late`. A recovered notification:
 

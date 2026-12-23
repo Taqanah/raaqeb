@@ -46,7 +46,7 @@ The channel list shows each channel's type, its destination (the webhook's host,
 The monitor form asks for the channels first; the events and the reminder are under **Advanced**, in **Notifications**:
 
 - **Notification channels**: the channels this monitor's notifications go to.
-- **Events that notify**: one switch per monitor event. A new monitor starts with all five on.
+- **Events that notify**: one switch per monitor event. A new monitor starts with all of them on.
 - **Remind while down**: repeats the down notification while the monitor stays down. Off by default.
 
 An event that cannot happen for the monitor sends nothing, even when its switch is on:
@@ -67,7 +67,7 @@ A channel has the same switches under **Advanced**. An event goes to a channel w
 - A new on-call tool or phone starts with only **Down** and **Recovered** on. Every other new channel starts with all of them on, and a channel saved before this choice existed takes everything.
 - A reminder goes with **Down**.
 - An on-call tool with **Recovered** off opens alerts that it never resolves. The same goes for **Degraded ended**.
-- A notice that a probe is silent or reporting again always goes, and so does one that [another channel stops delivering](#a-channel-that-stops-delivering) or delivers again, a phone and an on-call tool included. They are about the install, not one of the monitor events.
+- Some notices are about Raaqeb itself and are none of the monitor events, so no switch stops them, on a phone and an on-call tool too: a [probe](/en/docs/monitors/locations) is silent, needs an upgrade or reports again; checks are [not recorded](/en/docs/operate/health-and-logs) or are again; [Raaqeb's own network](/en/docs/monitors/locations#own-network) is back; a monitor [cannot be read](/en/docs/monitors#unreadable) or can again; [another channel stops delivering](#a-channel-that-stops-delivering) or delivers again.
 - A change applies to the next event. Notifications already queued still go.
 
 Raaqeb sends one notification per monitor event and per channel. It does not group several monitors into one message.
@@ -111,10 +111,11 @@ Its subject is `Main website is down: status 503`. The lines each event carries:
 | Certificate expiring | `{monitor}: the certificate expires soon` | Time left, Expires, Time, Link |
 | Domain expiring | `{monitor}: the domain registration expires soon` | Domain, Time left, Expires, Time, Link |
 
-- A heartbeat monitor has no target, so its messages have no Target line.
+- A heartbeat or external alert monitor has no target, so its messages have no Target line.
+- When a monitor is checked from several [locations](/en/docs/monitors/locations), its down notification names those that saw it down on a Seen down from line.
 - A monitor with a description has a Description line, the last before the links. Where a channel limits a message's length, the description is what gets cut.
 - The reason is the [reason](/en/docs/monitors) the check ended with, in words, then what it saw: `status 503`, `timed out`, or `an assertion failed, degraded`. A value past 60 characters is cut there and whole on its Observed line, which holds up to 200.
-- For a failed assertion, Expected is the rule as the monitor's form words it: `Body does not contain error`, `Header equals x-cache: HIT`, `JSON number queue.depth < 5`. A value that came back empty, or a header or a path that is not there, is observed as `empty`.
+- For a failed assertion, Expected is the rule in words: `Body does not contain error`, `Header equals x-cache: HIT`, `JSON number queue.depth < 5`. A value that came back empty, or a header or a path that is not there, is observed as `empty`.
 - Expected and Observed are there only when the reason has them: a timeout or a refused connection has none. A job that reported a failure has its Exit code and Message instead.
 - A credential the monitor sends, such as a token or a password, is replaced with `[REDACTED]` when the target's answer repeats it.
 - A reminder says what the check that opened the outage saw. After a restart it says the reason alone.
@@ -186,6 +187,9 @@ A failed attempt records a reason, what it saw, and the receiver's own text, wit
 | `connection_failed` | Connection failed | The connection was reset, the host was unreachable, or the TLS handshake ended early. |
 | `certificate_expired` | Certificate expired | The receiver's certificate has expired. |
 | `certificate_invalid` | Certificate invalid | The receiver's certificate is self-signed, for another name, or cannot be verified. |
+| `proxy_failed` | The proxy refused the request or could not be reached | The install sends through an [outbound proxy](/en/docs/operate/outbound-proxy), and the proxy did not pass the request on. |
+| `smtp_no_greeting` | The SMTP server sent no greeting in time | The mail server took the connection and said nothing for 20 seconds. |
+| `smtp_stalled` | The SMTP server stopped answering during the send | The mail server greeted Raaqeb, then went quiet. |
 | `unknown` | Unknown error | Anything else, including secrets the install key cannot open. **Error text** says what happened. |
 
 Certificates are always verified. There is no option to skip verification.

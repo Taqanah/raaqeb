@@ -59,8 +59,8 @@ webhook-signature: v1,8PeWdxmX+fJQRRAbLOThcQlTNI0WDEvi1GLDaXp4kRE=
 | --- | --- |
 | `id` | معرّف المراقبة. |
 | `name` | اسم المراقبة. |
-| `checkType` | `http` أو `websocket` أو `tcp` أو `udp` أو `grpc` أو `dns` أو `postgres` أو `mysql` أو `redis` أو `mongodb` أو `docker` أو `heartbeat`. |
-| `target` | عنوان الرابط، أو `host:port`، أو الاسم الذي يصل إليه الفحص؛ و`null` في مراقبة النبض. |
+| `checkType` | `http` أو `websocket` أو `tcp` أو `udp` أو `grpc` أو `dns` أو `postgres` أو `mysql` أو `redis` أو `mongodb` أو `docker` أو `heartbeat`، أو `webhook` لمراقبة التنبيه الخارجي. |
+| `target` | عنوان الرابط، أو `host:port`، أو الاسم الذي يصل إليه الفحص؛ و`null` في مراقبة النبض ومراقبة التنبيه الخارجي. |
 | `description` | وصف المراقبة كما كتبته. لا يوجد إن لم يكن لها وصف. |
 | `adminUrl` | صفحة المراقبة في لوحة الإدارة. لا يوجد إن لم يحفظ التثبيت عنوانًا عامًا. |
 
@@ -68,14 +68,16 @@ webhook-signature: v1,8PeWdxmX+fJQRRAbLOThcQlTNI0WDEvi1GLDaXp4kRE=
 
 | `type` | ما يُضاف إلى `data` |
 | --- | --- |
-| `monitor.down` | `reason`؛ و`expected` و`observed`، ما توقعه الفحص وما رصده نصًا، ولا يوجدان إن لم يكونا للسبب؛ و`assertion`، المعيار الذي لم يتحقق إن وُجد: فيه `kind` نوعه، و`name` الترويسة أو `path` مسار JSON الذي يقرؤه؛ و`observedMs` و`limitMs` مكانهما حين لا يتحقق معيار مدة الاستجابة أو تطول مدة تشغيل المهمة، المدة التي رصدها الفحص، ولا توجد ما دامت المهمة تعمل، والحد؛ و`incidentUrl`، صفحة الإدارة التي تفتح حادثة لهذه المراقبة، ولا يوجد دون عنوان عام. |
-| `monitor.reminder` | `reason`، السبب الذي بدأ بها الانقطاع؛ وما توقعه الفحص وما رصده كما في إشعار التعطّل؛ و`downForMs`، المدة التي قضتها المراقبة متعطّلة حتى الآن. |
-| `monitor.recovered` | `downtimeMs`، مدة الانقطاع؛ و`down`، حين تتعافى المراقبة قبل أن يقبل المستقبل `monitor.down` لهذا الانقطاع، وفيه `reason` وما توقعه الفحص وما رصده، ولا يأتي بعده `monitor.down`. وإذا زاد [الحدّان](/docs/monitors) على 1، حُسبت هي و`downForMs` من أول انقطاع تكلّم عنه إشعار التعطّل. |
+| `monitor.down` | `reason`؛ و`expected` و`observed`، ما توقعه الفحص وما رصده نصًا، ولا يوجدان إن لم يكونا للسبب؛ و`assertion`، المعيار الذي لم يتحقق إن وُجد: فيه `kind` نوعه، و`name` الترويسة أو `path` مسار JSON الذي يقرؤه؛ و`observedMs` و`limitMs` مكانهما حين لا يتحقق معيار مدة الاستجابة أو تطول مدة تشغيل المهمة، المدة التي رصدها الفحص، ولا توجد ما دامت المهمة تعمل، والحد؛ و`failure`، وفيه `exitCode` و`message` اللذان أبلغت بهما المهمة أو `message` من التنبيه؛ و`locations`، المواقع التي رصدت التعطّل، ولكل منها `id` و`name`، حين تُفحص المراقبة من أكثر من موقع؛ و`incidentUrl`، صفحة الإدارة التي تفتح حادثة لهذه المراقبة، ولا يوجد دون عنوان عام. |
+| `monitor.reminder` | `reason`، السبب الذي بدأ بها الانقطاع؛ وما توقعه الفحص وما رصده كما في تنبيه التعطّل؛ و`downForMs`، المدة التي قضتها المراقبة متعطّلة حتى الآن. |
+| `monitor.recovered` | `downtimeMs`، مدة الانقطاع؛ و`down`، حين تتعافى المراقبة قبل أن يقبل المستقبل `monitor.down` لهذا الانقطاع، وفيه `reason` وما توقعه الفحص وما رصده، ولا يأتي بعده `monitor.down`. وإذا زاد [الحدّان](/docs/monitors) على 1، حُسبت هي و`downForMs` من أول انقطاع تكلّم عنه تنبيه التعطّل. |
 | `monitor.degraded_started` | `reason`، وهو `slow` دائمًا؛ و`observedMs`، مدة الاستجابة، و`limitMs`، حد التعثّر. |
 | `monitor.degraded_ended` | لا شيء. |
 | `monitor.certificate_expiring` | `certificate`: فيه `daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، فهي 1 حين تبقى 35 ساعة و0 حين يبقى أقل من يوم، و`notAfter`، لحظة انتهاء الصلاحية، لما هو أدق، و`intermediate`، اسم الشهادة الوسيطة التي يخصها، ويغيب حين تكون شهادة المراقبة نفسها. |
 | `monitor.domain_expiring` | `domain`: فيه `name`، النطاق المسجّل، و`daysLeft`، الأيام الكاملة المتبقية مقرّبة إلى الأدنى، و`expiresAt`، لحظة انتهاء التسجيل. |
 | `channel.test` | `channel`: فيه `id` القناة و`name`. ولا `monitor` فيه. |
+
+وتصل إلى قناة Webhook أيضًا الإشعارات عن راقب نفسه، مثل `probe.silent` و`checks.failing` و`network.recovered` و`monitor.unreadable` و`channel.failing`. وتجد كل نوع ومعه `data` في [مرجع Webhook](/docs/api/webhooks).
 
 `reason` رمز سبب مثل `timeout` أو `dns_failed` أو `connection_refused` أو `unexpected_status` أو `assertion_failed` أو `slow` أو `heartbeat_late`. وهذا إشعار تعافٍ:
 

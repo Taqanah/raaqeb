@@ -68,6 +68,8 @@ One attempt gives up after 30 seconds. A failed attempt is retried 30 seconds, 2
 | --- | --- | --- |
 | `unexpected_status` | Unexpected status code | The server refused the message or the sign-in. **Observed** shows the SMTP reply code, such as `535` for a wrong password or `550` for a refused recipient, and **Error text** the server's reply. |
 | `timeout` | Timed out | The server did not finish within 30 seconds. |
+| `smtp_no_greeting` | The SMTP server sent no greeting in time | The server took the connection and said nothing for 20 seconds, as a port that expects TLS from the first byte does under **STARTTLS** or **None**. |
+| `smtp_stalled` | The SMTP server stopped answering during the send | The server greeted Raaqeb, then went quiet. |
 | `dns_failed` | DNS lookup failed | The SMTP server's name does not resolve. |
 | `connection_refused` | Connection refused | Nothing listens at that host and port. Check the port. |
 | `connection_failed` | Connection failed | The connection was reset or the host was unreachable. Check that **Port** and **Connection security** match. |

@@ -13,7 +13,7 @@ To know when a query crosses a limit, add an [HTTP](/en/docs/monitors/http) moni
 http://prometheus.example.com:9090/api/v1/query?query=sum(rabbitmq_queue_messages_ready)
 ```
 
-Then **Add assertion**: **JSON number**, path `data.result[0].value[1]`, `<`, `1000`.
+Then **Add assertion**: **JSON value**, path `data.result[0].value[1]`, comparison `<`, value `1000`.
 
 Over the limit, the monitor is down with "An assertion failed", expected `< 1000`, observed `97400`. A query that finds nothing is down as well.
 
@@ -27,7 +27,7 @@ To know that the trouble is theirs, add an [HTTP](/en/docs/monitors/http) monito
 |---|---|
 | **URL** | `https://status.vendor.example/api/v2/status.json` |
 | **Interval** | 5 minutes |
-| **Add assertion**, then **JSON value in** | Path `status.indicator`, values `none, minor` |
+| **Add assertion**, then **JSON value** | Path `status.indicator`, comparison **is one of**, values `none, minor` |
 
 The indicator is `none`, `minor`, `major` or `critical`. When it passes `minor`, the monitor is down with "An assertion failed", expected `none, minor`, observed `major`.
 
@@ -47,16 +47,7 @@ A resolver that answers something else is down with "The DNS answer did not matc
 
 ## Raaqeb itself [#raaqeb]
 
-Raaqeb cannot tell you that it stopped, so let something on another machine wait for its calls.
-
-**A service that waits for a ping.** Add an [HTTP](/en/docs/monitors/http) monitor whose **URL** is the ping address the service gave you, with an **Interval** of 1 minute. When Raaqeb or its machine stops, the pings stop and the service alerts you.
-
-**Two installs that watch each other.** On each install:
-
-1. Add a [heartbeat](/en/docs/monitors/heartbeat) monitor: **One heartbeat every** 1 minute, **Grace period** 5 minutes. Copy its **Heartbeat URL**.
-2. On the other install, add an HTTP monitor with that address as its **URL** and an **Interval** of 1 minute.
-
-When one install stops, the other's heartbeat monitor is down with "Heartbeat late". Everyone who can sign in to an install sees its monitors' addresses, this one included.
+Raaqeb cannot tell you that it stopped, so let something on another machine wait for its calls: a [heartbeat](/en/docs/monitors/heartbeat) monitor of another install, or a service that alerts you when its ping address goes quiet. [Watch Raaqeb from elsewhere](/en/docs/operate/health-and-logs#watched) has the steps.
 
 ## A queue or a table that must stay short [#queue]
 
