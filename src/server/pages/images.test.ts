@@ -184,7 +184,8 @@ describe("uploading a page's image", () => {
     });
     expect(await s.storage.pages.images(id)).toEqual([]);
     expect(await s.storage.changeCounter()).toBe(before + 1);
-    expect(await removePageImage(s.storage, id, "logo")).toEqual({
+    expect(await removePageImage(s.storage, id, "logo")).toMatchObject({
+      changed: false,
       image: undefined,
       ok: true,
     });

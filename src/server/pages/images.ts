@@ -9,6 +9,7 @@
 
 import type { StoredImage } from "@/server/storage/pages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { unchangedIf } from "@/shared/domain/audit.ts";
 import {
   type PageImageKind,
   type PageImageResult,
@@ -127,10 +128,11 @@ export async function removePageImage(
     if (!(await storage.pages.find(pageId))) {
       return notFound;
     }
-    if (await storage.pages.removeImage(pageId, kind)) {
+    const removed = await storage.pages.removeImage(pageId, kind);
+    if (removed) {
       await storage.bump();
     }
-    return { image: undefined, ok: true };
+    return { image: undefined, ok: true, ...unchangedIf(!removed) };
   } catch {
     return unavailable;
   }

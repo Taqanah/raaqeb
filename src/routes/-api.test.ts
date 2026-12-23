@@ -2477,6 +2477,96 @@ test("a group sent one monitor that does not exist takes in none, and the audit 
   );
 });
 
+describe("the audit log", () => {
+  const count = async () => {
+    const [row] = await runSql(
+      install.location,
+      "SELECT COUNT(*) AS entries FROM audit_entries"
+    );
+    return Number(row?.entries);
+  };
+  const asked = async (name: ManagementOperationName, call: Call) => {
+    const { status } = await ask(managementOperations[name], call, "owner");
+    expect(status).toBeLessThan(300);
+    return { entries: await count(), status };
+  };
+
+  test.each([
+    "addToGroup",
+    "cancelMaintenance",
+    "deleteChannel",
+    "deleteComponent",
+    "deleteGroup",
+    "deleteIncident",
+    "deleteMonitor",
+    "deletePage",
+    "endSeries",
+    "resumeMonitor",
+  ] as const)(
+    "%s sent twice: one answer, and no second entry",
+    async (name) => {
+      const call = await rows[name].accepted();
+      const before = await count();
+      const first = await asked(name, call);
+      expect(first.entries).toBe(before + 1);
+      expect(await asked(name, call)).toEqual(first);
+    }
+  );
+
+  test("a pause of a paused monitor: an entry only when its end moves", async () => {
+    const params = { monitorId: await makeMonitor() };
+    const { entries } = await asked("pauseMonitor", { params });
+    expect((await asked("pauseMonitor", { params })).entries).toBe(entries);
+    const ending = { body: { durationMs: hour }, params };
+    expect((await asked("pauseMonitor", ending)).entries).toBe(entries + 1);
+  });
+
+  test.each([
+    "editChannel",
+    "editComponent",
+    "editIncident",
+    "editMaintenance",
+    "editMonitor",
+    "editPage",
+    "editSeries",
+    "fixUpdate",
+  ] as const)(
+    "%s sent twice: an entry each time, as a save cannot tell what another changed meanwhile",
+    async (name) => {
+      const call = await rows[name].accepted();
+      const { entries } = await asked(name, call);
+      expect((await asked(name, call)).entries).toBe(entries + 1);
+    }
+  );
+
+  test("two saves that meet, one putting back what the other changes: both recorded", async () => {
+    const params = { componentId: await makeComponent() };
+    const renamed = { ...component, name: { en: "Renamed" } };
+    const before = await count();
+    const pairs = 20;
+    for (let pair = 0; pair < pairs; pair += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: each pair starts from where the last one ended
+      await Promise.all([
+        asked("editComponent", { body: renamed, params }),
+        asked("editComponent", { body: component, params }),
+      ]);
+    }
+    expect(await count()).toBe(before + 2 * pairs);
+  });
+
+  test("a save that repairs a monitor whose events no longer read: recorded", async () => {
+    const monitorId = await makeMonitor();
+    await runSql(
+      install.location,
+      "UPDATE monitors SET events = 'x' WHERE id = ?",
+      [monitorId]
+    );
+    const before = await count();
+    const call = { body: monitor(), params: { monitorId } };
+    expect((await asked("editMonitor", call)).entries).toBe(before + 1);
+  });
+});
+
 test("a test of a monitor that does not exist sends nothing to the address in its body", async () => {
   let calls = 0;
   using server = Bun.serve({

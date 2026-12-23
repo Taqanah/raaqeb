@@ -38,6 +38,7 @@ import { MaintenanceShapeError } from "@/server/storage/maintenance.ts";
 import { ManagedMonitorError, type Stale } from "@/server/storage/monitors.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { unchangedIf } from "@/shared/domain/audit.ts";
 import { connectionAddress, targetOf } from "@/shared/domain/monitors.ts";
 import { registrationHost } from "@/shared/domain/registrations.ts";
 import { can, type Role } from "@/shared/domain/roles.ts";
@@ -992,10 +993,11 @@ export async function releaseMonitor(
   id: string
 ): Promise<SaveResult> {
   try {
-    if (await storage.monitors.release(id)) {
+    const released = await storage.monitors.release(id);
+    if (released) {
       await storage.bump();
     }
-    return { ok: true };
+    return { ok: true, ...unchangedIf(!released) };
   } catch {
     return unavailable;
   }

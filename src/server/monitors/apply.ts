@@ -6,6 +6,7 @@ import type { InstallKey } from "@/server/boot/installkey.ts";
 import { readClock } from "@/server/settings/clock.ts";
 import type { ManagedChanges } from "@/server/storage/monitors.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { unchangedIf } from "@/shared/domain/audit.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
 import { type Invalid, type Issue, invalidAt } from "@/shared/schemas/issue.ts";
 import {
@@ -106,7 +107,7 @@ export async function applyMonitors(
       same: compared.filter((each) => !each).length,
     };
     if (options.dryRun || changes.length === 0) {
-      return { ok: true, plan };
+      return { ok: true, plan, ...unchangedIf(changes.length === 0) };
     }
     if (gone.length > 0 && !options.delete) {
       return { ok: false, reason: "deletes" };

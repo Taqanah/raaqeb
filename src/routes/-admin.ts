@@ -20,7 +20,7 @@ import {
 } from "@/server/auth/session.ts";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { auditedFunctions } from "@/shared/domain/audit.ts";
+import { auditedFunctions, changedNothing } from "@/shared/domain/audit.ts";
 import type { Permission } from "@/shared/domain/roles.ts";
 
 /**
@@ -57,7 +57,7 @@ export function permitted(permission: Permission) {
       const action =
         method === "POST" ? auditedFunctions[keyOf(serverFnMeta)] : undefined;
       const result: unknown = Reflect.get(done, "result");
-      if (action && succeeded(result)) {
+      if (action && succeeded(result) && !changedNothing(result)) {
         await record(storage, {
           action,
           actor: { email: operator.email, id: operator.id },

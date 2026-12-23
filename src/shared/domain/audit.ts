@@ -206,6 +206,17 @@ export function detailOf(input: unknown): AuditDetail {
   return detail;
 }
 
+/** What a command adds to its answer when its write found nothing to change: said by the write, never by a value read beside it, which another save may have changed since. */
+export const unchangedIf = (nothing: boolean): { readonly changed?: false } =>
+  nothing ? { changed: false } : {};
+
+/** Whether the answer says that nothing changed: by that mark, or by a bulk command's count of the records it changed. */
+export const changedNothing = (result: unknown): boolean =>
+  typeof result === "object" &&
+  result !== null &&
+  (("changed" in result && result.changed === false) ||
+    ("count" in result && result.count === 0));
+
 const applied = z.object({
   plan: z.object({
     changes: z.array(
