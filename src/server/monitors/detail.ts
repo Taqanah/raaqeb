@@ -13,13 +13,15 @@ import {
   coveredMonitors,
   coveredSpans,
   coveredUntil,
+  coveredWhenSealed,
 } from "@/server/status/maintenance.ts";
 import { CertificateShapeError } from "@/server/storage/certificates.ts";
 import { CheckShapeError } from "@/server/storage/checks.ts";
 import { OutageShapeError } from "@/server/storage/outages.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { zoomedChart } from "@/shared/domain/chart.ts";
-import { retentionBounds } from "@/shared/domain/retention.ts";
+import { grouped } from "@/shared/domain/grouped.ts";
+import { retentionBounds, utcDayStart } from "@/shared/domain/retention.ts";
 import {
   coveredFrom,
   isGap,
@@ -273,7 +275,13 @@ export async function readMonitorDetail(
         ...(stale && { unknown: true }),
         uptime: uptimeReadings({
           ...history,
-          excluded: coveredSpans(windows, components, now).get(id) ?? [],
+          excluded: coveredWhenSealed({
+            days: sealedDaysOf(hours),
+            hours,
+            linked: coveredSpans(windows, components, now).get(id) ?? [],
+            now,
+            windows,
+          }),
           now,
           outages,
         }),
@@ -286,6 +294,14 @@ export async function readMonitorDetail(
       ? unavailable
       : { id: corrupt, ok: false, reason: "corrupt" };
   }
+}
+
+/** The sealed days these hourly rollups are of. */
+function sealedDaysOf(hours: readonly ObservedHour[]): ObservedHour[] {
+  return [...grouped(hours, ({ at }) => utcDayStart(at))].map(([at, each]) => ({
+    at,
+    observedMs: each.reduce((sum, { observedMs }) => sum + observedMs, 0),
+  }));
 }
 
 /** What the check that opened the monitor's latest outage saw, while it is open; one this version cannot read leaves the page its reason. */

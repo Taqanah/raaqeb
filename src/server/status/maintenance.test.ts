@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { without } from "@/shared/domain/uptime.ts";
 import type { MaintenanceStage } from "@/shared/schemas/maintenance.ts";
 import {
   type ComponentLinks,
   coveredMonitors,
   coveredSpans,
+  coveredWhenSealed,
   maintenanceSpans,
   nextEdge,
   underMaintenance,
   type WindowReach,
 } from "./maintenance.ts";
+import { unionLength } from "./uptime.ts";
 
 const hour = 3_600_000;
 const t0 = Date.UTC(2026, 8, 26, 10);
@@ -109,6 +112,66 @@ describe("the time a window held its components and covered its monitors", () =>
     expect(maintenanceSpans(late, t0).get("web")).toEqual([
       { from: t0 - 2 * hour, to: t0 - hour },
     ]);
+  });
+});
+
+describe("the spans a monitor was covered on a sealed day", () => {
+  const day = Date.UTC(2026, 8, 25);
+  const span = { from: day + 2.5 * hour, to: day + 3.5 * hour };
+  /** How long it was covered, by whether it is linked now, on a day whose two hours were observed for this long. */
+  const read = (observed: number, isLinked: boolean) =>
+    unionLength(
+      coveredWhenSealed({
+        days: [{ at: day, observedMs: 22 * hour + 2 * observed }],
+        hours: [2, 3].map((index) => ({
+          at: day + index * hour,
+          observedMs: observed,
+        })),
+        linked: isLinked ? [span] : [],
+        now: t0,
+        windows: [window("completed", ["web"], span.from, span.to)],
+      })
+    );
+
+  test("hours short by exactly the window are covered and by less are not, whatever the links now", () => {
+    for (const isLinked of [true, false]) {
+      expect(read(hour / 2, isLinked)).toBe(hour);
+      expect(read(hour, isLinked)).toBe(0);
+      expect(read(hour / 2 + 1, isLinked)).toBe(0);
+    }
+  });
+
+  test("hours short by more, as where the checks stopped too: the links now stand", () => {
+    expect(read(hour / 4, true)).toBe(hour);
+    expect(read(hour / 4, false)).toBe(0);
+  });
+
+  test("an hour of the window with no check at all: the links now stand", () => {
+    const long = { from: day + 2 * hour, to: day + 4.5 * hour };
+    const spans = coveredWhenSealed({
+      days: [{ at: day, observedMs: 21.5 * hour }],
+      hours: [
+        { at: day + 2 * hour, observedMs: 0 },
+        { at: day + 4 * hour, observedMs: hour / 2 },
+      ],
+      linked: [long],
+      now: t0,
+      windows: [window("completed", ["web"], long.from, long.to)],
+    });
+    expect(without([long], spans)).toEqual([]);
+  });
+
+  test("a day not sealed yet: the links now stand", () => {
+    const today = { from: day + 26 * hour, to: day + 27 * hour };
+    expect(
+      coveredWhenSealed({
+        days: [{ at: day, observedMs: 24 * hour }],
+        hours: [],
+        linked: [today],
+        now: t0,
+        windows: [window("completed", ["web"], today.from, today.to)],
+      })
+    ).toEqual([today]);
   });
 });
 

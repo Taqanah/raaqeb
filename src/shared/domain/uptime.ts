@@ -293,6 +293,8 @@ export function observedDowntime<Outage extends OutageSpan>(
     while ((sorted[first]?.endedAt ?? now) <= from && first < sorted.length) {
       first += 1;
     }
+    // The windows of this stretch alone: a year of them against every outage took seconds.
+    const holes = excluded.filter((hole) => hole.from < to && hole.to > from);
     const inside: Taken<Outage>[] = [];
     for (let index = first; index < sorted.length; index += 1) {
       const outage = sorted[index];
@@ -302,7 +304,7 @@ export function observedDowntime<Outage extends OutageSpan>(
       const start = Math.max(outage.startedAt, from);
       const end = Math.min(outage.endedAt ?? now, to, now);
       const parts =
-        start < end ? without([{ from: start, to: end }], excluded) : [];
+        start < end ? without([{ from: start, to: end }], holes) : [];
       if (parts.length > 0) {
         inside.push({ downtimeMs: spansLength(parts), outage, parts });
       }
@@ -328,10 +330,11 @@ export function observedDowntime<Outage extends OutageSpan>(
     };
     return byUtcDay([open]).flatMap((part) => {
       const day = utcDayStart(part.from);
+      if (!observed.has(day) || seen.has(`${outage.startedAt} ${day}`)) {
+        return [];
+      }
       const [span] = without([part], excluded);
-      return span &&
-        observed.has(day) &&
-        !seen.has(`${outage.startedAt} ${day}`)
+      return span
         ? [
             {
               downtimeMs: leastMs,

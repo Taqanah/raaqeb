@@ -2,7 +2,6 @@ import { dayView, readMonitorHistories } from "@/server/monitors/days.ts";
 import { noRecentResult } from "@/server/scheduler/locations.ts";
 import { languageRefusal } from "@/server/settings/language.ts";
 import {
-  coveredSpans,
   maintenanceSpans,
   underMaintenance,
 } from "@/server/status/maintenance.ts";
@@ -279,7 +278,7 @@ export async function readComponentDaysIn(
   const read = await readMonitorHistories(
     storage,
     monitors.filter((monitor) => linked.has(monitor.id)),
-    { covered: coveredSpans(windows, links, now), from, now }
+    { from, links, now, windows }
   );
   const notices = noticesOf(incidents, windows);
   return new Map(

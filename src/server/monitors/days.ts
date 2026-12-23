@@ -8,7 +8,12 @@
  */
 import { gapLimitsOf } from "@/server/checks/heartbeat.ts";
 import { readClock } from "@/server/settings/clock.ts";
-import { coveredSpans } from "@/server/status/maintenance.ts";
+import {
+  type ComponentLinks,
+  coveredSpans,
+  coveredWhenSealed,
+  type WindowReach,
+} from "@/server/status/maintenance.ts";
 import {
   type BarDay,
   componentDays,
@@ -62,13 +67,16 @@ export async function readMonitorHistories(
   storage: Pick<Storage, "checks" | "outages" | "settings">,
   monitors: readonly StoredMonitor[],
   options: {
-    /** The spans windows covered each monitor (`coveredSpans`), by monitor id. */
-    readonly covered: ReadonlyMap<string, readonly Span[]>;
     readonly from: number;
+    /** Every component's links, since a window on one covers its monitors wherever else they are linked. */
+    readonly links: readonly ComponentLinks[];
     readonly now: number;
+    /** The windows that started and ended after `from`. */
+    readonly windows: readonly WindowReach[];
   }
 ): Promise<Map<string, MonitorDays>> {
-  const { covered, from, now } = options;
+  const { from, links, now, windows } = options;
+  const covered = coveredSpans(windows, links, now);
   const ids = monitors.map((monitor) => monitor.id);
   // Every monitor in one read of each kind: a remote database charges a round trip per read.
   const [{ timeZone }, unsealed, rollups, outages] = await Promise.all([
@@ -133,7 +141,14 @@ export async function readMonitorHistories(
     const coverageFrom = coverageFroms.get(monitor.id) ?? from;
     const days = rollups.get(monitor.id) ?? [];
     const summary = summaries.get(monitor.id);
-    const excluded = covered.get(monitor.id) ?? [];
+    const hoursOf = hours.get(monitor.id) ?? [];
+    const excluded = coveredWhenSealed({
+      days: days.filter(({ at }) => at < coverageFrom),
+      hours: hoursOf,
+      linked: covered.get(monitor.id) ?? [],
+      now,
+      windows,
+    });
     const outagesOf = outages.get(monitor.id) ?? [];
     const observed = observedStretches({
       coverage: summary?.coverage,
@@ -142,7 +157,7 @@ export async function readMonitorHistories(
       excluded,
       from,
       gapLimits: limits.get(monitor.id) ?? [],
-      hours: hours.get(monitor.id) ?? [],
+      hours: hoursOf,
       now,
       outages: outagesOf,
     });
@@ -245,9 +260,10 @@ async function readDays(
     storage.components.list(),
   ]);
   const read = await readMonitorHistories(storage, monitors, {
-    covered: coveredSpans(windows, links, now),
     from,
+    links,
     now,
+    windows,
   });
   return new Map(
     monitors.map((monitor) => {

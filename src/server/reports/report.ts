@@ -12,7 +12,10 @@ import {
   readMonitorHistories,
 } from "@/server/monitors/days.ts";
 import { corruptRecord } from "@/server/pages/components.ts";
-import { coveredSpans, maintenanceSpans } from "@/server/status/maintenance.ts";
+import {
+  maintenanceSpans,
+  type WindowReach,
+} from "@/server/status/maintenance.ts";
 import {
   type CountedOutage,
   combine,
@@ -201,8 +204,9 @@ async function readKept(
   storage: ReportStorage,
   monitors: readonly StoredMonitor[],
   options: {
-    readonly covered: ReadonlyMap<string, readonly Span[]>;
+    readonly links: readonly Pick<Component, "id" | "monitorIds">[];
     readonly range: Span;
+    readonly windows: readonly WindowReach[];
   }
 ): Promise<Map<string, Kept>> {
   const kept = new Map<string, Kept>();
@@ -212,9 +216,10 @@ async function readKept(
       storage,
       monitors.slice(index, index + monitorsPerRead),
       {
-        covered: options.covered,
         from: options.range.from,
+        links: options.links,
         now: options.range.to,
+        windows: options.windows,
       }
     );
     for (const [id, days] of read) {
@@ -230,7 +235,6 @@ async function readKept(
 
 /** The records a member's measurement reads, all of them for the whole range. */
 interface Records {
-  readonly covered: ReadonlyMap<string, readonly Span[]>;
   readonly held: ReadonlyMap<string, readonly OutageSpan[]>;
   readonly incidents: readonly Incident[];
   readonly links: readonly Pick<Component, "id" | "monitorIds">[];
@@ -274,7 +278,7 @@ function measureMember(
   const { component } = member;
   const outages = member.monitors.flatMap((monitor) =>
     countedOutages({
-      covered: records.covered.get(monitor.id) ?? [],
+      covered: read.get(monitor.id)?.history.covered ?? [],
       observed: read.get(monitor.id)?.history.observed,
       observedOn,
       outages: read.get(monitor.id)?.outages ?? [],
@@ -284,7 +288,7 @@ function measureMember(
   // A component's own windows and incidents; a monitor's are the windows that covered it.
   const maintenance = component
     ? (records.underWindows.get(component.id) ?? [])
-    : (records.covered.get(member.id) ?? []);
+    : (read.get(member.id)?.history.covered ?? []);
   const incidentIds = records.incidents
     .filter((incident) =>
       affectedComponents(incident).some((id) =>
@@ -414,7 +418,6 @@ async function readNow(
       storage.incidents.activeSince(range.from),
     ]);
     const records: Records = {
-      covered: coveredSpans(windows, components, range.to),
       held: incidentDowntime(incidents),
       incidents: incidents.filter((each) => ranIn(each, range)),
       links: components,
@@ -427,8 +430,9 @@ async function readNow(
         .map((each) => [each.id, each])
     );
     const kept = await readKept(storage, [...needed.values()], {
-      covered: records.covered,
+      links: components,
       range,
+      windows,
     });
     const measured = subject.members.map((member) => ({
       member,

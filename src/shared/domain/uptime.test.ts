@@ -166,6 +166,31 @@ describe("downtime", () => {
     ).toBe(5 * minute);
   });
 
+  test("many outages beside many windows: a window is read for each day, not for each outage", () => {
+    const days = Array.from({ length: 30 }, (_, index) => t0 + index * day);
+    let reads = 0;
+    const windows = days.map((at) => ({
+      get from() {
+        reads += 1;
+        return at + 2 * hour;
+      },
+      to: at + 3 * hour,
+    }));
+    const outages = days.flatMap((at) =>
+      Array.from({ length: 40 }, (_, index) => ({
+        endedAt: at + index * 30 * minute + 5 * minute,
+        startedAt: at + index * 30 * minute,
+      }))
+    );
+    const allDay = days.map((at) => ({ from: at, to: at + day }));
+    // Two of each day's forty are inside its window.
+    expect(downtimeWithin(outages, allDay, t0 + 30 * day, windows)).toBe(
+      30 * 38 * 5 * minute
+    );
+    // 30 windows against 1,200 outages would be 36,000.
+    expect(reads).toBeLessThan(5000);
+  });
+
   test("an outage inside a maintenance window is not downtime", () => {
     const window = { from: t0 + 10 * minute, to: t0 + 20 * minute };
     const maintained = observedSpans(

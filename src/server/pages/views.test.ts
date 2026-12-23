@@ -3,7 +3,7 @@ import { createIncident, postUpdate } from "@/server/incidents/incidents.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { calendar, clock, timeZone } from "@/server/settings/clock.ts";
 import { retentionDays } from "@/server/settings/retention.ts";
-import { steadyLimit } from "@/shared/domain/uptime.ts";
+import { type Span, steadyLimit } from "@/shared/domain/uptime.ts";
 import type { IncidentCreateInput } from "@/shared/schemas/incident.ts";
 import { viewPolicy } from "@/shared/schemas/overview.ts";
 import { defaultCustomization } from "@/shared/schemas/page.ts";
@@ -475,14 +475,19 @@ describe("each component's uptime over a month", () => {
    * from July 31 and was down over the turn of August, and payments, which
    * is set by hand.
    */
-  async function months() {
+  async function months(covered: readonly Span[] = []) {
     scratch = await scratchPages(aug(1));
     const s = scratch;
     const monitor = await s.storage.monitors.create(hourly);
     await checksEvery(s.storage, monitor, aug(0), now, "up", hour);
     for (let at = aug(0); at < d0 + 10 * day; at += day) {
       // biome-ignore lint/performance/noAwaitInLoops: one day after another, as the nightly job seals them
-      await s.storage.checks.seal(monitor.id, at, steadyLimit(2 * hour), []);
+      await s.storage.checks.seal(
+        monitor.id,
+        at,
+        steadyLimit(2 * hour),
+        covered
+      );
     }
     await s.storage.outages.open(monitor.id, aug(31, 23), reasons.timeout);
     await s.storage.outages.close(monitor.id, sep(1, 2));
@@ -553,8 +558,8 @@ describe("each component's uptime over a month", () => {
   });
 
   test("leaves a maintenance window's time out of both", async () => {
-    const m = await months();
-    // The window covers the outage's last hour of August.
+    // The window covers the outage's last hour of August, which was sealed without it.
+    const m = await months([{ from: aug(31, 23), to: sep(1) }]);
     await window(m.s, "ترقية", [m.web], aug(31, 23), sep(1));
     await m.s.storage.maintenance.advance(now);
     const [web] = (await m.read("2026-08")) ?? [];
