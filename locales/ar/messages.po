@@ -2348,7 +2348,7 @@ msgstr "المحاولات قبل التعطّل"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_failure_threshold"
-msgstr "فحوص فاشلة قبل إشعار التعطّل"
+msgstr "فحوص فاشلة قبل تنبيه التعطّل"
 
 #. js-lingui-explicit-id
 msgid "monitor_field_failure_threshold_hint"
