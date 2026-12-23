@@ -381,7 +381,11 @@ test.describe("a provider put in place of another", () => {
     page,
   }) => {
     const origin = install?.origin ?? "";
+    const settings = "/admin/settings/single-sign-on";
     const store = async (provider: OidcProviderFixture | undefined) => {
+      // A fill that waits in vain says neither where the page is nor what it shows.
+      await expectPath(page, settings);
+      await expect(page.locator("input[name=discoveryUrl]")).toBeVisible();
       await page.fill("input[name=discoveryUrl]", provider?.discoveryUrl ?? "");
       await page.fill("input[name=clientId]", provider?.clientId ?? "");
       await page.fill("input[name=clientSecret]", provider?.clientSecret ?? "");
@@ -425,17 +429,18 @@ test.describe("a provider put in place of another", () => {
     await page.fill("input[name=password]", operatorPassword);
     await page.click("form button[type=submit]");
     await expectPath(page, "/admin/monitors");
-    await page.goto(`${origin}/admin/settings/single-sign-on`);
+    await page.goto(origin + settings);
     await page.click("label[for=enabled]");
     await page.fill("input[name=name]", "Company login");
     expect(await store(first)).toBe(0);
+    // A saved page reads itself again: refused once the session has ended, that read goes to sign-in.
+    await page.reload();
     await through(
       first,
       { email: operatorEmail, emailVerified: true },
       "/admin/monitors"
     );
 
-    await page.reload();
     expect(await store(second)).toBe(2);
     // Links of the old provider sign nobody in, so none needs a look.
     const banner = page.locator("[data-slot=identities-banner]");
