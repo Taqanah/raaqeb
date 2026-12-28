@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { notificationHold } from "@/server/settings/hold.ts";
-import { scratchDatabase } from "@/server/storage/fixture.ts";
-import { openStorage, type Storage } from "@/server/storage/storage.ts";
+import { scratchDatabase, watchedBy } from "@/server/storage/fixture.ts";
+import {
+  type DatabaseLocation,
+  openStorage,
+  type Storage,
+} from "@/server/storage/storage.ts";
 import {
   type NotificationPayload,
   notificationPayloadSchema,
 } from "@/shared/schemas/notification.ts";
+import { sampleDownOf } from "./fixture.ts";
 import { createNotificationQueue, sendsKept } from "./queue.ts";
 import { newSigningSecret } from "./webhook.ts";
 
@@ -17,10 +22,12 @@ const minute = 60_000;
 const fourAttempts = 750_000;
 
 let storage: Storage;
+let location: DatabaseLocation;
 let close: () => Promise<void>;
 
 beforeEach(async () => {
   const scratch = await scratchDatabase();
+  ({ location } = scratch);
   const opened = await openStorage(scratch.location);
   if (!opened.ok) {
     throw new Error(opened.message);
@@ -34,13 +41,13 @@ beforeEach(async () => {
 
 afterEach(() => close());
 
-const recovered = (name: string): NotificationPayload => ({
+const warning = (name: string): NotificationPayload => ({
   data: {
-    downtimeMs: minute,
+    certificate: { daysLeft: 1, notAfter: new Date(t0).toISOString() },
     monitor: { checkType: "http", id: name, name, target: null },
   },
   timestamp: new Date(t0).toISOString(),
-  type: "monitor.recovered",
+  type: "monitor.certificate_expiring",
 });
 
 /** Channels by name over the real queue and storage, each answering the status set for it, 200 to begin with. */
@@ -115,6 +122,8 @@ async function install(...names: string[]) {
   return {
     add,
     answers,
+    enqueue: (name: string, payload: NotificationPayload) =>
+      queue.enqueue([id(name)], payload, now),
     failing: () => queue.failingChannels(),
     id,
     /** The clock is set, `step` later or earlier. */
@@ -133,7 +142,7 @@ async function install(...names: string[]) {
       queue.retry(id(name), now, delivered),
     /** One notification to the channel, and its first attempt. */
     send: async (name: string, about = "Payments") => {
-      await queue.enqueue([id(name)], recovered(about), now);
+      await queue.enqueue([id(name)], warning(about), now);
       queue.run(now);
       await queue.idle();
     },
@@ -173,13 +182,13 @@ describe("a channel that stopped delivering", () => {
     expect(payloads[0]?.data).toEqual({
       channel: { id: id("slack"), name: "slack" },
       error: "no_service",
-      lost: { name: "Payments", type: "monitor.recovered" },
+      lost: { name: "Payments", type: "monitor.certificate_expiring" },
       observed: "404",
       reason: "unexpected_status",
     });
   });
 
-  /** Whatever waits for the channel is withdrawn, as a recovery withdraws a down. */
+  /** Whatever waits for the channel is withdrawn, as a pause withdraws a down. */
   const withdrawAll = async (id: string) => {
     for (const { id: each, status } of await storage.notifications.recent(
       id,
@@ -544,6 +553,81 @@ describe("a channel that stopped delivering", () => {
     restart();
     await pass(60 * minute);
     expect(taken).toHaveLength(2);
+  });
+
+  test("a down that waits for hours, a restart in them: the other channel is told once", async () => {
+    const { answers, enqueue, failing, id, pass, restart, taken } =
+      await install("slack", "mail");
+    await watchedBy(location, id("slack"), ["m1"]);
+    answers.set("slack", 404);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    await pass(3 * 60 * minute);
+    expect(taken).toEqual(["mail: channel.failing slack"]);
+    restart();
+    await pass(3 * 60 * minute);
+    expect(taken).toEqual(["mail: channel.failing slack"]);
+    expect(failing()).toEqual([id("slack")]);
+  });
+
+  test("a down its receiver will not take, a restart: the refusals count from the first", async () => {
+    const { answers, enqueue, id, pass, restart, taken } = await install(
+      "slack",
+      "mail"
+    );
+    await watchedBy(location, id("slack"), ["m1"]);
+    answers.set("slack", 400);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    await pass(minute);
+    restart();
+    await pass(fourAttempts - 2 * minute);
+    expect(taken).toEqual([]);
+    await pass(2 * minute);
+    expect(taken).toEqual(["mail: channel.failing slack"]);
+  });
+
+  test("a down its receiver will not take: the other channel is told after the time four attempts take", async () => {
+    const { answers, enqueue, id, pass, taken } = await install(
+      "slack",
+      "mail"
+    );
+    await watchedBy(location, id("slack"), ["m1"]);
+    answers.set("slack", 400);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    await pass(fourAttempts - minute);
+    expect(taken).toEqual([]);
+    await pass(2 * minute);
+    expect(taken).toEqual(["mail: channel.failing slack"]);
+  });
+
+  test("a down its receiver will not take, another message taken since, a restart: it delivers", async () => {
+    const { answers, enqueue, failing, id, pass, restart, send, taken } =
+      await install("slack", "mail");
+    await watchedBy(location, id("slack"), ["m1"]);
+    answers.set("slack", 400);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    await pass(minute);
+    answers.delete("slack");
+    await send("slack");
+    answers.set("slack", 400);
+    restart();
+    await pass(fourAttempts + minute);
+    expect(failing()).toEqual([]);
+    expect(taken).toEqual([]);
+  });
+
+  test("a down in the place of a refused one, then a restart: the refusals count from the first", async () => {
+    const { answers, enqueue, id, pass, restart, taken } = await install(
+      "slack",
+      "mail"
+    );
+    await watchedBy(location, id("slack"), ["m1"]);
+    answers.set("slack", 404);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    await pass(10 * minute);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    restart();
+    await pass(4 * minute);
+    expect(taken).toEqual(["mail: channel.failing slack"]);
   });
 
   test.each([0, minute])(

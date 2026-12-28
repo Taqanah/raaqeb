@@ -5,6 +5,7 @@ import { connectTo, scratchDatabase } from "./fixture.ts";
 import { listTables, raaqebTables } from "./inspect.ts";
 import { appliedMigrations, migrateDatabase, runMigrator } from "./migrate.ts";
 import { localMigrations, migrationsFolder } from "./migrationfiles.ts";
+import { notificationsRepository } from "./notifications.ts";
 import { openSqlite, snapshotDir } from "./sqlite.ts";
 
 const drizzleKitName = /^\d{14}_[a-z0-9_]+$/;
@@ -711,5 +712,373 @@ describe("an outage from before its down notification was recorded", () => {
         )
       ).map((row) => Number(row.v))
     ).toEqual([50, 100]);
+  });
+});
+
+describe("one waiting message for each monitor and channel arriving on an install that has some", () => {
+  type Row = readonly [
+    kind: "both" | "degraded_started" | "down" | "recovered" | "reminder",
+    status: "failed" | "pending" | "sent",
+  ];
+  /** Each monitor by what became of it: whether it is down now, what its channel was sent or waits for, oldest first, then what is left. */
+  const installs: readonly {
+    readonly announced?: false;
+    readonly channel?: "gone";
+    readonly events?: string;
+    readonly left: readonly Row[];
+    readonly open?: boolean;
+    readonly paused?: boolean;
+    readonly rows: readonly Row[];
+    readonly title: string;
+    readonly told: 0 | 1;
+  }[] = [
+    {
+      left: [["down", "pending"]],
+      open: true,
+      rows: [["down", "pending"]],
+      title: "down, its down waits",
+      told: 0,
+    },
+    {
+      left: [["both", "pending"]],
+      rows: [
+        ["down", "pending"],
+        ["recovered", "pending"],
+      ],
+      title: "up again, both wait",
+      told: 0,
+    },
+    {
+      left: [
+        ["down", "failed"],
+        ["both", "pending"],
+      ],
+      rows: [
+        ["down", "failed"],
+        ["recovered", "pending"],
+      ],
+      title: "up again, its down given up",
+      told: 0,
+    },
+    {
+      left: [
+        ["down", "failed"],
+        ["reminder", "failed"],
+        ["both", "pending"],
+      ],
+      rows: [
+        ["down", "failed"],
+        ["reminder", "failed"],
+        ["recovered", "pending"],
+      ],
+      title: "up again, its down and a reminder given up",
+      told: 0,
+    },
+    {
+      left: [
+        ["down", "sent"],
+        ["recovered", "pending"],
+      ],
+      rows: [
+        ["down", "sent"],
+        ["recovered", "pending"],
+      ],
+      title: "up again, its recovered waits",
+      told: 1,
+    },
+    {
+      left: [["down", "sent"]],
+      open: true,
+      rows: [
+        ["down", "sent"],
+        ["reminder", "pending"],
+        ["reminder", "pending"],
+      ],
+      title: "down, its reminders wait",
+      told: 1,
+    },
+    {
+      left: [["down", "pending"]],
+      open: true,
+      rows: [
+        ["down", "pending"],
+        ["recovered", "pending"],
+        ["down", "pending"],
+      ],
+      title: "down a second time, all three wait",
+      told: 0,
+    },
+    {
+      left: [
+        ["down", "sent"],
+        ["both", "pending"],
+      ],
+      rows: [
+        ["down", "sent"],
+        ["recovered", "pending"],
+        ["down", "pending"],
+        ["recovered", "pending"],
+      ],
+      title: "up a second time, told of the first down alone",
+      told: 1,
+    },
+    {
+      left: [
+        ["down", "sent"],
+        ["recovered", "sent"],
+      ],
+      rows: [
+        ["down", "sent"],
+        ["recovered", "sent"],
+      ],
+      title: "up, told of all",
+      told: 0,
+    },
+    {
+      left: [
+        ["down", "sent"],
+        ["recovered", "failed"],
+      ],
+      rows: [
+        ["down", "sent"],
+        ["recovered", "failed"],
+      ],
+      title: "up, its recovered lost long ago",
+      told: 0,
+    },
+    {
+      left: [],
+      paused: true,
+      rows: [["down", "pending"]],
+      title: "paused, its down waits",
+      told: 0,
+    },
+    {
+      left: [
+        ["down", "sent"],
+        ["recovered", "pending"],
+      ],
+      paused: true,
+      rows: [
+        ["down", "sent"],
+        ["recovered", "pending"],
+      ],
+      title: "paused since it was up again, its recovered waits",
+      told: 1,
+    },
+    {
+      left: [["both", "pending"]],
+      paused: true,
+      rows: [
+        ["down", "pending"],
+        ["recovered", "pending"],
+      ],
+      title: "paused since it was up again, both wait",
+      told: 0,
+    },
+    {
+      left: [],
+      paused: true,
+      rows: [
+        ["down", "pending"],
+        ["recovered", "pending"],
+        ["down", "pending"],
+      ],
+      title: "paused while down a second time, all three wait",
+      told: 0,
+    },
+    {
+      channel: "gone",
+      left: [],
+      open: true,
+      rows: [["down", "pending"]],
+      title: "down, on a channel it no longer uses",
+      told: 0,
+    },
+    {
+      events: '["recovered"]',
+      left: [],
+      open: true,
+      rows: [],
+      title: "down, with its Down event off",
+      told: 1,
+    },
+    {
+      left: [],
+      open: true,
+      rows: [],
+      title: "down, told so long ago that the message is no longer kept",
+      told: 1,
+    },
+    {
+      left: [],
+      open: true,
+      rows: [["reminder", "pending"]],
+      title: "the same, a reminder waits",
+      told: 1,
+    },
+    {
+      left: [["recovered", "pending"]],
+      rows: [["recovered", "pending"]],
+      title: "up again, told long ago, its recovered waits",
+      told: 1,
+    },
+    {
+      announced: false,
+      left: [],
+      open: true,
+      rows: [],
+      title: "down, not announced yet",
+      told: 0,
+    },
+    {
+      left: [["down", "failed"]],
+      open: true,
+      rows: [["down", "failed"]],
+      title: "down, its down given up",
+      told: 0,
+    },
+    {
+      left: [["both", "pending"]],
+      rows: [["both", "pending"]],
+      title: "up again, the one for both waits",
+      told: 0,
+    },
+    {
+      left: [
+        ["degraded_started", "pending"],
+        ["degraded_started", "pending"],
+      ],
+      rows: [
+        ["degraded_started", "pending"],
+        ["degraded_started", "pending"],
+      ],
+      title: "slow, which is another matter",
+      told: 0,
+    },
+  ];
+
+  test("each monitor of an install from before: what waits and what its channel knows", async () => {
+    const connection = await fresh();
+    const before = [
+      sql`INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES ('c1', 'Ops', 'webhook', '{}', 0, 0, 0)`,
+    ];
+    for (const [index, each] of installs.entries()) {
+      const id = `m${index}`;
+      before.push(
+        sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at, events) VALUES (${id}, ${each.title}, 'http', '{}', 60000, 5000, 0, ${each.paused ? 1 : 0}, 0, 0, ${each.events ?? '["down","recovered"]'})`,
+        sql`INSERT INTO outages (monitor_id, started_at, ended_at, reason, announced_at) VALUES (${id}, 1, ${each.open ? null : 9}, 1, ${each.announced === false ? null : 1})`
+      );
+      if (!each.channel) {
+        before.push(
+          sql`INSERT INTO monitor_channels (monitor_id, channel_id) VALUES (${id}, 'c1')`
+        );
+      }
+      for (const [at, [kind, status]] of each.rows.entries()) {
+        // A name an operator may give: a quote, a character JSON escapes, and one Postgres refuses in its binary JSON.
+        const payload = JSON.stringify({
+          data: {
+            monitor: {
+              checkType: "http",
+              id,
+              name: 'a "b"\u0000',
+              target: null,
+            },
+            ...(kind === "recovered" || kind === "both"
+              ? { downtimeMs: 5 }
+              : { downForMs: 1, reason: "timeout" }),
+            ...(kind === "both" && { down: { reason: "timeout" } }),
+          },
+          timestamp: new Date(at).toISOString(),
+          type: `monitor.${kind === "both" ? "recovered" : kind}`,
+        });
+        before.push(
+          sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at) VALUES (${`${id}-${at}`}, 'c1', 'operator', ${payload}, ${status}, 0, ${at})`
+        );
+      }
+    }
+    const applied = await migratedAround(connection, "_waiting_state", before);
+    expect(applied[0]).toEndWith("_waiting_state");
+    const run = executor(connection);
+    const rows = (
+      await notificationsRepository(run).recent("c1", 100)
+    ).toReversed();
+    const pairs = await run.rows<{ monitor_id: string; told_down: number }>(
+      sql`SELECT monitor_id, told_down FROM monitor_channels`
+    );
+    const after = installs.map(({ title }, index) => ({
+      left: rows
+        .filter((row) => row.id.startsWith(`m${index}-`))
+        .map((row) => {
+          const { data, type } = row.payload;
+          return [
+            "down" in data ? "both" : type.slice("monitor.".length),
+            row.status,
+          ];
+        }),
+      title,
+      told: pairs.some(
+        (pair) => pair.monitor_id === `m${index}` && pair.told_down === 1
+      )
+        ? 1
+        : 0,
+    }));
+    expect(after as unknown).toEqual(
+      installs.map(({ left, title, told }) => ({ left, title, told }))
+    );
+    const joined = rows.find((row) => row.id.startsWith("m1-"));
+    expect(joined?.id).toBe("m1-1");
+    expect(joined?.payload).toEqual({
+      data: {
+        down: { reason: "timeout" },
+        downtimeMs: 5,
+        monitor: {
+          checkType: "http",
+          id: "m1",
+          name: 'a "b"\u0000',
+          target: null,
+        },
+      },
+      timestamp: new Date(1).toISOString(),
+      type: "monitor.recovered",
+    });
+  });
+
+  test("thousands that wait for one monitor: joined within the time a start may take", async () => {
+    const connection = await fresh();
+    const messages = Array.from({ length: 6000 }, (_, at) => ({
+      at,
+      payload: JSON.stringify({
+        data: {
+          monitor: { checkType: "http", id: "m1", name: "API", target: null },
+          ...(at % 2 === 0 ? { reason: "timeout" } : { downtimeMs: 5 }),
+        },
+        timestamp: new Date(at).toISOString(),
+        type: at % 2 === 0 ? "monitor.down" : "monitor.recovered",
+      }),
+    }));
+    await migratedAround(connection, "_waiting_state", [
+      sql`INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES ('c1', 'Ops', 'webhook', '{}', 0, 0, 0)`,
+      sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES ('m1', 'API', 'http', '{}', 60000, 5000, 0, 0, 0, 0)`,
+      sql`INSERT INTO monitor_channels (monitor_id, channel_id) VALUES ('m1', 'c1')`,
+      ...Array.from(
+        { length: 12 },
+        (_, batch) =>
+          sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at) VALUES ${sql.join(
+            messages
+              .slice(batch * 500, (batch + 1) * 500)
+              .map(
+                ({ at, payload }) =>
+                  sql`(${`n${String(at).padStart(4, "0")}`}, 'c1', 'operator', ${payload}, 'pending', 0, ${at})`
+              ),
+            sql`, `
+          )}`
+      ),
+    ]);
+    const left = await notificationsRepository(executor(connection)).recent(
+      "c1",
+      10
+    );
+    expect(left.map(({ id }) => id)).toEqual(["n5999"]);
   });
 });

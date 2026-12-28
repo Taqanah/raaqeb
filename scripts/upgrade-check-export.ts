@@ -59,7 +59,7 @@ function changedFields(
 /** A text longer than this is a body or a ciphertext, too long to name a row by. */
 const nameLength = 80;
 
-/** A row of a configuration table: by its id or key, else by what it holds short of a long text. */
+/** A row of a configuration table: by its id or key, else by what it holds short of a long text, a flag aside, which says something of the row. */
 function rowName(row: Record<string, unknown>): string {
   const { id, key } = row;
   if (typeof id === "string") {
@@ -71,7 +71,9 @@ function rowName(row: Record<string, unknown>): string {
   return JSON.stringify(
     Object.fromEntries(
       Object.entries(row).filter(
-        ([, value]) => typeof value !== "string" || value.length <= nameLength
+        ([, value]) =>
+          typeof value !== "boolean" &&
+          (typeof value !== "string" || value.length <= nameLength)
       )
     )
   );

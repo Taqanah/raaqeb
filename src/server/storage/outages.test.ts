@@ -86,7 +86,7 @@ afterEach(async () => {
 const t0 = 1_700_000_000_000;
 
 /** An announcement at this time that sends nothing. */
-const silentAt = (at: number) => ({ at, channelIds: [], payload: undefined });
+const silentAt = (at: number) => ({ at, tells: "nothing" }) as const;
 
 describe("the outages repository", () => {
   test("the first confirmed down check opens an outage; while it is open, another down check opens none", async () => {
@@ -434,7 +434,7 @@ describe("what an outage's change owes the channels", () => {
   const recoveredOf = (
     id: string,
     down?: { reason: "timeout" }
-  ): NotificationPayload => ({
+  ): Extract<NotificationPayload, { type: "monitor.recovered" }> => ({
     data: { downtimeMs: 60_000, monitor: monitorOf(id), ...(down && { down }) },
     timestamp: new Date(t0 + 60_000).toISOString(),
     type: "monitor.recovered",
@@ -461,14 +461,15 @@ describe("what an outage's change owes the channels", () => {
   test("a refused notification: the opening, the announcement and the close are refused with it", async () => {
     const { channels, location, monitors, notifications, outages } =
       await repositories();
-    const { id } = await monitors.create(site);
     const ops = await channel(channels, "ops");
-    const owed = { at: t0, channelIds: [ops], payload: downOf(id) };
+    const { id } = await monitors.create({ ...site, channels: [ops] });
+    const owed = { at: t0, payload: downOf(id), tells: "down" } as const;
     const recovery = {
       at: t0 + 60_000,
-      channelIds: [ops],
+      missed: recoveredOf(id),
       payload: recoveredOf(id),
-    };
+      tells: "recovered",
+    } as const;
     const refused = async (change: () => Promise<unknown>) => {
       await refuseWrites(location, "notifications", true);
       expect(
@@ -496,18 +497,20 @@ describe("what an outage's change owes the channels", () => {
     await refused(announce);
     expect((await outages.ongoing())[0]?.announcedAt).toBeUndefined();
     expect(await announce()).toBe(true);
-    expect(await sends(notifications, ops)).toEqual([
-      "monitor.down pending",
-      "monitor.recovered pending",
-    ]);
+    // It took the place of the message for the outage before.
+    expect(await sends(notifications, ops)).toEqual(["monitor.down pending"]);
   });
 
   test("a change that does not happen: nothing is queued", async () => {
     const { channels, monitors, notifications, outages } = await repositories();
-    const { id } = await monitors.create(site);
     const ops = await channel(channels, "ops");
+    const { id } = await monitors.create({ ...site, channels: [ops] });
     const owes = () =>
-      Promise.resolve({ at: t0, channelIds: [ops], payload: downOf(id) });
+      Promise.resolve({
+        at: t0,
+        payload: downOf(id),
+        tells: "down",
+      } as const);
     await monitors.pause([id]);
     expect(await outages.open(id, t0, reasons.timeout, owes)).toBe(false);
     expect(await outages.close(id, t0, owes)).toBeUndefined();
@@ -516,16 +519,16 @@ describe("what an outage's change owes the channels", () => {
 
   test("a close before one channel took the down: it gets one that says both, the other the recovered", async () => {
     const { channels, monitors, notifications, outages } = await repositories();
-    const { id } = await monitors.create(site);
-    const other = await monitors.create(site);
     const told = await channel(channels, "told");
     const untold = await channel(channels, "untold");
+    const { id } = await monitors.create({ ...site, channels: [told, untold] });
+    const other = await monitors.create({ ...site, channels: [untold] });
     await outages.open(id, t0, reasons.timeout, () =>
       Promise.resolve({
         at: t0,
-        channelIds: [told, untold],
         payload: downOf(id),
-      })
+        tells: "down",
+      } as const)
     );
     const [sent] = await notifications.recent(told, 1);
     await notifications.settle(sent?.id ?? "", {
@@ -555,10 +558,10 @@ describe("what an outage's change owes the channels", () => {
     await outages.close(id, t0 + 60_000, () =>
       Promise.resolve({
         at: t0 + 60_000,
-        channelIds: [told, untold],
-        inPlaceOfDown: recoveredOf(id, { reason: "timeout" }),
+        missed: recoveredOf(id),
         payload: recoveredOf(id),
-      })
+        tells: "recovered",
+      } as const)
     );
     expect(await sends(notifications, told)).toEqual([
       "monitor.down sent",
@@ -567,8 +570,9 @@ describe("what an outage's change owes the channels", () => {
     expect(
       (await notifications.recent(untold, 10)).map(({ payload }) => payload)
     ).toEqual([
-      recoveredOf(id, { reason: "timeout" }),
+      // Its place in the line is that of the down it stands for.
       downOf(other.id, named),
+      recoveredOf(id, { reason: "timeout" }),
     ]);
     expect((await notifications.recent(told, 1))[0]?.payload).toEqual(
       recoveredOf(id)
@@ -577,16 +581,25 @@ describe("what an outage's change owes the channels", () => {
 
   test("a close that an announcement overtakes: what it owes is asked again, and queued once", async () => {
     const { channels, monitors, notifications, outages } = await repositories();
-    const { id } = await monitors.create(site);
     const ops = await channel(channels, "ops");
+    const { id } = await monitors.create({ ...site, channels: [ops] });
     await outages.open(id, t0, reasons.timeout);
     const asked: (number | undefined)[] = [];
     const closed = await outages.close(id, t0 + 60_000, async (outage) => {
       asked.push(outage.announcedAt);
       if (asked.length === 1) {
-        await outages.announce(id, t0, silentAt(t0 + 1000));
+        await outages.announce(id, t0, {
+          at: t0 + 1000,
+          payload: undefined,
+          tells: "down",
+        });
       }
-      return { at: t0 + 60_000, channelIds: [ops], payload: recoveredOf(id) };
+      return {
+        at: t0 + 60_000,
+        missed: recoveredOf(id),
+        payload: recoveredOf(id),
+        tells: "recovered",
+      };
     });
     expect(await sends(notifications, ops)).toEqual([
       "monitor.recovered pending",

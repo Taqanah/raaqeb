@@ -10,6 +10,7 @@ import {
   type MonitorInput,
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
+import { notificationPayloadSchema } from "@/shared/schemas/notification.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { readTelling } from "./telling.ts";
 
@@ -66,27 +67,44 @@ async function down(changes: Partial<MonitorInput> = {}) {
     ...changes,
   };
   const monitor = await storage.monitors.create(fields);
-  const startedAt = monitor.updatedAt + minute;
+  let startedAt = monitor.updatedAt + minute;
   await storage.outages.open(monitor.id, startedAt, reasons.timeout);
   const [ops = "", sms = ""] = channels;
   return {
     announce: () =>
       storage.outages.announce(monitor.id, startedAt, {
         at: startedAt,
-        channelIds: [],
-        payload: undefined,
+        tells: "nothing",
       }),
-    /** Queues a down notification of a monitor on a channel and settles it. */
+    /** Stores a down notification the channel took of each of so many other monitors. */
+    crowd: async (channelId: string, at: number, many = 60) => {
+      for (let other = 0; other < many; other += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: in queue order, as the outage of many monitors queues them
+        await storage.notifications.record({
+          channelId,
+          kind: "operator",
+          payload: sampleDownOf({ id: `other-${other}` }),
+          queuedAt: at,
+          settlement: { at, attempts: 1, status: "sent" },
+        });
+      }
+    },
+    /** Queues a down notification of the monitor, or a reminder of it, on a channel and settles it. */
     send: async (
       channelId: string,
       at: number,
       settlement?: NotificationSettlement,
-      monitorId = monitor.id
+      type: "monitor.down" | "monitor.reminder" = "monitor.down"
     ) => {
+      const payload = sampleDownOf({ id: monitor.id });
       const [queued] = await storage.notifications.enqueue(
         [channelId],
         "operator",
-        sampleDownOf({ id: monitorId }),
+        notificationPayloadSchema.parse({
+          ...payload,
+          data: { ...payload.data, downForMs: 1 },
+          type,
+        }),
         at
       );
       if (queued && settlement) {
@@ -99,6 +117,44 @@ async function down(changes: Partial<MonitorInput> = {}) {
       return storage.monitors.update(monitor.id, { ...fields, ...now });
     },
     ops,
+    /** A pause and a resume, after which an outage of its own opens. */
+    pause: async () => {
+      await storage.outages.announce(monitor.id, startedAt, {
+        at: startedAt,
+        tells: "nothing",
+      });
+      await storage.monitors.pause([monitor.id]);
+      clock = startedAt;
+      await storage.monitors.resume([monitor.id]);
+      startedAt += minute;
+      await storage.outages.open(monitor.id, startedAt, reasons.timeout);
+    },
+    /** The trouble before is over, and its channels took the end. */
+    over: async (at: number) => {
+      const { data } = sampleDownOf({ id: monitor.id });
+      const ended = notificationPayloadSchema.parse({
+        data: { ...data, downtimeMs: 1 },
+        timestamp: new Date(at).toISOString(),
+        type: "monitor.recovered",
+      });
+      if (ended.type !== "monitor.recovered") {
+        throw new Error("not a recovery");
+      }
+      await storage.outages.recover(monitor.id, {
+        at,
+        missed: ended,
+        payload: ended,
+        tells: "recovered",
+      });
+      for (const { id } of await storage.notifications.due(at, 9, [])) {
+        // biome-ignore lint/performance/noAwaitInLoops: one send after another
+        await storage.notifications.settle(id, {
+          at,
+          attempts: 1,
+          status: "sent",
+        });
+      }
+    },
     sms,
     startedAt,
     storage,
@@ -124,7 +180,7 @@ const failure = {
 } as const;
 
 describe("what a monitor's page says of its open outage's notification", () => {
-  test("one channel told and one that failed: each by name, with when", async () => {
+  test("one channel told and one that refuses: each by name, with when it went or is tried next", async () => {
     const { announce, ops, send, sms, startedAt, telling } = await down();
     await announce();
     await send(ops, startedAt, {
@@ -133,15 +189,17 @@ describe("what a monitor's page says of its open outage's notification", () => {
       status: "sent",
     });
     await send(sms, startedAt, {
-      at: startedAt + 2000,
+      at: startedAt,
       attempts: 4,
+      behind: true,
       failure,
-      status: "failed",
+      nextAttemptAt: startedAt + 60 * minute,
+      status: "pending",
     });
     const said = await telling();
     expect(said?.kind === "sends" && said.sends).toMatchObject([
       { at: startedAt + 1000, name: "Ops", status: "sent" },
-      { at: startedAt + 2000, name: "SMS", status: "failed" },
+      { at: startedAt + 60 * minute, failure, name: "SMS", status: "pending" },
     ]);
   });
 
@@ -149,24 +207,32 @@ describe("what a monitor's page says of its open outage's notification", () => {
     const { announce, ops, send, startedAt, telling } = await down();
     await announce();
     await send(ops, startedAt, { at: startedAt, attempts: 1, status: "sent" });
-    await send(ops, startedAt + minute, {
-      at: startedAt + minute,
-      attempts: 1,
-      status: "sent",
-    });
-    await send(ops, startedAt + 2 * minute, {
-      attempts: 1,
-      failure,
-      nextAttemptAt: startedAt + 3 * minute,
-      status: "pending",
-    });
+    const reminder = "monitor.reminder";
+    await send(
+      ops,
+      startedAt + minute,
+      { at: startedAt + minute, attempts: 1, status: "sent" },
+      reminder
+    );
+    await send(
+      ops,
+      startedAt + 2 * minute,
+      {
+        at: startedAt,
+        attempts: 1,
+        failure,
+        nextAttemptAt: startedAt + 3 * minute,
+        status: "pending",
+      },
+      reminder
+    );
     const said = await telling();
     expect(said?.kind === "sends" && said.sends).toMatchObject([
       { at: startedAt, name: "Ops", status: "sent" },
     ]);
   });
 
-  test("a channel that failed for good, with reminders waiting behind: it says failed, not waiting", async () => {
+  test("a down that failed for good before an upgrade: it says so", async () => {
     const { announce, send, sms, startedAt, telling } = await down();
     await announce();
     await send(sms, startedAt, {
@@ -175,27 +241,9 @@ describe("what a monitor's page says of its open outage's notification", () => {
       failure,
       status: "failed",
     });
-    await send(sms, startedAt + 5 * minute);
-    await send(sms, startedAt + 10 * minute);
     const said = await telling();
     expect(said?.kind === "sends" && said.sends).toMatchObject([
       { at: startedAt + 13 * minute, name: "SMS", status: "failed" },
-    ]);
-  });
-
-  test("a reminder tried ahead of a down still waiting, and refused: the failure shows", async () => {
-    const { announce, ops, send, startedAt, telling } = await down();
-    await announce();
-    await send(ops, startedAt);
-    await send(ops, startedAt + 5 * minute, {
-      attempts: 1,
-      failure,
-      nextAttemptAt: startedAt + 6 * minute,
-      status: "pending",
-    });
-    const said = await telling();
-    expect(said?.kind === "sends" && said.sends).toMatchObject([
-      { at: startedAt + 6 * minute, failure, status: "pending" },
     ]);
   });
 
@@ -216,16 +264,13 @@ describe("what a monitor's page says of its open outage's notification", () => {
   });
 
   test("a wide outage pushed the send out of what a channel keeps: the line says its record is gone", async () => {
-    const { announce, ops, send, sms, startedAt, storage, telling } =
+    const { announce, crowd, ops, send, sms, startedAt, storage, telling } =
       await down();
     await announce();
     const sent = { at: startedAt, attempts: 1, status: "sent" } as const;
     await send(ops, startedAt, sent);
     await send(sms, startedAt, sent);
-    for (let other = 0; other < 60; other += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: in queue order, as the outage of many monitors queues them
-      await send(ops, startedAt, sent, `other-${other}`);
-    }
+    await crowd(ops, startedAt);
     await storage.notifications.prune(ops, 50);
     const said = await telling();
     expect(said?.kind === "sends" && said.sends).toMatchObject([
@@ -300,15 +345,12 @@ describe("what a monitor's page says of its open outage's notification", () => {
   });
 
   test("channels replaced and the old one's record gone: the page does not say no one was told", async () => {
-    const { announce, edit, ops, send, startedAt, storage, telling } =
+    const { announce, crowd, edit, ops, send, startedAt, storage, telling } =
       await down();
     await announce();
     const sent = { at: startedAt, attempts: 1, status: "sent" } as const;
     await send(ops, startedAt, sent);
-    for (let other = 0; other < 60; other += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: in queue order, as the outage of many monitors queues them
-      await send(ops, startedAt, sent, `other-${other}`);
-    }
+    await crowd(ops, startedAt);
     await storage.notifications.prune(ops, 50);
     await edit({ channels: [await channel(storage, "Mail")] });
     expect(await telling()).toEqual({ kind: "not_kept" });
@@ -317,14 +359,45 @@ describe("what a monitor's page says of its open outage's notification", () => {
   });
 
   test("another monitor's notification and an earlier outage's count for nothing", async () => {
-    const { announce, ops, send, startedAt, telling } = await down();
+    const { announce, crowd, ops, over, send, startedAt, telling } =
+      await down();
+    await send(ops, startedAt - 1, {
+      at: startedAt - 1,
+      attempts: 1,
+      status: "sent",
+    });
+    await over(startedAt - 1);
     await announce();
-    const sent = { at: startedAt, attempts: 1, status: "sent" } as const;
-    await send(ops, startedAt, sent, "another");
     // A channel with fewer sends than it keeps has dropped none.
+    await crowd(ops, startedAt, 1);
     expect(await telling()).toEqual({ kind: "no_record" });
-    await send(ops, startedAt - 1, sent);
+  });
+
+  test("told of an outage a pause ended, not of this one: the page names no send", async () => {
+    const { announce, ops, pause, send, startedAt, telling } = await down();
+    await send(ops, startedAt - 1, {
+      at: startedAt - 1,
+      attempts: 1,
+      status: "sent",
+    });
+    await pause();
+    await announce();
     expect(await telling()).toEqual({ kind: "no_record" });
+  });
+
+  test("a down that kept the place of an older message, sent: the page names it, whatever its date", async () => {
+    const { announce, ops, send, startedAt, telling } = await down();
+    await send(ops, startedAt - 60 * minute);
+    await announce();
+    await send(ops, startedAt, {
+      at: startedAt + minute,
+      attempts: 1,
+      status: "sent",
+    });
+    const said = await telling();
+    expect(said?.kind === "sends" && said.sends).toMatchObject([
+      { at: startedAt + minute, name: "Ops", status: "sent" },
+    ]);
   });
 
   test("a monitor with its down event off says so, and one with no channel leaves it to the state row", async () => {

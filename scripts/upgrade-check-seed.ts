@@ -395,3 +395,70 @@ export async function seedFile(
     await source.cleanup();
   }
 }
+
+/** Two monitors of the seed's own kind that are not paused, and the webhook channel both notify: an install whose messages can be made to wait. In the format the seed is in, with no history. */
+export async function waitingSeed(
+  seed: Uint8Array<ArrayBuffer>,
+  names: readonly string[],
+  urls: { readonly hook: string; readonly site: (name: string) => string }
+): Promise<Uint8Array<ArrayBuffer>> {
+  const [first] = await linesOf(new Blob([seed]).stream());
+  const header = waitingSchema.parse(first);
+  const { channels, monitors, ...others } = header.configuration;
+  const [monitor] = monitors.filter(({ checkType }) => checkType === "http");
+  const [channel] = channels.filter(({ type }) => type === "webhook");
+  if (!(monitor && channel)) {
+    throw new Error("the seed holds no HTTP monitor or no webhook channel");
+  }
+  const configuration = {
+    ...Object.fromEntries(Object.keys(others).map((table) => [table, []])),
+    channels: [
+      {
+        ...channel,
+        credentials: { ...channel.credentials, url: urls.hook },
+      },
+    ],
+    monitorChannels: names.map((name) => ({
+      channelId: channel.id,
+      monitorId: name,
+    })),
+    monitors: names.map((name) => ({
+      ...monitor,
+      config: {
+        ...monitor.config,
+        assertions: [{ codes: ["2xx"], kind: "status" }],
+        url: urls.site(name),
+      },
+      credentials: null,
+      groupId: null,
+      id: name,
+      intervalMs: 20_000,
+      name,
+      paused: false,
+      pausedAt: null,
+      retries: 0,
+      target: urls.site(name),
+    })),
+  };
+  return await new Response(
+    fileOf([JSON.stringify({ ...header, configuration })])
+  ).bytes();
+}
+
+const waitingSchema = z.looseObject({
+  configuration: z.looseObject({
+    channels: z.array(
+      z.looseObject({
+        credentials: z.looseObject({}).nullable(),
+        id: z.string(),
+        type: z.string(),
+      })
+    ),
+    monitors: z.array(
+      z.looseObject({
+        checkType: z.string(),
+        config: z.looseObject({}),
+      })
+    ),
+  }),
+});

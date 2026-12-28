@@ -6,6 +6,7 @@
 import {
   afterAll,
   beforeAll,
+  describe,
   expect,
   setDefaultTimeout,
   spyOn,
@@ -46,7 +47,7 @@ const startsAt = Date.UTC(2026, 0, 5, 20);
 const step = 20_000;
 /** The faults of a generated install end here; what they left has the quiet to settle. */
 const faultsEnd = 5 * hour;
-/** A down message that failed for good is queued again within an hour, and its four attempts take 12.5 minutes. */
+/** A down message its receiver refused for what it says is tried again within an hour, and four attempts take 12.5 minutes. */
 const quiet = 90 * minute;
 
 /** From one moment to another, both counted from the start on a clock no step moves. */
@@ -1106,6 +1107,32 @@ function broken(lived: Day): string[] {
               (each.type === "monitor.reminder" && each.happened < outage.to)))
     );
 
+  const heldIn = (monitor: number, from: number, to: number) =>
+    windows.some(
+      (window) =>
+        window.monitors.includes(monitor) &&
+        window.from < to &&
+        window.to > from
+    );
+  /** From when the database refused the writes of the outage's end and of the monitor's next beginning, which the channel heard of: the two are stored together, and it hears of the newer one only. */
+  const replacedFrom = (
+    outage: Span & { monitor: number },
+    channel: number
+  ) => {
+    const next = outages
+      .filter((each) => each.monitor === outage.monitor)
+      .toSorted((a, b) => a.from - b.from)
+      .find((each) => each.from > outage.to);
+    return next && tellings(next, channel).length > 0
+      ? plan.refusals.find(
+          (refusal) =>
+            refusal.table !== "checks" &&
+            within(refusal, outage.to) &&
+            within(refusal, next.from)
+        )?.from
+      : undefined;
+  };
+
   for (const outage of outages) {
     const { from, monitor, to } = outage;
     if (plan.monitors[monitor]?.thresholds) {
@@ -1166,17 +1193,40 @@ function broken(lived: Day): string[] {
         { length: Math.max(0, Math.ceil((asItWas - since) / minute)) },
         (_, index) => since + index * minute
       );
-      const could =
-        (!touched(monitor, since, since + 14 * minute) &&
+      /** Whether it could be told while it went on, and before `until`. */
+      const couldBefore = (until: number) =>
+        (since + 14 * minute <= until &&
+          !touched(monitor, since, since + 14 * minute) &&
           accepts(channel, monitor, since, since + 14 * minute)) ||
-        (!touched(monitor, from, to + 14 * minute) &&
-          accepts(channel, monitor, to, to + 14 * minute)) ||
+        // An hourly try that falls in a window over the monitor is held, so it is no chance to tell it; one that a window comes too late for is.
         minutes.some(
           (at) =>
-            at + 75 * minute <= asItWas &&
+            at + 75 * minute <= Math.min(asItWas, until) &&
+            !heldIn(monitor, at, at + 61 * minute) &&
             accepts(channel, monitor, at, at + 75 * minute)
+        ) ||
+        // What a window held is owed as it ends.
+        windows.some(
+          (window) =>
+            window.monitors.includes(monitor) &&
+            window.to > since &&
+            window.to + 14 * minute <= Math.min(asItWas, until) &&
+            !heldIn(monitor, window.to, window.to + 14 * minute) &&
+            accepts(channel, monitor, window.to, window.to + 14 * minute)
         );
-      if (told.length === 0 && (could || prompt)) {
+      const could =
+        couldBefore(Number.POSITIVE_INFINITY) ||
+        (!(
+          touched(monitor, from, to + 14 * minute) ||
+          // One still open as the day ends inside a window waits for that window's end.
+          covered(monitor, Math.min(to, plan.end))
+        ) &&
+          accepts(channel, monitor, to, to + 14 * minute));
+      const refusedFrom = replacedFrom(outage, channel);
+      const isReplaced =
+        refusedFrom !== undefined &&
+        !(couldBefore(refusedFrom) || (prompt && from + minute <= refusedFrom));
+      if (told.length === 0 && (could || prompt) && !isReplaced) {
         wrong.push(`rule 1: ${name} was never told`);
       } else if (prompt && first > from + minute) {
         wrong.push(
@@ -1323,20 +1373,21 @@ function broken(lived: Day): string[] {
     ...wrong,
     ...brokenTroubles(lived, { accepts, calm, checksOf, covered, windows }),
     ...untoldChannels(lived, { calm }),
-    ...untrueWords(lived, { accepts, covered, setAt }),
+    ...untrueWords(lived, { accepts, covered, setAt, windows }),
   ];
 }
 
-/** How long a channel that answers may wait for what it is owed: an hourly try, and the four attempts. */
+/** How long a channel that answers may wait for what it is owed: a try an hour after a refusal for what it says, and the four attempts. */
 const owedWithin = 75 * minute;
 
-/** Rule 7: nothing of a monitor arrives inside a window over it, and once the faults are over a channel's last word on a steady monitor is true. */
+/** Rule 7: nothing of a monitor arrives inside a window over it, nor a reminder of a down the channel never got; and once the faults are over a channel's last word on a steady monitor is of its latest outage, and true. */
 function untrueWords(
-  { changes, judged: checks, plan, received }: Day,
+  { changes, judged: checks, outages, plan, received }: Day,
   {
     accepts,
     covered,
     setAt,
+    windows,
   }: {
     readonly accepts: (
       channel: number,
@@ -1349,22 +1400,31 @@ function untrueWords(
       monitor: number,
       at: number
     ) => { readonly channels: readonly number[] };
+    /** At the times the clock reached them. */
+    readonly windows: Plan["windows"];
   }
 ): string[] {
   const words = received.filter(
     (each) => tellsDown(each) || tellsUp.has(each.type)
   );
   const wrong = words
-    // The tick a window begins in sends before it reads the windows.
-    .filter(
-      ({ at, monitor }) => covered(monitor, at) && covered(monitor, at - step)
-    )
+    .filter(({ at, monitor }) => covered(monitor, at))
     .map(
       ({ at, channel, monitor, type }) =>
         `rule 7: c${channel} got "${type}" of m${monitor} at ${clockOf(at)}, inside a window`
     );
+  for (const [index, { at, channel, monitor, type }] of words.entries()) {
+    const before = words
+      .slice(0, index)
+      .findLast((each) => each.channel === channel && each.monitor === monitor);
+    if (type === "monitor.reminder" && !(before && tellsDown(before))) {
+      wrong.push(
+        `rule 7: c${channel} got "${type}" of m${monitor} at ${clockOf(at)} with no "down"`
+      );
+    }
+  }
   const since = plan.end - owedWithin;
-  for (const monitor of plan.monitors.keys()) {
+  for (const [monitor, of] of plan.monitors.entries()) {
     const late = checks.filter(
       (each) => each.monitor === monitor && each.at >= since
     );
@@ -1377,15 +1437,37 @@ function untrueWords(
     ) {
       continue;
     }
+    const latest = outages
+      .filter((each) => each.monitor === monitor)
+      .toSorted((a, b) => a.from - b.from)
+      .at(-1);
+    // One short, held or of a monitor given other channels since may be told to nobody.
+    const isOwed =
+      latest !== undefined &&
+      !of.thresholds &&
+      of.parents.length === 0 &&
+      latest.to - latest.from > of.intervalMs &&
+      !changes.some(
+        (each) => each.monitor === monitor && each.at >= latest.from
+      ) &&
+      !windows.some(
+        (window) =>
+          window.monitors.includes(monitor) &&
+          overlaps(window, latest.from, latest.to)
+      );
     for (const channel of setAt(monitor, plan.end).channels) {
+      if (!accepts(channel, monitor, since, plan.end)) {
+        continue;
+      }
       const last = words.findLast(
         (each) => each.channel === channel && each.monitor === monitor
       );
-      if (
-        last &&
-        tellsDown(last) &&
-        accepts(channel, monitor, since, plan.end)
-      ) {
+      if (isOwed && !(last && last.happened >= latest.from)) {
+        wrong.push(
+          `rule 7: c${channel} never heard of the latest outage of m${monitor}, from ${clockOf(latest.from)} to ${clockOf(latest.to)}`
+        );
+      }
+      if (last && tellsDown(last)) {
         wrong.push(
           `rule 7: the last c${channel} heard of m${monitor}, which is up, is "${last.type}" at ${clockOf(last.at)}`
         );
@@ -1670,16 +1752,13 @@ function expectBroken(wrong: readonly string[], known: readonly string[]) {
   expect(shapesOf(wrong), wrong.join("\n")).toEqual([...known].toSorted());
 }
 
-const lastWordDown = (type: string) =>
-  `rule 7: the last c heard of m, which is up, is "${type}" at T`;
-
 /** The seeds the gate runs, and the rules each still breaks. */
 const seeds: Readonly<Record<number, readonly string[]>> = {
   2: [],
   5: [],
-  7: [lastWordDown("monitor.reminder")],
+  7: [],
   9: [],
-  13: [lastWordDown("monitor.down")],
+  13: [],
   15: [],
   24: [],
   25: [],
@@ -1688,12 +1767,18 @@ const seeds: Readonly<Record<number, readonly string[]>> = {
   // The only one that a refused notification forgotten turns red.
   50: [],
   56: [],
-  97: [lastWordDown("monitor.reminder")],
-  152: [lastWordDown("monitor.down")],
+  97: [],
+  152: [],
   // A reminder as its monitor recovers is not the down that was lost.
   396: [],
   // A recovery told, the clock set back, and another outage before it catches up.
   628: [],
+  // A window that begins before the channel, just back, is tried again.
+  558: [],
+  // A channel that answers while the database refuses the end of what waits for it, and a restart.
+  1162: [],
+  // A queue read while the end of what waits is refused again.
+  1445: [],
   1272: [],
   1284: [],
 };
@@ -1706,8 +1791,14 @@ const referenceSeeds: Readonly<Record<number, readonly string[]>> = {
   288: [],
   // A failure of the cut's own beside one of the target's, for a monitor told at its third.
   14: [],
+  // An outage over while the database refuses writes, its down due as it takes them again.
+  853: [],
   // A dependent down in a cut, whose parent a probe sees up.
   858: [],
+  // A queue read while the end of what waits is refused again.
+  1505: [],
+  // An outage and the next, both stored once the database takes writes again.
+  1085: [],
   // The clock set on a day under a check that waits.
   976: [],
   // The clock set back over an outage whose first checks were refused.
@@ -1847,7 +1938,7 @@ const rows: Readonly<
     },
   "a channel that took a down, dead as its monitor recovers and for an hour after":
     {
-      known: [lastWordDown("monitor.down")],
+      known: [],
       plan: {
         ...plain,
         channels: [
@@ -1856,8 +1947,29 @@ const rows: Readonly<
         monitors: [site([{ from: hour, to: 70 * minute }])],
       },
     },
+  "an outage that came and went inside two hours of a dead channel": {
+    known: [],
+    plan: {
+      ...plain,
+      channels: [[{ from: 10 * minute, kind: "unreachable", to: 2 * hour }]],
+      monitors: [site([{ from: 20 * minute, to: hour }])],
+    },
+  },
+  "two monitors with reminders behind a channel dead for two hours": {
+    known: [],
+    plan: {
+      ...plain,
+      channels: [
+        [{ from: 10 * minute, kind: "unreachable", to: 130 * minute }],
+      ],
+      monitors: [0, 1].map(() => ({
+        ...site([{ from: 20 * minute, to: 5 * hour }]),
+        reminderMs: 5 * minute,
+      })),
+    },
+  },
   "a down that waits as a window begins, its channel back inside it": {
-    known: ['rule 7: c got "monitor.down" of m at T, inside a window'],
+    known: [],
     plan: {
       ...plain,
       channels: [[{ from: hour, kind: "unreachable", to: 90 * minute }]],
@@ -1927,7 +2039,504 @@ const rows: Readonly<
   },
 };
 
+/** A message its channel takes, and the minutes from the start it may take it between. */
+type Heard = readonly [
+  type: "both" | "down" | "recovered" | "reminder",
+  from: number,
+  to: number,
+];
+
+const minutes = (from: number, to: number) => ({
+  from: from * minute,
+  to: to * minute,
+});
+/** One monitor down from its sixtieth minute, unless said otherwise, and what its channel hears; `dead` is when the channel does not answer. */
+const dayOf = (
+  dead: readonly Span[],
+  more: Partial<Plan> = {},
+  kind: "bad request" | "rate limit" | "unavailable" = "unavailable"
+): Plan => ({
+  ...plain,
+  channels: [dead.map((span) => ({ ...span, kind }))],
+  ...more,
+});
+const reminded = (down: readonly Span[], every: number) => ({
+  ...site(down),
+  reminderMs: every * minute,
+});
+
+/** Each channel's messages of the first monitor in order, from the product's own examples; twenty-one minutes bound a try every twenty, and an hour and a quarter one an hour. */
+const examples: Readonly<
+  Record<
+    string,
+    { readonly hears: readonly (readonly Heard[])[]; readonly plan: Plan }
+  >
+> = {
+  "a channel dead for hours, the monitor still down: one down": {
+    hears: [[["down", 120, 141]]],
+    plan: dayOf([minutes(59, 120)], {
+      monitors: [site([minutes(60, 1000)])],
+    }),
+  },
+  "down for ten minutes, the channel dead for twenty: one message for both": {
+    hears: [[["both", 79, 92]]],
+    plan: dayOf([minutes(59, 79)], { monitors: [site([minutes(60, 70)])] }),
+  },
+  "down for forty minutes, the channel dead for longer: one message for both": {
+    hears: [[["both", 130, 151]]],
+    plan: dayOf([minutes(20, 130)], { monitors: [site([minutes(21, 61)])] }),
+  },
+  "told, then dead through the recovery and an hour after: the recovered": {
+    hears: [
+      [
+        ["down", 20, 21],
+        ["recovered", 130, 151],
+      ],
+    ],
+    plan: dayOf([minutes(25, 130)], { monitors: [site([minutes(20, 40)])] }),
+  },
+  "twelve short outages behind a dead channel: one message, for the last": {
+    hears: [[["both", 130, 151]]],
+    plan: dayOf([minutes(5, 130)], {
+      monitors: [
+        site(
+          Array.from({ length: 12 }, (_, index) =>
+            minutes(6 + index * 10, 11 + index * 10)
+          )
+        ),
+      ],
+    }),
+  },
+  "down, up and down again behind a dead channel: the down that goes on": {
+    hears: [[["down", 66, 80]]],
+    plan: dayOf([minutes(59, 66)], {
+      monitors: [site([minutes(60, 62), minutes(64, 1000)])],
+    }),
+  },
+  "told, then dead through its reminders: the newest alone": {
+    hears: [
+      [
+        ["down", 20, 21],
+        ["reminder", 133, 135],
+        ["reminder", 135, 136],
+        ["reminder", 140, 141],
+        ["reminder", 145, 146],
+      ],
+    ],
+    plan: dayOf([minutes(21, 133)], {
+      end: 148 * minute,
+      monitors: [reminded([minutes(20, 1000)], 5)],
+    }),
+  },
+  "never told, dead through its reminders: the down, then the next reminders": {
+    hears: [
+      [
+        ["down", 127, 140],
+        ["reminder", 140, 141],
+        ["reminder", 155, 156],
+        ["reminder", 170, 171],
+        ["reminder", 185, 186],
+        ["reminder", 200, 201],
+      ],
+    ],
+    plan: dayOf([minutes(19, 127)], {
+      monitors: [reminded([minutes(20, 1000)], 15)],
+    }),
+  },
+  "a dead channel back, a short pause, a trouble that goes on: no recovered without its down":
+    {
+      hears: [[]],
+      plan: dayOf([minutes(59, 64)], {
+        changes: [
+          { at: 64 * minute, monitor: 0, paused: true },
+          { at: 65 * minute, monitor: 0, paused: false },
+        ],
+        monitors: [
+          {
+            ...site([minutes(60, 63), minutes(64, 65), minutes(66, 68)]),
+            thresholds: { bad: 3, good: 2 },
+          },
+        ],
+      }),
+    },
+  "told, paused, and up when it resumes: nothing more": {
+    hears: [[["down", 60, 61]]],
+    plan: dayOf([], {
+      changes: [
+        { at: 70 * minute, monitor: 0, paused: true },
+        { at: 95 * minute, monitor: 0, paused: false },
+      ],
+      monitors: [site([minutes(60, 90)])],
+    }),
+  },
+  "paused as its down waits, and still down when it resumes: one down": {
+    hears: [[["down", 100, 121]]],
+    plan: dayOf([minutes(59, 100)], {
+      changes: [
+        { at: 70 * minute, monitor: 0, paused: true },
+        { at: 80 * minute, monitor: 0, paused: false },
+      ],
+      monitors: [site([minutes(60, 1000)])],
+    }),
+  },
+  "a down that waits as a window begins: one, when the window ends": {
+    hears: [[["down", 150, 151]]],
+    plan: dayOf([minutes(59, 90)], {
+      monitors: [site([minutes(60, 1000)])],
+      windows: [{ ...minutes(70, 150), monitors: [0] }],
+    }),
+  },
+  "told, and still down as a window ends: told again": {
+    hears: [
+      [
+        ["down", 60, 61],
+        ["down", 150, 151],
+      ],
+    ],
+    plan: dayOf([], {
+      monitors: [site([minutes(60, 1000)])],
+      windows: [{ ...minutes(70, 150), monitors: [0] }],
+    }),
+  },
+  "told, and up inside a window, over a restart in it: the recovered as it ends":
+    {
+      hears: [
+        [
+          ["down", 60, 61],
+          ["recovered", 150, 151],
+        ],
+      ],
+      plan: dayOf([], {
+        monitors: [site([minutes(60, 80)])],
+        strikes: [{ at: 81 * minute, backAfter: 0, calls: 1, lands: true }],
+        windows: [{ ...minutes(70, 150), monitors: [0] }],
+      }),
+    },
+  "told, up in a window and down again before it ends: one down as it ends": {
+    hears: [
+      [
+        ["down", 60, 61],
+        ["down", 150, 151],
+      ],
+    ],
+    plan: dayOf([], {
+      monitors: [site([minutes(60, 80), minutes(100, 1000)])],
+      windows: [{ ...minutes(70, 150), monitors: [0] }],
+    }),
+  },
+  "a down that waits as the monitor it depends on fails: it goes": {
+    hears: [[["down", 90, 111]]],
+    plan: dayOf([minutes(59, 90)], {
+      monitors: [
+        { ...site([minutes(60, 1000)]), parents: [1] },
+        site([minutes(75, 1000)]),
+      ],
+    }),
+  },
+  "a channel taken off the monitor as a message waits: nothing": {
+    hears: [[], []],
+    plan: {
+      ...dayOf([minutes(59, 80)], {
+        changes: [{ at: 70 * minute, channels: [1], monitor: 0 }],
+        monitors: [site([minutes(60, 1000)])],
+      }),
+      channels: [
+        [{ ...minutes(59, 80), kind: "unavailable" }],
+        [{ ...minutes(0, 1000), kind: "unavailable" }],
+      ],
+    },
+  },
+  "an answer of 400 to a down until it is mended: the down within the hour": {
+    hears: [[["down", 90, 165]]],
+    plan: dayOf(
+      [minutes(0, 90)],
+      { monitors: [site([minutes(60, 1000)])] },
+      "bad request"
+    ),
+  },
+  "an answer of 400 to a recovered until it is mended: the recovered": {
+    hears: [
+      [
+        ["down", 60, 61],
+        ["recovered", 90, 165],
+      ],
+    ],
+    plan: dayOf(
+      [minutes(65, 90)],
+      { monitors: [site([minutes(60, 70)])] },
+      "bad request"
+    ),
+  },
+  "a channel that asks to be tried later: the down once it takes it": {
+    hears: [[["down", 65, 73]]],
+    plan: dayOf(
+      [minutes(59, 65)],
+      { monitors: [site([minutes(60, 1000)])] },
+      "rate limit"
+    ),
+  },
+  "a restart as a down waits: one down": {
+    hears: [[["down", 90, 111]]],
+    plan: dayOf([minutes(59, 90)], {
+      monitors: [site([minutes(60, 1000)])],
+      strikes: [{ at: 80 * minute, backAfter: 0, calls: 1, lands: true }],
+    }),
+  },
+  "a clock set back an hour as a down waits through its reminders: the down first":
+    {
+      hears: [
+        [
+          ["down", 70, 91],
+          ["reminder", 100, 101],
+          ["reminder", 160, 161],
+        ],
+      ],
+      plan: dayOf([minutes(19, 70)], {
+        clock: [{ at: 40 * minute, by: -hour }],
+        monitors: [reminded([minutes(20, 1000)], 60)],
+      }),
+    },
+};
+
+/** What each channel of the plan took of its first monitor. */
+async function heardIn(plan: Plan): Promise<Received[][]> {
+  const { received } = await live(plan);
+  return plan.channels.map((_, channel) =>
+    received.filter(
+      (each) =>
+        each.channel === channel && each.monitor === 0 && each.type !== "test"
+    )
+  );
+}
+
 if (asked === undefined) {
+  describe("what a channel hears", () => {
+    for (const [title, { hears, plan }] of Object.entries(examples)) {
+      test(title, async () => {
+        const heard = await heardIn(plan);
+        const said = heard.map((all) =>
+          all.map(({ at, type }) => ({
+            at: at / minute,
+            type: type.replace("monitor.", ""),
+          }))
+        );
+        const wanted = hears.map((all) => all.map(([type]) => type));
+        expect(
+          said.map((all) => all.map(({ type }) => type)) as unknown,
+          JSON.stringify(said)
+        ).toEqual(wanted);
+        const early = said.flatMap((all, channel) =>
+          all.filter(({ at }, index) => {
+            const [, from, to] = hears[channel]?.[index] ?? ["down", 0, 0];
+            return at < from || at > to;
+          })
+        );
+        expect(early).toEqual([]);
+      });
+    }
+
+    const monitorsOf = ({ received }: Day) =>
+      received.map(({ monitor }) => monitor).toSorted();
+
+    test("two monitors down behind a channel dead for hours: three tries an hour of each, each down once", async () => {
+      const both = [0, 1].map(() => site([minutes(20, 1000)]));
+      const lived = await live(
+        dayOf([minutes(19, 740)], { end: 810 * minute, monitors: both })
+      );
+      expect(monitorsOf(lived)).toEqual([0, 1]);
+      const waited = lived.attempts.filter(({ at }) =>
+        within(minutes(80, 740), at)
+      );
+      expect(waited.length).toBeGreaterThan(0);
+      // Each every twenty minutes, for eleven hours.
+      expect(waited.length).toBeLessThanOrEqual(2 * 3 * 11);
+      expect(lived.received.filter(({ at }) => at > 761 * minute)).toEqual([]);
+    });
+
+    test("twenty monitors that flap behind a dead channel: it is tried twice a minute at most", async () => {
+      const flapping = Array.from({ length: 20 }, (_, each) =>
+        site(
+          Array.from({ length: 20 }, (__, index) =>
+            minutes(20 + (each % 6) + index * 6, 23 + (each % 6) + index * 6)
+          )
+        )
+      );
+      const { attempts } = await live(
+        dayOf([minutes(19, 140)], { end: 140 * minute, monitors: flapping })
+      );
+      const refused = attempts.filter(({ taken }) => !taken);
+      expect(refused.length).toBeGreaterThan(0);
+      for (const { at } of refused) {
+        const next = refused.filter((each) =>
+          within({ from: at, to: at + 10 * minute }, each.at)
+        );
+        expect(next.length).toBeLessThanOrEqual(21);
+      }
+    });
+
+    test("the same, and a third goes down once the channel answers: all three with it", async () => {
+      const lived = await live(
+        dayOf([minutes(19, 180)], {
+          monitors: [
+            site([minutes(20, 1000)]),
+            site([minutes(20, 1000)]),
+            site([minutes(181, 1000)]),
+          ],
+        })
+      );
+      expect(monitorsOf(lived)).toEqual([0, 1, 2]);
+      expect(lived.received.filter(({ at }) => at > 182 * minute)).toEqual([]);
+    });
+
+    test.each([
+      ["never told, reminders every five minutes", 0, [minutes(60, 1000)], 5],
+      ["told before, reminders every five minutes", 61, [minutes(60, 1000)], 5],
+      ["told before, reminders every ten minutes", 61, [minutes(60, 1000)], 10],
+      [
+        "down and up every six minutes",
+        0,
+        Array.from({ length: 40 }, (_, index) =>
+          minutes(60 + index * 6, 63 + index * 6)
+        ),
+        undefined,
+      ],
+    ])(
+      "a receiver that refuses one monitor alone, %s: another's down waits for four attempts",
+      async (_name, from, down, every) => {
+        const { received } = await live(
+          dayOf([], {
+            channels: [
+              [{ ...minutes(from, 1000), kind: "unavailable", monitor: 0 }],
+            ],
+            end: 120 * minute,
+            monitors: [
+              every === undefined ? site(down) : reminded(down, every),
+              site([minutes(70, 1000)]),
+            ],
+          })
+        );
+        const told = received.find(({ monitor }) => monitor === 1)?.at ?? 0;
+        expect(told).toBeGreaterThanOrEqual(70 * minute);
+        expect(told).toBeLessThanOrEqual(83 * minute);
+      }
+    );
+
+    test("a new alert behind ten monitors that flapped for two hours: one message of each before it", async () => {
+      const flapping = Array.from({ length: 10 }, (_, each) =>
+        site(
+          Array.from({ length: 12 }, (__, index) =>
+            minutes(5 + each + index * 10, 10 + each + index * 10)
+          )
+        )
+      );
+      const { received } = await live(
+        dayOf([minutes(4, 130)], {
+          monitors: [...flapping, site([minutes(129, 1000)])],
+        })
+      );
+      const alert = received.findIndex(({ monitor }) => monitor === 10);
+      expect(alert).toBeGreaterThan(-1);
+      const before = received.slice(0, alert).map(({ monitor }) => monitor);
+      expect(before).toHaveLength(new Set(before).size);
+    });
+  });
+
+  describe("what rule 1 excuses, and what it does not", () => {
+    const untold = (lived: Day) =>
+      broken(lived).filter((line) => line.endsWith("was never told"));
+    /** The channel answers again four minutes before a window that lasts until `to`. */
+    const windowed = (to: number, end: number) =>
+      dayOf([minutes(59, 63)], {
+        end: end * minute,
+        monitors: [site([minutes(60, 1000)])],
+        windows: [{ ...minutes(67, to), monitors: [0] }],
+      });
+    test("a down that falls due in a window that outlasts the day: excused", async () => {
+      const lived = await live(windowed(1000, 170));
+      expect(lived.received).toEqual([]);
+      expect(untold(lived)).toEqual([]);
+    });
+    test("a down told as its window ends: fine, and never told after that end: a broken rule", async () => {
+      const lived = await live(windowed(150, 170));
+      expect(lived.received.map(({ at }) => at / minute)).toEqual([150]);
+      expect(untold(lived)).toEqual([]);
+      expect(untold({ ...lived, received: [] })).toHaveLength(1);
+      // The window's end is its only chance: the channel is dead again as the outage ends.
+      const once = await live({
+        ...windowed(150, 200),
+        channels: [
+          [minutes(59, 63), minutes(168, 190)].map((span) => ({
+            ...span,
+            kind: "unavailable" as const,
+          })),
+        ],
+        monitors: [site([minutes(60, 170)])],
+      });
+      expect(untold(once)).toEqual([]);
+      expect(untold({ ...once, received: [] })).toHaveLength(1);
+    });
+    test("a channel that answers for over an hour before a window: a down it never got breaks the rule", async () => {
+      const before = async (from: number) => {
+        const lived = await live(
+          dayOf([minutes(59, 80)], {
+            end: 300 * minute,
+            monitors: [site([minutes(60, 1000)])],
+            windows: [{ ...minutes(from, 1000), monitors: [0] }],
+          })
+        );
+        return untold({ ...lived, received: [] });
+      };
+      expect(await before(145)).toHaveLength(1);
+      expect(await before(135)).toEqual([]);
+    });
+    test("an outage stored with the next, its channel well long before: untold, it breaks the rule", async () => {
+      const lived = await live(
+        dayOf([minutes(59, 63)], {
+          end: 330 * minute,
+          monitors: [site([minutes(60, 170), minutes(180, 230)])],
+          refusals: [{ ...minutes(160, 200), table: "outages" }],
+        })
+      );
+      expect(untold(lived)).toEqual([]);
+      const received = lived.received.filter(
+        ({ happened }) => happened >= 171 * minute
+      );
+      expect(received.length).toBeGreaterThan(0);
+      expect(untold({ ...lived, received })).toHaveLength(1);
+    });
+    /** Seed 1085 with cuts: an outage over at 4:27 and the next from 4:53:20, as the database refuses writes from 4:16:20 to 4:56:20. */
+    const first = "the outage of m1 from 04:07:20 to 04:27:00";
+    const next = { from: 293 * minute, to: 294 * minute };
+    const judge = (lived: Day) =>
+      untold(lived).filter((line) => line.includes(first));
+
+    test("an outage stored with the next after refused writes, the next one told: excused", async () => {
+      const lived = await live(networked(1085));
+      expect(
+        lived.received.some(
+          ({ happened, monitor }) => monitor === 1 && within(next, happened)
+        )
+      ).toBe(true);
+      expect(judge(lived)).toEqual([]);
+    });
+    test("the same with the next one untold, or a database that took the write of either: a broken rule", async () => {
+      const lived = await live(networked(1085));
+      const received = lived.received.filter(
+        ({ happened, monitor }) => monitor !== 1 || happened < next.from
+      );
+      expect(judge({ ...lived, received })).toHaveLength(1);
+      for (const spans of [[], [minutes(268, 297)], [minutes(256, 293)]]) {
+        const refusals = spans.map((span) => ({
+          ...span,
+          table: "notifications" as const,
+        }));
+        expect(
+          judge({ ...lived, plan: { ...lived.plan, refusals } })
+        ).toHaveLength(1);
+      }
+    });
+  });
+
   for (const [title, { known, plan }] of Object.entries(rows)) {
     const outcome =
       known.length === 0 ? "no rule breaks" : "known defects only";

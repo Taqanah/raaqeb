@@ -35,7 +35,7 @@ import {
 import { alertsRepository } from "./alerts.ts";
 import { certificatesRepository } from "./certificates.ts";
 import type { Executor } from "./connection.ts";
-import { withdraw } from "./notifications.ts";
+import { dropChannels, forget } from "./notifications.ts";
 import { endedFrom } from "./outages.ts";
 import { registrationsRepository } from "./registrations.ts";
 import { tellsNoOne } from "./told.ts";
@@ -408,21 +408,25 @@ export function monitorsRepository(
     );
   };
 
-  /** Replaces the monitor's channel selection; a channel that no longer exists is skipped. */
+  /** Makes the monitor's channel selection these; one it keeps still knows what it was told, and one that no longer exists is skipped. */
   const linkChannels = async (
     run: Executor,
     monitorId: string,
     ids: readonly string[]
   ) => {
-    await run.run(
-      sql`DELETE FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitorId}`
-    );
     const wanted = [...new Set(ids)];
+    const own = sql`${monitorChannels.monitorId} = ${monitorId}`;
+    await dropChannels(
+      run,
+      wanted.length === 0
+        ? own
+        : sql`${own} AND NOT ${inArray(monitorChannels.channelId, wanted)}`
+    );
     if (wanted.length === 0) {
       return;
     }
     await run.run(
-      sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitorId}, ${channels.id} FROM ${channels} WHERE ${inArray(channels.id, wanted)}`
+      sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitorId}, ${channels.id} FROM ${channels} WHERE ${inArray(channels.id, wanted)} ON CONFLICT DO NOTHING`
     );
   };
 
@@ -602,11 +606,31 @@ export function monitorsRepository(
     }
   };
 
+  /** Holds these monitors for their deletion, then their open outages, before what tells of them: a write that opens or ends an outage takes the three in this order. */
+  const holdDeleted = async (tx: Executor, ids: readonly string[]) => {
+    if (tx.backend === "postgres" && ids.length > 0) {
+      await tx.rows(
+        sql`SELECT ${monitors.id} FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} ORDER BY ${monitors.id} FOR UPDATE`
+      );
+      await tx.rows(
+        sql`SELECT ${outages.monitorId} FROM ${outages} WHERE ${inArray(outages.monitorId, [...ids])} AND ${outages.endedAt} IS NULL ORDER BY ${outages.monitorId} FOR UPDATE`
+      );
+    }
+  };
+
   const applyManaged = async ({ create, remove, update }: ManagedChanges) => {
     try {
       await executor.transaction(async (tx) => {
+        await holdDeleted(
+          tx,
+          remove.map(({ id }) => id)
+        );
         for (const each of remove) {
           // biome-ignore lint/performance/noAwaitInLoops: one statement after another on the transaction's connection
+          await dropChannels(
+            tx,
+            sql`${monitorChannels.monitorId} = ${each.id}`
+          );
           const gone = await tx.run(
             sql`DELETE FROM ${monitors} WHERE ${unchanged(each)}`
           );
@@ -668,10 +692,18 @@ export function monitorsRepository(
         sql`UPDATE ${monitors} SET ${column("paused")} = 1, ${column("paused_at")} = COALESCE(${monitors.pausedAt}, ${time}), ${column("resume_at")} = ${resumeAt}, ${column("updated_at")} = ${time} WHERE ${inArray(monitors.id, changed)}`
       );
       // Paused time is never downtime: the open outage ends when the row says the monitor was paused, in the same write.
-      await tx.run(
-        sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedFrom(outages.startedAt, time)} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL`
+      const closed = await tx.rows<{ announced: number | null; id: string }>(
+        sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedFrom(outages.startedAt, time)} WHERE ${inArray(outages.monitorId, changed)} AND ${outages.endedAt} IS NULL RETURNING ${outages.monitorId} AS id, ${outages.announcedAt} AS announced`
       );
-      await withdraw(tx, changed);
+      await forget(
+        tx,
+        changed,
+        new Set(
+          closed.flatMap(({ announced, id }) =>
+            announced === null ? [] : [id]
+          )
+        )
+      );
       return changed.length;
     });
 
@@ -851,6 +883,8 @@ export function monitorsRepository(
         if (existing.length === 0) {
           return 0;
         }
+        await holdDeleted(tx, ids);
+        await dropChannels(tx, inArray(monitorChannels.monitorId, [...ids]));
         await tx.run(
           sql`DELETE FROM ${monitors} WHERE ${inArray(
             monitors.id,
@@ -863,8 +897,9 @@ export function monitorsRepository(
     removeChannel: (ids, channelId) =>
       byHand(ids, async (tx) => {
         const count = await touch(tx, ids, selects(channelId));
-        await tx.run(
-          sql`DELETE FROM ${monitorChannels} WHERE ${monitorChannels.channelId} = ${channelId} AND ${inArray(monitorChannels.monitorId, [...ids])}`
+        await dropChannels(
+          tx,
+          sql`${monitorChannels.channelId} = ${channelId} AND ${inArray(monitorChannels.monitorId, [...ids])}`
         );
         return count;
       }),

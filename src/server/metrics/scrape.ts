@@ -5,6 +5,7 @@
 
 import { error as logError, reasonOf } from "@/server/log.ts";
 import { readMonitorDays } from "@/server/monitors/days.ts";
+import { attemptsTakeMs } from "@/server/notify/queue.ts";
 import { currentVersion } from "@/server/release/version.ts";
 import type { Liveness } from "@/server/scheduler/health.ts";
 import type { BarDay } from "@/server/status/uptime.ts";
@@ -38,7 +39,10 @@ export type ScrapeStorage = Pick<
 >;
 
 /** What a scrape reads of the scheduler, from its memory. */
-export type ScrapedScheduler = Pick<Liveness, "overdueMs" | "recording">;
+export type ScrapedScheduler = Pick<
+  Liveness,
+  "overdueMs" | "recording" | "silenced"
+>;
 
 /** The days the uptime ratio spans, today's UTC day included. */
 export const uptimeDays = 7;
@@ -118,7 +122,7 @@ async function readInstall(
   now: number
 ): Promise<InstallSample> {
   const [backlog, databaseBytes] = await Promise.all([
-    storage.notifications.backlog(),
+    storage.notifications.backlog(now - attemptsTakeMs, scheduler?.silenced()),
     storage.size.used(),
   ]);
   return {

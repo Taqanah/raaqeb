@@ -187,6 +187,18 @@ describe("what differs between the exports of one install", () => {
     );
   });
 
+  test("a row of a join table that gained a flag is the row it was, changed", () => {
+    const link = { channelId: "c1", monitorId: "m1" };
+    expect(
+      differences(
+        [header({ monitorChannels: [link] })],
+        [header({ monitorChannels: [{ ...link, toldDown: true }] })]
+      )
+    ).toEqual([
+      'monitorChannels {"channelId":"c1","monitorId":"m1"} changed: toldDown',
+    ]);
+  });
+
   test("a setting is named by its key", () => {
     const [first, ...history] = before;
     const other = header({

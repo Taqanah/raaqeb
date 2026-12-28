@@ -422,6 +422,8 @@ export interface SendFailure {
 export interface Notification {
   readonly attempts: number;
   readonly channelId: string;
+  /** When its receiver first refused it while it waits, or the message it took the place of. */
+  readonly failingSince?: number | undefined;
   /** The failure of the last attempt; a pending notification shows why it waits. */
   readonly failure: SendFailure | undefined;
   readonly finishedAt: number | undefined;

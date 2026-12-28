@@ -6,12 +6,7 @@ import { and, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Outage } from "@/shared/schemas/outage.ts";
 import { type ReasonCode, reasonName } from "@/shared/schemas/reason.ts";
 import type { Executor } from "./connection.ts";
-import {
-  type Owed,
-  queueOwed,
-  toldRecovered,
-  withdraw,
-} from "./notifications.ts";
+import { dropReminders, type Owed, owesEnd, tell } from "./notifications.ts";
 
 /** Which outages to list: every part given narrows it. A time counts an outage that ran at any moment of `[from, to)`. */
 export interface OutageFilter {
@@ -26,13 +21,13 @@ export interface OutageFilter {
 }
 
 export interface OutagesRepository {
-  /** Acknowledges the monitor's outage that started at `startedAt` at this time, when it is still open and nobody acknowledged it; answers the acknowledged outage or nothing. */
+  /** Acknowledges the monitor's outage that started at `startedAt` at this time, when it is still open and nobody acknowledged it, and takes back its reminders that wait; answers the acknowledged outage or nothing. */
   acknowledge: (
     monitorId: string,
     startedAt: number,
     at: number
   ) => Promise<Outage | undefined>;
-  /** Announces the open outage at `owed.at` and queues its down notification; answers false for one that ended first or is announced already, which changes nothing. `again` also accepts finding this same time written, after a write whose answer was lost. */
+  /** Announces the open outage at `owed.at` and tells what it owes; answers false for one that ended first or is announced already, which changes nothing. `again` also accepts finding this same time written, after a write whose answer was lost. */
   announce: (
     monitorId: string,
     startedAt: number,
@@ -61,23 +56,17 @@ export interface OutagesRepository {
     reason: ReasonCode,
     owes?: () => Promise<Owed | undefined>
   ) => Promise<boolean>;
+  /** Whether some channel was told the monitor is down, or waits to be, and no end of it is queued. */
+  owesEnd: (monitorId: string) => Promise<boolean>;
   /** Lets each open outage that begins later than now begin now, as only a clock set back leaves it; answers how many did. */
   pullBack: (now: number) => Promise<number>;
-  /** Queues what the end of the monitor's trouble owes, once: not when a recovered notification of it was queued since its last outage ended. */
-  recover: (monitorId: string, endedAt: number, owed: Owed) => Promise<void>;
-  /** Whether a recovered notification of the monitor was queued since then, as the clock says at `now`. */
-  recovered: (
-    monitorId: string,
-    since: number,
-    now: number
-  ) => Promise<boolean>;
+  /** Tells the end of the monitor's trouble, once however often it is asked. */
+  recover: (monitorId: string, owed: Owed) => Promise<void>;
   /** The outages of many monitors still open or ended after `since`, newest first, by monitor id, in one read. A monitor with none is left out. */
   since: (
     monitorIds: readonly string[],
     since: number
   ) => Promise<Map<string, Outage[]>>;
-  /** Takes back what still waits to tell of the monitor's outages; answers the channels that had not taken a down notification. */
-  withdraw: (monitorId: string) => Promise<ReadonlySet<string>>;
 }
 
 /** Thrown by a read when a stored row carries a reason this version does not know; the message names the outage, never the text. */
@@ -118,10 +107,15 @@ export function outagesRepository(executor: Executor): OutagesRepository {
 
   const self: OutagesRepository = {
     acknowledge: async (monitorId, startedAt, at) => {
-      const rows = await executor.rows<OutageRow>(
-        sql`UPDATE ${outages} SET ${column("acknowledged_at")} = ${at} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.startedAt} = ${startedAt} AND ${outages.endedAt} IS NULL AND ${outages.acknowledgedAt} IS NULL RETURNING ${columns}`
-      );
-      const [row] = rows;
+      const [row] = await executor.transaction(async (tx) => {
+        const rows = await tx.rows<OutageRow>(
+          sql`UPDATE ${outages} SET ${column("acknowledged_at")} = ${at} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.startedAt} = ${startedAt} AND ${outages.endedAt} IS NULL AND ${outages.acknowledgedAt} IS NULL RETURNING ${columns}`
+        );
+        if (rows.length > 0) {
+          await dropReminders(tx, monitorId, at);
+        }
+        return rows;
+      });
       return row ? outageOf(row) : undefined;
     },
     announce: async (monitorId, startedAt, owed, again = false) => {
@@ -130,7 +124,7 @@ export function outagesRepository(executor: Executor): OutagesRepository {
           sql`UPDATE ${outages} SET ${column("announced_at")} = ${owed.at} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.startedAt} = ${startedAt} AND ${outages.endedAt} IS NULL AND ${outages.announcedAt} IS NULL`
         );
         if (changed > 0) {
-          await queueOwed(tx, monitorId, owed);
+          await tell(tx, monitorId, owed);
         }
         return changed > 0;
       });
@@ -154,7 +148,7 @@ export function outagesRepository(executor: Executor): OutagesRepository {
           sql`UPDATE ${outages} SET ${column("ended_at")} = ${endedAt} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.startedAt} = ${open.started_at} AND ${outages.endedAt} IS NULL AND COALESCE(${outages.announcedAt}, -1) = ${open.announced_at ?? -1} RETURNING ${columns}`
         );
         if (rows.length > 0 && owed) {
-          await queueOwed(tx, monitorId, owed);
+          await tell(tx, monitorId, owed);
         }
         return rows;
       });
@@ -171,15 +165,9 @@ export function outagesRepository(executor: Executor): OutagesRepository {
       );
       return rows.map(outageOf);
     },
-    recovered: (monitorId, since, now) =>
-      toldRecovered(executor, monitorId, since, now),
-    withdraw: (monitorId) => withdraw(executor, [monitorId]),
-    recover: (monitorId, endedAt, owed) =>
-      executor.transaction(async (tx) => {
-        if (!(await toldRecovered(tx, monitorId, endedAt, owed.at))) {
-          await queueOwed(tx, monitorId, owed);
-        }
-      }),
+    owesEnd: (monitorId) => owesEnd(executor, monitorId),
+    recover: (monitorId, owed) =>
+      executor.transaction((tx) => tell(tx, monitorId, owed)),
     since: async (monitorIds, since) => {
       const read = new Map<string, Outage[]>();
       if (monitorIds.length === 0) {
@@ -247,7 +235,7 @@ export function outagesRepository(executor: Executor): OutagesRepository {
           sql`INSERT INTO ${outages} (${column("monitor_id")}, ${column("started_at")}, ${column("ended_at")}, ${column("reason")}, ${column("announced_at")}) SELECT ${monitors.id}, ${startedAt}, NULL, ${reason}, ${owed?.at ?? null} FROM ${monitors} WHERE ${monitors.id} = ${monitorId} AND ${monitors.paused} = 0 AND ${monitors.updatedAt} <= ${startedAt} AND NOT EXISTS (SELECT 1 FROM ${outages} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.endedAt} IS NULL) RETURNING ${outages.monitorId} AS monitor_id`
         );
         if (rows.length > 0 && owed) {
-          await queueOwed(tx, monitorId, owed);
+          await tell(tx, monitorId, owed);
         }
         return rows.length > 0;
       });

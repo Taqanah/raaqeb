@@ -21,7 +21,6 @@ import { error as logError, reasonOf } from "@/server/log.ts";
 import {
   type ComponentLinks,
   coveredMonitors,
-  coveredSpans,
   nextEdge,
 } from "@/server/status/maintenance.ts";
 import {
@@ -48,7 +47,7 @@ export interface MaintenancePassStorage {
   readonly components: Pick<ComponentsRepository, "list">;
   readonly maintenance: Pick<
     MaintenanceRepository,
-    "advance" | "extendSeries" | "listSeries" | "since" | "unfinished"
+    "advance" | "extendSeries" | "listSeries" | "unfinished"
   >;
 }
 
@@ -59,15 +58,16 @@ export interface MaintenancePassOptions {
   readonly isStopped: () => boolean;
   /** Called with each window the pass moved, in its new stage. */
   readonly onMoved?: (window: MaintenanceWindow) => void;
-  /** Called with the monitors that windows completing left uncovered, after the counter moved, and since when each was covered without a break; one is missing when that could not be read. */
+  /** Called with the monitors that windows completing left uncovered, after the counter moved. */
   readonly onUncovered: (
     monitorIds: readonly string[],
-    now: number,
-    since: ReadonlyMap<string, number>
+    now: number
   ) => Promise<void>;
 }
 
 export interface MaintenancePass {
+  /** The monitors a window in progress covers now. */
+  covered: () => readonly string[];
   /** Whether a window in progress covers the monitor now. */
   covers: (monitorId: string) => boolean;
   /** Resolves once no move is under way; stop waits on it, so a move's bump and notifications land before the storage closes. */
@@ -160,42 +160,6 @@ export function createMaintenancePass(
     }
   }
 
-  /** Since when each monitor these windows covered was covered without a break: windows before them that ran into them count too. */
-  async function coveredSince(
-    ended: readonly MaintenanceWindow[],
-    now: number
-  ): Promise<Map<string, number>> {
-    const since = new Map<string, number>();
-    try {
-      let from = Number.POSITIVE_INFINITY;
-      let first = Math.min(...ended.map(({ startsAt }) => startsAt));
-      let run: MaintenanceWindow[] = [];
-      while (first < from) {
-        from = first;
-        // biome-ignore lint/performance/noAwaitInLoops: each read may show an earlier window that ran into these
-        run = await storage.maintenance.since(from - 1);
-        first = Math.min(from, ...run.map(({ startsAt }) => startsAt));
-      }
-      const spans = coveredSpans(run, components, now);
-      for (const [id, own] of coveredSpans(ended, components, now)) {
-        let start = Math.min(...own.map((span) => span.from));
-        for (const span of (spans.get(id) ?? []).toSorted(
-          (a, b) => b.to - a.to
-        )) {
-          if (span.to >= start) {
-            start = Math.min(start, span.from);
-          }
-        }
-        since.set(id, start);
-      }
-    } catch (error) {
-      logError(
-        `when the maintenance windows just over began could not be read: ${reasonOf(error)}`
-      );
-    }
-    return since;
-  }
-
   async function move(now: number): Promise<void> {
     let moved: MaintenanceWindow[];
     try {
@@ -224,20 +188,14 @@ export function createMaintenancePass(
       options.onMoved?.(window);
     }
     const uncovered = [...before].filter((id) => !next.has(id));
-    const since: ReadonlyMap<string, number> =
-      uncovered.length > 0
-        ? await coveredSince(
-            moved.filter(({ stage }) => stage === "completed"),
-            now
-          )
-        : new Map();
     covered = next;
     if (uncovered.length > 0) {
-      await options.onUncovered(uncovered, now, since);
+      await options.onUncovered(uncovered, now);
     }
   }
 
   return {
+    covered: () => [...covered],
     covers: (monitorId) => covered.has(monitorId),
     idle: async () => {
       await moving;

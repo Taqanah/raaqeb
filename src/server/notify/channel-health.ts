@@ -5,6 +5,7 @@
  */
 
 import { error as logError, info as logInfo, reasonOf } from "@/server/log.ts";
+import type { NotificationSettlement } from "@/server/storage/notifications.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import type {
   Notification,
@@ -27,7 +28,7 @@ interface Spell {
   readonly from: number;
   /** When the last of them was made. */
   readonly last: number;
-  /** One of its notifications was given up. */
+  /** One of its notifications was given up, or stepped aside for the others. */
   readonly lossy?: boolean | undefined;
   /** It refused for the last time long before this run began: the banner shows that, and no channel is told of it. */
   readonly old?: boolean | undefined;
@@ -62,7 +63,7 @@ export interface ChannelHealth {
   /** What an attempt left on the channel's notification. */
   readonly settled: (
     notification: Notification,
-    settlement: Pick<Notification, "attempts" | "status">
+    settlement: NotificationSettlement
   ) => void;
   /** On the tick: tells what changed. Never waits and never throws. */
   readonly watch: (now: number) => void;
@@ -71,6 +72,8 @@ export interface ChannelHealth {
 export function createChannelHealth(
   storage: Pick<Storage, "channels" | "notifications">,
   options: {
+    /** How long after such a failure one that stepped aside is tried again. */
+    readonly asideMs: (failure: SendFailure) => number;
     readonly held: () => Promise<boolean>;
     readonly isStopped: () => boolean;
     /** How long after each failed attempt the next one runs. */
@@ -153,10 +156,13 @@ export function createChannelHealth(
 
   function settled(
     notification: Notification,
-    { attempts, status }: Pick<Notification, "attempts" | "status">
+    settlement: NotificationSettlement
   ): void {
+    const { attempts, status } = settlement;
     const spell = spells.get(notification.channelId);
-    if (status === "failed" && spell && !spell.taken) {
+    const isLost =
+      status === "failed" || (status === "pending" && settlement.behind);
+    if (isLost && spell && !spell.taken) {
       spells.set(notification.channelId, { ...spell, lossy: true });
     }
     if (status !== "pending") {
@@ -209,7 +215,7 @@ export function createChannelHealth(
     for (const row of rows) {
       heard(row);
     }
-    for (const [id, stored] of spellsOf(rows, options.retryDelaysMs)) {
+    for (const [id, stored] of spellsOf(rows, options)) {
       const seen = spells.get(id);
       if (!seen) {
         spells.set(id, { ...stored, old: now - stored.last > quietMs });
@@ -384,26 +390,45 @@ function nameIn({ data }: NotificationPayload): string | null {
 /** Each channel's latest attempts that all went, or were all refused, as its stored notifications tell; a test that failed says nothing, since nothing was lost. */
 function spellsOf(
   rows: readonly Notification[],
-  delays: readonly number[]
+  {
+    asideMs,
+    retryDelaysMs: delays,
+  }: {
+    readonly asideMs: (failure: SendFailure) => number;
+    readonly retryDelaysMs: readonly number[];
+  }
 ): Map<string, Spell> {
   const attempts = rows.flatMap((row) => {
+    const { failingSince } = row;
     if (
-      row.attempts === 0 ||
+      (row.attempts === 0 && failingSince === undefined) ||
       (row.kind === "test" && row.status === "failed")
     ) {
       return [];
     }
-    const waited = delays[row.attempts - 1] ?? 0;
-    const at = row.finishedAt ?? (row.nextAttemptAt ?? 0) - waited;
+    const stepsAside = row.queuedAt === row.nextAttemptAt;
+    const waited =
+      (stepsAside ? undefined : delays[row.attempts - 1]) ??
+      (row.failure ? asideMs(row.failure) : 0);
+    // Not tried yet itself, it took the place of one that was refused.
+    const at =
+      row.attempts === 0 && failingSince !== undefined
+        ? failingSince
+        : (row.finishedAt ?? (row.nextAttemptAt ?? 0) - waited);
     // Its first attempt was made at least this long before its last.
     const span = delays
       .slice(0, row.attempts - 1)
       .reduce((sum, delay) => sum + delay, 0);
-    return [{ at, from: row.status === "sent" ? at : at - span, row }];
+    const refusedFrom = failingSince ?? at - span;
+    return [
+      { at, from: row.status === "sent" ? at : refusedFrom, row, stepsAside },
+    ];
   });
   const spells = new Map<string, Spell>();
   let last = new Map<string, number>();
-  for (const { at, from, row } of attempts.toSorted((a, b) => a.at - b.at)) {
+  for (const { at, from, row, stepsAside } of attempts.toSorted(
+    (a, b) => a.at - b.at
+  )) {
     const before = spells.get(row.channelId);
     const taken = row.status === "sent";
     const same = before?.taken === taken ? before : undefined;
@@ -413,7 +438,10 @@ function spellsOf(
         same?.from ??
         Math.max(from, last.get(row.channelId) ?? Number.NEGATIVE_INFINITY),
       last: at,
-      lossy: same?.lossy || row.status === "failed",
+      lossy:
+        same?.lossy ||
+        row.status === "failed" ||
+        (stepsAside && row.failure !== undefined),
       refused: taken ? undefined : (same?.refused ?? row.payload),
       taken,
     });

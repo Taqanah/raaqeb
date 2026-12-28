@@ -59,6 +59,7 @@ import {
   readableExportVersions,
   recordSchema,
   type TravellingSetting,
+  toldSinceVersion,
   versionProbeSchema,
 } from "@/shared/schemas/export.ts";
 import type { Issue } from "@/shared/schemas/issue.ts";
@@ -352,6 +353,7 @@ async function importOnce(
       monitors: (await storage.monitors.list()).filter(isReadable),
       now,
       timeZone: zone,
+      told: probe.data.version >= toldSinceVersion,
     });
     let records = 0;
     // biome-ignore lint/performance/noAwaitInLoops: the file is read one line after another, each record written before the next is read
@@ -436,6 +438,8 @@ interface HistoryOptions {
   readonly monitors: Parameters<typeof sealClosedDays>[1]["monitors"];
   readonly now: number;
   readonly timeZone: string;
+  /** Whether the file says which channels were told of an outage that goes on. */
+  readonly told: boolean;
 }
 
 function outageOf(record: Extract<HistoryRecord, { kind: "outage" }>): Outage {
@@ -496,7 +500,12 @@ function historyWriter(storage: Storage, options: HistoryOptions) {
   };
 
   return {
-    finish: finishMonitor,
+    finish: async () => {
+      await finishMonitor();
+      if (!options.told) {
+        await storage.transfer.markTold();
+      }
+    },
     take: async (record: HistoryRecord) => {
       if (record.monitor !== monitor) {
         await finishMonitor();

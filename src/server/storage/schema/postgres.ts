@@ -544,6 +544,8 @@ export const monitorChannels = pgTable(
     channelId: text("channel_id")
       .notNull()
       .references(() => channels.id, { onDelete: "cascade" }),
+    /** 1 while the last thing the channel took of the monitor's outages is a down one with no end; also when it takes none, so an end is still owed. */
+    toldDown: integer("told_down").notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.monitorId, table.channelId] }),
@@ -620,6 +622,12 @@ export const notifications = pgTable(
     finishedAt: bigint("finished_at", { mode: "number" }),
     reason: integer(),
     failure: text(),
+    /** The monitor whose state it tells: at most one such waits for each channel, monitor and topic. */
+    monitorId: text("monitor_id"),
+    /** What of that state: `down` for an outage, its reminder and its end. */
+    topic: text(),
+    /** When its receiver first refused it, or the message it took the place of; its place in the line says nothing of that. */
+    failingSince: bigint("failing_since", { mode: "number" }),
   },
   (table) => [
     index("notifications_due").on(table.status, table.nextAttemptAt),
@@ -628,6 +636,11 @@ export const notifications = pgTable(
       table.subscriptionId,
       table.queuedAt
     ),
+    uniqueIndex("notifications_waiting")
+      .on(table.channelId, table.monitorId, table.topic)
+      .where(
+        sql`${table.status} = 'pending' AND ${table.monitorId} IS NOT NULL`
+      ),
     check(
       "notifications_target",
       sql`(${table.channelId} IS NULL) <> (${table.subscriptionId} IS NULL)`

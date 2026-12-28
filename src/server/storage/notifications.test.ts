@@ -14,16 +14,21 @@ import {
   fixtureBackend,
   runSql,
   scratchDatabase,
+  watchedBy,
 } from "./fixture.ts";
 import { migrateDatabase } from "./migrate.ts";
 import { monitorsRepository } from "./monitors.ts";
 import {
+  forget,
   laneOf,
   NotificationShapeError,
   type NotificationsRepository,
   notificationsRepository,
-  withdraw,
+  type Owed,
+  owesEnd,
+  tell,
 } from "./notifications.ts";
+import { outagesRepository } from "./outages.ts";
 import { type PagesRepository, pagesRepository } from "./pages.ts";
 import type { DatabaseLocation } from "./storage.ts";
 import {
@@ -83,7 +88,7 @@ function defined<T>(value: T | undefined): T {
   return value;
 }
 
-const down: NotificationPayload = {
+const down: Extract<NotificationPayload, { type: "monitor.down" }> = {
   data: {
     monitor: {
       checkType: "http",
@@ -96,6 +101,27 @@ const down: NotificationPayload = {
   timestamp: "2023-11-14T22:13:20.000Z",
   type: "monitor.down",
 };
+
+/** One that tells no state of a monitor, so each waits in its own right. */
+const notice: NotificationPayload = {
+  data: {
+    certificate: { daysLeft: 14, notAfter: "2023-11-28T22:13:20.000Z" },
+    monitor: down.data.monitor,
+  },
+  timestamp: down.timestamp,
+  type: "monitor.certificate_expiring",
+};
+
+/** That the channel of this name stopped delivering, which another is told. */
+const failing = (name: string): NotificationPayload => ({
+  data: {
+    channel: { id: name, name },
+    lost: { name: "m1", reason: "timeout", type: "monitor.down" },
+    reason: "connection_refused",
+  },
+  timestamp: down.timestamp,
+  type: "channel.failing",
+});
 
 const refused: SendFailure = {
   error: "Unable to connect",
@@ -126,7 +152,7 @@ describe("the notification queue's table", () => {
     const queued = await repos.notifications.enqueue(
       [a, b],
       "operator",
-      down,
+      notice,
       t0
     );
     expect(queued.map(laneOf)).toEqual([a, b]);
@@ -136,14 +162,14 @@ describe("the notification queue's table", () => {
       finishedAt: undefined,
       kind: "operator",
       nextAttemptAt: t0,
-      payload: down,
+      payload: notice,
       queuedAt: t0,
       status: "pending",
     });
     expect(await repos.notifications.nextDueAt()).toBe(t0);
-    expect(await repos.notifications.enqueue([], "operator", down, t0)).toEqual(
-      []
-    );
+    expect(
+      await repos.notifications.enqueue([], "operator", notice, t0)
+    ).toEqual([]);
   });
 
   test("a channel deleted meanwhile is left out, and the others still get theirs", async () => {
@@ -153,7 +179,7 @@ describe("the notification queue's table", () => {
     const queued = await notifications.enqueue(
       [gone, kept],
       "operator",
-      down,
+      notice,
       t0
     );
     expect(queued.map(({ channelId }) => channelId)).toEqual([kept]);
@@ -163,7 +189,7 @@ describe("the notification queue's table", () => {
     const repos = await repositories();
     expect(await repos.notifications.nextDueAt()).toBeUndefined();
     const { a } = await twoChannels(repos);
-    await repos.notifications.enqueue([a], "operator", down, t0 + 5000);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 5000);
     expect(await repos.notifications.due(t0, 4, [])).toEqual([]);
     expect(await repos.notifications.due(t0 + 5000, 4, [])).toHaveLength(1);
   });
@@ -174,12 +200,13 @@ describe("the notification queue's table", () => {
     const [first] = await repos.notifications.enqueue(
       [a],
       "operator",
-      down,
+      notice,
       t0
     );
-    await repos.notifications.enqueue([a], "operator", down, t0 + 1);
-    await repos.notifications.enqueue([b], "operator", down, t0 + 2);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 1);
+    await repos.notifications.enqueue([b], "operator", notice, t0 + 2);
     await repos.notifications.settle(first?.id ?? "", {
+      at: t0,
       attempts: 1,
       failure: refused,
       nextAttemptAt: t0 + 30_000,
@@ -196,12 +223,12 @@ describe("the notification queue's table", () => {
     ]);
   });
 
-  test("a due notification: it says whether another waits behind it, not one to go again later", async () => {
+  test("a due notification: it says whether another waits behind it, not one that stepped aside", async () => {
     const repos = await repositories();
     const { a, b } = await twoChannels(repos);
-    await repos.notifications.enqueue([a, b], "operator", down, t0);
-    await repos.notifications.enqueue([a], "operator", down, t0);
-    await repos.notifications.enqueue([b], "operator", down, t0 + 1);
+    await repos.notifications.enqueue([a, b], "operator", notice, t0);
+    await repos.notifications.enqueue([a], "operator", notice, t0);
+    await repos.notifications.enqueue([b], "operator", notice, t0 + 1);
     expect(
       (await repos.notifications.due(t0, 4, [])).map((each) => [
         laneOf(each),
@@ -219,11 +246,12 @@ describe("the notification queue's table", () => {
     const [first] = await repos.notifications.enqueue(
       [a],
       "operator",
-      down,
+      notice,
       t0
     );
-    await repos.notifications.enqueue([a], "operator", down, t0 + 1);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 1);
     await repos.notifications.settle(defined(first).id, {
+      at: t0,
       attempts: 1,
       failure: refused,
       nextAttemptAt: t0 + 30_000,
@@ -235,8 +263,8 @@ describe("the notification queue's table", () => {
   test("due answers at most the limit, earliest first, and leaves out the busy channels", async () => {
     const repos = await repositories();
     const { a, b } = await twoChannels(repos);
-    await repos.notifications.enqueue([b], "operator", down, t0);
-    await repos.notifications.enqueue([a], "operator", down, t0 + 1);
+    await repos.notifications.enqueue([b], "operator", notice, t0);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 1);
     const both = await repos.notifications.due(t0 + 1, 4, []);
     expect(both.map(laneOf)).toEqual([b, a]);
     const one = await repos.notifications.due(t0 + 1, 1, []);
@@ -251,7 +279,7 @@ describe("the notification queue's table", () => {
     const [one, two, three] = await repos.notifications.enqueue(
       [a, a, a],
       "operator",
-      down,
+      notice,
       t0
     );
     expect(
@@ -262,6 +290,7 @@ describe("the notification queue's table", () => {
       })
     ).toBe(true);
     await repos.notifications.settle(two?.id ?? "", {
+      at: t0,
       attempts: 2,
       failure: refused,
       nextAttemptAt: t0 + 150_000,
@@ -310,7 +339,12 @@ describe("the notification queue's table", () => {
   test("the failure is stored as its reason code with its parameters and text", async () => {
     const repos = await repositories();
     const { a } = await twoChannels(repos);
-    const [one] = await repos.notifications.enqueue([a], "operator", down, t0);
+    const [one] = await repos.notifications.enqueue(
+      [a],
+      "operator",
+      notice,
+      t0
+    );
     await repos.notifications.settle(one?.id ?? "", {
       at: t0,
       attempts: 4,
@@ -334,7 +368,7 @@ describe("the notification queue's table", () => {
     const recorded = await repos.notifications.record({
       channelId: a,
       kind: "test",
-      payload: down,
+      payload: notice,
       queuedAt: t0,
       settlement: { at: t0 + 80, attempts: 1, status: "sent" },
     });
@@ -352,17 +386,17 @@ describe("the notification queue's table", () => {
   test("recent sends are newest first, and each channel's newest is its latest", async () => {
     const repos = await repositories();
     const { a, b } = await twoChannels(repos);
-    await repos.notifications.enqueue([a], "operator", down, t0);
+    await repos.notifications.enqueue([a], "operator", notice, t0);
     const [newer] = await repos.notifications.enqueue(
       [a],
       "operator",
-      down,
+      notice,
       t0 + 1
     );
     const [onlyB] = await repos.notifications.enqueue(
       [b],
       "operator",
-      down,
+      notice,
       t0 + 2
     );
     const recent = await repos.notifications.recent(a, 10);
@@ -384,7 +418,13 @@ describe("the notification queue's table", () => {
       timestamp: new Date(t0).toISOString(),
       type: "channel.recovered",
     };
-    for (const [at, payload] of [about, about, down, down, down].entries()) {
+    for (const [at, payload] of [
+      about,
+      about,
+      notice,
+      notice,
+      down,
+    ].entries()) {
       // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
       await repos.notifications.record({
         channelId: a,
@@ -408,7 +448,7 @@ describe("the notification queue's table", () => {
       timestamp: new Date(t0).toISOString(),
       type: "channel.recovered",
     };
-    for (const payload of [down, about, about]) {
+    for (const payload of [notice, about, about]) {
       // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
       await repos.notifications.record({
         channelId: a,
@@ -428,7 +468,7 @@ describe("the notification queue's table", () => {
     const [failed] = await repos.notifications.enqueue(
       [a],
       "operator",
-      down,
+      notice,
       t0
     );
     await repos.notifications.settle(defined(failed).id, {
@@ -437,7 +477,7 @@ describe("the notification queue's table", () => {
       failure: refused,
       status: "failed",
     });
-    await repos.notifications.enqueue([a], "operator", down, t0 + 1);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 1);
     expect((await repos.notifications.latest()).get(a)).toMatchObject({
       id: failed?.id,
       status: "failed",
@@ -446,7 +486,7 @@ describe("the notification queue's table", () => {
 
   test("the backlog: each channel's failures, and the oldest one still waiting", async () => {
     const repos = await repositories();
-    expect(await repos.notifications.backlog()).toEqual({
+    expect(await repos.notifications.backlog(t0)).toEqual({
       channels: [],
       oldestPendingAt: undefined,
     });
@@ -456,7 +496,7 @@ describe("the notification queue's table", () => {
       await repos.notifications.record({
         channelId: a,
         kind: "operator",
-        payload: down,
+        payload: notice,
         queuedAt: t0,
         settlement:
           status === "sent"
@@ -464,14 +504,49 @@ describe("the notification queue's table", () => {
             : { at: t0, attempts: 4, failure: refused, status },
       });
     }
-    await repos.notifications.enqueue([a, b], "operator", down, t0 + 2000);
-    await repos.notifications.enqueue([b], "operator", down, t0 + 1000);
-    const { channels, oldestPendingAt } = await repos.notifications.backlog();
+    await repos.notifications.enqueue([a, b], "operator", notice, t0 + 2000);
+    await repos.notifications.enqueue([b], "operator", notice, t0 + 1000);
+    const { channels, oldestPendingAt } = await repos.notifications.backlog(t0);
     expect(oldestPendingAt).toBe(t0 + 1000);
     expect(channels.toSorted((x, y) => x.name.localeCompare(y.name))).toEqual([
       { failed: 2, id: a, name: "a" },
       { failed: 0, id: b, name: "b" },
     ]);
+  });
+
+  test("the backlog of one that stepped aside: as old as its first refusal, and failed", async () => {
+    const repos = await repositories();
+    const { a } = await twoChannels(repos);
+    const [queued] = await repos.notifications.enqueue(
+      [a],
+      "operator",
+      notice,
+      t0
+    );
+    const refuse = (after: number, next: number, behind: boolean) =>
+      repos.notifications.settle(defined(queued).id, {
+        at: t0 + after,
+        attempts: 1,
+        behind,
+        failure: refused,
+        nextAttemptAt: t0 + next,
+        status: "pending",
+      });
+    const backlog = async (spentBefore: number) => {
+      const { channels, oldestPendingAt } =
+        await repos.notifications.backlog(spentBefore);
+      return [channels.find(({ id }) => id === a)?.failed, oldestPendingAt];
+    };
+    await refuse(10, 30_000, false);
+    expect(await backlog(t0)).toEqual([0, t0]);
+    // Refused for as long as four attempts take, whatever its own count says.
+    expect(await backlog(t0 + 10)).toEqual([1, t0]);
+    await refuse(750_000, 4_350_000, true);
+    expect(await backlog(t0)).toEqual([1, t0 + 10]);
+    // The clock set back an hour: it is refused from now on, not from a time ahead.
+    const back = t0 - 3_600_000;
+    await repos.notifications.pullBack(back, back + 1, back + 3_600_000);
+    expect(await backlog(back)).toEqual([1, back]);
   });
 
   test("pruning keeps the newest finished notifications and every pending one", async () => {
@@ -482,16 +557,16 @@ describe("the notification queue's table", () => {
       await repos.notifications.record({
         channelId: a,
         kind: "test",
-        payload: down,
+        payload: notice,
         queuedAt: t0 + n,
         settlement: { at: t0 + n, attempts: 1, status: "sent" },
       });
     }
-    await repos.notifications.enqueue([a], "operator", down, t0 - 1);
+    await repos.notifications.enqueue([a], "operator", notice, t0 - 1);
     await repos.notifications.record({
       channelId: b,
       kind: "test",
-      payload: down,
+      payload: notice,
       queuedAt: t0,
       settlement: { at: t0, attempts: 1, status: "sent" },
     });
@@ -508,7 +583,12 @@ describe("the notification queue's table", () => {
   test("a stored notification this version cannot read is named", async () => {
     const repos = await repositories();
     const { a } = await twoChannels(repos);
-    const [one] = await repos.notifications.enqueue([a], "operator", down, t0);
+    const [one] = await repos.notifications.enqueue(
+      [a],
+      "operator",
+      notice,
+      t0
+    );
     await runSql(repos.location, "UPDATE notifications SET payload = ?", [
       '{"type": "monitor.paused"}',
     ]);
@@ -588,7 +668,7 @@ describe("subscriber notifications in the queue's table", () => {
     const { x, y } = await twoSubscriptions(repos);
     const { a } = await twoChannels(repos);
     await repos.notifications.enqueueSubscribers([x, y], confirmation, t0);
-    await repos.notifications.enqueue([a], "operator", down, t0 + 1);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 1);
     expect((await repos.notifications.due(t0 + 1, 1, [])).map(laneOf)).toEqual([
       a,
     ]);
@@ -614,8 +694,9 @@ describe("subscriber notifications in the queue's table", () => {
     );
     await repos.notifications.enqueueSubscribers([x], confirmation, t0 + 1);
     await repos.notifications.enqueueSubscribers([y], confirmation, t0 + 2);
-    await repos.notifications.enqueue([a], "operator", down, t0 + 3);
+    await repos.notifications.enqueue([a], "operator", notice, t0 + 3);
     await repos.notifications.settle(defined(first).id, {
+      at: t0,
       attempts: 1,
       failure: refused,
       nextAttemptAt: t0 + 30_000,
@@ -636,7 +717,7 @@ describe("subscriber notifications in the queue's table", () => {
     const { x } = await twoSubscriptions(repos);
     const { a } = await twoChannels(repos);
     await repos.notifications.enqueueSubscribers([x], confirmation, t0);
-    await repos.notifications.enqueue([a], "operator", down, t0 - 1);
+    await repos.notifications.enqueue([a], "operator", notice, t0 - 1);
     const latest = await repos.notifications.latest();
     expect([...latest.keys()]).toEqual([a]);
     expect(await repos.notifications.recent(a, 10)).toHaveLength(1);
@@ -685,6 +766,7 @@ describe("subscriber notifications in the queue's table", () => {
     );
     await repos.notifications.enqueueSubscribers([y], confirmation, t0);
     await repos.notifications.settle(tried?.id ?? "", {
+      at: t0,
       attempts: 1,
       failure: refused,
       nextAttemptAt: t0 + 30_000,
@@ -718,6 +800,7 @@ describe("subscriber notifications in the queue's table", () => {
       status: "sent",
     });
     await repos.notifications.settle(newer?.id ?? "", {
+      at: t0,
       attempts: 1,
       failure: refused,
       nextAttemptAt: t0 + 30_000,
@@ -741,6 +824,7 @@ describe("subscriber notifications in the queue's table", () => {
       t0
     );
     await repos.notifications.settle(retrying?.id ?? "", {
+      at: t0,
       attempts: 1,
       failure: refused,
       nextAttemptAt: t0 + 30_000,
@@ -862,75 +946,277 @@ describe("many subscribers at once", () => {
   });
 });
 
-test("a down that goes again is taken: it is stored as sent, and one older than a reminder goes", async () => {
-  const { channels, notifications } = await repositories();
-  const { a } = await twoChannels({ channels });
-  const failed = {
-    againAt: t0 + 3_600_000,
-    at: t0,
-    attempts: 4,
-    failure: refused,
-    status: "failed",
-  } as const;
-  const sent = { at: t0, attempts: 1, status: "sent", toldOf: "m1" } as const;
-  const read = async () =>
-    (await notifications.recent(a, 10)).map(({ payload, status }) => [
-      payload.type,
-      status,
-    ]);
-  const [first] = await notifications.enqueue([a], "operator", down, t0);
-  await notifications.settle(defined(first).id, failed);
-  const [again] = await notifications.recent(a, 1);
-  expect(await notifications.settle(defined(again).id, sent)).toBe(true);
-  expect(await read()).toEqual([
-    ["monitor.down", "sent"],
-    ["monitor.down", "failed"],
+/** The down notification's reminder, and the end of its outage. */
+const reminder: NotificationPayload = {
+  ...down,
+  data: { ...down.data, downForMs: 1 },
+  type: "monitor.reminder",
+};
+const recovered: Extract<NotificationPayload, { type: "monitor.recovered" }> = {
+  data: { downtimeMs: 60_000, monitor: down.data.monitor },
+  timestamp: "2023-11-14T22:14:20.000Z",
+  type: "monitor.recovered",
+};
+
+/** The channel's messages, newest first, with what waits said to be a down or its end. */
+const kept = async (notifications: NotificationsRepository, channel: string) =>
+  (await notifications.recent(channel, 10)).map(({ payload, status }) => [
+    payload.type === "monitor.recovered" && payload.data.down
+      ? "both"
+      : payload.type,
+    status,
   ]);
-  const [second] = await notifications.enqueue([a], "operator", down, t0 + 1);
-  await notifications.settle(defined(second).id, failed);
-  const [reminder] = await notifications.enqueue(
-    [a],
-    "operator",
-    {
-      ...down,
-      data: { ...down.data, downForMs: 1 },
-      type: "monitor.reminder",
-    },
-    t0 + 2
-  );
-  await notifications.settle(defined(reminder).id, sent);
-  expect((await read()).filter(([, status]) => status === "pending")).toEqual(
-    []
-  );
-});
 
-test("a recovery withdraws its down, not the message that another channel lost one", async () => {
-  const { channels, notifications } = await repositories();
-  const { a, b } = await twoChannels({ channels });
-  await notifications.enqueue([a], "operator", down, t0);
-  await notifications.enqueue(
-    [a],
-    "operator",
-    {
-      data: {
-        channel: { id: b, name: "b" },
-        lost: { name: "m1", reason: "timeout", type: "monitor.down" },
-        reason: "connection_refused",
+describe("what waits to tell a channel of a monitor's outage", () => {
+  const sent = { at: t0, attempts: 1, status: "sent" } as const;
+  const over = {
+    at: t0 + 60_000,
+    missed: recovered,
+    payload: recovered,
+    tells: "recovered",
+  } as const;
+  /** Two channels of one monitor, and what tells them. */
+  async function watched() {
+    const repos = await repositories();
+    const { a, b } = await twoChannels(repos);
+    await watchedBy(repos.location, a, ["m1"]);
+    await watchedBy(repos.location, b, ["m1"]);
+    const run = executor(defined(open).connection);
+    return {
+      ...repos,
+      a,
+      b,
+      enqueue: (payload: NotificationPayload, at: number, to = [a, b]) =>
+        repos.notifications.enqueue(to, "operator", payload, at),
+      run,
+      says: (owed: Owed) => run.transaction((tx) => tell(tx, "m1", owed)),
+      take: async (channel: string) => {
+        const [first] = await repos.notifications.due(t0 + 3_600_000, 1, [
+          channel === a ? b : a,
+        ]);
+        expect(first && laneOf(first)).toBe(channel);
+        await repos.notifications.settle(defined(first).id, sent);
       },
-      timestamp: down.timestamp,
-      type: "channel.failing",
-    },
-    t0
-  );
-  expect(await withdraw(executor(defined(open).connection), ["m1"])).toEqual(
-    new Set([a])
-  );
-  expect(
-    (await notifications.recent(a, 10)).map(({ payload }) => payload.type)
-  ).toEqual(["channel.failing"]);
-});
+    };
+  }
 
-type Repositories = Awaited<ReturnType<typeof repositories>>;
+  test("a newer one: it takes the older one's place in the line, under an id of its own", async () => {
+    const { a, enqueue, notifications } = await watched();
+    const [older] = await enqueue(down, t0, [a]);
+    await notifications.enqueue([a], "operator", failing("b"), t0 + 1);
+    const [newer] = await enqueue(down, t0 + 2, [a]);
+    expect(newer?.id).not.toBe(defined(older).id);
+    expect(await kept(notifications, a)).toEqual([
+      ["channel.failing", "pending"],
+      ["monitor.down", "pending"],
+    ]);
+    const [next] = await notifications.due(t0 + 2, 1, []);
+    expect(next?.id).toBe(defined(newer).id);
+  });
+
+  test("a reminder: only where the down was taken, in place of the reminder before it", async () => {
+    const { a, b, enqueue, notifications, says, take } = await watched();
+    await enqueue(down, t0);
+    await take(a);
+    await enqueue(reminder, t0 + 1);
+    await enqueue(reminder, t0 + 2);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.reminder", "pending"],
+      ["monitor.down", "sent"],
+    ]);
+    expect(await kept(notifications, b)).toEqual([["monitor.down", "pending"]]);
+    // Told of the outage before, and not of this one yet.
+    await says({ at: t0 + 3, payload: down, tells: "down" });
+    await enqueue(reminder, t0 + 4);
+    expect((await kept(notifications, a))[0]).toEqual([
+      "monitor.down",
+      "pending",
+    ]);
+  });
+
+  test("a reminder on a channel given to the monitor while it was down: nothing", async () => {
+    const { a, enqueue, notifications } = await watched();
+    await enqueue(reminder, t0);
+    expect(await kept(notifications, a)).toEqual([]);
+  });
+
+  test("the end of an outage: recovered where the down was taken, one for both where it waits, once", async () => {
+    const { a, b, enqueue, notifications, says, take } = await watched();
+    await enqueue(down, t0);
+    await take(a);
+    await enqueue(reminder, t0 + 1);
+    // It names the monitor and its down, and tells of neither.
+    await notifications.enqueue([b], "operator", failing(a), t0 + 2);
+    await says(over);
+    await says(over);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.recovered", "pending"],
+      ["monitor.down", "sent"],
+    ]);
+    expect(await kept(notifications, b)).toEqual([
+      ["channel.failing", "pending"],
+      ["both", "pending"],
+    ]);
+    expect((await notifications.recent(b, 2))[1]?.payload).toEqual({
+      ...recovered,
+      data: { ...recovered.data, down: { reason: "timeout" } },
+    });
+    await take(a);
+    await take(b);
+    await says(over);
+    expect(await kept(notifications, a)).toHaveLength(2);
+    expect(await kept(notifications, b)).toHaveLength(2);
+  });
+
+  test("the end under a notification hold: nothing waits, and nothing is owed after it", async () => {
+    const { a, b, enqueue, notifications, says, take } = await watched();
+    await enqueue(down, t0);
+    await take(a);
+    await says({ ...over, missed: undefined, payload: undefined });
+    await says(over);
+    expect(await kept(notifications, a)).toEqual([["monitor.down", "sent"]]);
+    expect(await kept(notifications, b)).toEqual([]);
+  });
+
+  test("a channel that takes Recovered alone: the end of an outage it was not told of", async () => {
+    const { a, location, notifications, says } = await watched();
+    await runSql(location, "UPDATE channels SET events = ? WHERE id = ?", [
+      '["recovered"]',
+      a,
+    ]);
+    await says({ at: t0, payload: down, tells: "down" });
+    expect(await kept(notifications, a)).toEqual([]);
+    await says(over);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.recovered", "pending"],
+    ]);
+  });
+
+  test("an end is taken while a newer down took its place: the down still goes", async () => {
+    const { a, enqueue, notifications, says, take } = await watched();
+    await enqueue(down, t0, [a]);
+    await take(a);
+    await says(over);
+    const [end] = await notifications.recent(a, 1);
+    await says({ at: t0 + 70_000, payload: down, tells: "down" });
+    expect(await notifications.settle(defined(end).id, sent)).toBe(false);
+    expect((await kept(notifications, a))[0]).toEqual([
+      "monitor.down",
+      "pending",
+    ]);
+  });
+
+  test("a message this version cannot read: the next down takes its place, and a pause takes it back", async () => {
+    const { a, enqueue, location, notifications, run, says } = await watched();
+    const damage = () =>
+      runSql(
+        location,
+        "UPDATE notifications SET payload = '{}' WHERE status = 'pending'"
+      );
+    await enqueue(down, t0, [a]);
+    await damage();
+    await says({ at: t0 + 1, payload: down, tells: "down" });
+    expect(await kept(notifications, a)).toEqual([["monitor.down", "pending"]]);
+    await damage();
+    await run.transaction((tx) => forget(tx, ["m1"], new Set(["m1"])));
+    expect(await kept(notifications, a)).toEqual([]);
+  });
+
+  test("a message refused before a newer one takes its place: behind another's that waits, else in its place", async () => {
+    const { a, b, enqueue, notifications } = await watched();
+    await enqueue(down, t0);
+    for (const channel of [a, b]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one channel after the other
+      const [row] = await notifications.recent(channel, 1);
+      await notifications.settle(defined(row).id, {
+        at: t0 + 10,
+        attempts: 1,
+        failure: refused,
+        nextAttemptAt: t0 + 30_000,
+        status: "pending",
+      });
+    }
+    await notifications.enqueue([a], "operator", failing(b), t0 + 20);
+    await enqueue(down, t0 + 30);
+    const firstOf = async (channel: string) =>
+      (await notifications.recent(channel, 5)).at(-1);
+    expect(await firstOf(a)).toMatchObject({
+      payload: { type: "channel.failing" },
+    });
+    expect(await firstOf(b)).toMatchObject({
+      attempts: 0,
+      failingSince: t0 + 10,
+      queuedAt: t0,
+    });
+  });
+
+  test("an outage acknowledged: its waiting reminder goes, and a down not taken yet stays", async () => {
+    const { a, b, enqueue, notifications, run, take } = await watched();
+    const outages = outagesRepository(run);
+    await outages.open("m1", t0, reasons.timeout);
+    await enqueue(down, t0);
+    await take(a);
+    await enqueue(reminder, t0 + 1);
+    expect((await kept(notifications, a))[0]).toEqual([
+      "monitor.reminder",
+      "pending",
+    ]);
+    await outages.acknowledge("m1", t0, t0 + 2);
+    expect(await kept(notifications, a)).toEqual([["monitor.down", "sent"]]);
+    expect(await kept(notifications, b)).toEqual([["monitor.down", "pending"]]);
+  });
+
+  test("a pause that ends the outage: nothing is owed to a channel told of it", async () => {
+    const { a, enqueue, notifications, run, says, take } = await watched();
+    await enqueue(down, t0, [a]);
+    await take(a);
+    await run.transaction((tx) => forget(tx, ["m1"], new Set()));
+    expect(await owesEnd(run, "m1")).toBe(true);
+    await run.transaction((tx) => forget(tx, ["m1"], new Set(["m1"])));
+    expect(await owesEnd(run, "m1")).toBe(false);
+    await says(over);
+    expect(await kept(notifications, a)).toEqual([["monitor.down", "sent"]]);
+  });
+
+  test("the backlog leaves out what a window holds, refused before it or not", async () => {
+    const { a, enqueue, notifications } = await watched();
+    await enqueue(down, t0, [a]);
+    const backlog = async (held: readonly string[]) => {
+      const { channels, oldestPendingAt } = await notifications.backlog(
+        t0,
+        held
+      );
+      return [channels.find(({ id }) => id === a)?.failed, oldestPendingAt];
+    };
+    expect(await backlog([])).toEqual([0, t0]);
+    expect(await backlog(["m1"])).toEqual([0, undefined]);
+    const [row] = await notifications.recent(a, 1);
+    await notifications.settle(defined(row).id, {
+      at: t0,
+      attempts: 1,
+      failure: refused,
+      nextAttemptAt: t0 + 30_000,
+      status: "pending",
+    });
+    expect(await backlog([])).toEqual([1, t0]);
+    expect(await backlog(["m1"])).toEqual([0, undefined]);
+  });
+
+  test("a covered monitor's: it waits, and what is queued behind it goes", async () => {
+    const { a, enqueue, notifications } = await watched();
+    await enqueue(down, t0, [a]);
+    await notifications.enqueue([a], "operator", failing("b"), t0 + 1);
+    const at = t0 + 2;
+    const goes = async (held: readonly string[]) =>
+      (await notifications.due(at, 5, [], [], held)).map(
+        ({ payload }) => payload.type
+      );
+    expect(await goes(["m1"])).toEqual(["channel.failing"]);
+    expect(await notifications.nextDueAt(["m1"])).toBe(t0 + 1);
+    expect(await goes(["m2"])).toEqual(["monitor.down"]);
+    expect(await notifications.nextDueAt()).toBe(t0);
+  });
+});
 
 /** This many notifications of another monitor wait for the channel. */
 const waitingFor = (
@@ -956,154 +1242,198 @@ async function holdsRow(location: DatabaseLocation) {
   } while (lingering.length === 0);
 }
 
-/** Each row of the channel a write has taken is held for a while, so two writes always meet. */
+/** Each message and each pair of the channel a write has taken is held for a while, so two writes always meet. */
 async function lingerOver(location: DatabaseLocation, channel: string) {
   await runSql(location, "ANALYZE notifications");
   await runSql(
     location,
     "CREATE FUNCTION linger() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.15); IF TG_OP = ''DELETE'' THEN RETURN OLD; END IF; RETURN NEW; END'"
   );
-  await runSql(
-    location,
-    `CREATE TRIGGER linger BEFORE UPDATE OR DELETE ON notifications FOR EACH ROW WHEN (OLD.channel_id = '${channel}') EXECUTE FUNCTION linger()`
-  );
+  for (const table of ["notifications", "monitor_channels"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: one table after the other
+    await runSql(
+      location,
+      `CREATE TRIGGER linger BEFORE UPDATE OR DELETE ON ${table} FOR EACH ROW WHEN (OLD.channel_id = '${channel}') EXECUTE FUNCTION linger()`
+    );
+  }
 }
 
 // SQLite has one writer at a time, so only Postgres can show who waits for whom. The rows make it leave the index, which would give both writes one order.
 describe.if(fixtureBackend() === "postgres")(
-  "two writes that meet in the queue, among many notifications that wait",
+  "writes that meet in the queue, among many notifications that wait",
   () => {
-    const meeting: [
-      title: string,
-      waiting: number,
-      write: (
-        repos: Repositories,
-        channel: string,
-        reminder: string
-      ) => Promise<unknown>,
-    ][] = [
-      [
-        "the reminder is stored as sent",
-        1000,
-        ({ notifications }, _, reminder) =>
-          notifications.settle(reminder, {
-            at: t0 + 40_000,
-            attempts: 1,
-            status: "sent",
-            toldOf: "m1",
-          }),
-      ],
-      [
-        "the channel answers again",
-        1000,
-        ({ notifications }, channel) => notifications.hurry(channel, t0 - 1),
-      ],
-      [
-        "the channel is deleted",
-        5000,
-        ({ channels }, channel) => channels.remove(channel),
-      ],
-    ];
-    test.each(meeting)(
-      "a recovery withdraws a reminder and an older down as %s: both land",
-      async (_, waiting, write) => {
-        const repos = await repositories();
-        const { a, b } = await twoChannels(repos);
-        const { location, notifications } = repos;
-        await waitingFor(location, b, waiting);
-        const [first] = await notifications.enqueue([a], "operator", down, t0);
-        await notifications.settle(defined(first).id, {
-          againAt: t0 + 3_600_000,
-          at: t0,
-          attempts: 4,
-          failure: refused,
-          status: "failed",
-        });
-        const [reminder] = await notifications.enqueue(
-          [a],
-          "operator",
-          {
-            ...down,
-            data: { ...down.data, downForMs: 1 },
-            type: "monitor.reminder",
-          },
-          t0
-        );
-        await lingerOver(location, a);
-        const { connection } = defined(open);
-        const met = await Promise.allSettled([
-          write(repos, a, defined(reminder).id),
-          executor(connection).transaction((tx) => withdraw(tx, ["m1"])),
-        ]);
-        expect(met.map(({ status }) => status)).toEqual([
-          "fulfilled",
-          "fulfilled",
-        ]);
-        expect(
-          (await notifications.recent(a, 10)).filter(
-            ({ status }) => status === "pending"
-          )
-        ).toEqual([]);
+    /** Four monitors down, each with a down that waits for the channel: the later the monitor, the lower the id of what waits for it. */
+    async function fourDown() {
+      const repos = await repositories();
+      const { a, b } = await twoChannels(repos);
+      const { location } = repos;
+      const run = executor(defined(open).connection);
+      const monitors = monitorsRepository(run, () => t0);
+      const ids: string[] = [];
+      for (const name of ["one", "two", "three", "four"]) {
+        // biome-ignore lint/performance/noAwaitInLoops: created in order
+        ids.push((await monitors.create({ ...site, channels: [a], name })).id);
       }
-    );
+      await waitingFor(location, b, 5000);
+      const waits = (index: number) => `w${9 - index}`;
+      for (const [index, id] of ids.entries()) {
+        const payload = JSON.stringify(down).replace('"m1"', `"${id}"`);
+        // biome-ignore lint/performance/noAwaitInLoops: one row after another
+        await runSql(
+          location,
+          "INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at, next_attempt_at, monitor_id, topic) VALUES (?, ?, 'operator', ?, 'pending', 0, ?, ?, ?, 'down')",
+          [waits(index), a, payload, t0, t0, id]
+        );
+      }
+      await lingerOver(location, a);
+      const over = (index: number) => {
+        const id = ids[index] ?? "";
+        const { data } = recovered;
+        const end = {
+          ...recovered,
+          data: { ...data, monitor: { ...data.monitor, id } },
+        };
+        return run.transaction((tx) =>
+          tell(tx, id, {
+            at: t0 + 60_000,
+            missed: end,
+            payload: end,
+            tells: "recovered",
+          })
+        );
+      };
+      const taken = (index: number) =>
+        repos.notifications.settle(waits(index), {
+          at: t0 + 40_000,
+          attempts: 1,
+          status: "sent",
+        });
+      return { ...repos, a, ids, monitors, over, run, taken };
+    }
+    type Four = Awaited<ReturnType<typeof fourDown>>;
+    const all = (met: readonly PromiseSettledResult<unknown>[]) =>
+      met.map((each) =>
+        each.status === "rejected" ? String(each.reason) : "landed"
+      );
 
-    test.each([
+    const writes: [title: string, write: (four: Four) => Promise<unknown>][] = [
+      ["a down is stored as sent", ({ taken }) => taken(0)],
       [
         "the channel answers again",
-        ({ notifications }: Repositories, channel: string) =>
-          notifications.hurry(channel, t0 - 1),
+        ({ a, notifications }) => notifications.hurry(a, t0 - 1),
       ],
-      [
-        "the channel is deleted",
-        ({ channels }: Repositories, channel: string) =>
-          channels.remove(channel),
-      ],
+      ["the channel is deleted", ({ a, channels }) => channels.remove(a)],
       [
         "the clock is set back",
-        ({ notifications }: Repositories) =>
+        ({ notifications }) =>
           notifications.pullBack(
             t0 - 7_200_000,
             t0 - 7_100_000,
             t0 - 3_600_000
           ),
       ],
-    ] as const)(
-      "four monitors are paused as %s: both land",
+      [
+        "the channel is taken off them",
+        ({ a, ids, monitors }) => monitors.removeChannel(ids, a),
+      ],
+    ];
+    test.each(writes)(
+      "four monitors are paused as %s: both land, and none waits",
       async (_, write) => {
-        const repos = await repositories();
-        const { a, b } = await twoChannels(repos);
-        const { location, notifications } = repos;
-        const { connection } = defined(open);
-        const monitors = monitorsRepository(executor(connection), () => t0);
-        const ids: string[] = [];
-        for (const name of ["one", "two", "three", "four"]) {
-          // biome-ignore lint/performance/noAwaitInLoops: created in order
-          ids.push((await monitors.create({ ...site, name })).id);
-        }
-        await waitingFor(location, b, 5000);
-        // The later the monitor, the lower the id of what waits for it.
-        for (const [index, id] of ids.entries()) {
-          const payload = JSON.stringify(down).replace('"m1"', `"${id}"`);
-          // biome-ignore lint/performance/noAwaitInLoops: one row after another
-          await runSql(
-            location,
-            "INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at, next_attempt_at) VALUES (?, ?, 'operator', ?, 'pending', 0, ?, ?)",
-            [`w${9 - index}`, a, payload, t0, t0]
-          );
-        }
-        await lingerOver(location, a);
+        const four = await fourDown();
         const met = await Promise.allSettled([
-          monitors.pause(ids),
-          holdsRow(location).then(async () => {
-            await write(repos, a);
+          four.monitors.pause(four.ids),
+          holdsRow(four.location).then(async () => {
+            await write(four);
           }),
         ]);
-        expect(met.map(({ status }) => status)).toEqual([
-          "fulfilled",
-          "fulfilled",
-        ]);
-        expect(await notifications.recent(a, 10)).toEqual([]);
+        expect(all(met)).toEqual(["landed", "landed"]);
+        expect(
+          (await four.notifications.recent(four.a, 10)).filter(
+            ({ status }) => status === "pending"
+          )
+        ).toEqual([]);
       }
     );
+    test.each(writes)("an outage ends as %s: both land", async (_, write) => {
+      const four = await fourDown();
+      const met = await Promise.allSettled([
+        four.over(0),
+        holdsRow(four.location).then(async () => {
+          await write(four);
+        }),
+      ]);
+      expect(all(met)).toEqual(["landed", "landed"]);
+    });
+
+    const deletions: [
+      title: string,
+      remove: (four: Four, id: string) => Promise<unknown>,
+    ][] = [
+      ["by hand", ({ monitors }, id) => monitors.remove([id])],
+      [
+        "by a file",
+        ({ monitors }, id) =>
+          monitors.applyManaged({
+            create: [],
+            remove: [{ id, seenAt: t0 }],
+            update: [],
+          }),
+      ],
+    ];
+    test.each(deletions)(
+      "a monitor is deleted %s as its outage opens, and one as its outage ends: no deadlock",
+      async (_, remove) => {
+        const four = await fourDown();
+        const [opens = "", ends = ""] = four.ids;
+        const outages = outagesRepository(four.run);
+        const now = t0 + 1;
+        await outages.open(ends, now, reasons.timeout);
+        const owes = () =>
+          Promise.resolve({
+            at: now,
+            payload: undefined,
+            tells: "down",
+          } as const);
+        const met = await Promise.allSettled([
+          remove(four, opens),
+          holdsRow(four.location).then(() =>
+            outages.open(opens, now, reasons.timeout, owes)
+          ),
+        ]);
+        const later = await Promise.allSettled([
+          remove(four, ends),
+          holdsRow(four.location).then(() =>
+            outages.close(ends, now + 1, owes)
+          ),
+        ]);
+        const [first, opening] = met;
+        expect(all([first, ...later])).toEqual(["landed", "landed", "landed"]);
+        // The outage of a monitor that is gone has nowhere to go.
+        expect(
+          String(opening.status === "rejected" && opening.reason.cause)
+        ).toContain("foreign key");
+      }
+    );
+
+    test("deliveries, recoveries and a pause of the same monitors at once: all land", async () => {
+      const four = await fourDown();
+      const { ids, monitors, over, taken } = four;
+      const met = await Promise.allSettled([
+        taken(0),
+        over(0),
+        taken(2),
+        over(3),
+        monitors.pause(ids),
+        over(1),
+        taken(3),
+      ]);
+      expect(all(met)).toEqual(Array.from({ length: 7 }, () => "landed"));
+      const downs = (await four.notifications.recent(four.a, 20)).filter(
+        ({ payload, status }) =>
+          status === "pending" && payload.type === "monitor.down"
+      );
+      expect(downs).toEqual([]);
+    });
   }
 );

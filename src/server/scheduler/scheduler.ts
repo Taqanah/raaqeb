@@ -1020,10 +1020,19 @@ export function createScheduler(
 
   const isStopped = () => stopped;
 
+  /** The monitors a window covers, and those whose outage is over though the database does not say so yet: what waits tells of that one, though the monitor failed again since. */
+  const silenced = () => [
+    ...maintenance.covered(),
+    ...[...unwritten].flatMap(([id, said]) =>
+      said.some(({ check }) => check.result !== "down") ? [id] : []
+    ),
+  ];
+
   /** The notification queue's drain, on the same tick. */
   const queue = createNotificationQueue(storage, io, {
     installKey: options.installKey,
     isStopped,
+    silenced,
   });
 
   /** Whether the install's own network is gone, asked when a check gets no answer. */
@@ -1063,7 +1072,6 @@ export function createScheduler(
   /** The monitor events' notifications and the reminders while a monitor stays down, none while a window covers it or a monitor it depends on is down. */
   const operator = createOperatorNotifications(storage, queue, {
     confirm: parentsChecked,
-    checksOf: storage.checks.range,
     context: () => ({ publicAddress }),
     counting,
     covers: (monitorId) => maintenance.covers(monitorId),
@@ -1102,8 +1110,8 @@ export function createScheduler(
         )
         .catch(() => undefined);
     },
-    onUncovered: (monitorIds, now, since) =>
-      operator.uncovered(monitorIds, now, monitors, { setAside, since }),
+    onUncovered: (monitorIds, now) =>
+      operator.uncovered(monitorIds, now, monitors),
   });
 
   /** Whether an expiry warning waits: a window covers the monitor or a monitor it depends on is down, and it goes once neither does. */
@@ -1265,8 +1273,8 @@ export function createScheduler(
 
   /** Writes what the monitor's checks said, what was refused before first, so an outage ends at its first good check. A failure over before it could be written is left out: its down and its end would be told together. A refusal keeps the rest, in order. */
   async function writeOutages(monitor: Monitor, said?: Said): Promise<void> {
+    // Kept until all of it is stored: the queue reads meanwhile what is not.
     const refused = unwritten.get(monitor.id) ?? [];
-    unwritten.delete(monitor.id);
     const isDown = (each?: Said) => each?.check.result === "down";
     const all = (said ? [...refused, said] : refused).filter(
       (each, at, list) =>
@@ -1277,7 +1285,8 @@ export function createScheduler(
         // biome-ignore lint/performance/noAwaitInLoops: an outage ends before the next one begins
         await writeOutage(monitor, each, refused.includes(each));
       } catch (error) {
-        // Of checks in a row that say the same, the first says it.
+        // Last in the line from here, whatever its place was. Of checks in a row that say the same, the first says it.
+        unwritten.delete(monitor.id);
         unwritten.set(
           monitor.id,
           all
@@ -1290,6 +1299,7 @@ export function createScheduler(
         throw error;
       }
     }
+    unwritten.delete(monitor.id);
   }
 
   /** Opens or closes the monitor's outage as its check says, with what that owes, and tells it. `again` when a write before may have gone through, its answer lost. */
@@ -2104,8 +2114,6 @@ export function createScheduler(
     bootOn ??= on;
     await followClock(now, now - sinceLastTick);
     await pullBack(now);
-    // Notifications go out whether or not the monitors could be read.
-    queue.run(now);
     const starts = await ready(now);
     if (schedule?.size === 0) {
       recording.nothingDue();
@@ -2120,12 +2128,16 @@ export function createScheduler(
     sendHeartbeat(starts);
     ownNetwork.run();
     if (!(starts && schedule)) {
+      // Notifications go out whether or not the monitors could be read.
+      queue.run(now);
       return;
     }
     await resumeDue(now);
-    // Before the checks start, so a check settling from here on meets the windows as they stand.
+    // Before the queue sends and the checks start, so both meet the windows as they stand.
     await maintenance.run(now);
     await writeUnwritten();
+    // After what the database refused before, so an outage that is over is not told as one that goes on.
+    queue.run(now);
     if (requested.size > 0) {
       // Read after the monitors, so a paused or deleted one is no longer on the schedule and is dropped.
       schedule = bringForward(schedule, requested, now);
@@ -2251,6 +2263,7 @@ export function createScheduler(
       return now - Math.min(now, ...due);
     },
     failingChannels: queue.failingChannels,
+    silenced,
     recording: () => ({
       ...recording.now(),
       networkGoneSince: ownNetwork.goneSince(),

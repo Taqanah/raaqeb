@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { scratchInstallKey } from "@/server/boot/fixture.ts";
+import { sampleDownOf } from "@/server/notify/fixture.ts";
+import { createNotificationQueue } from "@/server/notify/queue.ts";
+import { newSigningSecret } from "@/server/notify/webhook.ts";
 import {
   checksEveryMinute,
   d0,
@@ -8,7 +12,7 @@ import {
   scratchPages,
   site,
 } from "@/server/pages/fixture.ts";
-import { runSql } from "@/server/storage/fixture.ts";
+import { runSql, watchedBy } from "@/server/storage/fixture.ts";
 import { steadyLimit } from "@/shared/domain/uptime.ts";
 import { reasons } from "@/shared/schemas/reason.ts";
 import { contentType } from "./exposition.ts";
@@ -16,6 +20,10 @@ import { readSamples, scrape } from "./scrape.ts";
 import { makeMetricsToken } from "./token.ts";
 
 const databaseSize = /^raaqeb_database_size_bytes [1-9]\d{4,}$/m;
+const gauges = {
+  failed: /^raaqeb_failed_notifications\{.*\} (\d+)$/m,
+  oldest: /^raaqeb_oldest_pending_notification_seconds (\d+)$/m,
+};
 const residentMemory = /^raaqeb_resident_memory_bytes [1-9]\d{6,}$/m;
 
 let scratch: PagesScratch | undefined;
@@ -35,7 +43,11 @@ async function install() {
   if (!made.ok) {
     throw new Error("no token made");
   }
-  return { bearer: `Bearer ${made.token}`, storage };
+  return {
+    bearer: `Bearer ${made.token}`,
+    location: scratch.location,
+    storage,
+  };
 }
 
 describe("a scrape request", () => {
@@ -115,6 +127,7 @@ describe("a scrape request", () => {
       await scrape(storage, bearer, noon, {
         overdueMs: () => 2000,
         recording: () => ({ failing: false, lastRecordedAt: noon - 5000 }),
+        silenced: () => [],
       })
     ).text();
     expect(text).toContain(
@@ -128,6 +141,65 @@ describe("a scrape request", () => {
     expect(text).toMatch(databaseSize);
     expect(text).toMatch(residentMemory);
     expect(text).toContain("raaqeb_build_info{version=");
+  });
+
+  test("a channel that takes no down: both documented alerts are due after four attempts, and stay so", async () => {
+    const { bearer, location, storage } = await install();
+    const { id: channel } = await storage.channels.create({
+      appliesToNew: false,
+      config: {
+        secret: newSigningSecret(),
+        url: "https://hooks.example.test/",
+      },
+      locale: undefined,
+      name: "ops",
+      type: "webhook",
+    });
+    await watchedBy(location, channel, ["m1"]);
+    let now = noon;
+    const queue = createNotificationQueue(
+      storage,
+      {
+        fetch: (async () =>
+          new Response("", { status: 503 })) as unknown as typeof fetch,
+        now: () => now,
+      },
+      { installKey: await scratchInstallKey(), isStopped: () => false }
+    );
+    await queue.enqueue([channel], sampleDownOf({ id: "m1" }), now);
+    queue.run(now);
+    await queue.idle();
+    let covered: readonly string[] = [];
+    /** The two gauges this many minutes after the down was queued. */
+    const after = async (minutes: number) => {
+      while (now < noon + minutes * 60_000) {
+        now += 10_000;
+        queue.run(now);
+        // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+        await queue.idle();
+      }
+      const text = await (
+        await scrape(storage, bearer, now, {
+          overdueMs: () => 0,
+          recording: () => ({ failing: false, lastRecordedAt: now }),
+          silenced: () => covered,
+        })
+      ).text();
+      return [
+        Number(gauges.failed.exec(text)?.[1]),
+        Number(gauges.oldest.exec(text)?.[1]),
+      ];
+    };
+    expect(await after(12)).toEqual([0, 720]);
+    expect((await after(13))[0]).toBe(1);
+    expect(await after(16)).toEqual([1, 960]);
+    expect(await after(180)).toEqual([1, 10_800]);
+
+    // What a window holds is neither failing nor late, whatever was refused before it.
+    covered = ["m1"];
+    expect(await after(181)).toEqual([0, 0]);
+    covered = [];
+    expect(await after(182)).toEqual([1, 10_920]);
   });
 
   test("answers 503 when the database does not answer", async () => {

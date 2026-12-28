@@ -17,7 +17,7 @@ import {
 import { monitorEventKinds } from "@/shared/schemas/monitor.ts";
 import type { Executor } from "./connection.ts";
 import { bumpChangeCounter } from "./counter.ts";
-import { inOneOrder } from "./notifications.ts";
+import { inOneOrder, pairsOf } from "./notifications.ts";
 import { eventsTaken, tellsNoOne } from "./told.ts";
 
 export interface ChannelsRepository {
@@ -145,6 +145,7 @@ export function channelsRepository(
       executor.transaction(async (tx) => {
         const { notifications } = tx.tables;
         // Before anything else is locked: left to the channel's own delete, they go in an order of its choosing.
+        await pairsOf(tx, sql`${monitorChannels.channelId} = ${id}`);
         await tx.run(
           sql`DELETE FROM ${notifications} WHERE ${inOneOrder(tx, sql`${notifications.channelId} = ${id}`)}`
         );

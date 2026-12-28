@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { z } from "zod";
 import { authEmailChannel } from "@/server/auth/mail.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { encrypt } from "@/server/boot/installkey.ts";
@@ -4086,7 +4087,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       })
     );
     const now: Play = { channel, h, id, s: scheduler(h) };
-    let told = 0;
+    const told = new Set<string>();
     let ran = "";
     await tick(now, 0);
     for (const step of steps) {
@@ -4101,9 +4102,16 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
         h.setMode(check === "s" || check === "x" ? mode[check] : "ok", 500);
         // biome-ignore lint/performance/noAwaitInLoops: one check after another
         await tick(now, 20_000);
+        // What a tick makes due goes at the one after.
         await tick(now, 0);
-        const sent = (await queuedFor(h, channel)).slice(told);
-        told += sent.length;
+        await tick(now, 0);
+        // One a window holds waits in the queue.
+        const sent = (await queuedFor(h, channel)).filter(
+          ({ id: each, status }) => status !== "pending" && !told.has(each)
+        );
+        for (const { id: each } of sent) {
+          told.add(each);
+        }
         ran += `${check}${sent
           .map(({ payload }) =>
             payload.type === "monitor.recovered"
@@ -4307,7 +4315,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "the recovered a window held, a short outage open as it ends, a restart",
       ["xxx", cover(6), "..", restart, "...xx..."],
       "xDxx .. ...xxD.R40..",
-      "xxxD .. ...xx..R60.",
+      "xxxD .. ...xxR60...",
     ],
     [
       "nothing at a window's end for an outage a pause ended in it, over a restart",
@@ -4383,9 +4391,9 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ],
     [
       "a window's recovered before the down of an outage right after it",
-      ["xxx", cover(3), "...xxx"],
-      "xDxx ...xR60Dxx",
-      "xxxD ...xR60xxD",
+      ["xxx", cover(3), "....xxx"],
+      "xDxx ....R60xDxx",
+      "xxxD ....R60xxxD",
     ],
     [
       "one recovered when an outage came and went inside the window",
@@ -4789,32 +4797,6 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     }
   );
 
-  test("a window ends over a monitor told down long ago: a handful of its checks are read, not all since", async () => {
-    const { h, now, run } = await toldInAWindow();
-    await run("ok", 300);
-    await run("error", 2);
-    await cover(200)(now);
-    await run("ok", 190);
-    let rows = 0;
-    const { range } = h.storage.checks;
-    const read = spyOn(h.storage.checks, "range").mockImplementation(
-      async (...asked) => {
-        const answer = await range(...asked);
-        rows += answer.length;
-        return answer;
-      }
-    );
-    try {
-      await restart(now);
-      await run("ok", 12);
-    } finally {
-      read.mockRestore();
-    }
-    await now.s.stop();
-    expect(rows).toBeGreaterThan(0);
-    expect(rows).toBeLessThan(10);
-  });
-
   const receiverDies = ({ h }: Play) => Promise.resolve(h.refuseHook(true));
   const receiverIsBack = ({ h }: Play) => Promise.resolve(h.refuseHook(false));
   const quarterHour = ({ h }: Play) => Promise.resolve(h.advance(900_000));
@@ -4907,9 +4889,9 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "B",
     ],
     [
-      "no thresholds, an outage a dead channel missed, another open: one that says both, one down",
+      "no thresholds, an outage a dead channel missed, another open: the down of the one that is",
       [set(1, 1), receiverDies, "x.x", receiverIsBack, quarterHour, "x"],
-      "BD",
+      "D",
     ],
     [
       "thresholds removed as a trouble goes on, its down due before the next check: the down",
@@ -5136,6 +5118,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     await tick(now, 20_000);
     const told = async () =>
       (await queuedFor(h, channel))
+        .filter(({ status }) => status === "sent")
         .map(({ payload }) => payload)
         .filter(({ type }) => type !== "monitor.unreadable");
     expect((await told()).map(({ type }) => type)).toEqual(["monitor.down"]);
@@ -5162,6 +5145,32 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ]);
     await now.s.stop();
   });
+
+  /** The line as the release before wrote it: it told each outage as it opened, and does not say to whom. */
+  const asVersion2 = (line: Record<string, unknown>) => {
+    const header = z
+      .looseObject({
+        configuration: z.looseObject({
+          monitorChannels: z.array(z.looseObject({})),
+        }),
+      })
+      .safeParse(line);
+    if (!header.success) {
+      return { ...line, announcedAt: undefined };
+    }
+    const { configuration, ...rest } = header.data;
+    return {
+      ...rest,
+      configuration: {
+        ...configuration,
+        monitorChannels: configuration.monitorChannels.map((row) => ({
+          ...row,
+          toldDown: undefined,
+        })),
+      },
+      version: 2,
+    };
+  };
 
   /** Runs `before` on one install and `after` on another that imported its export, with a hold up to a `|` in it; answers what each sent. */
   async function moved(before: string, after: string, older = false) {
@@ -5204,7 +5213,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       throw new Error(file.reason);
     }
     const lines = (await linesOf(file.body)).map((line) =>
-      JSON.stringify(older ? { ...line, announcedAt: undefined } : line)
+      JSON.stringify(older ? asVersion2(line) : line)
     );
     // Read before the import: on Postgres both installs use one database, emptied for the second.
     const sent = await types(h.storage);
@@ -5253,10 +5262,28 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     expect(await moved("xx", "xx..|..")).toEqual([[], []]);
   });
 
+  test("an outage told before the export and over while notifications are held: nothing of its end", async () => {
+    expect(await moved("xxx", "..|...")).toEqual([["monitor.down"], []]);
+  });
+
   test("an outage exported after it was announced: only its recovered on the new install", async () => {
     expect(await moved("xxx", "xx..")).toEqual([
       ["monitor.down"],
       ["monitor.recovered"],
+    ]);
+  });
+
+  test("a trouble exported while good checks are counted: its recovered on the new install", async () => {
+    expect(await moved("xxx.", "..")).toEqual([
+      ["monitor.down"],
+      ["monitor.recovered"],
+    ]);
+  });
+
+  test("a recovery told before the export: nothing of it on the new install", async () => {
+    expect(await moved("xxx..", "...")).toEqual([
+      ["monitor.down", "monitor.recovered"],
+      [],
     ]);
   });
 
@@ -5418,7 +5445,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     }
   );
 
-  test("a reminder taken in place of a waiting down, a restart: the slow period before reads as ended", async () => {
+  test("a down that waited through its reminders, a restart: the slow period before reads as ended", async () => {
     const h = await harness();
     const channel = await webhookChannel(h);
     const { id } = await h.storage.monitors.create(
@@ -5447,12 +5474,9 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       h.refuseHook(true);
       await run("error", 47);
       h.refuseHook(false);
-      await run("error", 4);
-      const told = [
-        "monitor.degraded_started sent",
-        "monitor.down failed",
-        "monitor.reminder sent",
-      ];
+      await now.s.retryChannel(channel);
+      await now.s.idle();
+      const told = ["monitor.degraded_started sent", "monitor.down sent"];
       expect(await kept()).toEqual(told);
       await restart(now);
       await run("error", 2);
@@ -5489,10 +5513,10 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
   });
 
   test.each([
-    ["fast again", "ok", []],
-    ["slow on", "slow", ["monitor.degraded_started"]],
+    ["fast again: its end goes", "ok", ["monitor.degraded_ended"]],
+    ["slow on: its start stands", "slow", []],
   ] as const)(
-    "a slow start before the message in a down's place, a restart, %s: it reads as ended",
+    "slow since a down its channel missed, which one message speaks for, a restart, %s",
     async (_, then, told) => {
       expect(
         await slowThen(
@@ -6456,7 +6480,7 @@ describe("a monitor that depends on another", () => {
     expect(await telling(h, s, site)).toMatchObject({ kind: "sends" });
   });
 
-  test("a down that failed and goes again within the hour: its page says when, not that it failed", async () => {
+  test("a down that failed and goes again within twenty minutes: its page says when, not that it failed", async () => {
     const h = await harness();
     const { after, dead, make, s, settled } = await service(h);
     const site = await make("site", [], 60_000);
@@ -6471,7 +6495,7 @@ describe("a monitor that depends on another", () => {
       kind: "sends",
       sends: [
         {
-          at: h.io.now() + 3_600_000,
+          at: h.io.now() + 1_200_000,
           failure: { reason: "unexpected_status" },
           status: "pending",
         },
@@ -6498,7 +6522,7 @@ describe("a monitor that depends on another", () => {
       );
       await runSql(
         h.location,
-        "CREATE TRIGGER linger AFTER INSERT ON notifications FOR EACH ROW WHEN (NEW.reason IS NOT NULL) EXECUTE FUNCTION linger()"
+        "CREATE TRIGGER linger BEFORE UPDATE ON notifications FOR EACH ROW WHEN (NEW.reason IS NOT NULL) EXECUTE FUNCTION linger()"
       );
       dead.delete("site");
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -6522,14 +6546,11 @@ describe("a monitor that depends on another", () => {
           status,
           "down" in payload.data,
         ])
-      ).toEqual([
-        ["monitor.down", "failed", false],
-        ["monitor.recovered", "pending", true],
-      ]);
+      ).toEqual([["monitor.recovered", "pending", true]]);
     }
   );
 
-  test("a down and a reminder wait, the clock is set back, the channel answers: no down after the reminder", async () => {
+  test("a down that waits as the clock is set back, reminders due: the down, then a reminder", async () => {
     const h = await harness();
     const { after, channel, dead, make, settled } = await service(h);
     await make("site", [], 60_000, { reminderMs: 900_000 });
@@ -6542,13 +6563,20 @@ describe("a monitor that depends on another", () => {
     h.step(-10_800_000);
     await after(1000);
     dead.delete("hook");
-    await after(60_000);
-    await after(1000);
+    for (let hour = 0; hour < 2; hour += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one tick after another
+      await after(3_600_000);
+      await after(1000);
+    }
     expect(
-      (await queuedFor(h, channel))
-        .filter(({ status }) => status !== "failed")
-        .map(({ payload, status }) => [payload.type, status])
-    ).toEqual([["monitor.reminder", "sent"]]);
+      (await queuedFor(h, channel)).map(({ payload, status }) => [
+        payload.type,
+        status,
+      ])
+    ).toEqual([
+      ["monitor.down", "sent"],
+      ["monitor.reminder", "sent"],
+    ]);
   });
 
   test("a waiting down withdrawn by a pause: the next outage's page speaks of its own alone", async () => {
@@ -6588,7 +6616,7 @@ describe("a monitor that depends on another", () => {
     expect(await telling(h, s, site)).toEqual({ kind: "no_record" });
   });
 
-  test("a message that says both, still waiting: the next outage's page speaks of its own down alone", async () => {
+  test("an outage its channel missed, and the next one: its page speaks of its own down alone", async () => {
     const h = await harness();
     const { after, channel, dead, make, s, settled } = await service(h);
     const site = await make("site", [], 60_000);
@@ -6604,13 +6632,10 @@ describe("a monitor that depends on another", () => {
         payload.type,
         status,
       ])
-    ).toEqual([
-      ["monitor.recovered", "pending"],
-      ["monitor.down", "pending"],
-    ]);
+    ).toEqual([["monitor.down", "pending"]]);
     expect(await telling(h, s, site)).toMatchObject({
       kind: "sends",
-      sends: [{ at: undefined, failure: undefined, status: "pending" }],
+      sends: [{ name: "ops", status: "pending" }],
     });
   });
 
@@ -7312,7 +7337,7 @@ describe("a monitor that depends on another", () => {
     ]);
   });
 
-  test("a check settles as a window's end reads the windows before it: one down", async () => {
+  test("a check settles as a window's end is written: one down", async () => {
     const h = await harness();
     const {
       after,
@@ -7341,14 +7366,15 @@ describe("a monitor that depends on another", () => {
     h.advance(19_000);
     await s.tick();
     await hangs("site");
-    const { since } = h.storage.maintenance;
-    const read = spyOn(h.storage.maintenance, "since").mockImplementation(
-      async (from) => {
+    const { advance } = h.storage.maintenance;
+    const read = spyOn(h.storage.maintenance, "advance").mockImplementation(
+      async (now) => {
+        const moved = await advance(now);
         answer.resolve();
         await counted(site, checks + 1);
         // Time for what the check would send.
         await Bun.sleep(50);
-        return since(from);
+        return moved;
       }
     );
     h.advance(1000);
@@ -7408,6 +7434,33 @@ describe("a monitor that depends on another", () => {
     await after(1000);
     await after(1000);
     expect(await sent()).toEqual(["monitor.down site"]);
+  });
+
+  test("a down that waits, held by a window its monitor is then taken off: it goes at the next tick", async () => {
+    const h = await harness();
+    const { after, channel, dead, make, settled, windowOver } =
+      await service(h);
+    const statuses = async () =>
+      (await queuedFor(h, channel)).map(({ status }) => status);
+    const site = await make("site", [], 3_600_000);
+    await settled();
+    const start = h.io.now() + 3_600_000 + 40_000;
+    const component = await windowOver([site], start, 36_000_000);
+    dead.add("site").add("hook");
+    await after(3_600_000);
+    await after(60_000);
+    dead.delete("hook");
+    await after(600_000);
+    expect(await statuses()).toEqual(["pending"]);
+    await h.storage.components.update(component.id, {
+      description: undefined,
+      monitorIds: [],
+      name: { ar: "الخدمة" },
+      status: "operational",
+    });
+    await h.storage.bump();
+    await after(1000);
+    expect(await statuses()).toEqual(["sent"]);
   });
 
   test("a dead channel its monitor no longer uses: nothing of the outage goes to it", async () => {
@@ -7480,7 +7533,7 @@ describe("a monitor that depends on another", () => {
     expect(await sent()).toEqual(["monitor.down site"]);
   });
 
-  test("a channel that took a reminder: the down it had lost does not follow", async () => {
+  test("a down that waited through a reminder: the channel gets the down, then the next reminder", async () => {
     const h = await harness();
     const { after, channel, dead, make, sent, settled } = await service(h);
     await make("site", [], 60_000, { reminderMs: 900_000 });
@@ -7496,13 +7549,13 @@ describe("a monitor that depends on another", () => {
       // biome-ignore lint/performance/noAwaitInLoops: one tick after another
       await after(60_000);
     }
-    expect(await sent()).toContain("monitor.reminder site");
-    expect(
-      (await queuedFor(h, channel)).filter(
-        ({ payload, status }) =>
-          payload.type === "monitor.down" && status !== "failed"
-      )
-    ).toEqual([]);
+    const [first, second, ...others] = await sent();
+    expect([first, second]).toEqual([
+      "monitor.down site",
+      "monitor.reminder site",
+    ]);
+    expect(others).not.toContain("monitor.down site");
+    expect((await queuedFor(h, channel))[0]?.status).toBe("sent");
   });
 
   test("a channel repaired by a save, or proven by a test: everything it holds is sent at once", async () => {
@@ -7529,11 +7582,7 @@ describe("a monitor that depends on another", () => {
     }
     dead.add("api");
     await after(60_000);
-    const held = [
-      "monitor.down failed",
-      "monitor.down pending",
-      "monitor.down pending",
-    ];
+    const held = ["monitor.down pending", "monitor.down pending"];
     expect(await statuses()).toEqual(held);
 
     // A test the receiver refuses says nothing is repaired.
@@ -10657,6 +10706,10 @@ describe("an outage whose write is lost", () => {
         return page.ok ? page.detail.state : page;
       },
       state: async () => (await h.storage.checks.latest(id))[0]?.result,
+      sent: async () =>
+        (await queuedFor(h, channel)).flatMap(({ payload, status }) =>
+          status === "sent" ? [payload.type] : []
+        ),
       told: async () =>
         (await queuedFor(h, channel)).map(({ payload }) => payload.type),
     };
@@ -10909,9 +10962,9 @@ describe("an outage whose write is lost", () => {
     await job.restart();
     await job.live(3 * hour);
     expect((await job.outage())?.endedAt).toBe(at);
-    expect(await job.told()).toEqual(["monitor.down"]);
+    expect(await job.sent()).toEqual(["monitor.down"]);
     await job.live(4 * hour);
-    expect(await job.told()).toEqual(["monitor.down", "monitor.recovered"]);
+    expect(await job.sent()).toEqual(["monitor.down", "monitor.recovered"]);
   });
 
   test("behind a monitor that is down: the outage ends, and neither it nor its end is told", async () => {
@@ -10962,6 +11015,72 @@ describe("an outage whose write is lost", () => {
       ]
     );
     expect(sent).toEqual([["monitor.recovered", "sent", true]]);
+  });
+
+  test.each([
+    ["one good check asked for, one message says both", 1, ["both"]],
+    // Its trouble goes on until the second.
+    ["two asked for, the down", 2, ["monitor.down"]],
+  ] as const)(
+    "the channel answers while the database refuses the outage's end, nothing goes until it is stored: %s",
+    async (_name, successThreshold, heard) => {
+      const job = await quarterly({ successThreshold });
+      job.h.refuseHook(true);
+      await job.live(14 * hour + 2 * minute, minute);
+      expect(await job.told()).toEqual(["monitor.down"]);
+      const refuseCloses = () => {
+        const { close } = job.h.storage.outages;
+        Object.assign(job.h.storage.outages, {
+          close: () => Promise.reject(new Error("read-only")),
+        });
+        return () => Object.assign(job.h.storage.outages, { close });
+      };
+      refuseCloses();
+      await job.call();
+      await job.live(minute, minute);
+      job.h.refuseHook(false);
+      await job.live(5 * minute, minute);
+      expect(await job.sent()).toEqual([]);
+      await job.restart();
+      const accept = refuseCloses();
+      await job.live(5 * minute, minute);
+      expect(await job.sent()).toEqual([]);
+      accept();
+      await job.live(2 * minute, minute);
+      const sent = (await queuedFor(job.h, job.channel)).flatMap(
+        ({ payload, status }) => {
+          if (status !== "sent") {
+            return [];
+          }
+          return payload.type === "monitor.recovered" && payload.data.down
+            ? ["both"]
+            : [payload.type];
+        }
+      );
+      expect(sent).toEqual([...heard]);
+    }
+  );
+
+  test("the channel is tried as the outage's end is refused again: nothing goes", async () => {
+    const job = await quarterly();
+    job.h.refuseHook(true);
+    await job.live(14 * hour + 2 * minute, minute);
+    let tries = 0;
+    Object.assign(job.h.storage.outages, {
+      close: async () => {
+        tries += 1;
+        // A save or a test of the channel has everything it holds go at once.
+        job.scheduler().retryChannel(job.channel, true);
+        await Bun.sleep(20);
+        throw new Error("read-only");
+      },
+    });
+    await job.call();
+    await job.live(minute, minute);
+    job.h.refuseHook(false);
+    await job.live(3 * minute, minute);
+    expect(tries).toBeGreaterThan(1);
+    expect(await job.sent()).toEqual([]);
   });
 
   test("paused and resumed since it was down, then a restart: no outage spans the pause", async () => {

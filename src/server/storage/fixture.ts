@@ -256,3 +256,24 @@ export function landingAfterRead<Repository extends object>(
     },
   });
 }
+
+/** Stores a bare monitor for each of these ids that is not there, notifying the channel: what tells its state needs both. */
+export async function watchedBy(
+  location: DatabaseLocation,
+  channelId: string,
+  monitorIds: readonly string[]
+): Promise<void> {
+  for (const id of monitorIds) {
+    // biome-ignore lint/performance/noAwaitInLoops: one monitor after another
+    await runSql(
+      location,
+      "INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES (?, ?, 'heartbeat', '{}', 60000, 5000, 0, 0, 0, 0) ON CONFLICT DO NOTHING",
+      [id, id]
+    );
+    await runSql(
+      location,
+      "INSERT INTO monitor_channels (monitor_id, channel_id) VALUES (?, ?)",
+      [id, channelId]
+    );
+  }
+}

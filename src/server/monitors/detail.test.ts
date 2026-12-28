@@ -747,8 +747,7 @@ describe("the monitor detail's read", () => {
     await store.outages.open(monitor.id, base, reasons.timeout);
     await store.outages.announce(monitor.id, base, {
       at: base,
-      channelIds: [],
-      payload: undefined,
+      tells: "nothing",
     });
     const now = options(base + minute);
     const read = await readMonitorDetail(store, monitor.id, now);
@@ -758,7 +757,7 @@ describe("the monitor detail's read", () => {
         ...store,
         notifications: {
           ...store.notifications,
-          naming: () => Promise.reject(new Error("a row of a newer version")),
+          ofOutage: () => Promise.reject(new Error("a row of a newer version")),
         },
       },
       monitor.id,

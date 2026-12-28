@@ -46,8 +46,8 @@ These say how Raaqeb itself is doing. They cost a scrape one read of the notific
 |---|---|
 | `raaqeb_last_recorded_check_timestamp_seconds` | When a check of any monitor was last recorded, in seconds since the Unix epoch. Absent until one is. |
 | `raaqeb_most_overdue_check_seconds` | How late the most overdue check is, in seconds; `0` when none is late. |
-| `raaqeb_oldest_pending_notification_seconds` | How long the oldest notification not yet sent has waited, in seconds; `0` when none waits. |
-| `raaqeb_failed_notifications` | How many of the notifications kept for the channel failed after every retry: its last 50, and its last 50 about [other channels](/en/docs/notifications#a-channel-that-stops-delivering); labelled `channel` (its name) and `channel_id`. |
+| `raaqeb_oldest_pending_notification_seconds` | How long the oldest notification not yet sent has waited, in seconds; `0` when none waits. One that waits only for a maintenance window to end is left out. |
+| `raaqeb_failed_notifications` | How many of the notifications kept for the channel failed after every retry: its last 50, and its last 50 about [other channels](/en/docs/notifications#a-channel-that-stops-delivering); labelled `channel` (its name) and `channel_id`. A message about an outage counts from its fourth failure too, or once the receiver refused it for what it says, though it [waits until the channel takes it](/en/docs/notifications#the-queue-and-retries). |
 | `raaqeb_database_size_bytes` | The database's used size in bytes, which the size budget is checked against. |
 | `raaqeb_resident_memory_bytes` | The memory of the Raaqeb process in bytes. |
 

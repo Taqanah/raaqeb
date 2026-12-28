@@ -12,7 +12,7 @@ import {
 } from "@/shared/schemas/health.ts";
 import type { CheckRecording } from "./recording.ts";
 
-/** What `/health` and `/metrics` read of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; how late the most overdue check is; whether its checks are recorded, and which channels do not deliver. */
+/** What `/health` and `/metrics` read of the scheduler: when it last ticked, on the monotonic clock, or nothing before the first tick; how late the most overdue check is; whether its checks are recorded, which channels do not deliver, and which monitors nothing is told of. */
 export interface Liveness {
   /** The channels that are not delivering, by id. */
   readonly failingChannels: () => readonly string[];
@@ -20,6 +20,8 @@ export interface Liveness {
   /** 0 when none is late; nothing before the monitors were read. */
   readonly overdueMs: () => number | undefined;
   readonly recording: () => CheckRecording;
+  /** The monitors whose state no channel is told now, by id. */
+  readonly silenced: () => readonly string[];
 }
 
 /** A tick older than this makes `/health` answer 503: two default check intervals. */
@@ -59,7 +61,7 @@ export function checksVerdict({
 /** The report at `now` on the monotonic clock: onboarding without a storage; otherwise the database is asked one question, the last tick is judged, and checks that are not recorded and channels that do not deliver are named, which leaves the answer 200. */
 export async function healthReport(
   storage: Pick<Storage, "changeCounter"> | undefined,
-  liveness: Omit<Liveness, "overdueMs"> | undefined,
+  liveness: Omit<Liveness, "overdueMs" | "silenced"> | undefined,
   now: number
 ): Promise<HealthReport> {
   if (!storage) {

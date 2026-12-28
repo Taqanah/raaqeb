@@ -603,6 +603,7 @@ describe("the admin's list of a page's subscribers", () => {
       reason: "connection_refused",
     };
     await s.storage.notifications.settle(defined(queued).id, {
+      at: 0,
       attempts: 1,
       failure,
       nextAttemptAt: now + 30_000,

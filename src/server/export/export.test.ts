@@ -213,6 +213,20 @@ describe("an export", () => {
     expect(lines[1]).toMatchObject({ image: "logo", kind: "image" });
   });
 
+  test("a channel told of an outage that goes on: the full mode says so, and one with no outages does not", async () => {
+    const install = await source();
+    await runSql(install.location, "UPDATE monitor_channels SET told_down = 1");
+    const told = async (mode: "configuration" | "full") => {
+      const [header] = await exported(install, mode);
+      const rows = configurationOf(header).monitorChannels ?? [];
+      return rows.map(({ toldDown }) => toldDown);
+    };
+    const full = await told("full");
+    expect(full.length).toBeGreaterThan(0);
+    expect(full).toEqual(full.map(() => true));
+    expect(await told("configuration")).toEqual(full.map(() => false));
+  });
+
   test("in the full mode follows each monitor's outages with its days oldest first, each day in the finest kind it still has", async () => {
     const install = await source();
     const lines = await exported(install);

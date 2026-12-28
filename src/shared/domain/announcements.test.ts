@@ -57,9 +57,9 @@ describe("the notifications that follow", () => {
     expect(goes("degraded_ended", free, false)).toBe(true);
   });
 
-  test("a maintenance window holds every one of them", () => {
+  test("a maintenance window holds every one but the recovered, which waits for its end in the queue", () => {
+    expect(goes("recovered", covered, true)).toBe(true);
     for (const kind of [
-      "recovered",
       "reminder",
       "degraded_started",
       "degraded_ended",

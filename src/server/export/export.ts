@@ -102,6 +102,15 @@ function without(
   };
 }
 
+/** The configuration with no channel told of an outage, for a file that carries none. */
+const untold = (configuration: StoredConfiguration): StoredConfiguration => ({
+  ...configuration,
+  monitorChannels: configuration.monitorChannels.map((row) => ({
+    ...row,
+    toldDown: 0,
+  })),
+});
+
 /** Every sealed credential of the configuration opened with the install key. */
 async function opened(
   key: InstallKey,
@@ -263,9 +272,10 @@ async function exportLines(
     const unreadable = await unreadableMonitors(storage);
     leftOut = unreadable.map(({ name }) => name);
     const stored = await storage.transfer.configuration();
+    const kept = without(stored, new Set(unreadable.map(({ id }) => id)));
     configuration = await opened(
       key,
-      without(stored, new Set(unreadable.map(({ id }) => id)))
+      mode === "configuration" ? untold(kept) : kept
     );
   } catch (error) {
     if (error instanceof UnreadableCredentialsError) {

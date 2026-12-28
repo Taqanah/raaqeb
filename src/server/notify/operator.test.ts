@@ -90,6 +90,12 @@ const recovered: MonitorEvent = {
   reason: reasons.ok,
 };
 
+/** The end of an outage a window kept from being told. */
+const untold: MonitorEvent = {
+  ...recovered,
+  outage: { ...opened, endedAt: t0 + 90 * minute },
+};
+
 const sampleMonitorData = {
   adminUrl: "https://status.example.test/admin/monitors/0199",
   checkType: "http" as const,
@@ -525,9 +531,10 @@ function world(
     duringOngoing?: () => Promise<void>;
   } = {};
   /** What the storage does with what an outage's change owes. */
-  const store = ({ at, channelIds, payload }: Owed) => {
-    if (payload && channelIds.length > 0) {
-      queued.push({ channelIds, now: at, payload });
+  const store = (owed: Owed) => {
+    if (owed.tells !== "nothing" && owed.payload) {
+      const { at: now, payload } = owed;
+      queued.push({ channelIds: ["c1", "c2"], now, payload });
     }
   };
   let row = noChecks;
@@ -552,12 +559,11 @@ function world(
           return stored;
         },
         matching: () => Promise.resolve({ outages: [], total: 0 }),
-        withdraw: () => Promise.resolve(new Set<string>()),
         close: () => Promise.resolve(undefined),
         list: () => Promise.resolve([]),
         since: () => Promise.resolve(new Map()),
         recover: () => Promise.resolve(),
-        recovered: () => Promise.resolve(false),
+        owesEnd: () => Promise.resolve(true),
         ongoing: async () => {
           outageReads.count += 1;
           await hooks.duringOngoing?.();
@@ -673,9 +679,8 @@ describe("the operator notifications a monitor event queues", () => {
     ]);
   });
 
-  test("a monitor with no channel, or an event it does not send, queues nothing", async () => {
+  test("an event the monitor does not send queues nothing", async () => {
     const w = world();
-    await w.notifications.raise(down, monitor({ channels: [] }), t0);
     await w.notifications.raise(down, monitor({ events: [] }), t0);
     expect(w.queued).toEqual([]);
   });
@@ -854,12 +859,11 @@ describe("edges of the reminders", () => {
           acknowledge: () => Promise.resolve(undefined),
           announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
-          withdraw: () => Promise.resolve(new Set<string>()),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
           recover: () => Promise.resolve(),
-          recovered: () => Promise.resolve(false),
+          owesEnd: () => Promise.resolve(true),
           ongoing: () => Promise.resolve([opened]),
           open: () => Promise.resolve(false),
           pullBack: () => Promise.resolve(0),
@@ -892,12 +896,11 @@ describe("edges of the reminders", () => {
           acknowledge: () => Promise.resolve(undefined),
           announce: () => Promise.resolve(true),
           matching: () => Promise.resolve({ outages: [], total: 0 }),
-          withdraw: () => Promise.resolve(new Set<string>()),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
           recover: () => Promise.resolve(),
-          recovered: () => Promise.resolve(false),
+          owesEnd: () => Promise.resolve(true),
           ongoing: () => {
             reads += 1;
             return reads === 1
@@ -1219,7 +1222,7 @@ describe("a monitor a maintenance window covers", () => {
   test("its events send nothing while it is covered", async () => {
     const w = world([], new Set(["0199"]));
     await w.notifications.raise(down, monitor(), t0);
-    await w.notifications.raise(recovered, monitor(), t0 + 90 * minute);
+    await w.notifications.raise(untold, monitor(), t0 + 90 * minute);
     await w.checkedTwice(monitor(), "degraded", t0 + 2 * hour);
     expect(w.queued).toEqual([]);
   });
@@ -1274,7 +1277,7 @@ describe("a monitor a maintenance window covers", () => {
   test("a monitor whose outage closed inside the window, paused, deleted, or with the down event off gets nothing when uncovered", async () => {
     const recoveredInside = world([], new Set(["0199"]));
     await recoveredInside.notifications.raise(down, monitor(), t0);
-    await recoveredInside.notifications.raise(recovered, monitor(), t0 + hour);
+    await recoveredInside.notifications.raise(untold, monitor(), t0 + hour);
     await recoveredInside.notifications.uncovered(["0199"], t0 + 2 * hour, [
       monitor(),
     ]);
@@ -1406,17 +1409,18 @@ describe("a window's end whose open outages cannot be read yet", () => {
         notifications: noSends,
         outages: {
           acknowledge: () => Promise.resolve(undefined),
-          announce: (_monitorId, _startedAt, { payload }) => {
-            queued.push(...(payload ? [payload] : []));
+          announce: (_monitorId, _startedAt, owed) => {
+            if (owed.tells === "down" && owed.payload) {
+              queued.push(owed.payload);
+            }
             return Promise.resolve(true);
           },
           matching: () => Promise.resolve({ outages: [], total: 0 }),
-          withdraw: () => Promise.resolve(new Set<string>()),
           close: () => Promise.resolve(undefined),
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
           recover: () => Promise.resolve(),
-          recovered: () => Promise.resolve(false),
+          owesEnd: () => Promise.resolve(true),
           ongoing: () => {
             reads += 1;
             return reads === 1

@@ -48,8 +48,8 @@ export function downNeeds(
 }
 
 /**
- * Whether a notification other than a down one goes. A degraded end goes even behind a down parent, so
- * an on-call tool's alert never stays open.
+ * Whether a notification other than a down one is due. A degraded end goes even behind a down parent, so
+ * an on-call tool's alert never stays open; a recovered one waits in the queue for a window's end.
  */
 export function goes(
   kind:
@@ -62,11 +62,14 @@ export function goes(
   held: Held,
   announced: boolean
 ): boolean {
+  if (kind === "recovered") {
+    return announced && !held.counting;
+  }
   if (held.covered) {
     return false;
   }
-  if (kind === "recovered" || kind === "degraded_ended") {
-    return kind === "degraded_ended" || (announced && !held.counting);
+  if (kind === "degraded_ended") {
+    return true;
   }
   return !held.parentDown && (kind !== "reminder" || announced);
 }

@@ -2011,8 +2011,7 @@ describe("the outages the management API lists", () => {
     await store.outages.open(id, startedAt, reasons.timeout);
     await store.outages.announce(id, startedAt, {
       at: startedAt + 1,
-      channelIds: [],
-      payload: undefined,
+      tells: "nothing",
     });
     const listed = await listOutages(store, { limit: 10, offset: 0 });
     expect(listed.ok && listed.page.items).toMatchObject([

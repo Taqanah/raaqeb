@@ -43,3 +43,11 @@ export function eventOf(type: NotificationType): MonitorEventKind | undefined {
     ? "down"
     : monitorEventKinds.find((kind) => type === `monitor.${kind}`);
 }
+
+/** What a notification tells of a monitor's state, which has one that waits at most for each channel: an outage, its reminder and its end. None for any other, which waits in its own right. */
+export const topicOf = (type: string): "down" | undefined =>
+  type === "monitor.down" ||
+  type === "monitor.reminder" ||
+  type === "monitor.recovered"
+    ? "down"
+    : undefined;

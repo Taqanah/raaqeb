@@ -140,6 +140,14 @@ export type SendOutcome =
  */
 const messageRefusals: ReadonlySet<number> = new Set([400, 413, 414, 415, 422]);
 
+/** Whether the receiver refused the message for what it says, as its status tells. */
+export function refusesMessage({ params }: SendFailure): boolean {
+  return (
+    params.reason === "unexpected_status" &&
+    messageRefusals.has(params.observed)
+  );
+}
+
 /** The platform a delivery runs on. */
 export interface DeliverIo {
   readonly fetch: typeof fetch;

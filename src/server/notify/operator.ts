@@ -1,7 +1,7 @@
 /**
- * What an outage owes is queued in the transaction that opens, announces or ends it. Any other
- * notification the queue refuses waits in memory, first at the next pass. A reminder needs no stored
- * state: it falls on a multiple of its interval, and the ones missed while stopped are not sent.
+ * What an outage owes is told in the transaction that opens, announces or ends it. Any other
+ * notification the queue refuses waits in memory. A reminder needs no stored state: it falls on a
+ * multiple of its interval, and the ones missed while stopped are not sent.
  */
 import type { z } from "zod";
 import { error as logError, reasonOf } from "@/server/log.ts";
@@ -28,12 +28,7 @@ import { daysLeft } from "@/shared/domain/certificates.ts";
 import { notifies } from "@/shared/domain/events.ts";
 import type { Check } from "@/shared/schemas/check.ts";
 import type { SlowCount } from "@/shared/schemas/detail.ts";
-import {
-  isReadable,
-  type Monitor,
-  type MonitorConfig,
-  type StoredMonitor,
-} from "@/shared/schemas/monitor.ts";
+import type { Monitor, StoredMonitor } from "@/shared/schemas/monitor.ts";
 import type {
   NotificationPayload,
   notificationMonitorSchema,
@@ -293,13 +288,7 @@ interface Entry {
 }
 
 /** The last outage of a trouble whose recovered notification waits for more good checks. */
-interface Trouble
-  extends Pick<Entry, "detail" | "outage" | "sentAt" | "toldAt"> {
-  /** While a maintenance window holds the notification: when the check that ended it began, and what it checked. */
-  readonly over?: { readonly at: number; readonly config: MonitorConfig };
-  /** The channels that had not taken its down notification by then. */
-  readonly untold?: Set<string>;
-}
+type Trouble = Pick<Entry, "outage" | "sentAt" | "toldAt">;
 
 /** Whether the outage's next reminder is due and the monitor sends it. */
 function reminderDue(monitor: Monitor, entry: Entry, now: number): boolean {
@@ -319,19 +308,13 @@ function reminderDue(monitor: Monitor, entry: Entry, now: number): boolean {
 const lookBackChecks = 100;
 
 export interface OperatorNotificationsOptions {
-  /** A monitor's stored checks from one moment to another, oldest first, for the recovery a window held before a restart. */
-  readonly checksOf?: (
-    monitorId: string,
-    from: number,
-    to: number
-  ) => Promise<readonly Check[]>;
   /** Before a down notification first goes: resolves once each monitor the monitor depends on has a check begun at `since` or later, so `parents` then says what is true; answers whether there was any to wait for. */
   readonly confirm?: (monitorId: string, since: number) => Promise<boolean>;
   /** The stored public address as the scheduler last read it. */
   readonly context: () => OperatorContext;
   /** Whether the monitor's latest checks in a row are fewer than its threshold asks; absent, one check is enough. */
   readonly counting?: (monitorId: string) => boolean;
-  /** Whether a maintenance window in progress covers the monitor now, which suppresses its notifications and reminders; absent, none is covered. */
+  /** Whether a maintenance window in progress covers the monitor now, which announces nothing and reminds of nothing; absent, none is covered. */
   readonly covers?: (monitorId: string) => boolean;
   /** The monitor's latest checks in a row; absent, or none known, no slow period starts or ends. */
   readonly inARow?: (monitorId: string) => InARow | undefined;
@@ -391,17 +374,17 @@ export interface OperatorNotifications {
   ) => Promise<unknown>;
   /** A check found the monitor good: the recovered notification its last outage is still owed goes once enough of them did in a row. Never throws. */
   stillUp: (monitor: Monitor, checkedAt: number, now: number) => Promise<void>;
-  /** Windows completing left these monitors uncovered: each still down is told now, whether or not it was before the window, and each that recovered inside it, one in `setAside` or before a restart too, its recovered notification. `since` is when the coverage that ends now began. Never throws. */
+  /** Windows completing left these monitors uncovered: each still down is told now, whether or not it was before the window, and what waits for the others goes. Never throws. */
   uncovered: (
     monitorIds: readonly string[],
     now: number,
-    monitors: readonly Monitor[],
-    more?: {
-      readonly setAside?: readonly StoredMonitor[];
-      readonly since?: ReadonlyMap<string, number>;
-    }
+    monitors: readonly Monitor[]
   ) => Promise<void>;
 }
+
+type TellsDown =
+  | Pick<Extract<Owed, { tells: "down" }>, "payload" | "tells">
+  | { readonly tells: "nothing" };
 
 type SlownessEvent = Extract<
   MonitorEvent,
@@ -433,8 +416,6 @@ export function createOperatorNotifications(
   const recovering = new Map<string, Trouble>();
   /** The monitors whose last outage is known in this run, so what one was owed before a restart is read once. */
   const lookedBack = new Set<string>();
-  /** The monitors whose told outage closed in this run, which holds what a window keeps back of it. */
-  const closedHere = new Set<string>();
   /** Each monitor's latest check and, while its degraded started stands, when the check behind it began. Read again from what was sent once the monitor changed, since a pause takes a waiting down notification back. */
   const slowness = new Map<
     string,
@@ -561,11 +542,7 @@ export function createOperatorNotifications(
         return;
       }
       // The process may have died between the check that made enough and what it owed.
-      const { endedAt = at } = last;
-      if (
-        enough === end &&
-        (await storage.outages.recovered(id, endedAt, at))
-      ) {
+      if (enough === end && !(await storage.outages.owesEnd(id))) {
         return;
       }
       const trouble = { outage: last, sentAt: at, toldAt: last.announcedAt };
@@ -585,7 +562,6 @@ export function createOperatorNotifications(
     { updatedAt }: Monitor
   ): trouble is Trouble =>
     trouble !== undefined &&
-    trouble.over === undefined &&
     updatedAt <= (trouble.outage.endedAt ?? Number.NEGATIVE_INFINITY);
 
   /** Holds the outage that opened; answers whether its own down notification went with it. */
@@ -702,17 +678,11 @@ export function createOperatorNotifications(
     retryDue(now, byId);
   }
 
-  /** The monitor's channels as an outage's change queues for them: none under a notification hold. */
-  const channelsOf = async (monitor: Monitor): Promise<readonly string[]> =>
-    monitor.channels.length === 0 || (await queue.held())
-      ? []
-      : monitor.channels;
-
   /** Announces the outage, the fact its recovered notification and its reminders follow, and queues its down notification with it; answers whether both were stored: not when the outage ended first or the database did not answer, and the next pass tries again. */
   async function letThrough(
     monitor: Monitor,
     entry: Entry,
-    payload: NotificationPayload | undefined,
+    says: TellsDown,
     now: number
   ): Promise<boolean> {
     const { monitorId, startedAt } = entry.outage;
@@ -724,7 +694,7 @@ export function createOperatorNotifications(
         // Marked as told, only its recovered notification would go once the hold ends.
         return false;
       }
-      const owed = { at, channelIds: await channelsOf(monitor), payload };
+      const owed = { ...says, at };
       if (
         !(await storage.outages.announce(monitorId, startedAt, owed, again))
       ) {
@@ -778,7 +748,10 @@ export function createOperatorNotifications(
       options.context()
     );
     if (
-      !(entry.announced || (await letThrough(monitor, entry, payload, now)))
+      !(
+        entry.announced ||
+        (await letThrough(monitor, entry, { payload, tells: "down" }, now))
+      )
     ) {
       return false;
     }
@@ -985,7 +958,7 @@ export function createOperatorNotifications(
     if (entry.toldAt !== undefined) {
       // Told with the trouble it is part of: it holds that time and sends nothing.
       if (!entry.announced) {
-        await letThrough(monitor, entry, undefined, now);
+        await letThrough(monitor, entry, { tells: "nothing" }, now);
       }
       return false;
     }
@@ -1024,14 +997,13 @@ export function createOperatorNotifications(
       ? (entry?.owed ??
           (await troubleOf(monitor, outage.endedAt ?? outage.startedAt)))
       : {
-          detail: entry?.detail,
           outage,
           sentAt: entry?.sentAt ?? toldAt,
           toldAt,
         };
   }
 
-  /** Takes in that the monitor's outage closed, or that it is good again after a pause closed it: what its trouble is owed went with the close, or waits for more good checks or a window's end. */
+  /** Takes in that the monitor's outage closed, or that it is good again after a pause closed it: what its trouble is owed went with the close, or waits for more good checks. */
   async function closed(
     outage: Outage | undefined,
     monitor: Monitor,
@@ -1040,9 +1012,6 @@ export function createOperatorNotifications(
     const { id } = monitor;
     const waits = !goes("recovered", heldOf(id), true);
     let trouble = down.get(id)?.owed;
-    if (outage?.announcedAt !== undefined) {
-      closedHere.add(id);
-    }
     if (outage && waits) {
       trouble = await troubleClosed(outage, monitor);
     }
@@ -1064,151 +1033,25 @@ export function createOperatorNotifications(
     }
   }
 
-  /** What the end of the trouble owes: its recovered notification, with the whole trouble as its downtime, and in place of a down one still waiting, the one that says both. */
+  /** What the end of the trouble owes, with the whole trouble as its downtime; under a notification hold it is over and nothing says so. */
   async function recoveryOwed(
     monitor: Monitor,
     trouble: Trouble,
     at: number,
     now: number
   ): Promise<Owed> {
-    const context = options.context();
-    const outage = await wholeOf(trouble);
-    const recovery = recoveryOf(outage, at, monitor, context);
+    const missed = (await queue.held())
+      ? undefined
+      : recoveryOf(await wholeOf(trouble), at, monitor, options.context());
     return {
       at: now,
-      channelIds: await channelsOf(monitor),
-      inPlaceOfDown: {
-        ...recovery,
-        data: {
-          ...recovery.data,
-          down: { reason: nameOf(outage.reason), ...seenIn(trouble.detail) },
-        },
-      },
-      payload: notificationOf(
-        {
-          at,
-          kind: "recovered",
-          monitorId: monitor.id,
-          outage,
-          reason: outage.reason,
-        },
-        monitor,
-        context
-      ),
-      untold: trouble.untold,
+      missed,
+      payload: notifies(monitor, "recovered") ? missed : undefined,
+      tells: "recovered",
     };
   }
 
-  /** The channels that take a down notification and have none on record from `since` on, nor sends so old that it may be gone. */
-  async function untoldSince(
-    { channels, id }: Monitor,
-    since: number
-  ): Promise<Set<string>> {
-    const { notifications } = storage;
-    const takers = [...(await notifications.takenBy(channels, "monitor.down"))];
-    const [kept, cut] = await Promise.all([
-      notifications.naming(id, takers, since),
-      notifications.cutSince(sendsKept, since),
-    ]);
-    const told = new Set(
-      kept.flatMap(({ channelId, payload: { type }, status }) =>
-        status === "sent" &&
-        (type === "monitor.down" || type === "monitor.reminder")
-          ? [channelId]
-          : []
-      )
-    );
-    return new Set(takers.filter((each) => !(told.has(each) || cut.has(each))));
-  }
-
-  /** When the first good checks since the outage's end made enough, read a few at a time: a long window holds many. Nothing when they did not. */
-  async function overAt(
-    { id, intervalMs, successThreshold = 1 }: Monitor,
-    endedAt: number,
-    now: number
-  ): Promise<number | undefined> {
-    let good = 0;
-    let span = (successThreshold + 1) * intervalMs;
-    for (let from = endedAt; from <= now; from += span, span *= 2) {
-      // biome-ignore lint/performance/noAwaitInLoops: the first few say it, unless the monitor flapped
-      const checks = (await options.checksOf?.(id, from, from + span)) ?? [];
-      for (const { result, startedAt } of checks) {
-        good = result === "down" ? 0 : good + 1;
-        if (good >= successThreshold) {
-          return startedAt;
-        }
-      }
-    }
-  }
-
-  /** The recovery that windows ending now held and a run before this one forgot: of the last outage told, over since they began, and no recovered notification queued since. */
-  async function heldBefore(
-    monitor: Monitor,
-    now: number,
-    since: number
-  ): Promise<Trouble | undefined> {
-    const { config, id, intervalMs, successThreshold = 1 } = monitor;
-    if (closedHere.has(id) || recovering.has(id)) {
-      return;
-    }
-    // The outage may end a little before the windows began, and its last good check fall in them.
-    const outages = await storage.outages.list(
-      id,
-      since - successThreshold * intervalMs
-    );
-    const outage = outages.find(({ announcedAt }) => announcedAt !== undefined);
-    const { announcedAt: toldAt, endedAt } = outage ?? {};
-    if (!outage || toldAt === undefined || endedAt === undefined) {
-      return;
-    }
-    // One a pause closed has no good check at its end.
-    const [end] = (await options.checksOf?.(id, endedAt, endedAt + 1)) ?? [];
-    if (!end || end.result === "down") {
-      return;
-    }
-    const at = await overAt(monitor, endedAt, now);
-    if (
-      at === undefined ||
-      at < since ||
-      (await storage.outages.recovered(id, endedAt, now))
-    ) {
-      return;
-    }
-    return {
-      outage,
-      over: { at, config },
-      sentAt: toldAt,
-      toldAt,
-      untold: await untoldSince(monitor, toldAt),
-    };
-  }
-
-  /** At a window's end, takes up again the recovery it held if a restart forgot it; one behind an outage still open and untold waits with it. */
-  async function recall(
-    monitor: StoredMonitor,
-    now: number,
-    since: number | undefined
-  ): Promise<void> {
-    const { id } = monitor;
-    if (since === undefined || !isReadable(monitor)) {
-      return;
-    }
-    try {
-      const held = await heldBefore(monitor, now, since);
-      const open = down.get(id);
-      if (held && !open) {
-        recovering.set(id, held);
-      } else if (held && open && open.toldAt === undefined) {
-        down.set(id, { ...open, owed: open.owed ?? held });
-      }
-    } catch (error) {
-      logError(
-        `the recovered notification a window held for the monitor ${id} could not be read: ${reasonOf(error)}`
-      );
-    }
-  }
-
-  /** Queues what the monitor's trouble is owed once enough good checks in a row end it; one the database refuses is tried again at the next. */
+  /** Tells what the monitor's trouble is owed once enough good checks in a row end it; one the database refuses is tried again at the next. */
   async function recover(
     monitor: Monitor,
     at: number,
@@ -1216,30 +1059,22 @@ export function createOperatorNotifications(
   ): Promise<void> {
     const { id } = monitor;
     const trouble = await troubleOf(monitor, at);
-    const held = heldOf(id);
-    if (!trouble || held.counting) {
+    if (!(trouble && goes("recovered", heldOf(id), true))) {
       return;
     }
-    const over = trouble.over ?? { at, config: monitor.config };
     try {
-      if (!goes("recovered", held, true)) {
-        const { untold = new Set<string>() } = trouble;
-        recovering.set(id, { ...trouble, over, untold });
-        for (const channelId of await storage.outages.withdraw(id)) {
-          untold.add(channelId);
-        }
-        return;
-      }
-      const { endedAt = over.at } = trouble.outage;
-      const owed = await recoveryOwed(monitor, trouble, over.at, now);
-      await storage.outages.recover(id, endedAt, owed);
+      await storage.outages.recover(
+        id,
+        await recoveryOwed(monitor, trouble, at, now)
+      );
       recovering.delete(id);
-      queue.wake(monitor.channels, now);
     } catch (error) {
       logError(
         `the recovered notification of the monitor ${id} waits: ${reasonOf(error)}`
       );
     }
+    // It may be stored all the same, the answer lost.
+    queue.wake(monitor.channels, now);
   }
 
   /** Queues the down notification of each uncovered monitor still down and counts its reminders from it; one behind a parent that is down waits for that parent, and one never told for enough failing checks. `found` is each open outage as the window's end found it. */
@@ -1353,23 +1188,15 @@ export function createOperatorNotifications(
         return;
       }
       if (event.kind === "recovered") {
-        // Good checks still counted, or a window over it: the trouble's end queues it.
+        // Good checks still counted: the trouble's end tells it.
         const trouble = goes("recovered", held, true)
           ? await troubleClosed(outage, monitor)
           : undefined;
-        return (
-          trouble &&
-          (await recoveryOwed(
-            monitor,
-            trouble,
-            trouble.over?.at ?? event.at,
-            now
-          ))
-        );
+        return trouble && (await recoveryOwed(monitor, trouble, event.at, now));
       }
       const trouble = await troubleOf(monitor, outage.startedAt);
       if (goesOn(trouble, monitor) && trouble.toldAt !== undefined) {
-        return { at: trouble.toldAt, channelIds: [], payload: undefined };
+        return { at: trouble.toldAt, tells: "nothing" };
       }
       return options.parents?.(monitor.id).any ||
         downNeeds(false, held, checkedAt) !== "send" ||
@@ -1377,8 +1204,8 @@ export function createOperatorNotifications(
         ? undefined
         : {
             at: now,
-            channelIds: await channelsOf(monitor),
             payload: notificationOf(event, monitor, options.context()),
+            tells: "down",
           };
     },
     raise: async (event, monitor, now, checkedAt = event.at) => {
@@ -1439,12 +1266,7 @@ export function createOperatorNotifications(
       await recover(monitor, checkedAt, now);
       await tellSlowness(monitor, now);
     },
-    uncovered: async (
-      monitorIds,
-      now,
-      monitors,
-      { setAside = [], since } = {}
-    ) => {
+    uncovered: async (monitorIds, now, monitors) => {
       // The open outages as the window's end finds them, before anything can move them.
       const found = seeded
         ? new Map(
@@ -1459,20 +1281,6 @@ export function createOperatorNotifications(
       const current = (async () => {
         await previous;
         await downAtEnd(monitorIds, now, monitors, found);
-        const ended = new Set(monitorIds);
-        for (const monitor of [...monitors, ...setAside]) {
-          if (monitor.paused || !ended.has(monitor.id)) {
-            continue;
-          }
-          // biome-ignore lint/performance/noAwaitInLoops: one monitor's recovery after another's
-          await recall(monitor, now, since?.get(monitor.id));
-          const over = recovering.get(monitor.id)?.over;
-          if (over) {
-            // One that cannot be read since recovered by the settings it was checked with.
-            const { config } = isReadable(monitor) ? monitor : over;
-            await recover({ ...monitor, config }, now, now);
-          }
-        }
       })();
       pass = current;
       try {

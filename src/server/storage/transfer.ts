@@ -62,6 +62,8 @@ export interface TransferRepository {
   holdsContent: () => Promise<boolean>;
   /** One page image's row with its bytes, as the configuration carries it; nothing once it is gone. */
   image: (pageId: string, kind: PageImageKind) => Promise<ImageRow | undefined>;
+  /** Marks every channel as told of its monitors' open outages that were announced, once they are stored. */
+  markTold: () => Promise<void>;
   /** Deletes what an import wrote; the history goes with its monitors. */
   remove: (restored: Restored) => Promise<void>;
   /**
@@ -545,6 +547,12 @@ export function transferRepository(executor: Executor): TransferRepository {
           )} ON CONFLICT (${column("monitor_id")}, ${column("started_at")}) DO NOTHING`
         );
       }
+    },
+    markTold: async () => {
+      const { monitorChannels, outages: stored } = executor.tables;
+      await executor.run(
+        sql`UPDATE ${monitorChannels} SET ${column("told_down")} = 1 WHERE EXISTS (SELECT 1 FROM ${stored} WHERE ${stored.monitorId} = ${monitorChannels.monitorId} AND ${stored.announcedAt} IS NOT NULL AND ${stored.endedAt} IS NULL)`
+      );
     },
     writeOutages: async (rows) => {
       // One list names the columns and gives each row's values, so a batch's width follows a new column.

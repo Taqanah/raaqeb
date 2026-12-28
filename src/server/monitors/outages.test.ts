@@ -86,8 +86,7 @@ test("an outage and those near it say nothing of when the down notification went
     await wentDown(storage, id);
     await storage.outages.announce(id, start, {
       at: start + 1,
-      channelIds: [],
-      payload: undefined,
+      tells: "nothing",
     });
   }
   const outage = await read(storage, site);

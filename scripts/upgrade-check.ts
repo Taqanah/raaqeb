@@ -1,9 +1,10 @@
 /**
- * `bun run upgrade:check <from-image> [<to-image>]`: an install with data goes from one image to the
- * next on SQLite and Postgres, and the new export must differ from the old one only as the new version
- * reads it. The usage below lists the flags. Needs Docker and Chromium, so it stays out of the gate.
+ * `bun run upgrade:check <from-image> [<to-image>]`: on SQLite and Postgres, an install with data keeps
+ * it over the upgrade, as its exports tell, and one whose messages wait has each arrive once. Needs
+ * Docker and Chromium, so it stays out of the gate.
  */
 import { chromium, type Page } from "@playwright/test";
+import { z } from "zod";
 import { appCode } from "@/server/auth/fixture.ts";
 import { linesOf } from "@/server/export/fixture.ts";
 import { importAnswerSchema } from "@/shared/schemas/export.ts";
@@ -25,7 +26,7 @@ import {
   migrationProblems,
   upgradeDifferences,
 } from "./upgrade-check-export.ts";
-import { seedFile, settledSeed } from "./upgrade-check-seed.ts";
+import { seedFile, settledSeed, waitingSeed } from "./upgrade-check-seed.ts";
 
 const args = Bun.argv.slice(2);
 const [named, given] = args.filter((arg) => !arg.startsWith("--"));
@@ -64,6 +65,8 @@ const continueButton = "form button[type=submit]";
 const postgresImage = "postgres:18.6-alpine";
 /** The import answers after its sealing pass, which Bun's idle timeout would cut at ten seconds. */
 const importWithinMs = 255_000;
+/** Longer than the longest a failed attempt waits for the next. */
+const waitingWithinMs = 660_000;
 
 const containers: string[] = [];
 const volumes: string[] = [];
@@ -392,6 +395,150 @@ async function checkBackend(
   );
 }
 
+/** What a receiver was sent while it took what came, and sites that answer as they are told. */
+function outside() {
+  const sites = new Map<string, { checks: number; status: number }>();
+  const taken: string[] = [];
+  const hook = { status: 200, tries: 0 };
+  const server = Bun.serve({
+    fetch: async (request) => {
+      const [, kind, name = ""] = new URL(request.url).pathname.split("/");
+      if (kind === "site") {
+        const site = sites.get(name) ?? { checks: 0, status: 200 };
+        sites.set(name, { ...site, checks: site.checks + 1 });
+        return new Response("", { status: site.status });
+      }
+      hook.tries += 1;
+      if (hook.status !== 200) {
+        return new Response("", { status: hook.status });
+      }
+      const { data, type } = waitingSchema.parse(await request.json());
+      const both = data.down === undefined ? "" : " and was down";
+      taken.push(`${type}${both}: ${data.monitor.name}`);
+      return new Response("");
+    },
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+  const origin = `http://127.0.0.1:${server.port}`;
+  return {
+    hook,
+    /** The sites answer this from now on; resolves once each was checked twice so. */
+    set: async (names: readonly string[], status: number) => {
+      for (const name of names) {
+        sites.set(name, { checks: 0, status });
+      }
+      await until(
+        `${names.join(", ")} to be checked`,
+        () =>
+          Promise.resolve(
+            names.every((name) => (sites.get(name)?.checks ?? 0) >= 2)
+          ),
+        waitingWithinMs
+      );
+    },
+    stop: () => server.stop(true),
+    taken,
+    urls: {
+      hook: `${origin}/hook`,
+      site: (name: string) => `${origin}/site/${name}`,
+    },
+  };
+}
+
+const waitingSchema = z.object({
+  data: z.looseObject({ monitor: z.looseObject({ name: z.string() }) }),
+  type: z.string(),
+});
+
+/** More monitors than half the messages a channel keeps: a down and a recovered of each push out what it was sent before. */
+const busy = Array.from({ length: 26 }, (_, index) => `busy-${index}`);
+
+/** Outages the old version could not tell anyone of, and some it told so long ago that the message is no longer kept, upgraded as their messages wait: once it answers, the channel gets what it is owed of each, once. */
+async function checkWaiting(
+  backend: Backend,
+  seed: Uint8Array<ArrayBuffer>,
+  open: () => Promise<Page>
+): Promise<void> {
+  const base = `raaqeb-upgrade-${tag}-${backend}-waiting`;
+  const world = outside();
+  try {
+    await must(["docker", "volume", "create", base]);
+    volumes.push(base);
+    const databaseUrl =
+      backend === "postgres" ? await startPostgres(base) : undefined;
+    const port = freePort();
+    const old = await start(base, from, "from", port);
+    const page = await open();
+    await onboard(page, old.origin, databaseUrl);
+    const told = ["told-up", "told-down"];
+    const names = ["lost", "back", ...told, ...busy];
+    const file = await waitingSeed(seed, names, world.urls);
+    await importSeed(page, old.origin, file).catch((error: unknown) => {
+      neverCameUp = backend;
+      throw error;
+    });
+    await world.set(names, 200);
+    await world.set(told, 500);
+    await world.set(busy, 500);
+    await world.set(busy, 200);
+    await until(
+      "what the old version tells",
+      () =>
+        Promise.resolve(world.taken.length >= told.length + 2 * busy.length),
+      waitingWithinMs
+    );
+    world.hook.status = 503;
+    world.hook.tries = 0;
+    await world.set(["lost", "back"], 500);
+    await world.set(["back", "told-up"], 200);
+    if (world.hook.tries === 0) {
+      throw new Error("the old version tried to tell nobody of the outages");
+    }
+    await stop(old.name);
+    say(
+      backend,
+      "the old version stopped with two outages it told nobody of, and two it told long ago, one of them over"
+    );
+
+    world.hook.status = 200;
+    world.taken.length = 0;
+    const upgraded = await start(base, to, "to", port);
+    await until(
+      "the waiting messages",
+      () => Promise.resolve(world.taken.length >= 3),
+      waitingWithinMs
+    );
+    await world.set(["told-down"], 200);
+    // Another check of the others, which owes nothing more.
+    await world.set(["lost"], 500);
+    await world.set(["back", "told-up"], 200);
+    await stop(upgraded.name);
+    const wanted = [
+      "monitor.down: lost",
+      "monitor.recovered and was down: back",
+      "monitor.recovered: told-up",
+      "monitor.recovered: told-down",
+    ];
+    if (
+      !Bun.deepEquals(
+        world.taken.toSorted((a, b) => a.localeCompare(b)),
+        wanted.toSorted((a, b) => a.localeCompare(b))
+      )
+    ) {
+      throw new Error(
+        `the channel got ${JSON.stringify(world.taken)}, not ${JSON.stringify(wanted)}`
+      );
+    }
+    say(
+      backend,
+      "the new version told of each once: one still down, one down and up again, and the end of the two told before"
+    );
+  } finally {
+    world.stop();
+  }
+}
+
 const browser = await chromium.launch();
 let failed = false;
 /** The backend whose old install never stood, so its upgrade was not tried. */
@@ -415,11 +562,13 @@ try {
     );
   }
   for (const backend of ["sqlite", "postgres"] as const) {
-    // biome-ignore lint/performance/noAwaitInLoops: one backend at a time, each owns its volume and containers
-    await checkBackend(backend, seed, async () => {
+    const open = async () => {
       const context = await browser.newContext();
       return await context.newPage();
-    });
+    };
+    // biome-ignore lint/performance/noAwaitInLoops: one backend at a time, each owns its volume and containers
+    await checkBackend(backend, seed, open);
+    await checkWaiting(backend, seed, open);
   }
   process.stdout.write(
     `upgrade:check: ${from.name} to ${to.name} held on sqlite and postgres\n`

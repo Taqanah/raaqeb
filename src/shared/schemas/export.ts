@@ -211,7 +211,14 @@ export const configurationSchema = z.object({
     })
   ),
   monitorTags: z.array(z.object({ monitorId: id, tagId: id })),
-  monitorChannels: z.array(z.object({ monitorId: id, channelId: id })),
+  // A file written before the export carried what a channel was told says it by its open outages.
+  monitorChannels: z.array(
+    z.object({
+      monitorId: id,
+      channelId: id,
+      toldDown: flagCodec.default(0),
+    })
+  ),
   // A file written before the export carried them has none, though its monitors may have depended on each other.
   monitorDependencies: z
     .array(z.object({ monitorId: id, dependsOnId: id }))
@@ -403,6 +410,9 @@ export const headerSchema = z.object({
   configuration: configurationSchema,
 });
 export type Header = z.output<typeof headerSchema>;
+
+/** The first version whose file says which channels were told of an outage that goes on. */
+export const toldSinceVersion = 3;
 
 /** Version 2 only lacks optional fields added since; version 1 needs converting. */
 export const readableExportVersions: readonly number[] = [1, 2, exportVersion];

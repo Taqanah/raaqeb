@@ -7,6 +7,7 @@ import {
   landingAfterRead,
   runSql,
   scratchDatabase,
+  watchedBy,
 } from "@/server/storage/fixture.ts";
 import {
   type DatabaseLocation,
@@ -71,18 +72,7 @@ async function storage(): Promise<Storage> {
     location: scratch.location,
     storage: opened.storage,
   };
-  return {
-    ...opened.storage,
-    // The monitor below notifies every channel of the test.
-    monitors: {
-      ...opened.storage.monitors,
-      find: async (id) => ({
-        ...sampleMonitor,
-        channels: (await opened.storage.channels.list()).map((each) => each.id),
-        id,
-      }),
-    },
-  };
+  return opened.storage;
 }
 
 async function closeOpen(): Promise<void> {
@@ -110,10 +100,26 @@ const down: Extract<NotificationPayload, { type: "monitor.down" }> = {
   type: "monitor.down",
 };
 
-const recovered: NotificationPayload = {
-  data: { downtimeMs: 60_000, monitor: down.data.monitor },
+/** Two that tell no state of a monitor: each waits in its own right, and is given up after four attempts. */
+const warning: NotificationPayload = {
+  data: {
+    certificate: { daysLeft: 14, notAfter: "2025-10-09T10:00:00.000Z" },
+    monitor,
+  },
+  timestamp: "2025-09-25T10:00:00.000Z",
+  type: "monitor.certificate_expiring",
+};
+const domain: NotificationPayload = {
+  data: {
+    domain: {
+      daysLeft: 30,
+      expiresAt: "2025-10-25T10:00:00.000Z",
+      name: "example.test",
+    },
+    monitor,
+  },
   timestamp: "2025-09-25T10:01:00.000Z",
-  type: "monitor.recovered",
+  type: "monitor.domain_expiring",
 };
 
 /** A webhook channel whose secrets are sealed as the channels module seals them. */
@@ -136,6 +142,9 @@ async function webhook(
     },
     sealed
   );
+  if (open) {
+    await watchedBy(open.location, channel.id, ["m1", "m2"]);
+  }
   return channel.id;
 }
 
@@ -253,11 +262,11 @@ describe("the queue's drain", () => {
     const net = network();
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
     expect(net.seen).toHaveLength(1);
     expect(net.seen[0]?.url).toBe("https://hooks.example.test/a");
-    expect(JSON.parse(net.seen[0]?.body ?? "")).toMatchObject(down);
+    expect(JSON.parse(net.seen[0]?.body ?? "")).toMatchObject(warning);
     const [sent] = await store.notifications.recent(channel, 10);
     expect(sent).toMatchObject({
       attempts: 1,
@@ -279,7 +288,7 @@ describe("the queue's drain", () => {
     });
     const made = await createChannel(store, key, at("old"));
     const id = made.ok ? made.channel.id : "";
-    await queueOver(store, net.io).enqueue([id], down, t0);
+    await queueOver(store, net.io).enqueue([id], warning, t0);
     const channels = landingAfterRead(store.channels, () =>
       editChannel(store, key, id, at("new"))
     );
@@ -297,7 +306,7 @@ describe("the queue's drain", () => {
     const net = network(() => "refuse");
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], recovered, t0);
+    await queue.enqueue([channel], domain, t0);
     await tickAt(queue, net, t0);
     expect((await store.notifications.recent(channel, 1))[0]).toMatchObject({
       attempts: 1,
@@ -327,7 +336,7 @@ describe("the queue's drain", () => {
     const net = network((_url, call) => (call < 3 ? "refuse" : "ok"));
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
     await tickAt(queue, net, t0 + 30_000);
     await tickAt(queue, net, t0 + 150_000);
@@ -343,7 +352,7 @@ describe("the queue's drain", () => {
     const net = network((_url, call) => (call < 2 ? "refuse" : "ok"));
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
     await tickAt(queue, net, t0 + 30_000);
     const ids = net.seen.map((request) => request.headers.get("webhook-id"));
@@ -356,8 +365,8 @@ describe("the queue's drain", () => {
     const net = network((_url, call) => (call === 1 ? "refuse" : "ok"));
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
-    await queue.enqueue([channel], recovered, t0 + 1);
+    await queue.enqueue([channel], warning, t0);
+    await queue.enqueue([channel], domain, t0 + 1);
     await tickAt(queue, net, t0 + 1);
     await tickAt(queue, net, t0 + 10_000);
     expect(net.seen).toHaveLength(1);
@@ -367,9 +376,9 @@ describe("the queue's drain", () => {
       (request) => (JSON.parse(request.body) as NotificationPayload).type
     );
     expect(types).toEqual([
-      "monitor.down",
-      "monitor.down",
-      "monitor.recovered",
+      "monitor.certificate_expiring",
+      "monitor.certificate_expiring",
+      "monitor.domain_expiring",
     ]);
   });
 
@@ -391,7 +400,7 @@ describe("the queue's drain", () => {
       },
       net.io
     );
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
       await tickAt(queue, net, t0);
@@ -432,7 +441,7 @@ describe("the queue's drain", () => {
       net.io
     );
     const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
     database.answers = false;
     await tickAt(queue, net, t0 + 30_000);
@@ -442,9 +451,9 @@ describe("the queue's drain", () => {
     net.set(back);
     await queue.clockSet(back);
     const dated: NotificationPayload = {
-      data: { downtimeMs: 60_000, monitor: down.data.monitor },
+      data: domain.data,
       timestamp: "2025-09-25T09:00:01.000Z",
-      type: "monitor.recovered",
+      type: "monitor.domain_expiring",
     };
     await tickAt(queue, net, back + 599_999);
     expect(net.seen).toHaveLength(1);
@@ -454,7 +463,11 @@ describe("the queue's drain", () => {
       net.seen.map(
         (request) => (JSON.parse(request.body) as NotificationPayload).type
       )
-    ).toEqual(["monitor.down", "monitor.down", "monitor.recovered"]);
+    ).toEqual([
+      "monitor.certificate_expiring",
+      "monitor.certificate_expiring",
+      "monitor.domain_expiring",
+    ]);
   });
 
   test("queued just before the clock is set back: one never tried goes at once, not after a backoff", async () => {
@@ -462,7 +475,7 @@ describe("the queue's drain", () => {
     const net = network();
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     const back = t0 - 3_600_000;
     net.set(back);
     await queue.clockSet(back);
@@ -490,7 +503,7 @@ describe("the queue's drain", () => {
       net.io
     );
     const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
     quiet.mockRestore();
     // The queue holds the retry's time now; the clock set back, that time is an hour away.
@@ -512,7 +525,7 @@ describe("the queue's drain", () => {
     const net = network();
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     await store.settings.set(notificationHold, t0);
-    expect(await queueOver(store, net.io).sendNow(channel, "n1", down)).toBe(
+    expect(await queueOver(store, net.io).sendNow(channel, "n1", warning)).toBe(
       true
     );
     const unread = queueOver(
@@ -525,7 +538,7 @@ describe("the queue's drain", () => {
       },
       net.io
     );
-    expect(await unread.sendNow(channel, "n1", down)).toBe(false);
+    expect(await unread.sendNow(channel, "n1", warning)).toBe(false);
     expect(net.seen).toEqual([]);
   });
 
@@ -534,7 +547,7 @@ describe("the queue's drain", () => {
     const net = network(() => "hold");
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     net.set(t0);
     queue.run(t0);
     await net.requested(1);
@@ -561,8 +574,8 @@ describe("the queue's drain", () => {
       );
     }
     const queue = queueOver(store, net.io);
-    await queue.enqueue(ids, down, t0);
-    await queue.enqueue([ids[0] ?? ""], down, t0);
+    await queue.enqueue(ids, warning, t0);
+    await queue.enqueue([ids[0] ?? ""], warning, t0);
     net.set(t0);
     queue.run(t0);
     await net.requested(deliveriesInFlight);
@@ -606,7 +619,7 @@ describe("the queue's drain", () => {
       await tickAt(queue, net, t0 + n * 1000);
     }
     expect(reads).toBe(afterBoot);
-    await queue.enqueue([channel], down, t0 + 6000);
+    await queue.enqueue([channel], warning, t0 + 6000);
     await tickAt(queue, net, t0 + 6000);
     expect(net.seen).toHaveLength(1);
   });
@@ -615,7 +628,12 @@ describe("the queue's drain", () => {
     const store = await storage();
     const net = network();
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
-    await store.notifications.enqueue([channel], "operator", down, t0 - 60_000);
+    await store.notifications.enqueue(
+      [channel],
+      "operator",
+      warning,
+      t0 - 60_000
+    );
     const queue = queueOver(store, net.io);
     await tickAt(queue, net, t0);
     await tickAt(queue, net, t0 + 1000);
@@ -628,7 +646,7 @@ describe("the queue's drain", () => {
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const stopped = { value: false };
     const queue = queueOver(store, net.io, stopped);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     queue.run(t0);
     await net.requested(1);
     stopped.value = true;
@@ -662,7 +680,7 @@ describe("the queue's drain", () => {
       await encrypt(await scratchInstallKey(), "{}")
     );
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel.id], down, t0);
+    await queue.enqueue([channel.id], warning, t0);
     await tickAt(queue, net, t0);
     expect(net.seen).toHaveLength(0);
     const [waiting] = await store.notifications.recent(channel.id, 1);
@@ -679,7 +697,7 @@ describe("the queue's drain", () => {
     const net = network(() => "hold");
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     queue.run(t0);
     await net.requested(1);
     await store.channels.remove(channel);
@@ -706,7 +724,7 @@ describe("the queue's drain", () => {
     const queue = queueOver(store, net.io);
     for (let n = 0; n < sendsKept + 2; n += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: queued in order so the oldest are the ones pruned
-      await queue.enqueue([channel], down, t0 + n);
+      await queue.enqueue([channel], warning, t0 + n);
     }
     for (let round = 0; round < sendsKept + 2; round += 1) {
       // biome-ignore lint/performance/noAwaitInLoops: one send a round, in order
@@ -742,8 +760,8 @@ describe("a notification behind one that waits for its retry", () => {
       );
     }
     const queue = queueOver(store, net.io);
-    await queue.enqueue(channels, recovered, t0);
-    await queue.enqueue(channels, down, t0 + 1);
+    await queue.enqueue(channels, domain, t0);
+    await queue.enqueue(channels, warning, t0 + 1);
     await tickAt(queue, net, t0 + 1);
     const left = await Promise.all(
       channels.map(async (channel) => {
@@ -763,9 +781,9 @@ describe("a notification behind one that waits for its retry", () => {
     const net = network(() => answer.value);
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
-    await queue.enqueue([channel], recovered, t0 + 10_000);
+    await queue.enqueue([channel], domain, t0 + 10_000);
     await tickAt(queue, net, t0 + 10_000);
     await tickAt(queue, net, t0 + 29_999);
     expect(net.seen).toHaveLength(1);
@@ -787,7 +805,10 @@ describe("a notification behind one that waits for its retry", () => {
     });
     answer.value = "ok";
     await tickAt(queue, net, t0 + 150_000);
-    expect(types(net).slice(-2)).toEqual(["monitor.down", "monitor.recovered"]);
+    expect(types(net).slice(-2)).toEqual([
+      "monitor.certificate_expiring",
+      "monitor.domain_expiring",
+    ]);
     expect(await store.notifications.nextDueAt()).toBeUndefined();
   });
 
@@ -802,8 +823,8 @@ describe("a notification behind one that waits for its retry", () => {
       channels.push(await webhook(store, `ops ${index}`, url));
     }
     const queue = queueOver(store, net.io);
-    await queue.enqueue(channels, down, t0);
-    await queue.enqueue(channels, recovered, t0 + 1);
+    await queue.enqueue(channels, warning, t0);
+    await queue.enqueue(channels, domain, t0 + 1);
     for (const at of [1, 30_001, 60_001]) {
       // biome-ignore lint/performance/noAwaitInLoops: one tick after another
       await tickAt(queue, net, t0 + at);
@@ -818,7 +839,7 @@ describe("a notification behind one that waits for its retry", () => {
     const net = network((_url, call) => (call <= 3 ? "refuse" : "ok"));
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const before = queueOver(store, net.io);
-    await before.enqueue([channel], down, t0);
+    await before.enqueue([channel], warning, t0);
     for (const at of [0, 30_000, 150_000]) {
       // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
       await tickAt(before, net, t0 + at);
@@ -826,9 +847,12 @@ describe("a notification behind one that waits for its retry", () => {
     const after = queueOver(store, net.io);
     await tickAt(after, net, t0 + 4 * minute);
     expect(net.seen).toHaveLength(3);
-    await after.enqueue([channel], recovered, t0 + 4 * minute + 1);
+    await after.enqueue([channel], domain, t0 + 4 * minute + 1);
     await tickAt(after, net, t0 + 4 * minute + 1);
-    expect(types(net).slice(-2)).toEqual(["monitor.down", "monitor.recovered"]);
+    expect(types(net).slice(-2)).toEqual([
+      "monitor.certificate_expiring",
+      "monitor.domain_expiring",
+    ]);
   });
 
   test("a read that fails as the channel is to be tried is made again a minute later", async () => {
@@ -849,7 +873,7 @@ describe("a notification behind one that waits for its retry", () => {
       },
       net.io
     );
-    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], warning, t0);
     await tickAt(queue, net, t0);
     await tickAt(queue, net, t0 + 30_000);
     reads.fail = true;
@@ -857,80 +881,125 @@ describe("a notification behind one that waits for its retry", () => {
       () => true
     );
     try {
-      await queue.enqueue([channel], recovered, t0 + minute);
+      await queue.enqueue([channel], domain, t0 + minute);
       await tickAt(queue, net, t0 + minute);
     } finally {
       logged.mockRestore();
     }
     reads.fail = false;
     await tickAt(queue, net, t0 + 2 * minute);
-    expect(types(net).slice(-2)).toEqual(["monitor.down", "monitor.recovered"]);
+    expect(types(net).slice(-2)).toEqual([
+      "monitor.certificate_expiring",
+      "monitor.domain_expiring",
+    ]);
   });
 });
+
+/** Another monitor's, on the same channel. */
+const second = {
+  ...down,
+  data: {
+    ...down.data,
+    monitor: { ...down.data.monitor, id: "m2", name: "second" },
+  },
+};
 
 describe("a down notification whose attempts are spent", () => {
   const fourAttempts = [0, 30_000, 150_000, 750_000];
   const hour = 3_600_000;
+  const twentyMinutes = 1_200_000;
 
-  test("four failed attempts: it goes again every hour and holds back nothing meanwhile", async () => {
+  test("four failed attempts: the same message goes every twenty minutes and holds back nothing meanwhile", async () => {
     const store = await storage();
     const answer: { value: Answer } = { value: "refuse" };
     const net = network(() => answer.value);
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
     await queue.enqueue([channel], down, t0);
-    for (const round of [0, 1]) {
-      for (const after of fourAttempts) {
-        // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
-        await tickAt(queue, net, t0 + round * (750_000 + hour) + after);
-      }
-      // One waits, however often it failed.
-      const [waiting, ...failed] = await store.notifications.recent(channel, 9);
-      expect(waiting).toMatchObject({
-        attempts: 0,
-        nextAttemptAt: t0 + (round + 1) * (750_000 + hour),
-        status: "pending",
-      });
-      expect(
-        failed.map(({ attempts, status }) => ({ attempts, status }))
-      ).toEqual(
-        Array.from({ length: round + 1 }, () => ({
-          attempts: 4,
-          status: "failed" as const,
-        }))
-      );
+    const spent = t0 + 750_000;
+    for (const at of [
+      ...fourAttempts.map((after) => t0 + after),
+      spent + twentyMinutes - 1,
+      spent + twentyMinutes,
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await tickAt(queue, net, at);
     }
-    expect(net.seen).toHaveLength(8);
-    expect(new Set(net.seen.map(({ body }) => body)).size).toBe(1);
+    expect(await store.notifications.recent(channel, 9)).toMatchObject([
+      {
+        attempts: 5,
+        nextAttemptAt: spent + 2 * twentyMinutes,
+        status: "pending",
+      },
+    ]);
     expect(
       new Set(net.seen.map(({ headers }) => headers.get("webhook-id"))).size
-    ).toBe(2);
+    ).toBe(1);
 
     answer.value = "ok";
-    const between = t0 + 750_000 + hour + 750_000 + 1000;
-    await queue.enqueue([channel], recovered, between);
+    const between = spent + twentyMinutes + 1000;
+    await queue.enqueue([channel], warning, between);
     await tickAt(queue, net, between);
-    // The channel answers again, so the one that waits goes too, after what was queued before its turn.
-    expect(net.seen.slice(-2).map(({ body }) => JSON.parse(body).type)).toEqual(
-      ["monitor.recovered", "monitor.down"]
-    );
+    // The channel answers again, so the one that stepped aside goes too, after what was queued before its turn.
+    expect(net.seen.slice(5).map(({ body }) => JSON.parse(body).type)).toEqual([
+      "monitor.certificate_expiring",
+      "monitor.down",
+    ]);
     expect(await store.notifications.nextDueAt()).toBeUndefined();
   });
 
-  test("a receiver that answers too late, two downs waiting: ever fewer tries, then one an hour of each", async () => {
+  test("a receiver that fails on one monitor's down alone: another's goes, the first in twenty minutes", async () => {
+    const store = await storage();
+    const fails: { value: boolean } = { value: true };
+    const net = network(() =>
+      fails.value && net.seen.at(-1)?.body.includes('"id":"m1"') ? 500 : "ok"
+    );
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], second, t0);
+    for (const after of [0, 30_000, 150_000, 750_000]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await tickAt(queue, net, t0 + after);
+    }
+    const told = () =>
+      net.seen.map(({ body }) => JSON.parse(body).data.monitor.id);
+    // The second one arrived, which has the first tried again at once.
+    expect(told()).toEqual(["m1", "m1", "m1", "m1", "m2", "m1"]);
+    fails.value = false;
+    await tickAt(queue, net, t0 + 750_000 + twentyMinutes);
+    expect(told()).toHaveLength(7);
+    expect(await store.notifications.nextDueAt()).toBeUndefined();
+  });
+
+  test("an answer that refuses the message itself: the next goes at once, and the down every hour", async () => {
+    const store = await storage();
+    const net = network(() =>
+      net.seen.at(-1)?.body.includes('"id":"m1"') ? 400 : "ok"
+    );
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], second, t0 + 1);
+    await tickAt(queue, net, t0 + 1);
+    expect(JSON.parse(net.seen.at(-1)?.body ?? "")).toMatchObject(second);
+    await tickAt(queue, net, t0 + hour);
+    expect(net.seen).toHaveLength(2);
+    // The second went through, which had everything the channel holds tried again at once.
+    await tickAt(queue, net, t0 + hour + 1);
+    expect(net.seen).toHaveLength(3);
+  });
+
+  test("a receiver that answers too late, two downs waiting: ever fewer tries, then three an hour of each", async () => {
     const store = await storage();
     const net = network(() => "late");
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
     const queue = queueOver(store, net.io);
-    const other = {
-      ...down,
-      data: { ...down.data, monitor: { ...down.data.monitor, name: "second" } },
-    };
     await queue.enqueue([channel], down, t0);
-    await queue.enqueue([channel], other, t0);
+    await queue.enqueue([channel], second, t0);
     /** The seconds each down was tried at. */
     const tried = new Map<string, number[]>();
-    for (let after = 0; after <= 5 * 3_600_000; after += 10_000) {
+    for (let after = 0; after <= 2 * hour; after += 10_000) {
       const before = net.seen.length;
       // biome-ignore lint/performance/noAwaitInLoops: one tick after another
       await tickAt(queue, net, t0 + after);
@@ -940,14 +1009,14 @@ describe("a down notification whose attempts are spent", () => {
       }
     }
     expect(tried.get(down.data.monitor.name)).toEqual([
-      0, 30, 90, 150, 390, 750, 4350, 7950, 11_550, 15_150,
+      0, 30, 90, 150, 390, 750, 1950, 3150, 4350, 5550, 6750,
     ]);
     expect(tried.get("second")).toEqual([
-      750, 780, 900, 1500, 5100, 8700, 12_300, 15_900,
+      750, 780, 900, 1500, 2700, 3900, 5100, 6300,
     ]);
   });
 
-  test("a lost down and a certificate warning taken since: the down still goes an hour later", async () => {
+  test("a lost down and a certificate warning taken since: the down still goes within twenty minutes", async () => {
     const store = await storage();
     const net = network((_, call) => (call <= 4 ? "refuse" : "ok"));
     const channel = await webhook(store, "ops", "https://hooks.example.test/a");
@@ -958,24 +1027,36 @@ describe("a down notification whose attempts are spent", () => {
       await tickAt(queue, net, t0 + after);
     }
     const later = t0 + 900_000;
-    await queue.enqueue(
-      [channel],
-      {
-        data: {
-          certificate: { daysLeft: 1, notAfter: new Date(later).toISOString() },
-          monitor: down.data.monitor,
-        },
-        timestamp: new Date(later).toISOString(),
-        type: "monitor.certificate_expiring",
-      },
-      later
-    );
+    await queue.enqueue([channel], warning, later);
     await tickAt(queue, net, later);
-    await tickAt(queue, net, t0 + 750_000 + 3_600_000);
+    await tickAt(queue, net, t0 + 750_000 + twentyMinutes);
     expect(net.seen.slice(4).map(({ body }) => JSON.parse(body).type)).toEqual([
       "monitor.certificate_expiring",
       "monitor.down",
     ]);
+  });
+
+  test("a down whose channel is no longer its monitor's as its turn comes: dropped, and the next goes", async () => {
+    const store = await storage();
+    const net = network();
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    await queue.enqueue([channel], down, t0);
+    await queue.enqueue([channel], second, t0 + 1);
+    if (!open) {
+      throw new Error("no storage is open");
+    }
+    // As a removal leaves it that met the write of the down.
+    await runSql(
+      open.location,
+      "DELETE FROM monitor_channels WHERE monitor_id = ?",
+      [down.data.monitor.id]
+    );
+    await tickAt(queue, net, t0 + 1);
+    expect(
+      net.seen.map(({ body }) => JSON.parse(body).data.monitor.id)
+    ).toEqual([second.data.monitor.id]);
+    expect(await store.notifications.recent(channel, 5)).toHaveLength(1);
   });
 
   test("the clock set back since the channel took a down: a new one, dated before it, still goes", async () => {
@@ -1001,33 +1082,32 @@ describe("a down notification whose attempts are spent", () => {
     const net = network(() => "refuse");
     const channel = await webhook(store, "ops", "https://hooks.example.test");
     const queue = queueOver(store, net.io);
-    const { id } = await store.monitors.create(sampleMonitor);
+    const { id } = await store.monitors.create({
+      ...sampleMonitor,
+      channels: [channel],
+    });
     // An outage opens only on a check begun after the monitor's last edit.
     const start = Date.now() + 1000;
     const site = { ...monitor, id };
     await store.outages.open(id, start, reasons.timeout, () =>
       Promise.resolve({
         at: start,
-        channelIds: [channel],
         payload: { ...down, data: { ...down.data, monitor: site } },
-      })
+        tells: "down",
+      } as const)
     );
     await tickAt(queue, net, start);
     await store.outages.close(id, start + 20_000, () =>
       Promise.resolve({
         at: start + 20_000,
-        channelIds: [channel],
-        inPlaceOfDown: {
-          data: {
-            down: { reason: "timeout" },
-            downtimeMs: 20_000,
-            monitor: site,
-          },
+        missed: {
+          data: { downtimeMs: 20_000, monitor: site },
           timestamp: new Date(start + 20_000).toISOString(),
           type: "monitor.recovered",
         },
         payload: undefined,
-      })
+        tells: "recovered",
+      } as const)
     );
     await tickAt(queue, net, start + 30_000);
     expect(net.seen.map(({ body }) => JSON.parse(body).type)).toEqual([
@@ -1048,7 +1128,7 @@ describe("the log of a failed send", () => {
     );
     const lines: string[] = [];
     try {
-      for (const [index, payload] of [down, recovered].entries()) {
+      for (const [index, payload] of [down, warning].entries()) {
         const from = t0 + index * 800_000;
         // biome-ignore lint/performance/noAwaitInLoops: one notification after another
         await queue.enqueue([channel], payload, from);
@@ -1068,7 +1148,7 @@ describe("the log of a failed send", () => {
     const retries = ["in 30 s", "in 120 s", "in 600 s"];
     expect(lines.map((line) => line.split("; ")[1])).toEqual([
       ...retries.map((each) => `tried again ${each}`),
-      "tried again in 3600 s",
+      "tried again in 1200 s",
       ...retries.map((each) => `tried again ${each}`),
       "no retry is left",
     ]);
@@ -1128,6 +1208,8 @@ describe("a channel that takes only some monitor events", () => {
     for (const [at, event] of events.entries()) {
       // biome-ignore lint/performance/noAwaitInLoops: the events come in order
       await queue.enqueue(ids, event, t0 + at);
+      queue.run(t0 + at);
+      await queue.idle();
     }
     return Promise.all(
       ids.map(async (id) =>
@@ -1138,17 +1220,27 @@ describe("a channel that takes only some monitor events", () => {
     );
   }
 
-  const taking = async (store: Storage, taken?: readonly MonitorEventKind[]) =>
-    (
-      await store.channels.create({
-        appliesToNew: false,
-        config: {},
-        ...(taken && { events: taken }),
-        locale: undefined,
-        name: "x",
-        type: "webhook",
-      })
-    ).id;
+  const taking = async (
+    store: Storage,
+    taken?: readonly MonitorEventKind[]
+  ) => {
+    const { id } = await store.channels.create({
+      appliesToNew: false,
+      // In clear, which spares sealing it.
+      config: {
+        secret: newSigningSecret(),
+        url: "https://hooks.example.test/a",
+      },
+      ...(taken && { events: taken }),
+      locale: undefined,
+      name: "x",
+      type: "webhook",
+    });
+    if (open) {
+      await watchedBy(open.location, id, ["m1"]);
+    }
+    return id;
+  };
 
   test("the phone takes down and recovered: its reminder comes too, and the rest goes to chat alone", async () => {
     const store = await storage();
@@ -1429,6 +1521,9 @@ describe("a queued email", () => {
         },
         undefined
       );
+      if (open) {
+        await watchedBy(open.location, channel.id, ["m1"]);
+      }
       const queue = createNotificationQueue(
         store,
         { fetch, now: Date.now },

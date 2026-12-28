@@ -63,7 +63,7 @@ async function stillSlow(
   return takers.size > 0 ? { ...count, kind: "counting_slow" } : undefined;
 }
 
-/** What the queue holds of the outage's notification since it was let through, on whichever channels the monitor then had; nothing when the record is whole and has none. */
+/** What each channel was told of the outage or waits to be, one the monitor no longer uses since it was let through; nothing when the record is whole and has none. */
 async function wentOut(
   storage: TellingStorage,
   monitor: Monitor,
@@ -74,33 +74,18 @@ async function wentOut(
   if (!(notifies(monitor, "down") || edited)) {
     return;
   }
-  const channels = await storage.channels.list();
-  const ids = channels.map(({ id }) => id);
-  const rows = (
-    await storage.notifications.naming(monitor.id, ids, since)
-  ).filter(
-    ({ payload: { type } }) =>
-      type === "monitor.down" || type === "monitor.reminder"
-  );
-  const told = new Map(
-    ids.flatMap((id) => {
-      const own = rows.filter(({ channelId }) => channelId === id);
-      return own.length > 0 ? [[id, sendOf(own)] as const] : [];
-    })
-  );
-  const silent = [...(await downTakers(storage, monitor))].filter(
-    (id) => !told.has(id)
-  );
-  const cut =
-    silent.length > 0 || told.size === 0
-      ? await storage.notifications.cutSince(sendsKept, since)
-      : new Set<string>();
+  const [channels, held, takers] = await Promise.all([
+    storage.channels.list(),
+    storage.notifications.ofOutage(monitor.id, since),
+    downTakers(storage, monitor),
+  ]);
   const sends = channels.flatMap(({ id, name }): OutageSend[] => {
-    const send = told.get(id);
+    const { rows = [], told = false } = held.get(id) ?? {};
+    const send = sendOf(rows);
     if (send) {
       return [{ ...send, channelId: id, name }];
     }
-    return silent.includes(id) && cut.has(id)
+    return told && takers.has(id)
       ? [{ channelId: id, name, status: "not_kept" }]
       : [];
   });
@@ -108,28 +93,35 @@ async function wentOut(
     return { kind: "sends", sends };
   }
   // A channel taken off the monitor since may have been told.
-  return edited && cut.size > 0 ? { kind: "not_kept" } : undefined;
+  return edited &&
+    (await storage.notifications.cutSince(sendsKept, since)).size > 0
+    ? { kind: "not_kept" }
+    : undefined;
 }
 
 /** The monitor's channels that take Down, by the queue's own rule. */
 const downTakers = (storage: TellingStorage, monitor: Monitor) =>
   storage.notifications.takenBy(monitor.channels, "monitor.down");
 
-/** How one channel's sends went, newest first: the first that arrived, else the one tried again, as a lost down is within the hour, else the first that failed, else the one that waits longest. */
+/** How the down notification went to one channel, by its sends, newest first: the one that waits, else the newest that arrived, before a reminder of it, else the newest that failed. */
 function sendOf(own: readonly Notification[]) {
+  const sent = own.filter(({ status }) => status === "sent");
   const send =
-    own.findLast(({ status }) => status === "sent") ??
-    own.findLast(
-      ({ failure, status }) => status === "pending" && failure !== undefined
+    own.find(
+      ({ payload, status }) =>
+        status === "pending" && payload.type === "monitor.down"
     ) ??
-    own.findLast(({ failure }) => failure !== undefined) ??
-    own.at(-1);
-  return {
-    // One never tried has only the time it was due, which says nothing of when it goes.
-    at: send?.finishedAt ?? (send?.failure ? send.nextAttemptAt : undefined),
-    failure: send?.failure,
-    status: send?.status ?? "pending",
-  };
+    sent.find(({ payload }) => payload.type === "monitor.down") ??
+    sent.at(-1) ??
+    own[0];
+  return (
+    send && {
+      // One never tried has only the time it was due, which says nothing of when it goes.
+      at: send.finishedAt ?? (send.failure ? send.nextAttemptAt : undefined),
+      failure: send.failure,
+      status: send.status,
+    }
+  );
 }
 
 /** Why the outage's notification went to no one, or has yet to go. */

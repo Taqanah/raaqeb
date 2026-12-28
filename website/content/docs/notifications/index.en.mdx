@@ -82,7 +82,7 @@ Raaqeb sends one notification per monitor event and per channel. It does not gro
 
 With **Remind while down** on, Raaqeb repeats the down notification as "still down" while the outage stays open, until it recovers or you acknowledge it. Pick the interval under **Repeat every**: 5, 10, 15 or 30 minutes, or 1, 2, 4, 6, 12 or 24 hours. The default is 1 hour.
 
-Reminders fall at the outage's start plus whole multiples of the interval. Raaqeb stores no reminder state: after a restart the next reminder falls at the next multiple, and reminders missed while it was stopped are not sent. A reminder needs the **Down** event on.
+Reminders fall at the outage's start plus whole multiples of the interval. Raaqeb stores no reminder state: after a restart the next reminder falls at the next multiple, and reminders missed while it was stopped are not sent. A channel that has not taken the down notification gets that first, and no reminder before it. A reminder needs the **Down** event on.
 
 ## What a notification says
 
@@ -154,13 +154,15 @@ Its subject is `Test message from Raaqeb`.
 
 Every notification is stored in the database before it is sent.
 
-- **Retries.** A failed attempt is tried again 30 seconds, 2 minutes and 10 minutes after each failure: four attempts over about 12.5 minutes. After the fourth failure the notification is marked failed and not tried again, except a down notification: while the monitor stays down it goes again an hour later as a new notification, and every hour after that, until the channel takes it. It stops when the monitor no longer uses the channel, is paused, or the channel has taken a later one. A rate limit (an answer of `429`) retries on the same schedule; Raaqeb does not read `Retry-After`.
-- **An acknowledged outage.** Acknowledging stops the reminders, not this: a channel that has not taken the down notification still gets it.
-- **A late answer.** A receiver may post a message and answer too late, so another try would post it twice. After an attempt that timed out, or a `504`, the tries made while others wait come after 30 seconds, then 1, 2 and 4 minutes, up to an hour, and the notification that goes every hour is tried once. A server that drops every packet looks the same, so it is treated the same.
-- **A refused message.** An answer of `400`, `413`, `414`, `415` or `422` is about the message itself, so its notification fails at once and the next one goes. Any other refusal is about the channel, such as a revoked token, or passes, so it is retried.
-- **Order.** Each channel sends its notifications one at a time, in the order they were queued. A notification waiting for a retry holds back the newer ones on the same channel until it is sent or fails for good. While others wait behind it, Raaqeb tries the channel every 30 seconds, beside the four attempts, so they go within 30 seconds of the channel answering again.
+- **One message about an outage.** For each monitor and channel at most one message about an outage waits: its down notification, a reminder or its recovered notification. A newer one takes its place, so a channel that did not answer for hours hears what is true now, not every step since.
+- **An outage a channel missed.** If the monitor is up again before a channel has taken the down notification, that channel gets one notification that says both: the monitor was down, why and for how long, and is up again. Of several outages it missed, it hears of the last alone.
+- **Retries.** A failed attempt is tried again 30 seconds, 2 minutes and 10 minutes after each failure: four attempts over about 12.5 minutes. After the fourth failure a message about an outage is tried every 20 minutes, and when something new is queued for the channel, until the channel takes it or a newer one takes its place, so a channel that answers again hears what is true within 20 minutes; any other notification is marked failed and not tried again. Nothing more goes about a monitor that no longer uses the channel. A rate limit (an answer of `429`) retries on the same schedule; Raaqeb does not read `Retry-After`.
+- **An acknowledged outage.** Acknowledging stops the reminders, one that waits included, but not the tries: a channel that has not taken the down notification still gets it.
+- **A late answer.** A receiver may post a message and answer too late, so another try would post it twice. After an attempt that timed out, or a `504`, the tries made while others wait come after 30 seconds, then 1, 2 and 4 minutes, up to 20 minutes, and a message about an outage goes again every 20 minutes under the same `webhook-id`. A server that drops every packet looks the same, so it is treated the same.
+- **A refused message.** An answer of `400`, `413`, `414`, `415` or `422` is about the message itself, so the next one goes at once. The refused one fails, unless it is about an outage: that is tried every hour, or when something new is queued for the channel. Any other refusal is about the channel, such as a revoked token, or passes, so it is retried.
+- **Order.** Each channel sends its notifications one at a time, in the order they were queued. One that takes the place of another keeps its place in the line, but goes behind the others that wait if the channel refused that one. A notification waiting for a retry holds back the newer ones on the same channel until it is sent or its four attempts are spent. While others wait behind it, Raaqeb tries the channel every 30 seconds, beside the four attempts, so they go within 30 seconds of the channel answering again.
 - **A repaired channel.** Saving a channel, or a **Send test** that goes through, sends everything that waits for it at once.
-- **A monitor that recovers first.** If the monitor is up again before a channel has taken the down notification, that channel gets one notification that says both: the monitor was down, why and for how long, and is up again. The late down notification is not sent.
+- **A maintenance window.** A message about an outage that still waits as a window begins over its monitor waits until the window ends.
 - **Concurrency.** At most four sends run at once across the install, each on a different channel or subscription.
 - **At least once.** A send still on the network when Raaqeb stops is sent again at the next boot. A webhook receiver sees the same `webhook-id` on every attempt of one notification, and an email keeps the same `Message-ID`, so a receiver can drop a duplicate.
 - **Timeouts.** One attempt gives up after 10 seconds, or 30 seconds for email.
@@ -170,9 +172,9 @@ Every notification is stored in the database before it is sent.
 | Status | Meaning |
 | --- | --- |
 | **Waiting to send** | Queued, not tried yet. |
-| **Waiting to retry** | An attempt failed; another is due. After the fourth failure of a down notification, the one that goes an hour later. |
+| **Waiting to retry** | An attempt failed; another is due. After the fourth failure of a message about an outage, the next is 20 minutes later, or an hour if the receiver refused the message itself. |
 | **Sent** | The receiver accepted it. |
-| **Failed** | The fourth attempt failed, the receiver refused the message itself, or a **Send test** attempt failed. |
+| **Failed** | The fourth attempt failed or the receiver refused the message itself, for a notification that is not about an outage, or a **Send test** attempt failed. |
 
 ## When a send fails
 
