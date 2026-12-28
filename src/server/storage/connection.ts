@@ -27,7 +27,13 @@ export type Connection =
       db: SQLiteBunDatabase;
       file: string;
     }
-  | { backend: "postgres"; client: PostgresClient; db: BunSQLDatabase };
+  | {
+      backend: "postgres";
+      client: PostgresClient;
+      db: BunSQLDatabase;
+      /** Told of a statement its cancel did not end: replaces the pool once its connections are shown to be lost. */
+      unended: (statement: PromiseLike<unknown>, limitMs: number) => void;
+    };
 
 export type SqliteConnection = Extract<Connection, { backend: "sqlite" }>;
 export type PostgresConnection = Extract<Connection, { backend: "postgres" }>;
@@ -58,9 +64,10 @@ export interface Executor {
   transaction: <T>(work: (tx: Executor) => Promise<T>) => Promise<T>;
 }
 
-/** A statement sent to Postgres: its rows, and on the pool a way to stop it on the server. */
+/** A statement sent to Postgres: its rows, and on the pool a way to stop it on the server and one to say that did not end it. */
 export type PendingRows<T> = PromiseLike<Iterable<T>> & {
   cancel?: () => unknown;
+  unended?: (limitMs: number) => void;
 };
 
 /** What a Postgres query runs on: the pool or a transaction inside it. */
@@ -81,11 +88,18 @@ export function executor(connection: Connection): Executor {
 }
 
 /** The runner for statements on the pool, outside a transaction: Drizzle compiles each one and Bun's client runs it, so the query object that can stop it on the server stays in hand. Drizzle's own `execute` hides it behind a promise of its own. */
-export function poolRunner({ client, db }: PostgresConnection): PostgresRunner {
+export function poolRunner({
+  client,
+  db,
+  unended,
+}: PostgresConnection): PostgresRunner {
   return {
     execute: (query) => {
       const { params, sql: text } = db.execute(query).getQuery();
-      return client.unsafe(text, params);
+      const rows = client.unsafe(text, params);
+      return Object.assign(rows, {
+        unended: (limitMs: number) => unended(rows, limitMs),
+      });
     },
   };
 }
@@ -153,12 +167,16 @@ export function postgresExecutor(
     }
     const pending = start();
     try {
-      return await withinLimit(pending, limitMs);
+      const rows = await withinLimit(pending, limitMs);
+      // The database answers again, whatever statement missed before.
+      silentUntil = 0;
+      return rows;
     } catch (thrown) {
       if (thrown instanceof NoAnswerError) {
         // A statement left waiting (on a lock, a slow plan) would hold its pool connection, and the reads Bun queues behind it, until the server answers.
         pending.cancel?.();
         silentUntil = now() + limitMs;
+        pending.unended?.(limitMs);
       }
       throw thrown;
     }

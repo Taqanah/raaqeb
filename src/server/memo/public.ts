@@ -67,9 +67,8 @@ import {
   type ResourceName,
   viewPath,
 } from "@/shared/schemas/overview.ts";
-import type { PageAccess } from "@/shared/schemas/page.ts";
 import { type Month, monthSchema } from "@/shared/schemas/views.ts";
-import { createMemo, memoCap } from "./memo.ts";
+import { createMemo, isStorable, memoCap, staleWaitMs } from "./memo.ts";
 import { stillDocument, withAccessLine, withLocaleSwitch } from "./still.ts";
 
 export type PublicStorage = Pick<Storage, "changeCounter"> & HistoryStorage;
@@ -177,12 +176,16 @@ function resolvedHost(request: Request): string | undefined {
   }
 }
 
-/** The access a page is judged by when storage cannot say what it is: open to a session alone, never a stranger. */
-const closedAccess: PageAccess = {
-  addresses: [],
-  mode: "signed_in",
-  passwordDigest: undefined,
-};
+/** A view's document as the answer to a request the database did not answer: a 503 no cache keeps, so a shared cache goes on with its own last copy. */
+function unconfirmed(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", "no-store");
+  headers.delete("etag");
+  return new Response(response.body, { headers, status: 503 });
+}
+
+/** How old a public page's last copy may be while the database does not answer: what `stale-if-error` gives a shared cache. */
+const lastCopyMs = 3_600_000;
 
 /** The largest form a try at a page password may post. */
 const attemptBodyBytes = 2048;
@@ -331,22 +334,42 @@ export function createPublicMemo(options: {
   let index: PublicIndex = { pages: [], publicAddress: undefined };
   /** The change counter the index was read at; a move means a page or the public address may have changed. */
   let indexedAt: number | undefined;
+  /** The highest change counter read, even when the pages could not be read after it. */
+  let latest: number | undefined;
   // The overview is what a monitor polls: kept apart, so no other address a stranger cycles evicts it, out of the cap rather than on top of it.
   const overviews = createMemo(
-    () => Math.max(1, index.pages.length) * overviewsPerPage
+    () => Math.max(1, index.pages.length) * overviewsPerPage,
+    isStorable,
+    staleWaitMs,
+    options.now
   );
-  const memo = createMemo(() => memoCap(index.pages.length) - overviews.size());
+  const memo = createMemo(
+    () => memoCap(index.pages.length) - overviews.size(),
+    isStorable,
+    staleWaitMs,
+    options.now
+  );
   const memoOf = (target: PublicTarget) =>
     target.kind !== "resource" && target.view === "overview" ? overviews : memo;
   const operator = options.operator ?? (() => Promise.resolve(false));
-  const targetOf = (request: Request) =>
-    publicTarget(index, resolvedHost(request), new URL(request.url).pathname);
+  /** A private page's target has a key of its own, so nothing kept while a page was private is answered once it is public. */
+  const targetOf = (request: Request): PublicTarget | undefined => {
+    const target = publicTarget(
+      index,
+      resolvedHost(request),
+      new URL(request.url).pathname
+    );
+    return target && target.access.mode !== "public"
+      ? { ...target, key: `private ${target.key}` }
+      : target;
+  };
   /** Whether a read at `counter` is newer than the index: the counter only moves up, so an older read that lands last never replaces a newer one. */
   const newer = (counter: number) =>
     indexedAt === undefined || counter > indexedAt;
   const read = async (storage: PublicStorage): Promise<number | undefined> => {
     try {
       const counter = await storage.changeCounter();
+      latest = Math.max(latest ?? counter, counter);
       if (newer(counter)) {
         const [pages, address] = await Promise.all([
           storage.pages.list(),
@@ -407,19 +430,40 @@ export function createPublicMemo(options: {
       )
     );
   };
-  /** A target with its page's access and publication as storage holds them now; closed to all but a session when the page cannot be read; nothing when the page is gone. */
-  const asStored = async <Target extends PublicTarget>(
+  /** A target with its page's access and publication as the pages index holds them at `counter`, or read again from storage with none, since the pages last read then vouch for nothing; `unread` when a published page cannot be read; nothing when the page is gone. */
+  const asStored = async (
     storage: PublicStorage,
-    target: Target
-  ): Promise<Target | undefined> => {
+    target: PublicTarget,
+    counter: number | undefined
+  ): Promise<PublicTarget | "unread" | undefined> => {
+    if (counter !== undefined) {
+      return target;
+    }
     try {
       const page = await storage.pages.find(target.pageId);
       return (
         page && { ...target, access: page.access, published: page.published }
       );
     } catch {
-      return { ...target, access: closedAccess };
+      // What was unpublished stays as an address no page has.
+      return target.published ? "unread" : target;
     }
+  };
+  /** The 503 of a published page while the database does not answer: a public page's view as last kept, else the app's error page. Only a view says when it was last confirmed, so nothing else is answered from an old copy. After a change read without its pages, no copy is trusted. */
+  const unanswered = async (
+    target: PublicTarget,
+    render: (target: PublicTarget, refresh: boolean) => Promise<Response>
+  ): Promise<Response> => {
+    if (target.kind !== "view") {
+      return busyAnswer();
+    }
+    const last =
+      target.access.mode === "public" && latest === indexedAt
+        ? memoOf(target).last(target.key, options.now() - lastCopyMs)
+        : undefined;
+    const shown = last ?? (await render(target, false));
+    // The database answered this render after all, but not who may open the page.
+    return last || !shown.ok ? unconfirmed(shown) : busyAnswer();
   };
   /** Whether the request may see the target's page, by its page access. */
   const admitted = (request: Request, target: PublicTarget) =>
@@ -493,7 +537,8 @@ export function createPublicMemo(options: {
     counter: number | undefined,
     renderMissing: RenderMissing
   ): Promise<Response> => {
-    const key = `missing ${target.pageId} ${target.locale} ${target.paths.origin ?? ""}`;
+    // Its frame shows the page's title and footer, so a private page's is kept apart as its views are.
+    const key = `${target.access.mode === "public" ? "" : "private "}missing ${target.pageId} ${target.locale} ${target.paths.origin ?? ""}`;
     const answer = await kept(request, key, counter, (refresh) =>
       renderMissing(
         bare(request, new URL(request.url).pathname),
@@ -683,13 +728,12 @@ export function createPublicMemo(options: {
       }
       const counter = await (counted ?? read(storage));
       const resolved = targetOf(request);
-      // With no counter the pages last read vouch for nothing: the page's access is read again, closed when it cannot be.
-      const target =
-        resolved && counter === undefined
-          ? await asStored(storage, resolved)
-          : resolved;
-      if (!target) {
+      const target = resolved && (await asStored(storage, resolved, counter));
+      if (!(resolved && target)) {
         return;
+      }
+      if (target === "unread") {
+        return await unanswered(resolved, render);
       }
       if (!target.published) {
         return await preview(request, target, render);

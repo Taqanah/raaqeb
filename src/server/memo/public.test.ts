@@ -335,33 +335,64 @@ describe("the memo in front of the public page", () => {
     expect(route.targets).toHaveLength(3);
   });
 
-  test("a change counter and a page that cannot be read answer as a private page without access, never the page", async () => {
+  /** The storage while the database does not answer: neither the change counter nor a page is read. */
+  const unread = ({ storage }: PagesScratch) => {
+    const gone = () => Promise.reject(new Error("gone"));
+    return {
+      ...storage,
+      changeCounter: gone,
+      pages: { ...storage.pages, find: gone },
+    };
+  };
+
+  test("a public page's copy, the database silent: shown up to an hour after its render, never later", async () => {
     const { s } = await withDefaultPage();
-    const memo = createPublicMemo({ now: () => now });
+    let at = now;
+    const memo = createPublicMemo({ now: () => at });
     const route = renders();
     await memo.answer(request("/"), s.storage, route.render);
-    const broken = {
-      ...s.storage,
-      changeCounter: () => Promise.reject(new Error("gone")),
-      pages: {
-        ...s.storage.pages,
-        find: () => Promise.reject(new Error("gone")),
-      },
-    };
-    const [stored] = await s.storage.pages.list();
-    for (const path of [
-      "/",
-      `/api/pages/${stored?.id}/overview`,
-      "/badge.svg",
-    ]) {
-      // biome-ignore lint/performance/noAwaitInLoops: one request at a time
-      const answer = await memo.answer(request(path), broken, route.render);
-      expect(answer?.status, path).toBe(403);
-      expect(answer?.headers.get("cache-control"), path).toBe(
-        "private, no-store"
-      );
+    const failing = () =>
+      Promise.resolve(new Response("the error page", { status: 500 }));
+    const shown = async () =>
+      await (await memo.answer(request("/"), unread(s), failing))?.text();
+    at += 3_600_000;
+    expect(await shown()).toBe("page 1");
+    at += 1;
+    expect(await shown()).toBe("the error page");
+  });
+
+  test("a private page the memo holds, its access unread: a 503 with nothing of it, even to an operator", async () => {
+    const { pageId, s } = await withDefaultPage();
+    const page = await s.storage.pages.find(pageId);
+    if (!page) {
+      throw new Error("no page");
     }
-    expect(route.targets).toHaveLength(1);
+    await savePage(s.storage, pageId, {
+      ...page,
+      access: { addresses: [], mode: "signed_in" },
+      layout: [],
+    });
+    const memo = createPublicMemo({
+      now: () => now,
+      operator: operator(true).check,
+    });
+    const route = renders();
+    const shown = await memo.answer(request("/"), s.storage, route.render);
+    expect(await shown?.text()).toBe("page 1");
+    const answer = await memo.answer(request("/"), unread(s), route.render);
+    expect(answer?.status).toBe(503);
+    expect(await answer?.text()).toBe("Service Unavailable");
+  });
+
+  test("an unpublished page whose publication cannot be read: nothing, as at an address no page has", async () => {
+    const { s } = await withDefaultPage(false);
+    const memo = createPublicMemo({ now: () => now });
+    const route = renders();
+    await memo.read(s.storage);
+    expect(memo.unpublished(request("/"))).toBe(true);
+    expect(
+      await memo.answer(request("/"), unread(s), route.render)
+    ).toBeUndefined();
   });
 
   test("a change counter that cannot be read before any page was known hands the request on", async () => {

@@ -513,7 +513,7 @@ describe("a page index that may be stale never answers a private page as public"
       changeCounter: gone,
       pages: { ...s.storage.pages, find: gone },
     });
-    expect(closed?.status).toBe(403);
+    expect(closed?.status).toBe(503);
     expect(closed?.headers.has("access-control-allow-origin")).toBe(false);
   });
 

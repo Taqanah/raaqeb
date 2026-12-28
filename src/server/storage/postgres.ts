@@ -6,6 +6,7 @@
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql/postgres";
 import type { PostgresConnection } from "./connection.ts";
+import { withinLimit } from "./deadline.ts";
 
 /** Why a connection did not happen. A code, never the driver's text. */
 export type ConnectFailure =
@@ -174,7 +175,9 @@ export function classifyConnectError(error: unknown): ConnectFailure {
 
 async function connectOnce(url: string): Promise<PostgresOpenResult> {
   // The URL is passed whole, so its sslmode and sslrootcert reach the driver.
-  const client = new SQL({ url: driverUrl(url), ...postgresOptions(url) });
+  const { client, unended } = replaceable(
+    () => new SQL({ url: driverUrl(url), ...postgresOptions(url) })
+  );
   try {
     await client.unsafe("SELECT 1");
   } catch (error) {
@@ -189,8 +192,65 @@ async function connectOnce(url: string): Promise<PostgresOpenResult> {
     };
   }
   return {
-    connection: { backend: "postgres", client, db: drizzle({ client }) },
+    connection: {
+      backend: "postgres",
+      client,
+      db: drizzle({ client }),
+      unended,
+    },
     ok: true,
+  };
+}
+
+/** One client for everything that holds it (the executor, Drizzle, Better Auth's adapter), over a pool that can be replaced: Bun has no way to drop one connection of a pool. What runs on the old pool then, a transaction included, fails. */
+function replaceable(
+  open: () => SQL
+): Pick<PostgresConnection, "client" | "unended"> {
+  let pool = open();
+  const waiting = new Set<PromiseLike<unknown>>();
+  let asking = false;
+  // A statement ends for good on no lost connection, and Bun keeps one until the system gives it up. A frozen database or a full pooler ends none for a while, but answers no new connection either: the pool is lost only when a new one is answered and an older statement still waits.
+  const ask = async (limitMs: number): Promise<void> => {
+    await Bun.sleep(retryPauseMs);
+    while (waiting.size > 0) {
+      const next = open();
+      // biome-ignore lint/performance/noAwaitInLoops: one new connection at a time, until the statements end
+      const answered = await withinLimit(next.unsafe("SELECT 1"), limitMs).then(
+        () => true,
+        () => false
+      );
+      const before = [...waiting];
+      await Bun.sleep(answered ? limitMs : retryPauseMs);
+      const lost =
+        answered && before.some((statement) => waiting.has(statement));
+      const unused = lost ? pool : next;
+      if (lost) {
+        pool = next;
+        waiting.clear();
+      }
+      unused.close({ timeout: 0 }).catch(() => undefined);
+    }
+    asking = false;
+  };
+  return {
+    client: new Proxy(pool, {
+      apply: (_, self, args) => Reflect.apply(pool, self, args),
+      get: (_, key) => {
+        const value: unknown = Reflect.get(pool, key);
+        return typeof value === "function" ? value.bind(pool) : value;
+      },
+    }),
+    unended: (statement, limitMs) => {
+      waiting.add(statement);
+      const ended = () => {
+        waiting.delete(statement);
+      };
+      statement.then(ended, ended);
+      if (!asking) {
+        asking = true;
+        ask(limitMs).catch(() => undefined);
+      }
+    },
   };
 }
 

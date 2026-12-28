@@ -17,6 +17,8 @@ export interface Validity {
 }
 
 export interface Memo {
+  /** The stored 200 for `key` when it was stored at `since` or later, whatever counter it was rendered at: for when nothing can say whether it still holds. */
+  readonly last: (key: string, since: number) => Response | undefined;
   /**
    * The answer to a GET or HEAD for `key`: the stored entry while it is
    * valid, as a 304 when the request holds its ETag; otherwise one render
@@ -79,6 +81,7 @@ interface Entry {
   readonly body: Uint8Array<ArrayBuffer>;
   readonly headers: Headers;
   readonly status: number;
+  readonly storedAt: number;
   readonly validity: Validity;
 }
 
@@ -110,7 +113,8 @@ export const staleWaitMs = 500;
 export function createMemo(
   cap: () => number,
   keeps: (response: Response) => boolean = isStorable,
-  staleMs: number = staleWaitMs
+  staleMs: number = staleWaitMs,
+  now: () => number = Date.now
 ): Memo {
   // A Map keeps insertion order: the first key is the one used longest ago.
   const entries = new Map<string, Entry>();
@@ -129,7 +133,13 @@ export function createMemo(
     // Start's own length and encoding describe the stream it sent, not the stored body.
     headers.delete("content-length");
     headers.delete("transfer-encoding");
-    const entry: Entry = { body, headers, status: response.status, validity };
+    const entry: Entry = {
+      body,
+      headers,
+      status: response.status,
+      storedAt: now(),
+      validity,
+    };
     entries.delete(key);
     entries.set(key, entry);
     for (const oldest of entries.keys()) {
@@ -197,6 +207,12 @@ export function createMemo(
   }
 
   const memo: Memo = {
+    last: (key, since) => {
+      const kept = entries.get(key);
+      return kept && kept.storedAt >= since
+        ? new Response(kept.body, { headers: kept.headers })
+        : undefined;
+    },
     respond: async (request, key, validity, render) => {
       const kept = entries.get(key);
       if (kept && sameValidity(kept.validity, validity)) {

@@ -198,6 +198,22 @@ describe("a statement the Postgres database does not answer", () => {
     expect(asked).toBe(2);
   });
 
+  test("a statement answered after another's miss: the next one is asked at once", async () => {
+    const second = Promise.withResolvers<Iterable<never>>();
+    const never = new Promise<Iterable<never>>(() => undefined);
+    const answers = [never, second.promise, Promise.resolve([])];
+    const next = () => answers.shift() ?? never;
+    // The clock stands still, so the wait after the miss never passes by itself.
+    const run = postgresExecutor(poolOf(next), poolOf(next), 400, () => 0);
+    const missed = run.rows(sql`SELECT 1`).catch(() => "missed");
+    await Bun.sleep(200);
+    const answered = run.rows(sql`SELECT 1`);
+    expect(await missed).toBe("missed");
+    second.resolve([]);
+    expect(await answered).toEqual([]);
+    expect(await run.rows(sql`SELECT 1`)).toEqual([]);
+  });
+
   test("a slow statement inside a transaction is left to finish", async () => {
     const slow = () =>
       new Promise<Iterable<never>>((resolve) => setTimeout(resolve, 80, []));
@@ -300,6 +316,148 @@ describe.if(postgresUrl !== undefined)(
     });
   }
 );
+
+/** A way to the test's Postgres that can lose the connections open through it, as a firewall that restarts does (no reset, and a new connection passes), or hold every statement back until told, as a pooler with no free connection does. */
+function lossyWay(url: string) {
+  const server = new URL(url);
+  const through = new URL(url);
+  interface Ends {
+    lost: boolean;
+    readonly server: Promise<Bun.Socket>;
+  }
+  const passing = new Set<Ends>();
+  let held: Promise<unknown> = Promise.resolve();
+  const way = Bun.listen<Ends>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      close: async ({ data }) => {
+        (await data.server).end();
+      },
+      data: async ({ data }, bytes) => {
+        const sent = Uint8Array.from(bytes);
+        const to = await data.server;
+        await held;
+        if (!data.lost) {
+          to.write(sent);
+        }
+      },
+      open: (client) => {
+        client.data = {
+          lost: false,
+          server: Bun.connect({
+            hostname: server.hostname,
+            port: Number(server.port),
+            socket: {
+              data: (_, bytes) => {
+                if (!client.data.lost) {
+                  client.write(bytes);
+                }
+              },
+            },
+          }),
+        };
+        passing.add(client.data);
+      },
+    },
+  });
+  through.hostname = "127.0.0.1";
+  through.port = String(way.port);
+  return {
+    hold: (until: Promise<unknown>) => {
+      held = until;
+    },
+    lose: () => {
+      for (const ends of passing) {
+        ends.lost = true;
+      }
+    },
+    stop: () => way.stop(true),
+    url: through.toString(),
+  };
+}
+
+describe.if(postgresUrl !== undefined)("the Postgres pool", () => {
+  /** An executor with a short limit over a pool whose four connections are open. */
+  const opened = async (url: string) => {
+    const connection = await connectTo({ backend: "postgres", url });
+    if (connection.backend !== "postgres") {
+      throw new Error("the Postgres run opens Postgres");
+    }
+    const run = postgresExecutor(connection.db, poolRunner(connection), 300);
+    const slept = () => run.rows(sql`SELECT pg_sleep(0.1)`);
+    await Promise.all([slept(), slept(), slept(), slept()]);
+    return { connection, run };
+  };
+
+  test("connections lost with no reset: a transaction on one ends, and reads answer again", async () => {
+    const way = lossyWay(postgresUrl ?? "");
+    const { connection, run } = await opened(way.url);
+    try {
+      let lost: () => void = () => undefined;
+      const loss = new Promise<void>((resolve) => {
+        lost = resolve;
+      });
+      const held = run
+        .transaction(async (tx) => {
+          await tx.rows(sql`SELECT 1`);
+          await loss;
+          return await tx.rows(sql`SELECT 1`);
+        })
+        .then(
+          () => "answered",
+          () => "ended"
+        );
+      way.lose();
+      lost();
+      const deadline = Date.now() + 4000;
+      let answer: unknown;
+      while (answer === undefined && Date.now() < deadline) {
+        // biome-ignore lint/performance/noAwaitInLoops: each read waits for the one before
+        answer = await run
+          .rows(sql`SELECT 1 AS one`)
+          .catch(() => Bun.sleep(20));
+      }
+      expect(answer).toEqual([{ one: 1 }]);
+      expect(await held).toBe("ended");
+    } finally {
+      await connection.client.close({ timeout: 0 });
+      way.stop();
+    }
+  });
+
+  test("a pooler that holds every statement past the limits: a write waiting there is stored", async () => {
+    const way = lossyWay(postgresUrl ?? "");
+    const { connection, run } = await opened(way.url);
+    try {
+      way.hold(Bun.sleep(3500));
+      const missed = run.rows(sql`SELECT 1`).catch(() => "missed");
+      const write = run.transaction((tx) =>
+        tx.rows(sql`SELECT 1 AS one FROM pg_sleep(0.1)`)
+      );
+      expect(await missed).toBe("missed");
+      expect(await write).toEqual([{ one: 1 }]);
+    } finally {
+      await connection.client.close({ timeout: 0 });
+      way.stop();
+    }
+  });
+
+  test("a read the server cancels at the limit: a transaction beside it goes on to its end", async () => {
+    const { connection, run } = await opened(postgresUrl ?? "");
+    try {
+      const held = run.transaction((tx) =>
+        tx.rows(sql`SELECT 1 AS one FROM pg_sleep(1.5)`)
+      );
+      await expect(run.rows(sql`SELECT pg_sleep(5)`)).rejects.toThrow(
+        "did not answer"
+      );
+      expect(await held).toEqual([{ one: 1 }]);
+    } finally {
+      await closeConnection(connection);
+    }
+  });
+});
 
 /** Each export of a module by its name, sorted by name. */
 const exportsOf = (module: object) =>

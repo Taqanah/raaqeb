@@ -36,7 +36,7 @@ At any address of the page's views (the overview, the history, an incident, a ma
 
 The page's JSON documents, badge, feed and summary answer `403 Forbidden`, and its subscribe form takes no sign-up. A private page is never indexed by search engines, whatever its **Hide from search engines** switch says, and its answers carry `Cache-Control: private, no-store`, so no proxy or CDN keeps them.
 
-When you make a public page private, unpublish it or delete it, Raaqeb refuses it from the next request on, and a CDN passes that refusal along. One gap is left: where a CDN still holds a copy from before the change and the install stops answering, it may show that copy for up to an hour after it was last confirmed. If the page now holds something no stranger may see, purge the CDN when you save.
+When you make a public page private, unpublish it or delete it, Raaqeb refuses it from the next request on, and a CDN passes that refusal along. Two gaps are left. While Raaqeb cannot read its database, a page keeps showing its last copy for at most an hour after it was last confirmed, so a page made private, or content removed, shortly before can still be seen that long; opening each changed address in both languages after you save renews its copy. And where a CDN still holds a copy from before the change and the install stops answering, it may show that copy for up to an hour after it was last confirmed. If the page now holds something no stranger may see, purge the CDN when you save.
 
 The page's logo, favicon and cover stay public, since the access page shows them.
 
