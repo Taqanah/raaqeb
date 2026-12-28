@@ -3,6 +3,9 @@
 # Replace every <...> before the first deploy.
 app = "<app>"
 primary_region = "<region>"
+# Fly's 256 MB machine leaves Raaqeb about 210 MB. Without swap, one short shortage can make it
+# reread its own program from disk without end: it stops answering until it is restarted.
+swap_size_mb = 512
 
 [build]
   # The released image Fly pulls; change the tag to upgrade. A build of your own

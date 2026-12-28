@@ -62,6 +62,8 @@ fly deploy --ha=false
 
 `fly.toml` keeps that machine running: `auto_stop_machines = "off"` and `min_machines_running = 1`, since a stopped machine runs no checks. `h2_backend = true` has Fly's proxy speak HTTP/2 to the machine, which Raaqeb answers on the same port as HTTP/1.1. Fly ignores the image's Docker `HEALTHCHECK`, so `[[http_service.checks]]` asks `/health` instead, and `fly status` shows the machine failing while it answers 503. When the scheduler has not ticked for five minutes, Raaqeb exits and Fly's restart policy, `on-failure`, starts it again.
 
+`swap_size_mb = 512` gives the machine 512 MB of swap. Fly's 256 MB size leaves Raaqeb about 210 MB, under the 240 MB it is built for, and a 256 MB install without swap has stopped answering until it was restarted. To add it to a `fly.toml` copied before the sample had the line, put it above the first `[section]` and run `fly deploy --ha=false`.
+
 `fly logs` shows the log.
 
 ## 5. Domains and onboarding
@@ -89,7 +91,7 @@ What that leaves open, which the Caddy and Nginx configurations of that page hol
 - a client that does not read its answer leaves that answer in Raaqeb's memory;
 - many requests at once all reach the machine, from one address or from many: nothing counts posts, heartbeat calls or requests in flight before Raaqeb does.
 
-Enough of any of the three ends the process on a 256 MB machine, and Fly's restart policy starts it again. An install that must hold against that runs behind one of the two configurations instead.
+Enough of any of the three runs a 256 MB machine out of memory, swap included. The process then ends, and Fly's restart policy starts it again. An install that must hold against that runs behind one of the two configurations instead.
 
 ## Commands
 
