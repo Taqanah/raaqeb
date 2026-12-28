@@ -6,11 +6,21 @@ export const serverFunctions = "/_serverFn/";
 /** The most entries all the lists and objects of one body hold together: several times the largest a form or a script sends, and few enough that refusing or storing each one costs a small install nothing it lacks. */
 export const bodyItemsMax = 10_000;
 
-/** How many entries the lists and objects of a JSON text hold, counted without parsing it, which would build each one: a comma for each after the first, and the first of each that is not empty. It stops at the first past `most`. */
+/** A key the engine keeps by its number, reserving room for every lower one; for a first key of four digits or more it reserves none. A digit may be written "\u0039". */
+const numberedKey = /^"(?:(?:\\u003)?\d){1,3}"/;
+
+/** The entries the key this text opens with reserves room for. */
+function reservedBy(text: string): number {
+  const key = numberedKey.exec(text)?.[0];
+  return key === undefined ? 0 : Number(JSON.parse(key));
+}
+
+/** How many entries the lists and objects of a JSON text hold, counted without parsing it, which would build each one: a comma for each after the first, the first of each that is not empty, and the room a numbered key reserves. It stops at the first past `most`. */
 export function itemsIn(text: string, most: number): number {
   let items = 0;
   let quoted = false;
   let opened = false;
+  let quotedAt = 0;
   for (let at = 0; at < text.length && items <= most; at += 1) {
     const char = text.charAt(at);
     if (quoted) {
@@ -19,8 +29,13 @@ export function itemsIn(text: string, most: number): number {
       quoted = char !== '"';
     } else if (char > " ") {
       items += char === "," || (opened && char !== "]" && char !== "}") ? 1 : 0;
-      opened = char === "[" || char === "{";
+      opened = "[{".includes(char);
       quoted = char === '"';
+      if (quoted) {
+        quotedAt = at;
+      } else if (char === ":") {
+        items += reservedBy(text.slice(quotedAt));
+      }
     }
   }
   return items;

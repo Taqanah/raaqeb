@@ -22,6 +22,16 @@ describe("a body's items, counted before it is parsed", () => {
     expect(itemsIn(`[${"1,".repeat(1000)}`, 10)).toBe(11);
   });
 
+  test("a key of digits, however it is written, counts for the room its number reserves", () => {
+    expect(itemsIn('{"999":1}', 10_000)).toBe(1000);
+    expect(itemsIn('[{"9" : 1}, {"\\u0039\\u0039\\u0039":1}]', 10_000)).toBe(
+      1012
+    );
+    // No room is reserved for a longer number, a word, or digits that are a value.
+    expect(count({ 1000: "999", x99: ["99"] })).toBe(3);
+    expect(itemsIn('{"\\\\u0039":"9\\":"}', 100)).toBe(1);
+  });
+
   test("a text that never ends holds no items", () => {
     expect(itemsIn('["a,,,,', 10)).toBe(1);
   });

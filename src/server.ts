@@ -15,7 +15,7 @@ import { knownBrowsersOf } from "./server/auth/known-browsers.ts";
 import { keepAuthEmailChannel } from "./server/auth/mail.ts";
 import { carriesSession, isOperator } from "./server/auth/session.ts";
 import { ssoCallbackPath } from "./server/auth/sso.ts";
-import { serverFunctions } from "./server/body.ts";
+import { bodyItemsMax, itemsIn, serverFunctions } from "./server/body.ts";
 import {
   type CommandLine,
   parseCommandLine,
@@ -510,7 +510,7 @@ function nestsTooDeep(pathname: string, body: Uint8Array): boolean {
   );
 }
 
-/** The request to go on with, or the answer to one refused before anything else reads it: an address too long, a body too large, or a body small enough to be a stranger's, read here whole, that is JSON nested too deep. */
+/** The request to go on with, or the answer to one refused before anything else reads it: an address too long, a body too large, or a body small enough to be a stranger's, read here whole, that is JSON nested too deep or, for Better Auth, in UTF-16 or holding too much. */
 async function entering(
   request: Request,
   addressed: Request,
@@ -551,9 +551,20 @@ async function entering(
     return addressed;
   }
   const body = new Uint8Array(await addressed.arrayBuffer());
-  return nestsTooDeep(pathname, body)
-    ? plainAnswer("Bad Request", 400)
-    : new Request(addressed, { body });
+  const forAuth = pathname.startsWith(`${authBasePath}/`);
+  // Bun reads a cloned request's JSON as UTF-16 after this mark, and Better Auth clones a sign-in: the count below reads UTF-8.
+  const utf16 = body[0] === 0xff && body[1] === 0xfe;
+  if (nestsTooDeep(pathname, body) || (forAuth && utf16)) {
+    return plainAnswer("Bad Request", 400);
+  }
+  // Better Auth parses its body itself, and holds it through the wait for the password check.
+  if (
+    forAuth &&
+    itemsIn(new TextDecoder().decode(body), bodyItemsMax) > bodyItemsMax
+  ) {
+    return refusedBody();
+  }
+  return new Request(addressed, { body });
 }
 
 /**

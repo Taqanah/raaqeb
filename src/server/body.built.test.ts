@@ -75,6 +75,17 @@ describe("a server function's call", () => {
     expect(await refused(holding(952))).toBe(true);
   });
 
+  test("a call that holds objects keyed by a number is refused, and by a word is taken", async () => {
+    const anyone = { name: "routes.-subscriptions--subscribeFn" };
+    const beside = (key: string) => ({
+      pad: new Array(100).fill({ [key]: 1 }),
+    });
+    const savePage = (key: string) => refused(callOf(text("a"), beside(key)));
+    expect(await savePage("x99")).toBe(false);
+    expect(await savePage("999")).toBe(true);
+    expect(await refused(callOf(text("a"), beside("999")), anyone)).toBe(true);
+  });
+
   test("a call that holds itself, once or twice, is refused", async () => {
     expect(await refused(callOf(list(1, again(1, 1))))).toBe(true);
     expect(await refused(callOf(list(1, again(1, 2))))).toBe(true);

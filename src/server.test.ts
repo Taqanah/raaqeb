@@ -894,6 +894,64 @@ describe("the raaqeb command", () => {
     );
   });
 
+  test("a sign-in body of objects keyed by a number: refused before Better Auth builds them", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    const dir = await serverBuild({
+      "server/handler.js":
+        "export default { fetch: () => new Response('handled') };",
+    });
+    await withServer(
+      ["--port", "0", "--data-dir", dataDir],
+      {},
+      dir,
+      async (server) => {
+        const post = async (pad: object[]) => {
+          const response = await fetch(
+            `http://127.0.0.1:${server.port}/api/auth/sign-in/email`,
+            {
+              body: JSON.stringify({ email: "a@example.com", pad }),
+              method: "POST",
+            }
+          );
+          return [response.status, await response.text()];
+        };
+        expect(await post(new Array(700).fill({ x99: 1 }))).toEqual([
+          200,
+          "handled",
+        ]);
+        expect(await post(new Array(700).fill({ 999: 1 }))).toEqual([
+          413,
+          "Payload Too Large",
+        ]);
+      }
+    );
+  });
+
+  test("a sign-in body in UTF-16, whose keys the entry cannot count: refused before Better Auth reads it", async () => {
+    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+    const dir = await serverBuild({
+      "server/handler.js":
+        "export default { fetch: () => new Response('handled') };",
+    });
+    await withServer(
+      ["--port", "0", "--data-dir", dataDir],
+      {},
+      dir,
+      async (server) => {
+        const post = async (encoding: "utf16le" | "utf8") => {
+          const marked = `\uFEFF${JSON.stringify({ email: "a@example.com" })}`;
+          const response = await fetch(
+            `http://127.0.0.1:${server.port}/api/auth/sign-in/email`,
+            { body: Buffer.from(marked, encoding), method: "POST" }
+          );
+          return [response.status, await response.text()];
+        };
+        expect(await post("utf8")).toEqual([200, "handled"]);
+        expect(await post("utf16le")).toEqual([400, "Bad Request"]);
+      }
+    );
+  });
+
   test("a webhook call's body: up to 64 KiB is carried, one past it or with no length never meets the route", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
     const dir = await serverBuild({
