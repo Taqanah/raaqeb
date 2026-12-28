@@ -924,6 +924,7 @@ async function sealed(
 
 const tellsDown = ({ type }: Received) =>
   type === "monitor.down" || type === "monitor.reminder";
+const tellsUp: ReadonlySet<string> = new Set(["both", "monitor.recovered"]);
 
 /** A moment as hours, minutes and seconds from the start. */
 const clockOf = (at: number) =>
@@ -934,7 +935,7 @@ const clockOf = (at: number) =>
 /**
  * Each way the day breaks a rule: (1) an outage is recorded and told in time; (2) no lone "recovered",
  * nor a "down" that is over; (3) no monitor unchecked; (4) sealed days equal raw checks; (5) no
- * reporting probe silent; (6) a dead channel told of once.
+ * reporting probe silent; (6) a dead channel told of once; (7) a channel hears the present.
  */
 function broken(lived: Day): string[] {
   const { changes, checks, lives, plan, received, sealing, spun, struck } =
@@ -1322,7 +1323,76 @@ function broken(lived: Day): string[] {
     ...wrong,
     ...brokenTroubles(lived, { accepts, calm, checksOf, covered, windows }),
     ...untoldChannels(lived, { calm }),
+    ...untrueWords(lived, { accepts, covered, setAt }),
   ];
+}
+
+/** How long a channel that answers may wait for what it is owed: an hourly try, and the four attempts. */
+const owedWithin = 75 * minute;
+
+/** Rule 7: nothing of a monitor arrives inside a window over it, and once the faults are over a channel's last word on a steady monitor is true. */
+function untrueWords(
+  { changes, judged: checks, plan, received }: Day,
+  {
+    accepts,
+    covered,
+    setAt,
+  }: {
+    readonly accepts: (
+      channel: number,
+      monitor: number,
+      from: number,
+      to: number
+    ) => boolean;
+    readonly covered: (monitor: number, at: number) => boolean;
+    readonly setAt: (
+      monitor: number,
+      at: number
+    ) => { readonly channels: readonly number[] };
+  }
+): string[] {
+  const words = received.filter(
+    (each) => tellsDown(each) || tellsUp.has(each.type)
+  );
+  const wrong = words
+    // The tick a window begins in sends before it reads the windows.
+    .filter(
+      ({ at, monitor }) => covered(monitor, at) && covered(monitor, at - step)
+    )
+    .map(
+      ({ at, channel, monitor, type }) =>
+        `rule 7: c${channel} got "${type}" of m${monitor} at ${clockOf(at)}, inside a window`
+    );
+  const since = plan.end - owedWithin;
+  for (const monitor of plan.monitors.keys()) {
+    const late = checks.filter(
+      (each) => each.monitor === monitor && each.at >= since
+    );
+    if (
+      late.length === 0 ||
+      late.some(({ failing }) => failing) ||
+      covered(monitor, plan.end) ||
+      // A pause ends what was told and says nothing of it.
+      changes.some((each) => each.monitor === monitor && "paused" in each)
+    ) {
+      continue;
+    }
+    for (const channel of setAt(monitor, plan.end).channels) {
+      const last = words.findLast(
+        (each) => each.channel === channel && each.monitor === monitor
+      );
+      if (
+        last &&
+        tellsDown(last) &&
+        accepts(channel, monitor, since, plan.end)
+      ) {
+        wrong.push(
+          `rule 7: the last c${channel} heard of m${monitor}, which is up, is "${last.type}" at ${clockOf(last.at)}`
+        );
+      }
+    }
+  }
+  return wrong;
 }
 
 /** Rules 1 and 2 for the monitors with thresholds, where one down and one recovered speak for a whole trouble. */
@@ -1600,11 +1670,16 @@ function expectBroken(wrong: readonly string[], known: readonly string[]) {
   expect(shapesOf(wrong), wrong.join("\n")).toEqual([...known].toSorted());
 }
 
+const lastWordDown = (type: string) =>
+  `rule 7: the last c heard of m, which is up, is "${type}" at T`;
+
 /** The seeds the gate runs, and the rules each still breaks. */
 const seeds: Readonly<Record<number, readonly string[]>> = {
   2: [],
   5: [],
+  7: [lastWordDown("monitor.reminder")],
   9: [],
+  13: [lastWordDown("monitor.down")],
   15: [],
   24: [],
   25: [],
@@ -1613,6 +1688,8 @@ const seeds: Readonly<Record<number, readonly string[]>> = {
   // The only one that a refused notification forgotten turns red.
   50: [],
   56: [],
+  97: [lastWordDown("monitor.reminder")],
+  152: [lastWordDown("monitor.down")],
   // A reminder as its monitor recovers is not the down that was lost.
   396: [],
   // A recovery told, the clock set back, and another outage before it catches up.
@@ -1768,6 +1845,25 @@ const rows: Readonly<
         network: { cuts: blinking, silent: [] },
       },
     },
+  "a channel that took a down, dead as its monitor recovers and for an hour after":
+    {
+      known: [lastWordDown("monitor.down")],
+      plan: {
+        ...plain,
+        channels: [
+          [{ from: 65 * minute, kind: "unreachable", to: 130 * minute }],
+        ],
+        monitors: [site([{ from: hour, to: 70 * minute }])],
+      },
+    },
+  "a down that waits as a window begins, its channel back inside it": {
+    known: ['rule 7: c got "monitor.down" of m at T, inside a window'],
+    plan: {
+      ...plain,
+      channels: [[{ from: hour, kind: "unreachable", to: 90 * minute }]],
+      windows: [{ from: 70 * minute, monitors: [0], to: 150 * minute }],
+    },
+  },
   "a clock set back one hour": {
     known: [],
     plan: { ...plain, clock: [{ at: 30 * minute, by: -hour }] },
