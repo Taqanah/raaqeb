@@ -170,7 +170,7 @@ describe("the release's files", () => {
     },
   ];
 
-  test("each binary ships raw, as .zst and as .gz, and SHA256SUMS lists every one of them", async () => {
+  test("each binary is written raw, as .zst and as .gz, and SHA256SUMS lists every one of them", async () => {
     const files = await releaseFiles(binaries);
     expect(
       files.map((file) => file.name).toSorted((a, b) => a.localeCompare(b))

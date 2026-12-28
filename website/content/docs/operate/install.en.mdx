@@ -3,7 +3,7 @@ title: Install
 description: Install Raaqeb with the installer script on Linux, macOS or Windows, with Docker or Docker Compose, on Fly.io, or as a bare binary.
 ---
 
-Raaqeb ships as seven binaries and a Docker image. Each binary also comes compressed, as `.zst` and as `.gz`, each less than half the binary's size, which the installers download. A `SHA256SUMS` file lists every one of them:
+Raaqeb ships as seven binaries and a Docker image. A release holds each binary compressed, as `.zst` and as `.gz`, each less than half the binary's size, and a `SHA256SUMS` file that lists them and the binaries they unpack to. A 0.3 release holds the raw binaries too, and an earlier one only those. The seven are:
 
 - `raaqeb-linux-x64`, `raaqeb-linux-arm64`: glibc, for Debian, Ubuntu, Fedora and their kind;
 - `raaqeb-linux-x64-musl`, `raaqeb-linux-arm64-musl`: musl, for Alpine, which needs `apk add libstdc++ libgcc` first;
@@ -12,9 +12,9 @@ Raaqeb ships as seven binaries and a Docker image. Each binary also comes compre
 
 These are Bun's minimums, macOS 13 and Windows 10 version 1809 (`docs/installation.mdx` in Bun's docs); Windows Server 2019 is the server release of 1809.
 
-To unpack one by hand: `zstd -d raaqeb-linux-x64.zst` or `gunzip raaqeb-linux-x64.gz`, and on Windows 7-Zip opens the `.exe.gz`.
+The installers download, check and unpack the right one. To do it by hand, see [The bare binary](#the-bare-binary).
 
-Each binary holds everything it serves: the pages, the migrations and the email client. Nothing else is installed beside it. None is signed by a publisher: the macOS binary carries the ad-hoc signature Apple Silicon needs to run it, and the Windows binaries carry none, so the first run of a browser download asks once (below).
+Each binary holds everything it serves: the pages, the migrations and the email client. Nothing else is installed beside it. None is signed by a publisher: the macOS binary carries the ad-hoc signature Apple Silicon needs to run it, and the Windows binaries carry none, so the first run of a browser download may ask once (below).
 
 Releases are published at [github.com/Taqanah/raaqeb/releases](https://github.com/Taqanah/raaqeb/releases), and each release's image at `ghcr.io/taqanah/raaqeb:<version>`. To install a build of your own, build from a checkout with Bun: `bun install`, then `bun run binaries` writes the binaries to `dist/bin`, and `bun run image` builds the image and loads it into Docker under the name it prints, `raaqeb-build:…`, which no release has. Install from the `dist/bin` folder with `RAAQEB_DOWNLOAD_URL` (next section).
 
@@ -40,7 +40,7 @@ The script stops with a message when the network is down, when the repository ha
 The script:
 
 1. picks the binary for the machine: `x86_64` or `aarch64` from `uname -m`, musl when the system's own `ldd` says so;
-2. downloads `SHA256SUMS` and the binary compressed: the `.zst` where `zstd` is installed, the `.gz` otherwise. It checks the download against `SHA256SUMS` before unpacking it and the binary after, and refuses either if it does not match. It never asks you to install a tool: where neither `zstd` nor `gzip` is, or the release lists or holds no compressed file, as one before 0.3.0, it downloads the raw binary and checks that;
+2. downloads `SHA256SUMS` and the binary compressed: the `.zst` where `zstd` is installed; without it, or when the `.zst` cannot be downloaded, the `.gz` where `gzip` is. It checks the download against `SHA256SUMS` before unpacking it and the binary after, and refuses either if it does not match. Where neither is installed, it stops and asks you to install one, unless the release or mirror holds the raw binary, as releases before 0.4 do: it then downloads that and checks it. It also takes the raw binary when the release lists or holds no compressed file, as one before 0.3.0;
 3. on Alpine, adds `libstdc++` and `libgcc`;
 4. installs `/usr/local/bin/raaqeb`;
 5. creates the `raaqeb` system user and group, and the data directory `/var/lib/raaqeb`, mode 0700, owned by that user;
@@ -74,7 +74,7 @@ curl -fsSL https://raaqeb.dev/install.sh | sudo sh
 
 Raaqeb listens on `127.0.0.1:3000`. The daemon's log is `/usr/local/var/log/raaqeb/raaqeb.log`. To restart it after editing the env file: `sudo launchctl kickstart -k system/raaqeb`.
 
-**Gatekeeper.** A file curl downloads carries no quarantine flag, so the installer and a binary fetched with `curl -fLO https://github.com/Taqanah/raaqeb/releases/latest/download/raaqeb-darwin-arm64.gz` and unpacked with `gunzip raaqeb-darwin-arm64.gz` run without a prompt. A binary downloaded through a browser carries the flag, and macOS refuses to open it from an unidentified developer. Take the flag off before the first run:
+**Gatekeeper.** A file curl downloads carries no quarantine flag, so the installer and a binary fetched with `curl -fLO https://github.com/Taqanah/raaqeb/releases/latest/download/raaqeb-darwin-arm64.gz` and unpacked with `gunzip raaqeb-darwin-arm64.gz` run without a prompt. One downloaded through a browser can still carry the flag once unpacked, and macOS then refuses to open it from an unidentified developer. Take the flag off before the first run:
 
 ```sh
 xattr -d com.apple.quarantine raaqeb-darwin-arm64
@@ -109,7 +109,7 @@ Enable-ScheduledTask Raaqeb; Start-ScheduledTask Raaqeb      # start
 
 Raaqeb keeps no log on Windows: Task Scheduler gives the task no console and no file, so its output goes nowhere and past lines are not kept. To read the log, stop the task and run Raaqeb by hand in a console in that folder: `cd C:\ProgramData\Raaqeb; & 'C:\Program Files\Raaqeb\raaqeb.exe' serve`, then Ctrl+C.
 
-**SmartScreen.** A file `irm` or `Invoke-WebRequest` downloads carries no Mark of the Web, so the installer and its binary run without a prompt. A binary downloaded through a browser carries the mark, and SmartScreen stops its first run with "Windows protected your PC": choose **More info**, then **Run anyway**. Or take the mark off first: `Unblock-File .\raaqeb-windows-x64.exe`.
+**SmartScreen.** A file `irm` or `Invoke-WebRequest` downloads carries no Mark of the Web, so the installer and its binary run without a prompt. One downloaded through a browser can still carry the mark once unpacked, and SmartScreen then stops its first run with "Windows protected your PC": choose **More info**, then **Run anyway**. Or take the mark off first: `Unblock-File .\raaqeb-windows-x64.exe`.
 
 ## Docker
 
@@ -145,4 +145,17 @@ docker compose --profile caddy up -d
 
 ## The bare binary
 
-Run the binary anywhere: `./raaqeb-linux-x64`, `./raaqeb-darwin-arm64` or `.\raaqeb-windows-x64.exe`. With no settings it keeps its data in `./data` and listens on `127.0.0.1:3000`. The server and its commands read a `.env` file from the working directory, so boot settings can live there. Ctrl+C stops it cleanly on every platform, and so do SIGTERM and, on Windows, closing its console window.
+Download the compressed binary for your machine and `SHA256SUMS` into one folder, check it, then unpack it:
+
+```sh
+release=https://github.com/Taqanah/raaqeb/releases/latest/download
+curl -fL -O $release/raaqeb-linux-x64.gz -O $release/SHA256SUMS
+# On macOS, shasum -a 256 -c - in place of sha256sum -c -
+grep ' raaqeb-linux-x64.gz$' SHA256SUMS | sha256sum -c - &&
+  gunzip raaqeb-linux-x64.gz &&
+  chmod +x raaqeb-linux-x64
+```
+
+`zstd -d raaqeb-linux-x64.zst` unpacks the `.zst`. On Windows, `Get-FileHash .\raaqeb-windows-x64.exe.gz` prints the checksum, in capital letters, to compare with that file's line in `SHA256SUMS`; then 7-Zip opens the `.exe.gz`. `SHA256SUMS` also has a line for each unpacked binary, to check one the same way.
+
+Run the unpacked binary anywhere: `./raaqeb-linux-x64`, `./raaqeb-darwin-arm64` or `.\raaqeb-windows-x64.exe`. With no settings it keeps its data in `./data` and listens on `127.0.0.1:3000`. The server and its commands read a `.env` file from the working directory, so boot settings can live there. Ctrl+C stops it cleanly on every platform, and so do SIGTERM and, on Windows, closing its console window.

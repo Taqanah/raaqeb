@@ -664,6 +664,14 @@ describe.skipIf(Bun.which("pwsh") === null)("the Windows download", () => {
     expect(answer.left).toEqual(binary);
   });
 
+  test("a compressed binary that cannot be downloaded, with no raw one: the failure names that file", async () => {
+    const release = await releaseFolder();
+    await Bun.$`rm ${release}/${file} ${release}/${file}.gz`;
+    const answer = await download(release);
+    expect(answer.code).toBe(1);
+    expect(answer.stderr).toContain(`could not download ${file}.gz from`);
+  });
+
   test("a raw binary taken in fallback is still checked", async () => {
     const release = await scratchDir();
     await Bun.write(`${release}/${file}`, tampered);
@@ -793,14 +801,14 @@ describe("the download", () => {
     return bin;
   }
 
-  /** The installer's download of the x64 binary from the folder, with the tools given; answers the binary it left and every file the folder kept. */
+  /** The installer's download of the x64 binary from the folder or address, with the tools given; answers the binary it left and every file the folder kept. */
   async function download(release: string, tools: string[]) {
     const tmp = await scratchDir();
     const answer = await ran(
       [
         "/bin/sh",
         "-c",
-        `${library}\ndownload file://${release} raaqeb-linux-x64 ${tmp} ''`,
+        `${library}\ndownload ${release.includes("://") ? release : `file://${release}`} raaqeb-linux-x64 ${tmp} ''`,
       ],
       { PATH: await toolsOnly(tools) }
     );
@@ -838,7 +846,64 @@ describe("the download", () => {
     expect(answer.left).toEqual(binary);
   });
 
-  test("with neither zstd nor gzip it takes the raw binary, never asking for a tool", async () => {
+  test("a release with no raw binary, on a machine with neither zstd nor gzip: the failure names both", async () => {
+    const release = await releaseFolder();
+    await Bun.$`rm ${release}/raaqeb-linux-x64`;
+    const answer = await download(release, []);
+    expect(answer.code).toBe(1);
+    expect(answer.stderr).toContain("neither zstd nor gzip is installed");
+    expect(answer.left).toBeNull();
+  });
+
+  test("a compressed binary that cannot be downloaded, with no raw one: the failure names that file", async () => {
+    const release = await releaseFolder();
+    await Bun.$`rm ${release}/raaqeb-linux-x64 ${release}/raaqeb-linux-x64.gz`;
+    const answer = await download(release, ["gzip"]);
+    expect(answer.code).toBe(1);
+    expect(answer.stderr).toContain(
+      `could not download file://${release}/raaqeb-linux-x64.gz\n`
+    );
+  });
+
+  test.skipIf(!hasZstd)(
+    "a folder holding the .gz alone, on a machine with zstd and gzip: it takes the .gz",
+    async () => {
+      const release = await releaseFolder();
+      await Bun.$`rm ${release}/raaqeb-linux-x64 ${release}/raaqeb-linux-x64.zst`;
+      const answer = await download(release, ["zstd", "gzip"]);
+      expect(answer.code).toBe(0);
+      expect(answer.left).toEqual(binary);
+      expect(answer.kept).toEqual(["SHA256SUMS", "raaqeb-linux-x64"]);
+    }
+  );
+
+  test("a server that breaks on the compressed binary: its own error shows, never the raw binary's 404", async () => {
+    const release = await releaseFolder();
+    const server = Bun.serve({
+      fetch: (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/SHA256SUMS") {
+          return new Response(Bun.file(`${release}/SHA256SUMS`));
+        }
+        return new Response(null, {
+          status: pathname === "/raaqeb-linux-x64" ? 404 : 503,
+        });
+      },
+      port: 0,
+    });
+    try {
+      const answer = await download(`http://127.0.0.1:${server.port}`, [
+        "gzip",
+      ]);
+      expect(answer.code).toBe(1);
+      expect(answer.stderr).toContain("error: 503");
+      expect(answer.stderr).not.toContain("404");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("with neither zstd nor gzip it takes the raw binary a release holds, never asking for a tool", async () => {
     const release = await releaseFolder();
     await Bun.write(`${release}/raaqeb-linux-x64.zst`, "broken");
     await Bun.write(`${release}/raaqeb-linux-x64.gz`, "broken");

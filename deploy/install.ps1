@@ -158,8 +158,9 @@
 
   # Leaves the checked binary in the temporary folder: the .exe.gz, checked
   # before .NET unpacks it, or the raw binary when SHA256SUMS lists no
-  # .exe.gz or the folder holds none, as a release before 0.3. The binary
-  # is then checked too.
+  # .exe.gz or the folder holds none, as a release before 0.3. No release from
+  # 0.4 holds a raw binary, so when both downloads fail the .exe.gz is named.
+  # The binary is then checked too.
   function Download {
     Fetch 'SHA256SUMS' | Out-Null
     $packed = "$file.gz"
@@ -181,7 +182,11 @@
       Remove-Item -LiteralPath (Join-Path $tmp $packed)
     } else {
       Say "downloading $file from $url"
-      Fetch $file | Out-Null
+      if ($null -eq (SumOf $packed)) {
+        Fetch $file | Out-Null
+      } elseif (-not (Fetch $file -Optional)) {
+        Fail "could not download $packed from $url"
+      }
     }
     Check $file
   }

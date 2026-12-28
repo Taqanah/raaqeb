@@ -49,7 +49,7 @@ export const targets: readonly Target[] = [
   },
 ];
 
-/** A file of the release and its bytes. */
+/** A file of `dist/bin` and its bytes. */
 export interface Artefact {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly name: string;
@@ -67,11 +67,9 @@ export function checksums(files: readonly Artefact[]): string {
 }
 
 /**
- * Every file of the release for its binaries: each raw, as `.zst` (level 19,
- * the default window, so unpacking takes about 14 MB beside a running
- * service) for an installer that finds zstd, as `.gz` (level 9) for one that
- * does not and for Windows, and the `SHA256SUMS` listing them all. The raw
- * files stay while an installer that asks for them may still be served.
+ * Every file of `dist/bin`: each binary raw, as `.zst` and as `.gz`, and the `SHA256SUMS` of all.
+ * Unpacking a `.zst` of level 19 takes about 14 MB beside a running service. A release holds no raw
+ * binary, and its line stays all the same: an installer checks what it unpacked.
  */
 export async function releaseFiles(
   built: readonly Artefact[]

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { targets } from "./package.ts";
 
 // The workflows run only in the public repository, so nothing here can run them.
 // These tests hold the rules that keep them safe to run unattended.
@@ -15,6 +16,9 @@ const workflowShape = z.object({
     z.object({
       needs: z.union([z.string(), z.array(z.string())]).optional(),
       permissions: z.record(z.string(), z.string()).optional(),
+      steps: z.array(
+        z.object({ name: z.string().optional(), run: z.string().optional() })
+      ),
     })
   ),
   on: z.unknown(),
@@ -78,6 +82,54 @@ describe("the release workflows", () => {
     expect(text).toContain("gh release create");
     expect(text).toContain("--draft");
     expect(text).not.toMatch(publishing);
+  });
+
+  test("the draft's files: every binary as .zst and .gz and none raw, their checksums and the two installers", async () => {
+    const script = workflows.release.workflow.jobs.release?.steps.find(
+      (step) => step.name === "Create the draft"
+    )?.run;
+    if (script === undefined) {
+      throw new Error("the release job has no step that creates the draft");
+    }
+    const compressed = targets.flatMap(({ file }) => [
+      `dist/bin/${file}.zst`,
+      `dist/bin/${file}.gz`,
+    ]);
+    const others = [
+      "dist/bin/SHA256SUMS",
+      "deploy/install.sh",
+      "deploy/install.ps1",
+    ];
+    const dir = (await Bun.$`mktemp -d`.text()).trim();
+    try {
+      for (const path of [
+        ...targets.map(({ file }) => `dist/bin/${file}`),
+        ...compressed,
+        ...others,
+      ]) {
+        // biome-ignore lint/performance/noAwaitInLoops: a few small files, one after another
+        await Bun.write(`${dir}/${path}`, "");
+      }
+      // gh as a shell function that prints each argument on a line of its own.
+      const printed =
+        await Bun.$`bash -e -c ${`gh() { printf '%s\\n' "$@"; }\n${script}`}`
+          .cwd(dir)
+          .env({
+            GITHUB_REF_NAME: "v9.9.9",
+            GITHUB_REPOSITORY: "example/raaqeb",
+          })
+          .text();
+      const uploaded = printed
+        .split("\n")
+        .filter(
+          (line) => line.startsWith("dist/") || line.startsWith("deploy/")
+        );
+      expect(uploaded.toSorted(byKey)).toEqual(
+        [...compressed, ...others].toSorted(byKey)
+      );
+    } finally {
+      await Bun.$`rm -rf ${dir}`;
+    }
   });
 
   test("the image is pushed and the release drafted only after every platform's smoke test passed", () => {

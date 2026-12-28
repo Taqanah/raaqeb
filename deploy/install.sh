@@ -9,7 +9,8 @@
 # release to install (a pre-release is never the latest), and
 # RAAQEB_DOWNLOAD_URL, which wins over it, is the folder or mirror holding
 # the binaries and SHA256SUMS. It picks the binary for this machine, takes
-# it as .zst where zstd is installed, as .gz where gzip is, raw otherwise,
+# it as .zst where zstd is installed, as .gz where gzip is, raw otherwise
+# where the folder holds it raw, as a release before 0.4 does,
 # checks the download and the binary it unpacks to against SHA256SUMS,
 # installs it as /usr/local/bin/raaqeb, creates the
 # service's user and data directory, writes the service, starts it on
@@ -321,29 +322,40 @@ fetch() {
 
 # Downloads the binary named from the folder into the temporary folder,
 # checked: the .zst where zstd is, else the .gz where gzip is, each checked
-# against SHA256SUMS before it is unpacked; the raw binary where neither is,
-# or when SHA256SUMS lists no such file or the folder holds none, as a
-# release before 0.3 or a mirror of the raw binaries. The binary is then
-# checked against its own line.
+# against SHA256SUMS before it is unpacked. The raw binary comes last: where
+# neither tool is, or when SHA256SUMS lists no compressed file or none could
+# be downloaded, as from a release before 0.3 or a mirror of the raw binaries.
+# No release from 0.4 holds a raw binary, so once a compressed file was tried,
+# its own error is the one shown. The binary is then checked against its line.
 download() {
 	fetch "$1/SHA256SUMS" "$3/SHA256SUMS" "$4"
-	if command -v zstd >/dev/null 2>&1; then
-		packed=$2.zst
-		unpack="zstd -dcq"
-	elif command -v gzip >/dev/null 2>&1; then
-		packed=$2.gz
-		unpack="gzip -dc"
-	else
-		packed=
-	fi
-	if [ -n "$packed" ] && grep -q " $packed\$" "$3/SHA256SUMS" && try_fetch "$1/$packed" "$3/$packed" 2>/dev/null; then
-		say "downloaded $packed from $1"
-		verify "$3" "$packed"
-		$unpack "$3/$packed" >"$3/$2" 2>/dev/null || fail "could not unpack $packed"
-		# Where /tmp is memory, the archive would sit beside the starting service.
+	tried=
+	for packed in "$2.zst" "$2.gz"; do
+		case $packed in
+		*.zst) unpack="zstd -dcq" ;;
+		*) unpack="gzip -dc" ;;
+		esac
+		command -v "${unpack%% *}" >/dev/null 2>&1 || continue
+		grep -q " $packed\$" "$3/SHA256SUMS" || continue
+		tried=$packed
+		if try_fetch "$1/$packed" "$3/$packed"; then
+			say "downloaded $packed from $1"
+			verify "$3" "$packed"
+			$unpack "$3/$packed" >"$3/$2" || fail "could not unpack $packed"
+			# Where /tmp is memory, the archive would sit beside the starting service.
+			rm -f "$3/$packed"
+			verify "$3" "$2"
+			return
+		fi
 		rm -f "$3/$packed"
+	done
+	say "downloading $2 from $1"
+	if [ -n "$tried" ]; then
+		try_fetch "$1/$2" "$3/$2" 2>/dev/null || fail "could not download $1/$tried"
+	elif grep -q " $2\.gz\$" "$3/SHA256SUMS"; then
+		try_fetch "$1/$2" "$3/$2" ||
+			fail "could not download $1/$2, and neither zstd nor gzip is installed to unpack $2.gz; install one of them and run this again"
 	else
-		say "downloading $2 from $1"
 		fetch "$1/$2" "$3/$2" "$4"
 	fi
 	verify "$3" "$2"

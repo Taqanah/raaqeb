@@ -223,8 +223,8 @@ The first stable release: what the docs describe, installed by the installer or 
 
 A release's download folder, `https://github.com/Taqanah/raaqeb/releases/download/<tag>/`, is where the installer downloads from, and the address it takes in `RAAQEB_DOWNLOAD_URL` if you mirror it. It holds:
 
-- One binary per platform, and each compressed as `.zst` and `.gz`, which the installers download.
-- `SHA256SUMS`, listing every file: the installer checks the compressed file against it before unpacking it, and the binary after.
+- One binary per platform, compressed as `.zst` and as `.gz`, which the installers download. A 0.3 release holds the raw binaries too, and an earlier one only those. [The bare binary](/en/docs/operate/install#the-bare-binary) says how to check and unpack one by hand.
+- `SHA256SUMS`, listing each compressed file and the binary it unpacks to: the installer checks the compressed file against it before unpacking it, and the binary after. If you mirror every file, check them with `sha256sum -c --ignore-missing SHA256SUMS`: from 0.4 the release does not hold the seven unpacked binaries that `SHA256SUMS` also lists.
 - The two installers, `install.sh` and `install.ps1`.
 
 The Docker image is `ghcr.io/taqanah/raaqeb`, tagged with the version, such as `ghcr.io/taqanah/raaqeb:0.1.0`.

@@ -153,7 +153,7 @@ jobs:
           subject-digest: ${{ steps.digest.outputs.digest }}
           push-to-registry: true
 
-  # Drafts the release: the binaries, their checksums and the two installers.
+  # Drafts the release: the compressed binaries, the checksums and the two installers.
   release:
     name: Draft the release
     needs: [build, image]
@@ -171,6 +171,7 @@ jobs:
         with:
           name: binaries
           path: dist/bin
+      # The raw binaries too, though the release holds none: what a person unpacks verifies as well.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/bin/raaqeb-*
@@ -185,4 +186,4 @@ jobs:
           esac
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft $flags \
             --title "$GITHUB_REF_NAME" --notes "Release notes to follow." \
-            dist/bin/raaqeb-* dist/bin/SHA256SUMS deploy/install.sh deploy/install.ps1
+            dist/bin/raaqeb-*.zst dist/bin/raaqeb-*.gz dist/bin/SHA256SUMS deploy/install.sh deploy/install.ps1

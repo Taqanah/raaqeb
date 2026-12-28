@@ -1,12 +1,7 @@
 /**
- * `bun scripts/install-download-check.ts`: the installer's download alone,
- * on every image an operator may run it on, with zstd and without. In a plain
- * container of each, with no init and no privileges, `download` from
- * deploy/install.sh fetches the binary from dist/bin, checks the archive
- * and the binary it unpacks to against SHA256SUMS, and the binary it leaves
- * is then compared byte for byte with the raw one. The service is not
- * started: `bun run install:check` does that, on a runner. Needs Docker and
- * `bun run binaries`, so it stays out of the gate.
+ * `bun scripts/install-download-check.ts`: the download of deploy/install.sh from a folder that holds
+ * what a release does, on every image an operator may run it on, with zstd and without. The service is
+ * started by `bun run install:check` alone. Needs Docker and `bun run binaries`, so no gate runs it.
  */
 import { standInImage } from "../bench/floor/container.ts";
 
@@ -23,8 +18,8 @@ interface Distro {
   /** Adds zstd, where the image's packages have it. */
   readonly addZstd: string | undefined;
   readonly image: string;
-  /** What the installer takes without zstd: the .gz, or the raw binary where there is no gzip either. */
-  readonly withoutZstd: ".gz" | "raw";
+  /** What the installer takes without zstd: the .gz, or nothing where there is no gzip either. */
+  readonly withoutZstd: ".gz" | "nothing";
 }
 
 const apt = (image: string): Distro => ({
@@ -95,7 +90,7 @@ const distros: readonly Distro[] = [
       addCurl: ":",
       addZstd: "microdnf install -y zstd >/dev/null",
       image,
-      withoutZstd: "raw",
+      withoutZstd: "nothing",
     })
   ),
 ];
@@ -125,17 +120,9 @@ async function must(command: string[]): Promise<void> {
 }
 
 const tookArchive = /downloaded raaqeb-[\w.-]+?(\.zst|\.gz) from/;
-const tookRaw = /downloading raaqeb-[\w.-]+ from/;
 const fileLine = /^file=(\S+)$/m;
 
-/** The file the installer said it took, from its own lines. */
-function taken(output: string): string | undefined {
-  return (
-    tookArchive.exec(output)?.[1] ?? (tookRaw.test(output) ? "raw" : undefined)
-  );
-}
-
-/** One image, with zstd or without: the file the installer must take, and the binary it leaves equal to the raw one. */
+/** One image, with zstd or without: the file the installer must take, and the binary it leaves equal to the raw one, or its refusal. */
 async function checkOne(
   distro: Distro,
   zstd: boolean,
@@ -169,12 +156,25 @@ cp "$tmp/$file" /out/binary && chmod 0644 /out/binary && echo "file=$file"
   );
   const name = `${distro.image.split("@")[0]}${zstd ? " with zstd" : ""}`;
   const expected = zstd ? ".zst" : distro.withoutZstd;
+  if (expected === "nothing") {
+    if (
+      answer.code !== 1 ||
+      !answer.output.includes("neither zstd nor gzip is installed")
+    ) {
+      throw new Error(`${name} exited ${answer.code}: ${answer.output}`);
+    }
+    process.stdout.write(
+      `install-download-check: ${name}: refused, naming zstd and gzip\n`
+    );
+    return;
+  }
   const file = fileLine.exec(answer.output)?.[1];
   if (answer.code !== 0 || file === undefined) {
     throw new Error(`${name} exited ${answer.code}: ${answer.output}`);
   }
-  if (taken(answer.output) !== expected) {
-    throw new Error(`${name} took ${taken(answer.output)}, not ${expected}`);
+  const took = tookArchive.exec(answer.output)?.[1];
+  if (took !== expected) {
+    throw new Error(`${name} took ${took}, not ${expected}`);
   }
   const same = await run(["cmp", `${folder}/binary`, `${bin}/${file}`]);
   if (same.code !== 0) {
@@ -207,7 +207,7 @@ try {
     standInImage,
     "bun",
     "-e",
-    'Bun.serve({ port: 8080, fetch: async (r) => { const f = Bun.file("/srv" + new URL(r.url).pathname); return (await f.exists()) ? new Response(f) : new Response("Not found", { status: 404 }); } })',
+    'Bun.serve({ port: 8080, fetch: async (r) => { const { pathname } = new URL(r.url); const f = Bun.file("/srv" + pathname); return /(\\.zst|\\.gz|SHA256SUMS)$/.test(pathname) && (await f.exists()) ? new Response(f) : new Response("Not found", { status: 404 }); } })',
   ]);
   for (const distro of distros) {
     for (const zstd of distro.addZstd === undefined ? [false] : [false, true]) {
