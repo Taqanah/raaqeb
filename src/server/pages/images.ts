@@ -66,18 +66,17 @@ function isSvg(bytes: Uint8Array): boolean {
   let text = new TextDecoder().decode(bytes);
   for (;;) {
     text = text.trimStart();
-    const lower = text.toLowerCase();
+    // Only as far as the longest opening: the whole rest, once for each piece, costs the square of the file.
+    const lower = text.slice(0, "<!doctype".length).toLowerCase();
     const prelude = preludes.find(([open]) => lower.startsWith(open));
     if (!prelude) {
       return svgElement.test(text);
     }
     const [, close] = prelude;
     // A doctype's internal subset, between brackets, holds ">" of its own.
-    const subset = text.indexOf("[");
-    const from =
-      close === ">" && subset >= 0 && subset < text.indexOf(">")
-        ? text.indexOf("]", subset)
-        : 0;
+    const subset =
+      close === ">" ? text.slice(0, text.indexOf(">")).indexOf("[") : -1;
+    const from = subset < 0 ? 0 : text.indexOf("]", subset);
     const end = from < 0 ? -1 : text.indexOf(close, from);
     if (end < 0) {
       return false;

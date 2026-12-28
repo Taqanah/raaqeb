@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { cpuMsOf } from "@/shared/cpu-fixture.ts";
 import { pageImageMaxBytes } from "@/shared/schemas/page.ts";
 import { type PagesScratch, publish, scratchPages } from "./fixture.ts";
 import {
@@ -65,6 +66,22 @@ describe("what a file is, by its first bytes", () => {
     const licensed = `<!-- ${"licence text ".repeat(200)} -->\n${svgText}`;
     expect(imageTypeOf(text(withEntities), "logo")).toBe("image/svg+xml");
     expect(imageTypeOf(text(licensed), "logo")).toBe("image/svg+xml");
+  });
+
+  test("an SVG that opens with thousands of short comments or doctypes is read in milliseconds", () => {
+    // Searching the rest of the file for each doctype is fast enough to pass at the comments' size.
+    for (const [piece, size] of [
+      ["<!---->\n", 300_000],
+      ["<!doctype>", 1_000_000],
+    ] as const) {
+      const opening = piece.repeat(size / piece.length);
+      let type: string | undefined;
+      const spent = cpuMsOf(() => {
+        type = imageTypeOf(text(opening + svgText), "cover");
+      });
+      expect(type).toBe("image/svg+xml");
+      expect(spent).toBeLessThan(300);
+    }
   });
 
   test("a GIF, a page of HTML, plain text or nothing is not an image a page takes", () => {
