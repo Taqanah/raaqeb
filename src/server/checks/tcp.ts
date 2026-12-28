@@ -1,16 +1,13 @@
 /**
  * The TCP check: the port accepts a connection, plain, over TLS or after STARTTLS, with a
  * certificate that passes, and a reply comes when the monitor sends something or expects a value.
- * No I/O beyond `connect`, and it never throws.
  */
-import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type {
   IpVersion,
-  Monitor,
   StartTlsProtocol,
   TcpConfig,
 } from "@/shared/schemas/monitor.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+import { type AttemptIo, checkOf, type MonitorOf, up } from "./attempts.ts";
 import { certificateError, type TlsHandshake } from "./certificate.ts";
 import { reasonForError } from "./errors.ts";
 import { bytesOf, textOf, unexpectedReply } from "./exchange.ts";
@@ -53,70 +50,34 @@ export interface TcpIo extends AttemptIo {
   readonly connect: Connect;
 }
 
-/** What the TCP check needs of a monitor. */
-export type TcpMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: TcpConfig };
+export type TcpMonitor = MonitorOf<TcpConfig>;
 
-/** Runs one check of the monitor now: attempts until one succeeds or the retries are spent. */
-export function runTcpCheck(
-  monitor: TcpMonitor,
-  io: TcpIo
-): Promise<CheckOutcome> {
-  return runAttempts(monitor, io, () => attemptOnce(monitor, io));
-}
-
-/** One connection opened and closed, or the error it met. */
-async function attemptOnce(monitor: TcpMonitor, io: TcpIo): Promise<Attempt> {
-  const {
-    expected,
-    host,
-    ipVersion,
-    port,
-    send,
-    startTls,
-    tls,
-    trustAnyIssuer,
-  } = monitor.config;
-  const target = {
-    // What is sent asks for a reply, whatever the reply is.
-    expected:
-      send === undefined && expected === undefined
-        ? undefined
-        : bytesOf(expected ?? ""),
-    host,
-    ipVersion,
-    port,
-    send: send === undefined ? undefined : bytesOf(send),
-    timeoutMs: monitor.timeoutMs,
-    tls: tls
-      ? {
-          refuses: (handshake: TlsHandshake) =>
-            certificateError(handshake, trustAnyIssuer, io.now()),
-          startTls,
-        }
-      : undefined,
-  };
-  const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, monitor.timeoutMs);
-  try {
-    await io.connect(target);
-    return {
-      error: undefined,
-      params: { reason: "ok" },
-      reason: "ok",
-      responseMs: elapsed(),
-      succeeded: true,
-    };
-  } catch (error) {
-    if (error instanceof ReplyError) {
-      return {
-        ...unexpectedReply(expected ?? "", textOf(error.reply)),
-        responseMs: elapsed(),
-      };
-    }
-    const mapped = reasonForError(error, target);
-    return { ...mapped, responseMs: elapsed(), succeeded: false };
-  }
-}
+export const runTcpCheck = checkOf<TcpConfig, TcpIo>(
+  async ({ config, timeoutMs }, io) => {
+    const { expected, host, ipVersion, port, send } = config;
+    await io.connect({
+      // What is sent asks for a reply, whatever the reply is.
+      expected:
+        send === undefined && expected === undefined
+          ? undefined
+          : bytesOf(expected ?? ""),
+      host,
+      ipVersion,
+      port,
+      send: send === undefined ? undefined : bytesOf(send),
+      timeoutMs,
+      tls: config.tls
+        ? {
+            refuses: (handshake) =>
+              certificateError(handshake, config.trustAnyIssuer, io.now()),
+            startTls: config.startTls,
+          }
+        : undefined,
+    });
+    return up;
+  },
+  (error, { config, timeoutMs }) =>
+    error instanceof ReplyError
+      ? unexpectedReply(config.expected ?? "", textOf(error.reply))
+      : reasonForError(error, { ...config, timeoutMs })
+);

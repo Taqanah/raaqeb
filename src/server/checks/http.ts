@@ -1,24 +1,21 @@
 /**
- * The HTTP check (CONTEXT.md "Check", "Check type"; HTTP).
- * One call is one check: the attempts with their retries, the success rules,
- * the degraded threshold, the failure detail and the capture. It does no I/O
- * beyond the injected `fetch`, takes `now` and `sleep` as parameters, and
- * never throws: every runtime error is a reason. The body is read to a cap
- * of 1 MB and the rest of the stream is cancelled, so a large page costs
- * bounded memory and bandwidth. Redirects are followed here,
- * not by fetch, up to the cap.
+ * The HTTP check. The body is read to a cap of 1 MB and the rest of the stream is cancelled, so a
+ * large page costs bounded memory and bandwidth. Redirects are followed here, not by fetch, up to
+ * the cap.
  */
 import { inRanges } from "@/server/boot/proxies.ts";
 import { userAgent } from "@/server/release/version.ts";
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import type { Credentials } from "@/shared/schemas/credentials.ts";
-import type {
-  HttpConfig,
-  IpVersion,
-  Monitor,
-} from "@/shared/schemas/monitor.ts";
+import type { HttpConfig, IpVersion } from "@/shared/schemas/monitor.ts";
 import { evaluateAssertions } from "./assertions.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+import {
+  type Attempt,
+  type AttemptIo,
+  failed,
+  type MonitorOf,
+  runAttempts,
+} from "./attempts.ts";
 import { readBody } from "./body.ts";
 import {
   type CredentialPatterns,
@@ -62,11 +59,8 @@ export interface CheckIo extends AttemptIo {
   readonly tokens?: TokenCache;
 }
 
-/** What the HTTP check needs of a monitor; the credentials are sent on every attempt and never kept. */
-export type HttpMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: HttpConfig; readonly credentials?: Credentials };
+/** The credentials are sent on every attempt and never kept. */
+export type HttpMonitor = MonitorOf<HttpConfig>;
 
 /** With redirects on, the check follows at most this many; the next fails the attempt as too many redirects. */
 export const redirectCap = 10;
@@ -113,24 +107,20 @@ export function runHttpCheck(
 
 /** The attempt a token endpoint's refusal ends in, before the target is called. */
 function tokenFailureAttempt(
-  failed: TokenFailure,
+  refusal: TokenFailure,
   credentials: CredentialPatterns,
   responseMs: number
 ): Attempt {
   return {
-    assertion: undefined,
-    bytes: 0,
-    error: maskCredentialText(failed.error, credentials),
-    params: {
-      ...(failed.code !== undefined && { code: failed.code }),
-      reason: "oauth2_token_failed",
-      ...(failed.status !== undefined && { status: failed.status }),
-    },
-    reason: "oauth2_token_failed",
-    response: undefined,
+    ...failed(
+      {
+        ...(refusal.code !== undefined && { code: refusal.code }),
+        reason: "oauth2_token_failed",
+        ...(refusal.status !== undefined && { status: refusal.status }),
+      },
+      maskCredentialText(refusal.error, credentials)
+    ),
     responseMs,
-    statusCode: undefined,
-    succeeded: false,
   };
 }
 
@@ -157,7 +147,7 @@ async function attemptOnce(
       presentsClientCertificate(monitor)) &&
     viaHttpsProxy(config, process.env)
   ) {
-    return tlsProxyAttempt();
+    return { ...failed({ reason: "tls_proxy_unsupported" }), responseMs: 0 };
   }
   const hop: Hop = { carriedCertificate: false, url: new URL(config.url) };
   // Whether the request in flight went through a proxy, judged by its own hop's URL.
@@ -219,15 +209,11 @@ async function attemptOnce(
     // Only a proxy asks for its own sign-in; through one, that answer is the proxy's, whatever the assertions say.
     if (statusCode === 407 && proxied()) {
       return {
-        assertion: undefined,
+        ...failed({ reason: "proxy_failed", status: statusCode }),
         bytes: body.byteLength,
-        error: undefined,
-        params: { reason: "proxy_failed", status: statusCode },
-        reason: "proxy_failed",
         response: { body, credentials, headers: response.headers },
         responseMs,
         statusCode,
-        succeeded: false,
       };
     }
     const observed = {
@@ -245,7 +231,6 @@ async function attemptOnce(
     return {
       assertion: verdict.ok ? undefined : verdict.assertion,
       bytes: body.byteLength,
-      error: undefined,
       params: verdict.ok ? { reason: "ok" } : verdict.params,
       reason: verdict.ok ? "ok" : verdict.reason,
       response: { body, credentials, headers: response.headers },
@@ -261,32 +246,13 @@ async function attemptOnce(
       { clientCertificate: hop.carriedCertificate, proxied: proxied() }
     );
     return {
-      assertion: undefined,
+      ...mapped,
       bytes: progress.read,
-      error: mapped.error,
-      params: mapped.params,
-      reason: mapped.reason,
-      response: undefined,
       responseMs: elapsed(),
       statusCode,
       succeeded: false,
     };
   }
-}
-
-/** The attempt a custom CA or client certificate beside an https proxy ends in, before any request is sent. */
-function tlsProxyAttempt(): Attempt {
-  return {
-    assertion: undefined,
-    bytes: 0,
-    error: undefined,
-    params: { reason: "tls_proxy_unsupported" },
-    reason: "tls_proxy_unsupported",
-    response: undefined,
-    responseMs: 0,
-    statusCode: undefined,
-    succeeded: false,
-  };
 }
 
 const noProxySeparator = /[\s,]+/;
@@ -409,15 +375,8 @@ function clientCertificateExpiry(
     return;
   }
   return {
-    assertion: undefined,
-    bytes: 0,
-    error: undefined,
-    params: { code, reason: "client_certificate_expired" },
-    reason: "client_certificate_expired",
-    response: undefined,
+    ...failed({ code, reason: "client_certificate_expired" }),
     responseMs: 0,
-    statusCode: undefined,
-    succeeded: false,
   };
 }
 

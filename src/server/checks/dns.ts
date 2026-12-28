@@ -1,15 +1,12 @@
-import type { CheckOutcome } from "@/shared/schemas/check.ts";
-import type {
-  DnsConfig,
-  DnsRecordType,
-  Monitor,
-} from "@/shared/schemas/monitor.ts";
+import type { DnsConfig, DnsRecordType } from "@/shared/schemas/monitor.ts";
+import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import {
-  observedMaxLength,
-  type ReasonName,
-  type ReasonParams,
-} from "@/shared/schemas/reason.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+  type AttemptIo,
+  checkOf,
+  failed,
+  type MonitorOf,
+  up,
+} from "./attempts.ts";
 import { codeOf, reasonForDnsError } from "./errors.ts";
 
 /** One query as the resolver runs it; `resolver` absent means the system's. */
@@ -28,11 +25,7 @@ export interface DnsIo extends AttemptIo {
   readonly resolve: Resolve;
 }
 
-/** What the DNS check needs of a monitor. */
-export type DnsMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: DnsConfig };
+export type DnsMonitor = MonitorOf<DnsConfig>;
 
 /** A mail exchange record as the resolver answers it. */
 export interface MxRecord {
@@ -64,14 +57,6 @@ export function textOfRecords(
   return lines;
 }
 
-/** Runs one check of the monitor now: attempts until one succeeds or the retries are spent. */
-export function runDnsCheck(
-  monitor: DnsMonitor,
-  io: DnsIo
-): Promise<CheckOutcome> {
-  return runAttempts(monitor, io, () => attemptOnce(monitor, io));
-}
-
 /** The response code behind each code of c-ares; it names a NOERROR answer with no record of the type no data. */
 const responseCodes: Partial<Record<string, string>> = {
   ENODATA: "NOERROR",
@@ -80,69 +65,36 @@ const responseCodes: Partial<Record<string, string>> = {
   ESERVFAIL: "SERVFAIL",
 };
 
-/** One query judged against the expected value or response code, or the error it met. */
-async function attemptOnce(monitor: DnsMonitor, io: DnsIo): Promise<Attempt> {
-  const { expected, name, recordType, resolver, responseCode } = monitor.config;
-  const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, monitor.timeoutMs);
-  const failed = (
-    reason: ReasonName,
-    params: ReasonParams,
-    error?: string
-  ): Attempt => ({
-    error,
-    params,
-    reason,
-    responseMs: elapsed(),
-    succeeded: false,
+const mismatch = (expected: string, observed: string) =>
+  failed({
+    expected: expected.slice(0, observedMaxLength),
+    observed: observed.slice(0, observedMaxLength),
+    reason: "dns_mismatch",
   });
-  const mismatch = (wanted: string, observed: string) =>
-    failed("dns_mismatch", {
-      expected: wanted.slice(0, observedMaxLength),
-      observed: observed.slice(0, observedMaxLength),
-      reason: "dns_mismatch",
-    });
-  const passed = (): Attempt => ({
-    error: undefined,
-    params: { reason: "ok" },
-    reason: "ok",
-    responseMs: elapsed(),
-    succeeded: true,
-  });
-  try {
-    const records = await io.resolve({
-      name,
-      recordType,
-      resolver,
-      timeoutMs: monitor.timeoutMs,
-    });
+
+export const runDnsCheck = checkOf<DnsConfig, DnsIo>(
+  async ({ config, timeoutMs }, io) => {
+    const { expected, name, recordType, resolver, responseCode } = config;
+    const records = await io.resolve({ name, recordType, resolver, timeoutMs });
     if (responseCode !== undefined) {
       return mismatch(responseCode, records.join(", "));
     }
     if (records.length === 0) {
-      return failed("dns_failed", { host: name, reason: "dns_failed" });
+      return failed({ host: name, reason: "dns_failed" });
     }
-    if (
-      expected !== undefined &&
-      !records.some((r) => sameRecord(recordType, r, expected))
-    ) {
-      return mismatch(expected, records.join(", "));
-    }
-    return passed();
-  } catch (error) {
+    return expected === undefined ||
+      records.some((record) => sameRecord(recordType, record, expected))
+      ? up
+      : mismatch(expected, records.join(", "));
+  },
+  (error, { config: { name, responseCode }, timeoutMs }) => {
     const answered = responseCodes[codeOf(error) ?? ""];
-    if (responseCode !== undefined && answered !== undefined) {
-      return answered === responseCode
-        ? passed()
-        : mismatch(responseCode, answered);
+    if (responseCode === undefined || answered === undefined) {
+      return reasonForDnsError(error, { name, timeoutMs });
     }
-    const mapped = reasonForDnsError(error, {
-      name,
-      timeoutMs: monitor.timeoutMs,
-    });
-    return failed(mapped.reason, mapped.params, mapped.error);
+    return answered === responseCode ? up : mismatch(responseCode, answered);
   }
-}
+);
 
 /** Names and addresses compare without case, and a trailing dot on either side is not a difference; a TXT record is compared as written. */
 function sameRecord(

@@ -3,8 +3,8 @@
  * the scheduler judges the calls it received.
  */
 import type { CheckOutcome } from "@/shared/schemas/check.ts";
-import type { Credentials } from "@/shared/schemas/credentials.ts";
-import type { Monitor } from "@/shared/schemas/monitor.ts";
+import type { MonitorConfig } from "@/shared/schemas/monitor.ts";
+import type { MonitorOf } from "./attempts.ts";
 import { runDatabaseCheck } from "./database.ts";
 import { runDnsCheck } from "./dns.ts";
 import { runDockerCheck } from "./docker.ts";
@@ -15,11 +15,7 @@ import { runTcpCheck } from "./tcp.ts";
 import { runUdpCheck } from "./udp.ts";
 import { runWebSocketCheck } from "./websocket.ts";
 
-/** What one check needs of a monitor: its schedule's limits, its config, and the credentials an HTTP request sends or a database check connects with. */
-export type CheckedMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs" | "config"
-> & { readonly credentials?: Credentials };
+export type CheckedMonitor = MonitorOf<MonitorConfig>;
 
 /** Runs one check of the monitor now, or answers nothing for a heartbeat monitor. */
 export function runCheck(

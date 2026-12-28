@@ -1,14 +1,11 @@
 /**
- * What every check type shares: attempts until one succeeds
- * or the retries are spent, the pause between two, the result of the
- * attempt that ended the check against the degraded threshold, the check's
- * row, the failure detail when it is down and the capture when the capture
- * mode keeps one. The HTTP, TCP, DNS, database and Docker checks each
- * supply only their one attempt; nothing here does I/O beyond the injected
- * clock and pause.
+ * What every check type shares: attempts until one succeeds or the retries are spent, each timed
+ * up to the timeout and judged against the degraded threshold. A check never throws, and its only
+ * I/O is what it is handed.
  */
 import { retryDelayMs } from "@/shared/domain/checks.ts";
 import type { CheckOutcome, CheckResult } from "@/shared/schemas/check.ts";
+import type { Credentials } from "@/shared/schemas/credentials.ts";
 import type {
   Assertion,
   CaptureMode,
@@ -20,6 +17,13 @@ import {
   reasons,
 } from "@/shared/schemas/reason.ts";
 import { type CredentialPatterns, captureOf, keepsCapture } from "./capture.ts";
+import type { MappedError } from "./errors.ts";
+
+/** What a check needs of a monitor with this config: its schedule's limits, and the credentials an HTTP request sends or a database check connects with. */
+export type MonitorOf<Config> = Pick<
+  Monitor,
+  "id" | "timeoutMs" | "retries" | "degradedMs"
+> & { readonly config: Config; readonly credentials?: Credentials };
 
 /** The I/O the attempt loop borrows: the clock and the pause between two attempts. */
 export interface AttemptIo {
@@ -49,6 +53,43 @@ export interface Attempt {
   readonly statusCode?: number | undefined;
   /** Up or degraded; down otherwise. */
   readonly succeeded: boolean;
+}
+
+/** An attempt whose time is the whole of it, unless it names its own. */
+export type Verdict = Omit<Attempt, "responseMs"> &
+  Partial<Pick<Attempt, "responseMs">>;
+
+export const up: Verdict = {
+  params: { reason: "ok" },
+  reason: "ok",
+  succeeded: true,
+};
+
+/** Down for the reason, with the raw error text beside it when there is one. */
+export const failed = (params: ReasonParams, error?: string): Verdict => ({
+  error,
+  params,
+  reason: params.reason,
+  succeeded: false,
+});
+
+/** The check of one type: `ask` makes the attempt's request and judges its answer, and `failure` says what an error it met means. */
+export function checkOf<Config, Io extends AttemptIo>(
+  ask: (monitor: MonitorOf<Config>, io: Io) => Promise<Verdict>,
+  failure: (error: unknown, monitor: MonitorOf<Config>) => MappedError | Verdict
+): (monitor: MonitorOf<Config>, io: Io) => Promise<CheckOutcome> {
+  return (monitor, io) =>
+    runAttempts(monitor, io, async () => {
+      const start = io.now();
+      const verdict = await ask(monitor, io).catch((error: unknown) =>
+        failure(error, monitor)
+      );
+      return {
+        responseMs: Math.min(io.now() - start, monitor.timeoutMs),
+        succeeded: false,
+        ...verdict,
+      };
+    });
 }
 
 /** Runs one check of the monitor now: attempts until one succeeds or the retries are spent, judged by the attempt that ended it. Only an HTTP monitor has a capture mode; without one no capture is kept. */

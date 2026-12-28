@@ -223,11 +223,6 @@ export const assertionKinds = assertionSchema.options.map(
   (option) => option.shape.kind.value
 );
 
-/** The kinds that read a JSON path. */
-const jsonKinds: readonly string[] = assertionSchema.options
-  .filter((option) => "path" in option.shape)
-  .map((option) => option.shape.kind.value);
-
 /** The default success rules: status code in 2xx. */
 export const defaultAssertions: readonly Assertion[] = [
   { codes: ["2xx"], kind: "status" },
@@ -1053,7 +1048,6 @@ const monitorInput = monitorFieldsSchema
       if (
         passed(...at, "kind") &&
         passed(...at, "path") &&
-        jsonKinds.includes(assertion.kind) &&
         "path" in assertion &&
         parseJsonPath(assertion.path) === undefined
       ) {

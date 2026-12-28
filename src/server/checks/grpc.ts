@@ -1,18 +1,18 @@
 /**
- * The gRPC check (CONTEXT.md "Check", "Check type"; gRPC): the host and
- * port answer `grpc.health.v1.Health/Check`, the gRPC health checking
- * protocol, with SERVING for the server or for the service the monitor
- * names. The request and the reply are one small protobuf message each,
- * written and read here by hand. One call is one check with its retries and
- * the degraded threshold over the time to the reply. It does no I/O beyond
- * the injected `callGrpc`, takes `now` and `sleep` as parameters, and never
- * throws. A gRPC check keeps no capture.
+ * The gRPC check: `grpc.health.v1.Health/Check`, the gRPC health checking protocol, answers SERVING
+ * for the server or for the service the monitor names. The request and the reply are one small
+ * protobuf message each, written and read here by hand.
  */
 import { addressOf } from "@/shared/domain/monitors.ts";
-import type { CheckOutcome } from "@/shared/schemas/check.ts";
 import { errorMaxLength } from "@/shared/schemas/check.ts";
-import type { GrpcConfig, Monitor } from "@/shared/schemas/monitor.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+import type { GrpcConfig } from "@/shared/schemas/monitor.ts";
+import {
+  type AttemptIo,
+  checkOf,
+  failed,
+  up,
+  type Verdict,
+} from "./attempts.ts";
 import { codeOf, reasonForError } from "./errors.ts";
 
 /** One unary call as the adapter makes it: `body` is the framed request. */
@@ -38,20 +38,6 @@ export type CallGrpc = (call: GrpcCall) => Promise<GrpcReply>;
 /** The I/O a gRPC check borrows; tests hand in fakes. */
 export interface GrpcIo extends AttemptIo {
   readonly callGrpc: CallGrpc;
-}
-
-/** What the gRPC check needs of a monitor. */
-export type GrpcMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: GrpcConfig };
-
-/** Runs one check of the monitor now: attempts until one succeeds or the retries are spent. */
-export function runGrpcCheck(
-  monitor: GrpcMonitor,
-  io: GrpcIo
-): Promise<CheckOutcome> {
-  return runAttempts(monitor, io, () => attemptOnce(monitor, io));
 }
 
 const healthCheckPath = "/grpc.health.v1.Health/Check";
@@ -114,103 +100,67 @@ function servingStatusOf(body: Uint8Array): string | undefined {
   return body[5] === 0x08 ? servingStatuses[body[6] ?? -1] : undefined;
 }
 
-/** One call made and its reply judged, or the error it met. */
-async function attemptOnce(monitor: GrpcMonitor, io: GrpcIo): Promise<Attempt> {
-  const { host, port, service, tls } = monitor.config;
-  const { timeoutMs } = monitor;
-  const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, timeoutMs);
-  const failed = (
-    attempt: Pick<Attempt, "error" | "params" | "reason" | "statusCode">
-  ): Attempt => ({ ...attempt, responseMs: elapsed(), succeeded: false });
-  try {
-    const reply = await io.callGrpc({
-      authority: `${tls ? "https" : "http"}://${addressOf(host, port)}`,
-      body: framed(healthCheckRequest(service)),
-      path: healthCheckPath,
-      timeoutMs,
-    });
-    return (
-      judged(reply, failed) ?? {
-        params: { reason: "ok" },
-        reason: "ok",
-        responseMs: elapsed(),
-        succeeded: true,
-      }
-    );
-  } catch (error) {
-    const mapped = reasonForError(error, { host, port, timeoutMs });
+export const runGrpcCheck = checkOf<GrpcConfig, GrpcIo>(
+  async ({ config: { host, port, service, tls }, timeoutMs }, io) =>
+    judged(
+      await io.callGrpc({
+        authority: `${tls ? "https" : "http"}://${addressOf(host, port)}`,
+        body: framed(healthCheckRequest(service)),
+        path: healthCheckPath,
+        timeoutMs,
+      })
+    ),
+  (error, { config, timeoutMs }) => {
+    const mapped = reasonForError(error, { ...config, timeoutMs });
     const code = codeOf(error);
     // The connection opened and did not speak HTTP/2, or TLS, as asked: the platform's code says which.
-    return failed(
-      mapped.reason === "unknown" &&
-        code !== undefined &&
-        protocolCode.test(code)
-        ? {
-            error: mapped.error,
-            params: { code, reason: "connection_failed" },
-            reason: "connection_failed",
-          }
-        : mapped
-    );
+    return mapped.reason === "unknown" &&
+      code !== undefined &&
+      protocolCode.test(code)
+      ? failed({ code, reason: "connection_failed" }, mapped.error)
+      : mapped;
   }
-}
+);
 
 const protocolCode = /^ERR_(HTTP2|SSL)_/;
 
-/** Why the reply fails the check, or nothing: an HTTP status that is not 200, a gRPC status that is not OK, then a serving status that is not SERVING. */
-function judged(
-  reply: GrpcReply,
-  failed: (
-    attempt: Pick<Attempt, "error" | "params" | "reason" | "statusCode">
-  ) => Attempt
-): Attempt | undefined {
+/** Down for an HTTP status that is not 200, a gRPC status that is not OK, then a serving status that is not SERVING. */
+function judged(reply: GrpcReply): Verdict {
   const { grpcStatus, httpStatus } = reply;
   if (httpStatus !== 200) {
-    return failed({
-      params: {
+    return {
+      ...failed({
         expected: ["200"],
         observed: httpStatus,
         reason: "unexpected_status",
-      },
-      reason: "unexpected_status",
+      }),
       statusCode: httpStatus,
-    });
+    };
   }
   if (grpcStatus === undefined) {
-    return failed({
-      error: "the server answered without a gRPC status",
-      params: { reason: "unknown" },
-      reason: "unknown",
-    });
+    return failed(
+      { reason: "unknown" },
+      "the server answered without a gRPC status"
+    );
   }
   if (grpcStatus !== 0) {
     const name = grpcStatuses[grpcStatus];
     const status = name ? `${grpcStatus} ${name}` : String(grpcStatus);
-    return failed({
+    return failed(
+      { expected: ["0"], observed: grpcStatus, reason: "unexpected_status" },
       // The server's message when it sent one: Python's health service sends none.
-      error: [`gRPC status ${status}`, reply.grpcMessage]
+      [`gRPC status ${status}`, reply.grpcMessage]
         .filter(Boolean)
         .join(": ")
-        .slice(0, errorMaxLength),
-      params: {
-        expected: ["0"],
-        observed: grpcStatus,
-        reason: "unexpected_status",
-      },
-      reason: "unexpected_status",
-    });
+        .slice(0, errorMaxLength)
+    );
   }
   const serving = servingStatusOf(reply.body);
-  if (serving === "SERVING") {
-    return;
-  }
-  return failed({
-    params: {
-      expected: "SERVING",
-      observed: serving ?? "not a health reply",
-      reason: "assertion_failed",
-    },
-    reason: "assertion_failed",
-  });
+  return serving === "SERVING"
+    ? up
+    : failed({
+        expected: "SERVING",
+        observed: serving ?? "not a health reply",
+        reason: "assertion_failed",
+      });
 }

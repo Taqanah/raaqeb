@@ -1,17 +1,10 @@
 /**
- * The WebSocket check (CONTEXT.md "Check", "Check type"; WebSocket): the
- * address accepts a WebSocket connection and, when the monitor sends a
- * message or names an expected value, the first message the server sends
- * arrives and contains that value. One call is one check with its retries
- * and the degraded threshold over the time to the open connection or to
- * that message. It does no I/O beyond the injected `askWebSocket`, takes
- * `now` and `sleep` as parameters, and never throws. A WebSocket check
- * keeps no capture.
+ * The WebSocket check: the address accepts a WebSocket connection and, when the monitor sends a
+ * message or names an expected value, the server's first message arrives and contains that value.
  */
-import type { CheckOutcome } from "@/shared/schemas/check.ts";
-import type { Monitor, WebSocketConfig } from "@/shared/schemas/monitor.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
-import { reasonForError, statusOf } from "./errors.ts";
+import type { WebSocketConfig } from "@/shared/schemas/monitor.ts";
+import { type AttemptIo, checkOf, failed, up } from "./attempts.ts";
+import { reasonForError, statusOf, urlTarget } from "./errors.ts";
 import { textOf, unexpectedReply } from "./exchange.ts";
 
 /** One connection as the adapter opens it; `awaitReply` says the check waits for the server's first message. */
@@ -36,30 +29,9 @@ export interface WebSocketIo extends AttemptIo {
   readonly askWebSocket: AskWebSocket;
 }
 
-/** What the WebSocket check needs of a monitor. */
-export type WebSocketMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: WebSocketConfig };
-
-/** Runs one check of the monitor now: attempts until one succeeds or the retries are spent. */
-export function runWebSocketCheck(
-  monitor: WebSocketMonitor,
-  io: WebSocketIo
-): Promise<CheckOutcome> {
-  return runAttempts(monitor, io, () => attemptOnce(monitor, io));
-}
-
-/** One connection opened, asked and judged, or the error it met. */
-async function attemptOnce(
-  monitor: WebSocketMonitor,
-  io: WebSocketIo
-): Promise<Attempt> {
-  const { expected, send, url } = monitor.config;
-  const { timeoutMs } = monitor;
-  const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, timeoutMs);
-  try {
+export const runWebSocketCheck = checkOf<WebSocketConfig, WebSocketIo>(
+  async ({ config, timeoutMs }, io) => {
+    const { expected, send, url } = config;
     const reply = await io.askWebSocket({
       awaitReply: send !== undefined || expected !== undefined,
       send,
@@ -68,40 +40,26 @@ async function attemptOnce(
     });
     const text =
       typeof reply === "string" ? reply : new TextDecoder().decode(reply);
-    if (expected !== undefined && !text.includes(expected)) {
-      return {
-        ...unexpectedReply(expected, shownMessage(reply)),
-        responseMs: elapsed(),
-      };
-    }
-    return {
-      params: { reason: "ok" },
-      reason: "ok",
-      responseMs: elapsed(),
-      succeeded: true,
-    };
-  } catch (error) {
+    return expected === undefined || text.includes(expected)
+      ? up
+      : unexpectedReply(expected, shownMessage(reply));
+  },
+  (error, { config, timeoutMs }) => {
+    const mapped = reasonForError(error, urlTarget(config.url, timeoutMs));
     const status = statusOf(error);
-    const { hostname, port, protocol } = new URL(url);
-    const mapped = reasonForError(error, {
-      host: hostname,
-      port: Number(port) || (protocol === "wss:" ? 443 : 80),
-      timeoutMs,
-    });
-    return {
-      ...mapped,
-      // The server answered the handshake with HTTP and no upgrade: its status is the reason.
-      ...(status !== undefined && {
-        params: {
-          expected: ["101"],
-          observed: status,
-          reason: "unexpected_status",
-        },
-        reason: "unexpected_status",
-        statusCode: status,
-      }),
-      responseMs: elapsed(),
-      succeeded: false,
-    };
+    // The server answered the handshake with HTTP and no upgrade: its status is the reason.
+    return status === undefined
+      ? mapped
+      : {
+          ...failed(
+            {
+              expected: ["101"],
+              observed: status,
+              reason: "unexpected_status",
+            },
+            mapped.error
+          ),
+          statusCode: status,
+        };
   }
-}
+);

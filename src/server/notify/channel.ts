@@ -10,7 +10,7 @@ import {
   headerSecrets,
   maskCredentialText,
 } from "@/server/checks/capture.ts";
-import { reasonForError } from "@/server/checks/errors.ts";
+import { reasonForError, urlTarget } from "@/server/checks/errors.ts";
 import { environmentProxySecrets, proxyFor } from "@/server/checks/http.ts";
 import type { TimeOptions } from "@/shared/i18n/format.ts";
 import type { Locale } from "@/shared/i18n/locale.ts";
@@ -223,11 +223,10 @@ export async function attempt(
     post: async (url, request) => {
       const pin = pinnedTo(url, request.address);
       target = {
-        ...targetOf(url),
+        ...urlTarget(url, sendTimeoutMs),
         // The platform's fetch reads the proxy environment for the address it is handed, the pinned one.
         proxied:
           proxyFor(new URL(pin.url), undefined, process.env) !== undefined,
-        timeoutMs: sendTimeoutMs,
       };
       const response = await io.fetch(pin.url, {
         body: request.body,
@@ -355,19 +354,6 @@ function failureOf(
     return { ...mapped, params: { reason: "unknown" }, reason: "unknown" };
   }
   return mapped;
-}
-
-/** The host and port a URL reaches, with the scheme's port when it names none. */
-function targetOf(url: string): { host: string; port: number } {
-  if (!URL.canParse(url)) {
-    return { host: "", port: 0 };
-  }
-  const parsed = new URL(url);
-  const fallback = parsed.protocol === "https:" ? 443 : 80;
-  return {
-    host: parsed.hostname,
-    port: parsed.port === "" ? fallback : Number(parsed.port),
-  };
 }
 
 /** Every secret value of the channel, and for a secret URL its path and query too, which a driver's text may repeat alone. */

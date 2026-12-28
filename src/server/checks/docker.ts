@@ -1,26 +1,25 @@
 /**
- * The Docker check (CONTEXT.md "Container monitor"):
- * the daemon's Engine API, over a Unix socket or a URL, answers for
- * the container by its name, and the container is up when it runs and its
- * HEALTHCHECK, if it has one, has not called it unhealthy. One call is one
- * check with its retries and the degraded threshold over the time the API
- * call took. It does no I/O beyond the injected `requestDocker`, takes `now`
- * and `sleep` as parameters, and never throws. A Docker check has no status
- * code, reads no bytes and keeps no capture. The form's container list goes
- * through the same request.
+ * The Docker check: the daemon's Engine API, over a Unix socket or a URL, answers for the container
+ * by its name, and it runs with no HEALTHCHECK that calls it unhealthy. The form's container list
+ * goes through the same request.
  */
 import { z } from "zod";
-import { type CheckOutcome, errorMaxLength } from "@/shared/schemas/check.ts";
+import { errorMaxLength } from "@/shared/schemas/check.ts";
 import type {
   ContainerListResult,
   DockerConfig,
-  Monitor,
 } from "@/shared/schemas/monitor.ts";
 import {
   observedMaxLength,
   type ReasonParams,
 } from "@/shared/schemas/reason.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+import {
+  type AttemptIo,
+  checkOf,
+  failed,
+  up,
+  type Verdict,
+} from "./attempts.ts";
 import { reasonForDockerError } from "./errors.ts";
 
 /** One GET to the daemon's Engine API, with no version prefix, so the daemon answers in its own. */
@@ -46,43 +45,19 @@ export interface DockerIo extends AttemptIo {
   readonly requestDocker: RequestDocker;
 }
 
-/** What the Docker check needs of a monitor. */
-export type DockerMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: DockerConfig };
-
-/** Runs one check of the monitor now: attempts until one succeeds or the retries are spent. */
-export function runDockerCheck(
-  monitor: DockerMonitor,
-  io: DockerIo
-): Promise<CheckOutcome> {
-  return runAttempts(monitor, io, () => attemptOnce(monitor, io));
-}
-
-/** One answer from the daemon judged by the up rule, or the error the request met. */
-async function attemptOnce(
-  monitor: DockerMonitor,
-  io: DockerIo
-): Promise<Attempt> {
-  const { config, timeoutMs } = monitor;
-  const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, timeoutMs);
-  try {
-    const answer = await io.requestDocker({
-      endpoint: config.endpoint,
-      path: `/containers/${encodeURIComponent(config.container)}/json`,
-      timeoutMs,
-    });
-    return { ...verdictOf(answer, config.container), responseMs: elapsed() };
-  } catch (error) {
-    return {
-      ...reasonForDockerError(error, config.endpoint, timeoutMs),
-      responseMs: elapsed(),
-      succeeded: false,
-    };
-  }
-}
+export const runDockerCheck = checkOf<DockerConfig, DockerIo>(
+  async ({ config: { container, endpoint }, timeoutMs }, io) =>
+    verdictOf(
+      await io.requestDocker({
+        endpoint,
+        path: `/containers/${encodeURIComponent(container)}/json`,
+        timeoutMs,
+      }),
+      container
+    ),
+  (error, { config, timeoutMs }) =>
+    reasonForDockerError(error, config.endpoint, timeoutMs)
+);
 
 /** What the check reads of `GET /containers/{name}/json`; Docker sends much more. */
 const inspectSchema = z.object({
@@ -100,20 +75,9 @@ const inspectSchema = z.object({
   }),
 });
 
-type Verdict = Omit<Attempt, "responseMs">;
-
-const up: Verdict = { params: { reason: "ok" }, reason: "ok", succeeded: true };
-
-/** Down for the reason, with the raw text beside it when there is one. */
-function down(params: ReasonParams, error?: string): Verdict {
-  const text = error?.trim().slice(0, errorMaxLength);
-  return {
-    error: text === "" ? undefined : text,
-    params,
-    reason: params.reason,
-    succeeded: false,
-  };
-}
+/** Down for the reason, with the daemon's text cut to the failure detail's cap. */
+const down = (params: ReasonParams, text?: string): Verdict =>
+  failed(params, text?.trim().slice(0, errorMaxLength) || undefined);
 
 /**
  * The up rule: up while the container runs and its

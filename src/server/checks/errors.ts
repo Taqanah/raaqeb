@@ -390,7 +390,7 @@ export function urlTarget(
   timeoutMs: number
 ): { host: string; port: number; timeoutMs: number } {
   const parsed = new URL(url);
-  const defaultPort = parsed.protocol === "https:" ? 443 : 80;
+  const defaultPort = ["https:", "wss:"].includes(parsed.protocol) ? 443 : 80;
   return {
     host: parsed.hostname,
     port: parsed.port ? Number(parsed.port) : defaultPort,

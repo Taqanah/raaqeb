@@ -1,21 +1,25 @@
 /**
  * The database check: the server signs in and answers, and the first value of the answer is the
- * expected text, or a number on the right side of the limit. It does no I/O beyond `queryDatabase`.
+ * expected text, or a number on the right side of the limit.
  */
 import { mongoPort, parseConnectionString } from "@/shared/domain/mongodb.ts";
-import type { CheckOutcome } from "@/shared/schemas/check.ts";
-import type { Credentials } from "@/shared/schemas/credentials.ts";
 import {
   connectionUrlFits,
   type DatabaseCheckType,
   type DatabaseConfig,
   databasePorts,
   defaultQueries,
-  type Monitor,
 } from "@/shared/schemas/monitor.ts";
 import { observedMaxLength } from "@/shared/schemas/reason.ts";
 import { comparisonFailure } from "./assertions.ts";
-import { type Attempt, type AttemptIo, runAttempts } from "./attempts.ts";
+import {
+  type AttemptIo,
+  checkOf,
+  failed,
+  type MonitorOf,
+  up,
+  type Verdict,
+} from "./attempts.ts";
 import {
   type CredentialPatterns,
   credentialPatterns,
@@ -40,78 +44,54 @@ export interface DatabaseIo extends AttemptIo {
   readonly queryDatabase: QueryDatabase;
 }
 
-/** What the database check needs of a monitor: its connection URL is among its credentials. */
-export type DatabaseMonitor = Pick<
-  Monitor,
-  "id" | "timeoutMs" | "retries" | "degradedMs"
-> & { readonly config: DatabaseConfig; readonly credentials?: Credentials };
-
-/** Runs one check of the monitor now: attempts until one succeeds or the retries are spent. */
-export function runDatabaseCheck(
-  monitor: DatabaseMonitor,
-  io: DatabaseIo
-): Promise<CheckOutcome> {
-  return runAttempts(monitor, io, () => attemptOnce(monitor, io));
-}
+/** Its connection URL is among its credentials. */
+export type DatabaseMonitor = MonitorOf<DatabaseConfig>;
 
 /** An attempt that reached nothing, and why. */
-const unreached = (error: string): Attempt => ({
-  error,
-  params: { reason: "unknown" },
-  reason: "unknown",
+const unreached = (error: string): Verdict => ({
+  ...failed({ reason: "unknown" }, error),
   responseMs: 0,
-  succeeded: false,
 });
 
-/** One connection signed in, asked and closed, or the error it met. */
-async function attemptOnce(
-  monitor: DatabaseMonitor,
-  io: DatabaseIo
-): Promise<Attempt> {
-  const { config, timeoutMs } = monitor;
-  const url = monitor.credentials?.url;
-  // The install key could not open it (the scheduler logs which monitor); without a URL there is nothing to reach.
-  if (url === undefined) {
-    return unreached(
-      "no connection URL: the install key cannot open the stored one"
-    );
-  }
-  // A URL saved before the rule that now refuses it on save never reaches Bun's driver either; Raaqeb's own MongoDB client reads no file or socket.
-  if (config.type !== "mongodb" && !connectionUrlFits(config.type, url)) {
-    return unreached(
-      "a connection URL this check type cannot read: edit the monitor and save a URL that names no Unix socket, certificate file, or other host or port in its query"
-    );
-  }
-  const start = io.now();
-  const elapsed = () => Math.min(io.now() - start, timeoutMs);
-  try {
+export const runDatabaseCheck = checkOf<DatabaseConfig, DatabaseIo>(
+  async ({ config, credentials, timeoutMs }, io) => {
+    const url = credentials?.url;
+    // The install key could not open it (the scheduler logs which monitor); without a URL there is nothing to reach.
+    if (url === undefined) {
+      return unreached(
+        "no connection URL: the install key cannot open the stored one"
+      );
+    }
+    // A URL saved before the rule that now refuses it on save never reaches Bun's driver either; Raaqeb's own MongoDB client reads no file or socket.
+    if (config.type !== "mongodb" && !connectionUrlFits(config.type, url)) {
+      return unreached(
+        "a connection URL this check type cannot read: edit the monitor and save a URL that names no Unix socket, certificate file, or other host or port in its query"
+      );
+    }
     const answer = await io.queryDatabase({
       query: config.query ?? defaultQueries[config.type],
       timeoutMs,
       type: config.type,
       url,
     });
-    return {
-      ...judged(config, answer, secretsOf(url)),
-      responseMs: elapsed(),
-    };
-  } catch (error) {
-    const target = { ...addressOf(config.type, url), timeoutMs };
-    const secrets = secretsOf(url);
-    return {
-      ...reasonForDatabaseError(error, target, secrets),
-      responseMs: elapsed(),
-      succeeded: false,
-    };
+    return judged(config, answer, secretsOf(url));
+  },
+  (error, { config, credentials, timeoutMs }) => {
+    const url = credentials?.url ?? "";
+    return reasonForDatabaseError(
+      error,
+      { ...addressOf(config.type, url), timeoutMs },
+      secretsOf(url)
+    );
   }
-}
+);
 
 /** Up when no value is expected, the answer is it as text, or as a number it is within the limit; otherwise a failure with both, the URL and its password masked before the cut, as an HTTP assertion's values are. */
 function judged(
   { comparison = "=", expected }: DatabaseConfig,
   answer: unknown,
   secrets: CredentialPatterns
-): Omit<Attempt, "responseMs"> {
+): Verdict {
   const observed = answerText(answer);
   const equal = comparison === "=";
   let reason: ReturnType<typeof comparisonFailure>;
@@ -121,19 +101,15 @@ function judged(
     reason = "assertion_failed";
   }
   if (reason === undefined) {
-    return { params: { reason: "ok" }, reason: "ok", succeeded: true };
+    return up;
   }
   const shown = (text: string) =>
     maskCredentialText(text, secrets).slice(0, observedMaxLength);
-  return {
-    params: {
-      expected: shown(equal ? `${expected}` : `${comparison} ${expected}`),
-      observed: shown(observed),
-      reason,
-    },
+  return failed({
+    expected: shown(equal ? `${expected}` : `${comparison} ${expected}`),
+    observed: shown(observed),
     reason,
-    succeeded: false,
-  };
+  });
 }
 
 /** The host and port a check's error names: the URL's, or a MongoDB seed list's first, the check type's port when it names none. */

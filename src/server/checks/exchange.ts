@@ -4,7 +4,7 @@
  */
 import { byteOf, escapeOf, escapes } from "@/shared/domain/escapes.ts";
 import { observedMaxLength } from "@/shared/schemas/reason.ts";
-import type { Attempt } from "./attempts.ts";
+import { failed, type Verdict } from "./attempts.ts";
 
 /** The bytes a written text stands for: UTF-8, with each escape as its byte. */
 export function bytesOf(written: string): Uint8Array {
@@ -52,18 +52,10 @@ export function cutReply(reply: string): string {
   return kept;
 }
 
-/** The failed attempt of a reply without the expected value, both cut as a reason keeps them. */
-export function unexpectedReply(
-  expected: string,
-  observed: string
-): Pick<Attempt, "params" | "reason" | "succeeded"> {
-  return {
-    params: {
-      expected,
-      observed: cutReply(observed),
-      reason: "assertion_failed",
-    },
+/** The verdict on a reply without the expected value, the reply cut as a reason keeps it. */
+export const unexpectedReply = (expected: string, observed: string): Verdict =>
+  failed({
+    expected,
+    observed: cutReply(observed),
     reason: "assertion_failed",
-    succeeded: false,
-  };
-}
+  });
