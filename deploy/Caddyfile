@@ -21,6 +21,9 @@
 }
 
 (raaqeb) {
+	# A probe compares the ETag as Raaqeb sends it, so its answers are not compressed.
+	@compressed not path /api/probe/*
+	encode @compressed zstd gzip
 	@import path /admin/import
 	handle @import {
 		reverse_proxy raaqeb:3000

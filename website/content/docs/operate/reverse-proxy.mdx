@@ -19,6 +19,8 @@ description: التثبيت المتاح على الإنترنت يعمل خلف
 - يُبقي **اختبر الآن** في المراقبة و**إرسال تجريبي** في قناة البريد الإلكتروني طلبَهما مفتوحًا حتى 70 ثانية لا يُرسَل خلالها شيء؛
 - تتدفّق التنزيلات أثناء إنشائها.
 
+ويضغط كل إعداد أدناه الصفحات وأنماط التنسيق والبرامج النصية وJSON. ويترك إعدادا Caddy وNginx الواجهة البرمجية [للمسبار](/docs/api/probes) دون ضغط، لأن المسبار يقارن `ETag` بنصّه الذي أرسله راقب.
+
 يصل كل إعداد أدناه إلى راقب على `127.0.0.1:3000`. والعنوان الذي تثق به يتبع طريقة تشغيل راقب:
 
 - **راقب برنامجًا على الخادم نفسه:** اضبط الوكلاء الموثوقين على `127.0.0.1`. اكتب `127.0.0.1` لا `localhost`، فقد يكون عنوان الأخير `::1`.
@@ -61,6 +63,9 @@ description: التثبيت المتاح على الإنترنت يعمل خلف
 }
 
 (raaqeb) {
+	# A probe compares the ETag as Raaqeb sends it, so its answers are not compressed.
+	@compressed not path /api/probe/*
+	encode @compressed zstd gzip
 	@import path /admin/import
 	handle @import {
 		reverse_proxy 127.0.0.1:3000
@@ -145,6 +150,9 @@ server {
 	client_header_timeout 10s;
 	client_body_timeout 30s;
 	send_timeout 30s;
+	gzip on;
+	gzip_vary on;
+	gzip_types text/css text/javascript text/plain text/csv application/javascript application/json application/atom+xml image/svg+xml;
 	limit_conn raaqeb_clients 100;
 	limit_conn_status 429;
 	limit_req_status 429;
@@ -161,7 +169,12 @@ server {
 		limit_req zone=raaqeb_posts burst=40 nodelay;
 		proxy_pass http://raaqeb;
 	}
-	location ~ ^/api/(v1|probe)/ {
+	location ~ ^/api/v1/ {
+		proxy_pass http://raaqeb;
+	}
+	# A probe compares the ETag as Raaqeb sends it, so its answers are not compressed.
+	location ~ ^/api/probe/ {
+		gzip off;
 		proxy_pass http://raaqeb;
 	}
 	location ~ ^/api/(heartbeat|webhook)/ {
@@ -218,6 +231,7 @@ http:
       rule: Host(`raaqeb.example.com`)
       entryPoints: [websecure]
       service: raaqeb
+      middlewares: [compress]
       tls:
         certResolver: letsencrypt
   services:
@@ -225,6 +239,9 @@ http:
       loadBalancer:
         servers:
           - url: http://127.0.0.1:3000
+  middlewares:
+    compress:
+      compress: {}
 ```
 
 يصل Traefik إلى `127.0.0.1:3000` حين يعمل على الخادم نفسه. أما في شبكة Docker، فيذكر الرابط اسم حاوية راقب، وتذكر قائمة الوكلاء الموثوقين عنوان Traefik.
@@ -269,9 +286,11 @@ http:
     hsts:
       headers:
         stsSeconds: 300
+    compress:
+      compress: {}
   routers:
     raaqeb:
-      middlewares: [hsts]
+      middlewares: [compress, hsts]
 ```
 
 يرسل Traefik الترويسة مع طلبات https وحدها، وكل طلب يمرّ عبر نقطة الدخول `websecure` كذلك.

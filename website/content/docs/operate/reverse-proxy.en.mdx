@@ -19,6 +19,8 @@ Three requests need more of the proxy than a page does:
 - "test now" on a monitor and "send test" on an email channel hold their request up to 70 seconds while nothing is sent;
 - downloads stream as they are made.
 
+Each configuration below also compresses pages, styles, scripts and JSON. Caddy's and Nginx's leave the [probe](/en/docs/api/probes) API uncompressed, since a probe compares the `ETag` exactly as Raaqeb sent it.
+
 Each configuration below reaches Raaqeb at `127.0.0.1:3000`. Which address to trust depends on how Raaqeb runs:
 
 - **Raaqeb as a program on the same server:** set the trusted proxies to `127.0.0.1`. Write `127.0.0.1`, not `localhost`, which may resolve to `::1`.
@@ -61,6 +63,9 @@ Caddy gets and renews the certificate itself, and passes the host and the forwar
 }
 
 (raaqeb) {
+	# A probe compares the ETag as Raaqeb sends it, so its answers are not compressed.
+	@compressed not path /api/probe/*
+	encode @compressed zstd gzip
 	@import path /admin/import
 	handle @import {
 		reverse_proxy 127.0.0.1:3000
@@ -145,6 +150,9 @@ server {
 	client_header_timeout 10s;
 	client_body_timeout 30s;
 	send_timeout 30s;
+	gzip on;
+	gzip_vary on;
+	gzip_types text/css text/javascript text/plain text/csv application/javascript application/json application/atom+xml image/svg+xml;
 	limit_conn raaqeb_clients 100;
 	limit_conn_status 429;
 	limit_req_status 429;
@@ -161,7 +169,12 @@ server {
 		limit_req zone=raaqeb_posts burst=40 nodelay;
 		proxy_pass http://raaqeb;
 	}
-	location ~ ^/api/(v1|probe)/ {
+	location ~ ^/api/v1/ {
+		proxy_pass http://raaqeb;
+	}
+	# A probe compares the ETag as Raaqeb sends it, so its answers are not compressed.
+	location ~ ^/api/probe/ {
+		gzip off;
 		proxy_pass http://raaqeb;
 	}
 	location ~ ^/api/(heartbeat|webhook)/ {
@@ -218,6 +231,7 @@ http:
       rule: Host(`raaqeb.example.com`)
       entryPoints: [websecure]
       service: raaqeb
+      middlewares: [compress]
       tls:
         certResolver: letsencrypt
   services:
@@ -225,6 +239,9 @@ http:
       loadBalancer:
         servers:
           - url: http://127.0.0.1:3000
+  middlewares:
+    compress:
+      compress: {}
 ```
 
 Traefik reaches `127.0.0.1:3000` when it runs on the host. In a Docker network, the URL names Raaqeb's container and the trusted proxies name Traefik's address.
@@ -269,9 +286,11 @@ http:
     hsts:
       headers:
         stsSeconds: 300
+    compress:
+      compress: {}
   routers:
     raaqeb:
-      middlewares: [hsts]
+      middlewares: [compress, hsts]
 ```
 
 Traefik sends the header on an https request only, which every request through the `websecure` entry point is.
