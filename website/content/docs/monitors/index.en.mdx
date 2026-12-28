@@ -105,7 +105,7 @@ How each channel carries these notifications is in [Notifications](/en/docs/noti
 - Pausing closes the monitor's open outage at the pause time. After you resume, the monitor is due at once, and a down check opens a new outage. A heartbeat monitor is not checked until its job is next due, so one that was down is down again from the moment you resume. If its job last ran well during the pause, it is up from the resume, and its next run is still expected on time.
 - A paused monitor is left out of its components' status. If every monitor linked to a component is paused, the component keeps the status the monitors paused last gave it.
 - A paused heartbeat monitor still stores the heartbeats it receives, but produces no checks.
-- Paused time is a gap in the checks. A gap longer than twice the interval is no data, not downtime.
+- Paused time is a gap in the checks. A gap longer than twice the interval is no data, not downtime. A shorter pause is not a gap: its time counts as observed, and never as downtime, also for a monitor that was down when it was paused.
 
 ## A monitor that cannot be read [#unreadable]
 
