@@ -962,7 +962,12 @@ describe("a report and the status page's bars", () => {
         .slice(0, 3)
         .reduce((all, each) => all + each.observedMs, 0),
     });
-    const bars = await readComponentDays(s.storage, [stored], { days: 6, now });
+    const bars = await readComponentDays(
+      s.storage,
+      [stored],
+      { days: 6, now },
+      await s.storage.monitors.list()
+    );
     const own = await readMonitorDays(s.storage, [web], { days: 6, now });
     const forComponent = await report(s, query("component", id));
     const forMonitor = await report(s, query("monitor", web.id));

@@ -241,13 +241,16 @@ async function historyEntries(
   return entries;
 }
 
-export type HistoryStorage = ViewStorage & ComponentDaysStorage;
+export type HistoryStorage = ViewStorage &
+  ComponentDaysStorage &
+  Pick<Storage, "monitors">;
 
 /** The components the page shows, each with the monitors behind it, and since when each monitor's days are all there. */
 interface HeldChecks {
   readonly components: readonly (Component & {
     readonly monitors: readonly StoredMonitor[];
   })[];
+  readonly monitors: readonly StoredMonitor[];
   readonly since: (monitor: StoredMonitor) => number;
 }
 
@@ -270,6 +273,7 @@ async function heldChecks(
         ...each,
         monitors: monitors.filter(({ id }) => each.monitorIds.includes(id)),
       })),
+    monitors,
     since: ({ createdAt, id }) =>
       Math.max(createdAt, oldest.get(id) ?? utcDayStart(now)),
   };
@@ -292,7 +296,7 @@ function firstWholeMonths(
 async function monthFigures(
   storage: HistoryStorage,
   shown: readonly ViewComponent[],
-  { components, since }: HeldChecks,
+  { components, monitors, since }: HeldChecks,
   month: Month,
   now: number,
   goneSince: number | undefined
@@ -307,7 +311,7 @@ async function monthFigures(
         )
       : each.createdAt <= dueFrom(each.createdAt)
   );
-  const days = await readComponentDaysIn(storage, whole, span);
+  const days = await readComponentDaysIn(storage, whole, span, monitors);
   return shown.flatMap((each) => {
     const total = totalOf(days.get(each.id) ?? []);
     const uptime = displayedUptime(total);

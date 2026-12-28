@@ -181,7 +181,7 @@ export async function readOverview(
     const [
       layout,
       images,
-      { components, statuses },
+      { components, monitors, statuses },
       incidents,
       windows,
       series,
@@ -204,7 +204,8 @@ export async function readOverview(
         ? readComponentDays(
             storage,
             shown.flatMap((id) => byId.get(id) ?? []),
-            { days: customization.barDays, now: goneSince ?? now }
+            { days: customization.barDays, now: goneSince ?? now },
+            monitors
           )
         : new Map<string, BarDay[]>(),
       readClock(storage),

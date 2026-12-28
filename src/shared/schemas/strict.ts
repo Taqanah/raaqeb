@@ -1,9 +1,11 @@
 /** A schema whose objects refuse a key they do not name, at every depth. */
 import { z } from "zod";
+// Never `z.core` as a value: it brings all of Zod into the build, its fifty translations included.
+import { $ZodCheck, $ZodType, clone } from "zod/v4/core";
 import { fewNames } from "./rule.ts";
 
 /** Zod repeats every key in the issue and its message, and Start in an error's text: 8 MB each. */
-const fewKeys = new z.core.$ZodCheck({ check: "custom", when: () => true });
+const fewKeys = new $ZodCheck({ check: "custom", when: () => true });
 fewKeys._zod.check = ({ issues }) => {
   for (const [at, issue] of issues.entries()) {
     if (issue.code === "unrecognized_keys") {
@@ -14,10 +16,13 @@ fewKeys._zod.check = ({ issues }) => {
   }
 };
 
+/** Each part's strict copy, and a strict schema's itself: many schemas hold one that is strict already. */
+const strictOf = new WeakMap<$ZodType, $ZodType>();
+
 /** A part of a schema's definition: a schema, a list or a shape of them, or anything else as it is. */
 function strictPart(part: unknown): unknown {
-  if (part instanceof z.core.$ZodType) {
-    return strict(part);
+  if (part instanceof $ZodType) {
+    return strictOf.get(part) ?? strict(part);
   }
   return Array.isArray(part) ? part.map(strictPart) : part;
 }
@@ -27,11 +32,11 @@ function strictPart(part: unknown): unknown {
  * dropped. Any other stored row keeps the loose schema: another version may have written the key.
  */
 // @__NO_SIDE_EFFECTS__
-export function strict<Schema extends z.core.$ZodType>(schema: Schema): Schema {
+export function strict<Schema extends $ZodType>(schema: Schema): Schema {
   const { checks, shape, ...parts } = Object.fromEntries(
     Object.entries(schema._zod.def)
   );
-  return z.core.clone(
+  const copy = clone(
     schema,
     {
       ...Object.fromEntries(
@@ -49,4 +54,6 @@ export function strict<Schema extends z.core.$ZodType>(schema: Schema): Schema {
     // The parent's description still describes it.
     { parent: true }
   );
+  strictOf.set(schema, copy).set(copy, copy);
+  return copy;
 }

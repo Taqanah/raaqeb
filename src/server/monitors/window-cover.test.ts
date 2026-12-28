@@ -549,7 +549,12 @@ describe("the covers kept of a year of nightly windows", () => {
       });
     }
     const covers = spyOn(storage.maintenance, "covers");
-    await readComponentDays(storage, components, { days: 90, now: d0 + hour });
+    await readComponentDays(
+      storage,
+      components,
+      { days: 90, now: d0 + hour },
+      await storage.monitors.list()
+    );
     expect(covers).toHaveBeenCalledTimes(1);
     // The 89 nights before today.
     expect(await covers.mock.results[0]?.value).toHaveLength(89);

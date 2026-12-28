@@ -947,17 +947,23 @@ function locationsFrom(
 
 /** Without the default a posted monitor has, which would read events that are not JSON as every event. */
 const storedEvents = monitorFieldsSchema.shape.events.unwrap();
+const storedGapLimits = z.array(gapLimitSchema);
 const storedPart = monitorFieldsSchema
   .pick({ config: true })
-  .extend({ events: storedEvents, pastGapLimits: z.array(gapLimitSchema) });
+  .extend({ events: storedEvents, pastGapLimits: storedGapLimits });
 
-/** A stored list of past gap limits, but those a clock since set back ended after `now`, which would hold over the checks to come; nothing for text that is no such list. */
-function pastGapLimitsFrom(text: string, now: number): GapLimit[] | undefined {
-  return z
-    .array(gapLimitSchema)
-    .safeParse(parseJson(text))
-    .data?.filter((each) => each.until <= now);
-}
+/** The parts of a row that holds a damaged one, each read by itself, so damage elsewhere never leaves a repaired monitor silent; damaged itself, every event is on. */
+const partsAlone = (stored: {
+  readonly events: unknown;
+  readonly pastGapLimits: unknown;
+}) => ({
+  events: storedEvents.safeParse(stored.events).data ?? [...monitorEventKinds],
+  pastGapLimits: storedGapLimits.safeParse(stored.pastGapLimits).data ?? [],
+});
+
+/** Past gap limits but those a clock since set back ended after `now`, which would hold over the checks to come. */
+const pastAt = (limits: readonly GapLimit[], now: number) =>
+  limits.filter((each) => each.until <= now);
 
 const cronOf = (config: MonitorFields["config"]) =>
   config.type === "heartbeat" && config.schedule.kind === "cron"
@@ -970,7 +976,10 @@ function pastGapLimitsAfter(
   input: Pick<MonitorFields, "config" | "intervalMs">,
   now: number
 ): GapLimit[] {
-  const past = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
+  const past = pastAt(
+    storedGapLimits.safeParse(parseJson(row.past_gap_limits)).data ?? [],
+    now
+  );
   const config = monitorFieldsSchema.shape.config.safeParse(
     parseJson(row.config)
   );
@@ -1040,12 +1049,15 @@ const newNumbers = (now: number): z.infer<typeof storedNumbers> => ({
 /** The row with each damaged number read as above, and what the first such column breaks. */
 function withNumbers<Row extends object>(row: Row, now: number) {
   const { error } = someNumbers.safeParse(row);
-  const damaged = new Set(error?.issues.map(({ path }) => path[0]));
+  if (!error) {
+    return { issue: undefined, row };
+  }
+  const damaged = new Set(error.issues.map(({ path }) => path[0]));
   const read = Object.entries(newNumbers(now)).filter(([column]) =>
     damaged.has(column)
   );
   return {
-    issue: error && issueOf(error.issues[0], row),
+    issue: issueOf(error.issues[0], row),
     row: { ...row, ...Object.fromEntries(read) },
   };
 }
@@ -1073,14 +1085,14 @@ function toMonitor(
     pastGapLimits: parseJson(row.past_gap_limits),
   };
   const parts = storedPart.safeParse(input);
-  const pastGapLimits = pastGapLimitsFrom(row.past_gap_limits, now) ?? [];
+  const { events, pastGapLimits } = parts.data ?? partsAlone(input);
+  const gapLimits = pastAt(pastGapLimits, now);
   const rest = {
     confirmations: row.confirmations === 1 ? undefined : row.confirmations,
     createdAt: row.created_at,
     degradedMs: row.degraded_ms ?? undefined,
     description: row.description ?? undefined,
-    // Read by itself, so damage elsewhere never leaves a repaired monitor silent; damaged itself, every event is on.
-    events: storedEvents.safeParse(input.events).data ?? [...monitorEventKinds],
+    events,
     failureThreshold:
       row.failure_threshold === 1 ? undefined : row.failure_threshold,
     group: row.group_name ?? undefined,
@@ -1092,7 +1104,7 @@ function toMonitor(
         : { key: row.source_key, source: row.source },
     locations: locationsFrom(row.from_main !== 0, probeIds),
     name: row.name,
-    pastGapLimits: pastGapLimits.length === 0 ? undefined : pastGapLimits,
+    pastGapLimits: gapLimits.length === 0 ? undefined : gapLimits,
     paused: row.paused !== 0,
     pausedAt: row.paused_at ?? undefined,
     reminderMs: row.reminder_ms ?? undefined,

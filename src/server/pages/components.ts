@@ -165,6 +165,7 @@ export async function readComponentStatuses(
   stoodAt?: number
 ): Promise<{
   readonly components: Component[];
+  readonly monitors: StoredMonitor[];
   readonly statuses: Map<string, StatusLevel>;
 }> {
   const [components, monitors, incidents, windows] = await Promise.all([
@@ -181,6 +182,7 @@ export async function readComponentStatuses(
   );
   return {
     components,
+    monitors,
     statuses: componentStatuses({
       unknown,
       components,
@@ -239,36 +241,33 @@ function noticesOf(
 /** What reading components' days takes of the storage. */
 export type ComponentDaysStorage = Pick<
   Storage,
-  | "checks"
-  | "components"
-  | "incidents"
-  | "maintenance"
-  | "monitors"
-  | "outages"
-  | "settings"
+  "checks" | "components" | "incidents" | "maintenance" | "outages" | "settings"
 >;
 
 /** The days of each component over the last `days` UTC days, today included, by component id; throws what the storage throws. */
 export function readComponentDays(
   storage: ComponentDaysStorage,
   components: readonly Component[],
-  { days, now }: { readonly days: number; readonly now: number }
+  { days, now }: { readonly days: number; readonly now: number },
+  monitors: readonly StoredMonitor[]
 ): Promise<Map<string, BarDay[]>> {
-  return readComponentDaysIn(storage, components, {
-    from: utcDayStart(now) - (days - 1) * dayMs,
-    to: now,
-  });
+  return readComponentDaysIn(
+    storage,
+    components,
+    { from: utcDayStart(now) - (days - 1) * dayMs, to: now },
+    monitors
+  );
 }
 
 /** The days of each component over a span from the start of a UTC day to `to`, never past now, by component id; throws what the storage throws. */
 export async function readComponentDaysIn(
   storage: ComponentDaysStorage,
   components: readonly Component[],
-  { from, to: now }: Span
+  { from, to: now }: Span,
+  monitors: readonly StoredMonitor[]
 ): Promise<Map<string, BarDay[]>> {
   const linked = new Set(components.flatMap((each) => each.monitorIds));
-  const [monitors, incidents, windows, covers, links] = await Promise.all([
-    storage.monitors.list(),
+  const [incidents, windows, covers, links] = await Promise.all([
     storage.incidents.activeSince(from),
     storage.maintenance.since(from),
     storage.maintenance.covers(from),
@@ -324,14 +323,16 @@ export async function listComponents(
   now: number
 ): Promise<ComponentListResult> {
   try {
-    const [{ components, statuses }, shown] = await Promise.all([
+    const [{ components, monitors, statuses }, shown] = await Promise.all([
       readComponentStatuses(storage),
       storage.pages.componentsShown(),
     ]);
-    const days = await readComponentDays(storage, components, {
-      days: componentUptimeDays,
-      now,
-    });
+    const days = await readComponentDays(
+      storage,
+      components,
+      { days: componentUptimeDays, now },
+      monitors
+    );
     const pages = new Map<string, number>();
     for (const ids of shown.values()) {
       for (const id of ids) {

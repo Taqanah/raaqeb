@@ -355,7 +355,8 @@ describe("a monitor that went down on 31 August and gets no more checks, beside 
         {
           days: 3,
           now,
-        }
+        },
+        await storage.monitors.list()
       );
       expect(
         days.get(component?.id ?? "")?.map((each) => each.downtimeMs)

@@ -123,10 +123,12 @@ describe("the domain model's scenarios", () => {
     ]);
 
     const components = await storage.components.list();
-    const days = await readComponentDays(storage, components, {
-      days: 90,
-      now: noon,
-    });
+    const days = await readComponentDays(
+      storage,
+      components,
+      { days: 90, now: noon },
+      await storage.monitors.list()
+    );
     const webDays = days.get(web);
     expect(webDays).toEqual(days.get(api));
     expect(webDays?.at(-1)).toEqual({
@@ -162,7 +164,8 @@ describe("the domain model's scenarios", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 90, now: later }
+      { days: 90, now: later },
+      await storage.monitors.list()
     );
     const cells = days.get(id) ?? [];
     // The first day is observed up to the last check before the pause, which closed the outage; the next day, paused throughout, is no data.
@@ -242,7 +245,8 @@ describe("the domain model's scenarios", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 1, now: noon }
+      { days: 1, now: noon },
+      await storage.monitors.list()
     );
     // Held at partial then major outage from 02:00 to 05:00; an unlinked component observes every moment since it was created.
     expect(days.get(id)).toEqual([

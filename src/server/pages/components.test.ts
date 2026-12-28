@@ -225,7 +225,8 @@ describe("the component list", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 90, now }
+      { days: 90, now },
+      await storage.monitors.list()
     );
     const cells = [...days.values()][0] ?? [];
     expect(cells).toHaveLength(90);
@@ -249,7 +250,8 @@ describe("the component list", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 2, now: d0 + day + hour }
+      { days: 2, now: d0 + day + hour },
+      await storage.monitors.list()
     );
     expect([...days.values()][0]?.[0]).toEqual({
       day: d0,
@@ -299,7 +301,8 @@ describe("the component list", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 3, now: d0 + 2 * day + hour }
+      { days: 3, now: d0 + 2 * day + hour },
+      await storage.monitors.list()
     );
     const cells = [...days.values()][0] ?? [];
     expect(cells[0]).toEqual({
@@ -484,7 +487,8 @@ describe("a component's status and bar under incidents", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 1, now: d0 + 6 * hour }
+      { days: 1, now: d0 + 6 * hour },
+      await storage.monitors.list()
     );
     expect(days.get(id)).toEqual([
       {
@@ -894,7 +898,8 @@ describe("a component's status and bar under maintenance", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 1, now: d0 + 6 * hour }
+      { days: 1, now: d0 + 6 * hour },
+      await storage.monitors.list()
     );
     const uptime = {
       day: d0,
@@ -930,7 +935,8 @@ describe("an unlinked component's bar under maintenance", () => {
     const days = await readComponentDays(
       storage,
       await storage.components.list(),
-      { days: 1, now: d0 + 6 * hour }
+      { days: 1, now: d0 + 6 * hour },
+      await storage.monitors.list()
     );
     expect(days.get(created.component.id)).toEqual([
       {
