@@ -25,4 +25,6 @@ To restore, stop Raaqeb, put the copy in place as `raaqeb.sqlite` with its `-wal
 
 On Postgres, use the provider's backups or point-in-time restore, or `pg_dump`. A free plan keeps little or none, so check what yours keeps; a scheduled `pg_dump` covers what it does not. Keep the install key: `RAAQEB_SECRET_KEY` if you set it, or `config.json` from the data directory.
 
+A script that downloads the [export file](/en/docs/operate/export-import) must check that the answer's `Content-Type` is `application/zstd` before it keeps the file. Without a live session the download redirects to the sign-in page, and a script that follows the redirect saves that page as the file.
+
 The size budget on the storage settings page keeps Raaqeb's history under a limit, and on SQLite Raaqeb keeps 64 MB of disk free by deleting its oldest history. Neither protects against another process filling the disk.
