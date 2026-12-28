@@ -40,7 +40,7 @@ const ignoresCase = /\(\?s?i/;
 /** A class's parts that can span the whole alphabet: `\S`, or a range that ends past ASCII. */
 const wideRange = /\\S|-(?:\\[ux]|[^\0-\x7f])/g;
 
-/** Wide ranges one monitor's patterns may hold where case is ignored: RE2 folds each letter by letter, about a millisecond a range, on every compile. */
+/** Wide ranges one monitor's patterns may hold where case is ignored: RE2 folds each on every compile. */
 const wideRangesMax = 30;
 
 /** How many members of a class weigh as one token, and how many where case is ignored: RE2 folds each. */
