@@ -9,7 +9,7 @@ Any Postgres server reached by URL works. Three hosted providers have been teste
 
 | Provider | Direct | Pooled | Notes |
 |---|---|---|---|
-| Neon | `ep-<id>.<region>.aws.neon.tech:5432` | the same with `-pooler` after the endpoint id, port 5432, transaction mode | Raaqeb finds `-pooler` in the host by itself. Remove `channel_binding=require` from the string Neon's console gives: Bun's driver sends it to the server, which refuses the connection over it. |
+| Neon | `ep-<id>.<region>.aws.neon.tech:5432` | the same with `-pooler` after the endpoint id, port 5432, transaction mode | Raaqeb finds `-pooler` in the host by itself. Remove `channel_binding=require` from the string Neon's console gives: connecting to Neon with it is untested, and up to 0.2 the server refuses it. |
 | Supabase | `db.<project>.supabase.co:5432`, IPv6 only unless the IPv4 add-on is bought | `aws-0-<region>.pooler.supabase.com`, port 5432 in session mode or 6543 in transaction mode, both over IPv4 | On a server without IPv6, use the pooler. Raaqeb finds port 6543 by itself. |
 | PlanetScale Postgres | `<id>.horizon.psdb.cloud:5432` | the same host, port 6432, PgBouncer in transaction mode | TLS is required. Raaqeb finds port 6432 by itself. |
 
