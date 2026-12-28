@@ -8,20 +8,31 @@
  * route tree, as -onboarding.ts.
  */
 import { redirect } from "@tanstack/react-router";
-import { createMiddleware, createServerFn } from "@tanstack/react-start";
-import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+import {
+  createMiddleware,
+  createServerFn,
+  createServerOnlyFn,
+} from "@tanstack/react-start";
+import {
+  getRequest,
+  setResponseHeader,
+  setResponseStatus,
+} from "@tanstack/react-start/server";
 import { permittedCaller } from "@/server/api/caller.ts";
 import { record } from "@/server/audit/audit.ts";
 import type { AuthBoot } from "@/server/auth/auth.ts";
 import {
   type Operator,
   operatorOfRequest,
+  type Refusal,
   refusalOf,
 } from "@/server/auth/session.ts";
 import { clientAddressHeader } from "@/server/boot/proxies.ts";
 import type { Storage } from "@/server/storage/storage.ts";
+import { awayError } from "@/shared/api/health.ts";
 import { auditedFunctions, changedNothing } from "@/shared/domain/audit.ts";
 import type { Permission } from "@/shared/domain/roles.ts";
+import { isCall } from "@/start.ts";
 
 /**
  * Refuses a caller with no session with the redirect the guard uses, and
@@ -90,17 +101,14 @@ async function sessionOf(
   if (!signedIn) {
     throw redirect({ to: "/sign-in" });
   }
+  if (signedIn === "unread") {
+    throw unread(request);
+  }
   if (signedIn.setCookie) {
     setResponseHeader("set-cookie", signedIn.setCookie);
   }
   const { auth, operator, storage } = signedIn;
-  const refusal = await refusalOf(storage, operator, permission).catch(
-    () => "unavailable" as const
-  );
-  if (refusal === "unavailable") {
-    // As for a session that cannot be read: no answer the database cannot back.
-    throw redirect({ to: "/sign-in" });
-  }
+  const refusal = await refusalNow(storage, operator, permission);
   if (refusal === "second_step") {
     throw redirect({ to: "/admin/settings/sign-in" });
   }
@@ -109,6 +117,26 @@ async function sessionOf(
   }
   return { auth, operator, storage };
 }
+
+/** The refusal of a caller whom the database did not vouch for: a page answers it as a 503, a call as Start answers any error. */
+function unread(request: Request): Error {
+  if (!isCall(request.url)) {
+    setResponseStatus(503);
+  }
+  return awayError();
+}
+
+/** `refusalOf` in a server function; a database that does not say refuses as a session it could not read does. */
+export const refusalNow = createServerOnlyFn(
+  (
+    storage: Storage,
+    operator: Operator,
+    permission: Permission
+  ): Promise<Refusal | undefined> =>
+    refusalOf(storage, operator, permission).catch(() => {
+      throw unread(getRequest());
+    })
+);
 
 /** A server function as the audit table names it: its file under src/routes and its name. */
 function keyOf(meta: { readonly filename: string; readonly name: string }) {

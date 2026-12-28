@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { APIError } from "better-auth/api";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { runSql, scratchDatabase } from "@/server/storage/fixture.ts";
 import { openStorage } from "@/server/storage/storage.ts";
@@ -50,6 +51,18 @@ afterAll(async () => {
   await scratch.cleanup();
 });
 
+/** The same instance, its session read answered by `answer`. */
+const reading = (answer: () => Promise<never>) =>
+  new Proxy(auth, {
+    get: (target, key) =>
+      key === "api"
+        ? new Proxy(target.api, {
+            get: (api, name) =>
+              name === "getSession" ? answer : Reflect.get(api, name),
+          })
+        : Reflect.get(target, key),
+  });
+
 describe("the signed-in operator behind a request", () => {
   test("is read from the session cookie as the account's id, email, name, role, second step and preferences, with the session's id", async () => {
     await auth.api.signUpEmail({
@@ -99,7 +112,7 @@ describe("the signed-in operator behind a request", () => {
     expect(await readOperator(auth, new Headers())).toBeUndefined();
   });
 
-  test("is nothing, never a thrown error, when the session cannot be read (the guard's server function must not throw)", async () => {
+  test("a session that cannot be read: a thrown error, never no session", async () => {
     const scratch2 = await scratchDatabase();
     const opened2 = await openStorage(scratch2.location);
     if (!opened2.ok) {
@@ -122,25 +135,23 @@ describe("the signed-in operator behind a request", () => {
     const cookie = signedIn.headers.get("set-cookie")?.split(";")[0] ?? "";
     await opened2.storage.close();
     await scratch2.cleanup();
-    expect(await readOperator(auth2, new Headers({ cookie }))).toBeUndefined();
+    await expect(
+      readOperator(auth2, new Headers({ cookie }))
+    ).rejects.toThrow();
   });
 
-  test("is nothing, within the limit, when the database never answers the session read", async () => {
-    // The same instance, but its session read never settles.
-    const silent = new Proxy(auth, {
-      get: (target, key) =>
-        key === "api"
-          ? new Proxy(target.api, {
-              get: (api, name) =>
-                name === "getSession"
-                  ? () => new Promise(() => undefined)
-                  : Reflect.get(api, name),
-            })
-          : Reflect.get(target, key),
-    });
+  test("a session read the database never answers: a thrown error within the limit", async () => {
+    const silent = reading(() => new Promise(() => undefined));
     const started = performance.now();
-    expect(await readOperator(silent, new Headers(), 30)).toBeUndefined();
+    await expect(readOperator(silent, new Headers(), 30)).rejects.toThrow(
+      "did not answer"
+    );
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test("a session that ends while it is refreshed: no session, not one that cannot be read", async () => {
+    const ended = reading(() => Promise.reject(new APIError("UNAUTHORIZED")));
+    expect(await readOperator(ended, new Headers())).toBeUndefined();
   });
 
   test("is nothing for a cookie naming a session that does not exist", async () => {
@@ -176,6 +187,9 @@ describe("the operator for a request context", () => {
       boot,
       new Headers({ cookie })
     );
+    if (context === "unread") {
+      throw new Error("the session was not read");
+    }
     expect(context?.operator).toMatchObject({
       email,
       id: signedIn.response.user.id,
@@ -196,7 +210,7 @@ describe("the operator for a request context", () => {
     const render = request();
     const first = operatorOfRequest(opened.storage, boot, render);
     expect(operatorOfRequest(opened.storage, boot, render)).toBe(first);
-    expect((await first)?.operator.email).toBe(email);
+    expect(await first).toMatchObject({ operator: { email } });
     await own.api.signOut({ headers: new Headers({ cookie }) });
     expect(
       await operatorOfRequest(opened.storage, boot, request())
@@ -305,7 +319,7 @@ describe("the operator for a request context", () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
-  test("is nothing with no database, and nothing when the database cannot answer, never a thrown error", async () => {
+  test("a database that cannot answer: unread for a session cookie, no session without one", async () => {
     expect(await operatorFor(undefined, boot, new Headers())).toBeUndefined();
     const scratch3 = await scratchDatabase();
     const opened3 = await openStorage(scratch3.location);
@@ -314,6 +328,10 @@ describe("the operator for a request context", () => {
     }
     await opened3.storage.close();
     await scratch3.cleanup();
+    const cookie = "raaqeb.session_token=abc.def";
+    expect(
+      await operatorFor(opened3.storage, boot, new Headers({ cookie }))
+    ).toBe("unread");
     expect(
       await operatorFor(opened3.storage, boot, new Headers())
     ).toBeUndefined();
@@ -434,6 +452,21 @@ describe("what an operator may do", () => {
           "monitors"
         )
       ).toBeUndefined();
+    } finally {
+      await opened.storage.settings.remove(secondStepRequired);
+    }
+  });
+
+  test("a stored requirement outside its rule: required, so an owner's rule never lapses by it", async () => {
+    await opened.storage.settings.set(secondStepRequired, true);
+    await runSql(
+      scratch.location,
+      "UPDATE settings SET value = '\"yes\"' WHERE key = 'second_step_required'"
+    );
+    try {
+      expect(
+        await refusalOf(opened.storage, operator("owner", false), "read")
+      ).toBe("second_step");
     } finally {
       await opened.storage.settings.remove(secondStepRequired);
     }

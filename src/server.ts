@@ -13,7 +13,11 @@ import {
 } from "./server/auth/command.ts";
 import { knownBrowsersOf } from "./server/auth/known-browsers.ts";
 import { keepAuthEmailChannel } from "./server/auth/mail.ts";
-import { carriesSession, isOperator } from "./server/auth/session.ts";
+import {
+  carriesSession,
+  isOperator,
+  sessionState,
+} from "./server/auth/session.ts";
 import { ssoCallbackPath } from "./server/auth/sso.ts";
 import { bodyItemsMax, itemsIn, serverFunctions } from "./server/body.ts";
 import {
@@ -624,9 +628,9 @@ export function serve(
       const trusted = await proxies(storage, await counter);
       const logging = await requestLog(storage, await counter);
       const addressed = withClientAddress(request, server, trusted);
-      const { checked, paced, stranger } = gatesFor(
+      const { checked, paced, stranger, unread } = gatesFor(
         addressed,
-        () => isOperator(holder.current, settings, addressed.headers),
+        () => sessionState(holder.current, settings, addressed.headers),
         renders,
         checks
       );
@@ -710,7 +714,7 @@ export function serve(
             counter,
             (pathname) => goneAt(storage, request.method, pathname)
           )) ??
-          (await adminForStranger(resolved, storage, stranger)) ??
+          (await adminForStranger(resolved, storage, stranger, unread)) ??
           (await memo.anonymous(
             resolved,
             storage,
@@ -819,17 +823,19 @@ function viewRequest(request: Request, refresh: boolean): Request {
 /** A request's way through the render pace: whether it is a stranger's, read once and only when it names a session cookie, and its renders and checks paced if it is, an answer the memo keeps in the memo's line; a session's run at once, and a render with no room is a 503. */
 function gatesFor(
   request: Request,
-  signedIn: () => Promise<boolean>,
+  session: () => ReturnType<typeof sessionState>,
   renders: Pace,
   checks: Pace
 ) {
-  let read: Promise<boolean> | undefined;
-  const stranger = (): Promise<boolean> => {
+  let read: ReturnType<typeof sessionState> | undefined;
+  const state = () => {
     read ??= carriesSession(request.headers)
-      ? signedIn().then((live) => !live)
-      : Promise.resolve(true);
+      ? session()
+      : Promise.resolve("none" as const);
     return read;
   };
+  // A session that could not be read is a stranger's to every gate.
+  const stranger = async (): Promise<boolean> => (await state()) !== "live";
   return {
     checked: async (
       check: () => Promise<boolean>
@@ -843,6 +849,7 @@ function gatesFor(
         ? ((await renders.run(render, kept)) ?? busyAnswer())
         : await render(),
     stranger,
+    unread: async (): Promise<boolean> => (await state()) === "unread",
   };
 }
 
@@ -913,11 +920,12 @@ async function resetAccount(
 const adminPage = /^\/admin(\/.*)?$/i;
 const adminServerRoute = /^\/admin\/import\/?$|\.jsonl\.zst$/i;
 
-/** A stranger's admin page load, sent where the admin guard sends it without rendering anything: to onboarding until the account exists, then to sign-in; nothing for any other request. */
+/** A stranger's admin page load, sent where the admin guard sends it without rendering anything: to onboarding until the account exists, then to sign-in; nothing for any other request, or for a session that could not be read, which the guard answers. */
 async function adminForStranger(
   request: Request,
   storage: Storage | undefined,
-  stranger: () => Promise<boolean>
+  stranger: () => Promise<boolean>,
+  unread: () => Promise<boolean>
 ): Promise<Response | undefined> {
   const { pathname } = new URL(request.url);
   if (
@@ -926,7 +934,8 @@ async function adminForStranger(
       adminPage.test(pathname)
     ) ||
     adminServerRoute.test(pathname) ||
-    !(await stranger())
+    !(await stranger()) ||
+    (await unread())
   ) {
     return;
   }

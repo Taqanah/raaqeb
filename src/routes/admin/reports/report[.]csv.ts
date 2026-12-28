@@ -25,6 +25,9 @@ export const Route = createFileRoute("/admin/reports/report.csv")({
         if (!operator) {
           return seeOther("/sign-in");
         }
+        if (operator === "unread") {
+          return new Response(null, { status: refusals.unavailable });
+        }
         // A quarter of many monitors reads a few at a time, which Bun's idle timer would cut at about ten seconds.
         context.holdOpen(downloadStartsWithinSeconds);
         const query = reportDownloadSchema.safeParse(

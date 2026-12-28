@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
+import { awayError } from "@/shared/api/health.ts";
 import { fallbackCatalog } from "@/shared/i18n/fallback.ts";
 import { createMessages } from "@/shared/i18n/messages.ts";
 import { publicCatalog } from "@/shared/i18n/public.ts";
@@ -18,10 +19,14 @@ describe("the notice a failed page shows", () => {
         <MessagesProvider
           i18n={createMessages(locale, fallbackCatalog(locale))}
         >
-          <DocumentError />
+          <DocumentError error={new Error("gone")} />
+          <DocumentError error={awayError()} />
         </MessagesProvider>
       );
       expect(html).not.toContain("app_");
+      expect(html).not.toContain("setting_");
+      expect(html).toContain(String(compiled.app_error_description));
+      expect(html).toContain(String(compiled.setting_export_unavailable));
       expect(html).toContain(String(compiled.app_error_title));
       expect(html).toContain(String(compiled.app_try_again));
     }
@@ -30,7 +35,7 @@ describe("the notice a failed page shows", () => {
   test("in a status page's document, which inlines the public part of the catalog, speaks words too", () => {
     const html = renderToString(
       <MessagesProvider i18n={createMessages("ar", publicCatalog(arabic))}>
-        <DocumentError />
+        <DocumentError error={new Error("gone")} />
       </MessagesProvider>
     );
     expect(html).not.toContain("app_");

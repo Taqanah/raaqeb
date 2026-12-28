@@ -245,7 +245,7 @@ async function upload(
     headers: { "content-type": "application/zstd" },
     method: "POST",
   });
-  if (response.status === 401) {
+  if (response.status === 401 || response.status === 503) {
     await check();
   }
   if (response.status === 413) {

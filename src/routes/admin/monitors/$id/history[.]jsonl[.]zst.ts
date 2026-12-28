@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { downloadHeaders, signedIn } from "@/routes/-transfer.ts";
 import { historyDownload } from "@/server/export/export.ts";
 import { seeOther } from "@/server/see-other.ts";
+import type { HistoryRefusal } from "@/shared/schemas/detail.ts";
 import { historyDownloadSearchSchema } from "@/shared/schemas/export.ts";
 
 // One monitor's history over the chart's range, or the span zoomed into
@@ -23,6 +24,17 @@ export const Route = createFileRoute("/admin/monitors/$id/history.jsonl.zst")({
         if (!operator) {
           return seeOther("/sign-in");
         }
+        // The page says it, or that the monitor is gone, with the chart as it was.
+        const refused = (reason: HistoryRefusal | "not_found") => {
+          const { searchParams } = new URL(request.url);
+          searchParams.set("refused", reason);
+          return seeOther(
+            `/admin/monitors/${encodeURIComponent(params.id)}?${searchParams}`
+          );
+        };
+        if (operator === "unread") {
+          return refused("unavailable");
+        }
         // The configuration is read, opened and written before the first byte, which Bun's idle timer would otherwise cut at about ten seconds.
         context.holdOpen(downloadStartsWithinSeconds);
         const { from, range, to } = historyDownloadSearchSchema.parse(
@@ -38,12 +50,7 @@ export const Route = createFileRoute("/admin/monitors/$id/history.jsonl.zst")({
           span
         );
         if (!download.ok) {
-          // The page says it, or that the monitor is gone, with the chart as it was.
-          const { searchParams } = new URL(request.url);
-          searchParams.set("refused", download.reason);
-          return seeOther(
-            `/admin/monitors/${encodeURIComponent(params.id)}?${searchParams}`
-          );
+          return refused(download.reason);
         }
         return new Response(download.body, {
           headers: downloadHeaders(

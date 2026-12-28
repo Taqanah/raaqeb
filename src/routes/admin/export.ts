@@ -23,6 +23,9 @@ export const Route = createFileRoute("/admin/export")({
         if (!operator) {
           return seeOther("/sign-in");
         }
+        if (operator === "unread") {
+          return seeOther(`${settingsPage}?refused=unavailable`);
+        }
         // The configuration is read, opened and written before the first byte, which Bun's idle timer would otherwise cut at about ten seconds.
         context.holdOpen(downloadStartsWithinSeconds);
         const mode = exportModeSchema

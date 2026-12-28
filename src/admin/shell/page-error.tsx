@@ -8,11 +8,11 @@ import { useMessages } from "@/shared/i18n/react.tsx";
 import { ErrorNotice } from "@/shared/ui/page-error.tsx";
 import { Page } from "./page.tsx";
 
-export function PageError(): ReactNode {
+export function PageError({ error }: { readonly error: unknown }): ReactNode {
   const { t } = useMessages();
   return (
     <Page title={t("app_error_title")}>
-      <ErrorNotice titled={false} />
+      <ErrorNotice error={error} titled={false} />
     </Page>
   );
 }

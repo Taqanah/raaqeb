@@ -15,7 +15,11 @@ import { z } from "zod";
 import type { InstallKey } from "@/server/boot/installkey.ts";
 import type { DeliverIo } from "@/server/notify/channel.ts";
 import { readSetting } from "@/server/settings/clock.ts";
-import { defineSetting, type Setting } from "@/server/storage/settings.ts";
+import {
+  defineSetting,
+  type Setting,
+  SettingShapeError,
+} from "@/server/storage/settings.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import {
   type AppConfirmInput,
@@ -53,11 +57,18 @@ export const secondStepRequired: Setting<boolean> = defineSetting(
   z.boolean()
 );
 
-/** Whether an owner requires a second step of every operator. */
-export function readSecondStepRequired(
+/** Whether an owner requires a second step of every operator. Throws when the database does not say, which is never "not required"; a stored value outside its rule counts as required, and an operator with a second step can set it again. */
+export async function readSecondStepRequired(
   storage: Pick<Storage, "settings">
 ): Promise<boolean> {
-  return readSetting(storage, secondStepRequired, false);
+  try {
+    return (await storage.settings.get(secondStepRequired)) ?? false;
+  } catch (thrown) {
+    if (thrown instanceof SettingShapeError) {
+      return true;
+    }
+    throw thrown;
+  }
 }
 
 /** Requires a second step of every operator, or stops requiring it; an owner whose own is off would lock themselves out, so requiring it waits for theirs. */

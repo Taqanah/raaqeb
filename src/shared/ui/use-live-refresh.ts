@@ -38,7 +38,7 @@ const refreshes = new WeakSet<AbortSignal>();
 export const isRefresh = (signal: AbortSignal): boolean =>
   refreshes.has(signal);
 
-/** Whether the router should hear of the failure. The redirect to sign-in also answers a database that is away, so `/health` tells the two apart. */
+/** Whether the router should hear of the failure: a page keeps what it shows while the database is away, a redirect to sign-in met just before included. */
 async function settles(failure: unknown): Promise<boolean> {
   if (!isRedirect(failure)) {
     return isNotFound(failure);

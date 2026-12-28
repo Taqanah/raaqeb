@@ -90,18 +90,15 @@ const readDocument = createServerFn()
       };
     }
     // An admin page renders in the signed-in operator's language; the session read is the one the guard makes in this request.
+    const signedIn = data.admin
+      ? await operatorOfRequest(context.storage, context.boot, getRequest())
+      : undefined;
     const requested =
       data.locale ??
       (data.admin
         ? await readOperatorLanguage(
             context.storage,
-            (
-              await operatorOfRequest(
-                context.storage,
-                context.boot,
-                getRequest()
-              )
-            )?.operator.preferences
+            signedIn === "unread" ? undefined : signedIn?.operator.preferences
           )
         : undefined);
     const [{ catalog, dir, locale, title }, appearance] = await Promise.all([

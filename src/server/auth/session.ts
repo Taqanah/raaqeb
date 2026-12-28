@@ -5,6 +5,7 @@
  * (src/routes/-admin.ts) is its one caller; the preview of an unpublished
  * page reads the session through `isOperator`, which refreshes nothing.
  */
+import { isAPIError } from "better-auth/api";
 import { answerLimitMs, withinLimit } from "@/server/storage/deadline.ts";
 import type { Storage } from "@/server/storage/storage.ts";
 import { allows, type Permission, type Role } from "@/shared/domain/roles.ts";
@@ -91,17 +92,22 @@ export interface OperatorContext extends OperatorSession {
   readonly storage: Storage;
 }
 
-/** The operator whose session the request's cookies name, or nothing. */
+/** The operator whose session the request's cookies name, or nothing. Throws when the session could not be read, which says nothing of whether there is one. */
 export async function readOperator(
   auth: Auth,
   headers: Headers,
   answerMs: number = answerLimitMs
 ): Promise<OperatorSession | undefined> {
-  // A database that cannot answer is no session; the guard sends the request to sign-in rather than an error page.
   const read = await withinLimit(
     auth.api.getSession({ headers, returnHeaders: true }),
     answerMs
-  ).catch(() => undefined);
+  ).catch((thrown: unknown) => {
+    // Better Auth's answer for a session that ended while it was being refreshed.
+    if (isAPIError(thrown) && thrown.status === "UNAUTHORIZED") {
+      return;
+    }
+    throw thrown;
+  });
   const session = read?.response;
   // A deactivated account has no session left; one that outlived it by a race is none either.
   if (!session || session.user.deactivatedAt) {
@@ -150,14 +156,14 @@ function operatorOf(
 }
 
 /** Each request's session read. Held here, in one shared chunk: each route chunk carries its own copy of a route module like -admin.ts. */
-const reads = new WeakMap<Request, Promise<OperatorContext | undefined>>();
+const reads = new WeakMap<Request, Promise<SessionRead>>();
 
 /** `operatorFor` once a request: a server render calls the guard, the shell and the page's server functions inside one request. */
 export function operatorOfRequest(
   storage: Storage | undefined,
   boot: AuthBoot,
   request: Request
-): Promise<OperatorContext | undefined> {
+): Promise<SessionRead> {
   let read = reads.get(request);
   if (!read) {
     read = operatorFor(storage, boot, new Headers(request.headers));
@@ -166,30 +172,28 @@ export function operatorOfRequest(
   return read;
 }
 
-/**
- * The operator behind a request context, with the storage and the instance
- * the session was read through: nothing with no database, nothing when the
- * database cannot answer, so the guard's server function never throws.
- */
+/** What reading a request's session came to: the operator, nothing for no session, or `unread` when the database did not say. Unread opens nothing, as no session does. */
+export type SessionRead = OperatorContext | "unread" | undefined;
+
+/** The operator behind a request context, with the storage and the instance the session was read through; no session with no database open, or when the request names none. */
 export async function operatorFor(
   storage: Storage | undefined,
   boot: AuthBoot,
   headers: Headers
-): Promise<OperatorContext | undefined> {
-  if (!storage) {
+): Promise<SessionRead> {
+  if (!(storage && carriesSession(headers))) {
     return;
   }
-  let auth: Auth;
   try {
-    auth = await authFor(storage, boot);
+    const auth = await authFor(storage, boot);
+    const session = await readOperator(auth, headers);
+    return session && { ...session, auth, storage };
   } catch {
-    return;
+    return "unread";
   }
-  const session = await readOperator(auth, headers);
-  return session && { ...session, auth, storage };
 }
 
-/** The live session a request carries, read without refreshing it (`disableRefresh`, Better Auth 1.7's getSession), so the row's expiry never moves past a cookie the response does not re-issue; nothing for a deactivated account, with no database, or when it cannot answer, as for the guard. */
+/** The live session a request carries, read without refreshing it (`disableRefresh`, Better Auth 1.7's getSession), so the row's expiry never moves past a cookie the response does not re-issue; nothing for a deactivated account or with no database, `unread` when it cannot answer. */
 async function liveSession(
   storage: Storage | undefined,
   boot: AuthBoot,
@@ -207,8 +211,21 @@ async function liveSession(
     );
     return session && !session.user.deactivatedAt ? session : undefined;
   } catch {
-    // A database that cannot answer is no session, as for the guard.
+    return "unread";
   }
+}
+
+/** Whether the request carries a live session, for the entry; `unread` is never one. */
+export async function sessionState(
+  storage: Storage | undefined,
+  boot: AuthBoot,
+  headers: Headers
+): Promise<"live" | "none" | "unread"> {
+  const session = await liveSession(storage, boot, headers, answerLimitMs);
+  if (session === "unread") {
+    return session;
+  }
+  return session ? "live" : "none";
 }
 
 /**
@@ -224,7 +241,7 @@ export async function isOperator(
   permission?: Permission
 ): Promise<boolean> {
   const session = await liveSession(storage, boot, headers, answerMs);
-  if (!(session && storage)) {
+  if (!(session && storage) || session === "unread") {
     return false;
   }
   if (permission === undefined) {

@@ -15,7 +15,7 @@ import {
   serverFunctions,
 } from "@/server/body.ts";
 import { error as logError, loggedPath, reasonOf } from "@/server/log.ts";
-import { isDatabaseAway } from "@/shared/api/health.ts";
+import { isDatabaseAway, saysDatabaseAway } from "@/shared/api/health.ts";
 import { isPageHeld, type Stop, Stopped } from "@/shared/ui/held-page.ts";
 import { isRefresh } from "@/shared/ui/use-live-refresh.ts";
 
@@ -180,6 +180,9 @@ async function stopOf(to: unknown): Promise<Stop | undefined> {
 async function stopIn(thrown: unknown): Promise<Stop | undefined> {
   if (isRedirect(thrown)) {
     return await stopOf(thrown.options.to);
+  }
+  if (saysDatabaseAway(thrown)) {
+    return "database";
   }
   return build !== undefined && served !== build ? "updated" : undefined;
 }

@@ -25,7 +25,7 @@ import { IdentitiesBanner } from "@/admin/shell/identities-banner.tsx";
 import { FormGate, RoleProvider, useCan } from "@/admin/shell/role.tsx";
 import { AdminShell } from "@/admin/shell/shell.tsx";
 import { ssoIssuerOf } from "@/server/auth/auth.ts";
-import { type Operator, refusalOf } from "@/server/auth/session.ts";
+import type { Operator } from "@/server/auth/session.ts";
 import { readNewerRelease, refreshRelease } from "@/server/release/release.ts";
 import { checksVerdict } from "@/server/scheduler/health.ts";
 import { readNotificationHold } from "@/server/settings/hold.ts";
@@ -38,7 +38,7 @@ import type { Calendar } from "@/shared/schemas/clock.ts";
 import type { ChecksVerdict } from "@/shared/schemas/health.ts";
 import type { Release } from "@/shared/schemas/release.ts";
 import { sidebarOpenFromCookie } from "@/shared/ui/sidebar.tsx";
-import { permitted, readSession } from "./-admin.ts";
+import { permitted, readSession, refusalNow } from "./-admin.ts";
 import { endHoldFn } from "./-hold.ts";
 import { readMonitorChoicesFn } from "./-monitors.ts";
 import { requireOnboardingDone } from "./-onboarding.ts";
@@ -117,7 +117,7 @@ const readShell = createServerFn({ method: "GET" })
       () => undefined
     );
     const pending =
-      (await refusalOf(context.storage, context.operator, "read")) ===
+      (await refusalNow(context.storage, context.operator, "read")) ===
       "second_step";
     return {
       checks: context.scheduler

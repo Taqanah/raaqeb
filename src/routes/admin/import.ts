@@ -17,6 +17,9 @@ export const Route = createFileRoute("/admin/import")({
         if (!operator) {
           return new Response(null, { status: 401 });
         }
+        if (operator === "unread") {
+          return new Response(null, { status: 503 });
+        }
         context.holdOpen(answerWithinSeconds);
         const answer = await importInstall(
           context.storage,

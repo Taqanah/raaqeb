@@ -14,13 +14,14 @@ import {
 } from "@/server/auth/session.ts";
 import type { Permission } from "@/shared/domain/roles.ts";
 
-/** The cookie to refresh for a signed-in operator who may do what the permission names, or nothing without a session or the permission, which the route answers as signed out. */
+/** The cookie to refresh for a signed-in operator who may do what the permission names; nothing without a session or the permission, which the route answers as signed out; `unread` when the database did not say. */
 export async function signedIn(
   context: RequestContext,
   request: Request,
   permission: Permission
 ): Promise<
   | { readonly operator: Operator; readonly setCookie: string | undefined }
+  | "unread"
   | undefined
 > {
   const operator = await operatorFor(
@@ -28,14 +29,17 @@ export async function signedIn(
     context.boot,
     request.headers
   );
-  if (!operator) {
-    return;
+  if (!operator || operator === "unread") {
+    return operator;
   }
   const refusal = await refusalOf(
     operator.storage,
     operator.operator,
     permission
-  ).catch(() => "unavailable");
+  ).catch(() => "unread" as const);
+  if (refusal === "unread") {
+    return refusal;
+  }
   return refusal === undefined
     ? { operator: operator.operator, setCookie: operator.setCookie }
     : undefined;

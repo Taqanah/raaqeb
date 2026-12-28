@@ -6,6 +6,7 @@
  */
 import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useCallback } from "react";
+import { saysDatabaseAway } from "@/shared/api/health.ts";
 import { useMessages } from "@/shared/i18n/react.tsx";
 import { Button } from "./button.tsx";
 import {
@@ -15,25 +16,34 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "./empty.tsx";
+import type { Stop } from "./held-page.ts";
 import { RefreshIcon } from "./icons.tsx";
 
-/** The line and the button; `titled` adds the title where no frame's title row says it. */
-export function ErrorNotice({
-  titled,
-}: {
+interface ErrorNoticeProps {
+  /** Why the page failed; the database named where that is why. */
+  readonly error: unknown;
   readonly titled: boolean;
-}): ReactNode {
+}
+
+/** The line and the button; `titled` adds the title where no frame's title row says it. */
+export function ErrorNotice({ error, titled }: ErrorNoticeProps): ReactNode {
   const { t } = useMessages();
   const router = useRouter();
   // Invalidating reads every match again and resets the boundary that shows this.
   const retry = useCallback(() => {
     router.invalidate().catch(() => undefined);
   }, [router]);
+  const away = saysDatabaseAway(error);
   return (
-    <Empty data-slot="page-error">
+    <Empty
+      data-slot="page-error"
+      data-stop={away ? ("database" satisfies Stop) : undefined}
+    >
       <EmptyHeader>
         {titled ? <EmptyTitle>{t("app_error_title")}</EmptyTitle> : null}
-        <EmptyDescription>{t("app_error_description")}</EmptyDescription>
+        <EmptyDescription>
+          {t(away ? "setting_export_unavailable" : "app_error_description")}
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button name="retry" onClick={retry} variant="outline">
@@ -46,10 +56,12 @@ export function ErrorNotice({
 }
 
 /** The notice alone on the document, centred, where nothing frames it. */
-export function DocumentError(): ReactNode {
+export function DocumentError({
+  error,
+}: Pick<ErrorNoticeProps, "error">): ReactNode {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl items-center px-6">
-      <ErrorNotice titled />
+      <ErrorNotice error={error} titled />
     </main>
   );
 }

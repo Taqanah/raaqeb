@@ -22,15 +22,15 @@ export function errorPlace(routeId: string): ErrorPlace {
  * which keeps the view they showed. Not a route file: the leading dash keeps
  * it out of the route tree.
  */
-export function RouteError(_props: ErrorComponentProps): ReactNode {
+export function RouteError({ error }: ErrorComponentProps): ReactNode {
   // The failed route: the boundary renders inside its match.
   const { routeId } = useMatch({ strict: false });
   switch (errorPlace(routeId)) {
     case "shell":
-      return <PageError />;
+      return <PageError error={error} />;
     case "page":
-      return <ErrorNotice titled />;
+      return <ErrorNotice error={error} titled />;
     default:
-      return <DocumentError />;
+      return <DocumentError error={error} />;
   }
 }

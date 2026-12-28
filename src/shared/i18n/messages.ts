@@ -45,6 +45,7 @@ export const errorNoticeIds = [
   "app_error_title",
   "app_error_description",
   "app_try_again",
+  "setting_export_unavailable",
 ] as const;
 
 /** A Lingui instance holding one locale's catalog, with that locale active. */
