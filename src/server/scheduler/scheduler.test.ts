@@ -10635,7 +10635,8 @@ describe("an outage whose write is lost", () => {
     };
     await live(2 * hour);
     return {
-      call: () => h.storage.heartbeats.record(token, h.io.now(), undefined),
+      call: (failure?: HeartbeatFailure) =>
+        h.storage.heartbeats.record(token, h.io.now(), undefined, failure),
       channel,
       h,
       id,
@@ -10646,6 +10647,15 @@ describe("an outage whose write is lost", () => {
         s = await startAgain(h);
       },
       scheduler: () => s,
+      /** The state its page shows. */
+      shown: async () => {
+        const page = await readMonitorDetail(h.storage, id, {
+          now: h.io.now(),
+          range: "24h",
+          requestOrigin: undefined,
+        });
+        return page.ok ? page.detail.state : page;
+      },
       state: async () => (await h.storage.checks.latest(id))[0]?.result,
       told: async () =>
         (await queuedFor(h, channel)).map(({ payload }) => payload.type),
@@ -10969,6 +10979,72 @@ describe("an outage whose write is lost", () => {
     expect(before?.endedAt).toBe(paused);
     expect([since?.startedAt, since?.endedAt]).toEqual([resumed, undefined]);
     expect(await job.told()).toEqual(["monitor.down"]);
+  });
+
+  test.each([
+    ["at once", false],
+    ["after a restart", true],
+  ])(
+    "a down job that ran during its pause: up %s when resumed, and down at its next miss",
+    async (_title, restarts) => {
+      const job = await quarterly();
+      await job.live(24 * hour);
+      await pauseMonitors(job.h.storage, [job.id]);
+      await job.live(hour);
+      await job.call();
+      await job.live(hour);
+      expect(await job.shown()).toBe("down");
+      await resumeMonitors(job.h.storage, [job.id]);
+      if (restarts) {
+        await job.restart();
+      }
+      await job.live(1000, 1000);
+      expect(await job.shown()).toBe("up");
+      expect(await job.h.storage.outages.ongoing()).toEqual([]);
+      // As for any monitor: the pause closed the outage, and its end is not told.
+      expect(await job.told()).toEqual(["monitor.down"]);
+      await job.live(93 * 24 * hour, 6 * hour);
+      expect(await job.shown()).toBe("down");
+      expect(await job.told()).toEqual(["monitor.down", "monitor.down"]);
+    }
+  );
+
+  test("a daily job that ran, then missed, with no run during its pause: still down when resumed", async () => {
+    const job = await quarterly({
+      config: {
+        graceMs: hour,
+        schedule: { everyMs: 24 * hour, kind: "every" },
+        type: "heartbeat",
+      },
+    });
+    await job.call();
+    await job.live(24 * hour);
+    expect(await job.shown()).toBe("up");
+    await job.live(24 * hour);
+    expect(await job.shown()).toBe("down");
+    await pauseMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    const resumed = job.h.io.now();
+    await resumeMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    expect(await job.shown()).toBe("down");
+    expect(await job.outage()).toMatchObject({
+      endedAt: undefined,
+      startedAt: resumed,
+    });
+  });
+
+  test("a down job that ran and then failed during its pause: still down when resumed", async () => {
+    const job = await quarterly();
+    await job.live(24 * hour);
+    await pauseMonitors(job.h.storage, [job.id]);
+    await job.call();
+    await job.live(hour);
+    await job.call({ exitCode: 1, message: undefined });
+    await job.live(hour);
+    await resumeMonitors(job.h.storage, [job.id]);
+    await job.live(hour);
+    expect(await job.shown()).toBe("down");
   });
 
   test("paused and resumed since it was down, then missed again: told down once more", async () => {

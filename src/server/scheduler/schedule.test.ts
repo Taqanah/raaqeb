@@ -479,7 +479,9 @@ describe("a heartbeat while down", () => {
       ["k", t0 - 10],
     ]);
     expect(
-      arrivedWhileDown(schedule, down, heard, new Set()).map((m) => m.id)
+      arrivedWhileDown(schedule, down, heard, new Set(), new Map()).map(
+        (m) => m.id
+      )
     ).toEqual(["h"]);
   });
 
@@ -498,7 +500,8 @@ describe("a heartbeat while down", () => {
           ["a", "down"],
         ]),
         heard,
-        new Set(["k"])
+        new Set(["k"]),
+        new Map()
       )
     ).toEqual([]);
   });

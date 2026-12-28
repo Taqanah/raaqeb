@@ -102,7 +102,7 @@ How each channel carries these notifications is in [Notifications](/en/docs/noti
 **Pause** stops a monitor's checks; **Resume** starts them again. Both are on the monitor's page, in the list's item menu, and in the selection bar for several monitors at once.
 
 - Choose how long the pause lasts: 30 minutes, 1, 4 or 24 hours, or **Until resumed**. After a length the monitor resumes by itself, and until then its page shows when.
-- Pausing closes the monitor's open outage at the pause time. After you resume, the monitor is due at once, and a down check opens a new outage. A heartbeat monitor is not checked until its job is next due, so one that was down is down again from the moment you resume. If its job ran during the pause, no downtime is counted after it, but the monitor still shows as down until the next run.
+- Pausing closes the monitor's open outage at the pause time. After you resume, the monitor is due at once, and a down check opens a new outage. A heartbeat monitor is not checked until its job is next due, so one that was down is down again from the moment you resume. If its job last ran well during the pause, it is up from the resume, and its next run is still expected on time.
 - A paused monitor is left out of its components' status. If every monitor linked to a component is paused, the component keeps the status the monitors paused last gave it.
 - A paused heartbeat monitor still stores the heartbeats it receives, but produces no checks.
 - Paused time is a gap in the checks. A gap longer than twice the interval is no data, not downtime.

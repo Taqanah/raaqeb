@@ -333,21 +333,30 @@ export function bringForward(
   return next;
 }
 
-/** The heartbeat monitors whose state is down and that heard a heartbeat after their window opened: evaluated at once, not at the window's end. */
+/**
+ * The heartbeat monitors whose state is down and that heard a heartbeat after their window opened or,
+ * when a resume or an edit opened it, since their last check, which no window judges: evaluated at
+ * once, not at the window's end.
+ */
 export function arrivedWhileDown(
   schedule: Schedule,
   states: ReadonlyMap<string, CheckResult>,
   lastArrivals: ReadonlyMap<string, number>,
-  inFlight: ReadonlySet<string>
+  inFlight: ReadonlySet<string>,
+  lastChecks: ReadonlyMap<string, number>
 ): Monitor[] {
   return [...schedule.values()]
-    .filter(
-      ({ monitor, since }) =>
-        monitor.config.type === "heartbeat" &&
-        states.get(monitor.id) === "down" &&
-        !inFlight.has(monitor.id) &&
-        (lastArrivals.get(monitor.id) ?? since - 1) >= since
-    )
+    .filter(({ monitor, since }) => {
+      const { config, id, updatedAt } = monitor;
+      const checkedAt = lastChecks.get(id) ?? updatedAt;
+      const from = checkedAt < updatedAt ? Math.min(checkedAt, since) : since;
+      return (
+        config.type === "heartbeat" &&
+        states.get(id) === "down" &&
+        !inFlight.has(id) &&
+        (lastArrivals.get(id) ?? from - 1) >= from
+      );
+    })
     .map(({ monitor }) => monitor);
 }
 

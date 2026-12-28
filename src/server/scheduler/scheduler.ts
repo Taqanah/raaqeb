@@ -189,7 +189,7 @@ interface Said
 
 /** What the caller knows of a heartbeat monitor's evaluation: what it heard, and what brought it forward from the window's end. */
 interface Early {
-  /** A heartbeat that said the job failed, or that it ran longer than the monitor allows. */
+  /** The heartbeat that says what the state does not: that the job failed or ran longer than the monitor allows, or for a down one that it ran. */
   readonly cause?: Heartbeat | undefined;
   /** When the monitor's latest heartbeat arrived. */
   readonly heardAt?: number | undefined;
@@ -400,6 +400,8 @@ export function createScheduler(
   >();
   /** The state before the next check of each monitor, seeded once from the latest checks. */
   const states = new Map<string, CheckResult>();
+  /** When the check behind each state started, as its row says: a clock being set moves neither these nor the stored heartbeats. */
+  const statesAt = new Map<string, number>();
   let statesSeeded = false;
   /** What checks said that the monitor's outages do not say yet, in order: a write was refused, or the process before died first. The next tick writes it, since a job's next check may be months away. */
   const unwritten = new Map<string, readonly Said[]>();
@@ -715,6 +717,7 @@ export function createScheduler(
       for (const check of latest) {
         if (!states.has(check.monitorId)) {
           states.set(check.monitorId, check.result);
+          statesAt.set(check.monitorId, check.startedAt);
         }
         recording.seed(check.startedAt);
       }
@@ -1231,6 +1234,7 @@ export function createScheduler(
     }
     const previous = states.get(monitor.id);
     states.set(monitor.id, check.result);
+    statesAt.set(monitor.id, check.startedAt);
     checkedAt.set(monitor.id, check.startedAt);
     if (previous === "down" && check.result !== "down") {
       // Before anything is awaited, so a dependent settling beside it is already released or still held, never between.
@@ -1398,7 +1402,8 @@ export function createScheduler(
       monitorId: id,
       now,
       overranMs,
-      since: entry.since,
+      // Only a down job's own run can come from before the window.
+      since: Math.min(entry.since, cause?.arrivedAt ?? entry.since),
     });
   }
 
@@ -1822,7 +1827,7 @@ export function createScheduler(
     }
     const flying = new Set(inFlight.keys());
     // Both lists are read before any evaluation starts, which moves the schedule.
-    const recovered = arrivedWhileDown(schedule, states, ran, flying);
+    const recovered = arrivedWhileDown(schedule, states, ran, flying, statesAt);
     const judged = failedWhileUp(
       schedule,
       states,
@@ -1830,7 +1835,7 @@ export function createScheduler(
       flying
     );
     for (const monitor of recovered) {
-      start(monitor, now, { heardAt: latest.get(monitor.id)?.arrivedAt });
+      start(monitor, now, { cause: latest.get(monitor.id) });
     }
     for (const monitor of judged) {
       start(monitor, now, { cause: causes.get(monitor.id) });
