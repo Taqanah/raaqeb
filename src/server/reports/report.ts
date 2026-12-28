@@ -12,6 +12,7 @@ import {
   readMonitorHistories,
 } from "@/server/monitors/days.ts";
 import { corruptRecord } from "@/server/pages/components.ts";
+import { sealingCutoff } from "@/server/scheduler/schedule.ts";
 import {
   type MonitorReach,
   maintenanceSpans,
@@ -207,6 +208,7 @@ async function readKept(
   options: {
     readonly range: Span;
     readonly reach: MonitorReach;
+    readonly unsealedFrom: number;
   }
 ): Promise<Map<string, Kept>> {
   const kept = new Map<string, Kept>();
@@ -219,6 +221,7 @@ async function readKept(
         from: options.range.from,
         now: options.range.to,
         reach: options.reach,
+        unsealedFrom: options.unsealedFrom,
       }
     );
     for (const [id, days] of read) {
@@ -432,6 +435,7 @@ async function readNow(
     const kept = await readKept(storage, [...needed.values()], {
       range,
       reach: reachOf({ covers, links: components, windows }, range.to),
+      unsealedFrom: sealingCutoff(now),
     });
     const measured = subject.members.map((member) => ({
       member,

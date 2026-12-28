@@ -71,9 +71,11 @@ export async function readMonitorHistories(
     readonly now: number;
     /** Of the windows that started and ended after `from`. */
     readonly reach: MonitorReach;
+    /** The first day the night's job may not have sealed yet, by the real time: `now` may end a range in the past. Absent, today. */
+    readonly unsealedFrom?: number;
   }
 ): Promise<Map<string, MonitorDays>> {
-  const { from, now, reach } = options;
+  const { from, now, reach, unsealedFrom = Number.POSITIVE_INFINITY } = options;
   const ids = monitors.map((monitor) => monitor.id);
   // Every monitor in one read of each kind: a remote database charges a round trip per read.
   const [{ timeZone }, unsealed, rollups, outages] = await Promise.all([
@@ -96,13 +98,16 @@ export async function readMonitorHistories(
     const lastSealed = rollups.get(monitor.id)?.at(-1)?.at;
     limits.set(monitor.id, gapLimitsOf(monitor, timeZone));
     // The checks take over the day after the last sealed one, or at a closed day left unsealed; a check
-    // just before covers its start. With no sealed day left, a kept newest check is no history.
+    // just before covers its start. With no sealed day left, a kept newest check is no history,
+    // but for a day still to be sealed.
     coverageFroms.set(
       monitor.id,
       Math.max(
         from,
         Math.min(
-          lastSealed === undefined ? utcDayStart(now) : lastSealed + dayMs,
+          lastSealed === undefined
+            ? Math.min(utcDayStart(now), unsealedFrom)
+            : lastSealed + dayMs,
           firstUnsealed.get(monitor.id) ?? Number.POSITIVE_INFINITY
         )
       )

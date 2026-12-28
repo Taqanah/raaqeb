@@ -5,6 +5,7 @@ import { createComponent } from "@/server/pages/components.ts";
 import {
   day,
   hour,
+  minute,
   must,
   type PagesScratch,
   scratchPages,
@@ -281,6 +282,23 @@ describe("a monitor whose last check is older than the raw checks kept", () => {
     });
     const [last] = await job.storage.checks.latest(job.id);
     expect(last?.result).toBe("down");
+  });
+
+  test("a job down since October, just after midnight: every surface has yesterday down whole", async () => {
+    const job = await lived(quarterly, "down");
+    const midnight = Date.UTC(2026, 9, 10);
+    const whole = { downtimeMs: day, observedMs: day };
+    // The night's job runs an hour after midnight, so the day is read before it and after.
+    for (const now of [midnight + minute, midnight + 2 * hour]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one moment after another
+      await job.to(now);
+      expect(await figures(job, now, "2026-10-09")).toMatchObject({
+        adminBar: whole,
+        outages: 1,
+        publicBar: whole,
+        report: whole,
+      });
+    }
   });
 
   test("a check kept past the retention: gone the night after a newer one came", async () => {
