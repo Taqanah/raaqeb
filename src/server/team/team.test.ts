@@ -1058,7 +1058,8 @@ describe("the identities linked to accounts", () => {
     location: DatabaseLocation,
     account: Role,
     subject: string,
-    claims?: object
+    claims?: object,
+    linkedAt = subject.length
   ) {
     await runSql(
       location,
@@ -1068,7 +1069,7 @@ describe("the identities linked to accounts", () => {
         account,
         subject,
         ...(claims ? [tokenOf(claims)] : []),
-        subject.length,
+        linkedAt,
       ]
     );
   }
@@ -1149,8 +1150,29 @@ describe("the identities linked to accounts", () => {
     ]);
   });
 
+  const here = "https://idp.example.com";
+  /** A team whose install ran the first 0.3 release from November 2026 and upgraded in January 2027, with single sign-on on. */
+  async function upgradedTeam() {
+    const made = await team();
+    await saveSso(made.storage, key, singleSignOn);
+    for (const [at, names] of [
+      ["2026-11-25T00:00:00Z", "< '202612'"],
+      ["2027-01-10T00:00:00Z", "> '202612'"],
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: two statements
+      await runSql(
+        made.location,
+        `UPDATE __drizzle_migrations SET applied_at = ? WHERE name ${names}`,
+        [at ?? ""]
+      );
+    }
+    return made;
+  }
+  const beforeUpgrade = Date.UTC(2027, 0, 9);
+  const afterUpgrade = Date.UTC(2027, 0, 11);
+
   test("the marked ones are counted for an owner alone, until each is removed", async () => {
-    const { location, storage } = await team();
+    const { location, storage } = await upgradedTeam();
     await link(location, "editor", "stranger");
     await link(location, "editor", "own", {
       email: "editor@example.com",
@@ -1160,8 +1182,6 @@ describe("the identities linked to accounts", () => {
     expect(await countMarkedIdentities(storage, as("owner"))).toBe(1);
     expect(await countMarkedIdentities(storage, as("admin"))).toBe(0);
     // Every link of a replaced provider is marked, and none signs anyone in.
-    const here = "https://idp.example.com";
-    await saveSso(storage, key, singleSignOn);
     await link(location, "editor", "before", {
       iss: "https://old.example.com",
       sub: "before",
@@ -1171,9 +1191,102 @@ describe("the identities linked to accounts", () => {
     expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(0);
   });
 
+  test("links a stranger could make on the first 0.3 release: each is still counted after the upgrade", async () => {
+    const { location, storage } = await upgradedTeam();
+    const email = "editor@example.com";
+    // What that release stored for each: the claim as text, the address in userinfo alone, another person's token, and two of a provider put in another's place.
+    const left = {
+      "address-elsewhere": {
+        email: "mallory@elsewhere.example",
+        email_verified: true,
+      },
+      "claim-as-text": { email, email_verified: "false" },
+      "no-claim": { email },
+      "posted-token": { sub: "someone-else" },
+      "userinfo-alone": {},
+    };
+    for (const [sub, claims] of Object.entries(left)) {
+      // biome-ignore lint/performance/noAwaitInLoops: one link after another
+      await link(
+        location,
+        "editor",
+        sub,
+        { iss: here, sub, ...claims },
+        beforeUpgrade
+      );
+    }
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(5);
+  });
+
+  test("a link made after the upgrade, its token without an address: marked in the list, not counted", async () => {
+    const { location, storage } = await upgradedTeam();
+    const token = (sub: string) => ({ iss: here, sub });
+    await link(location, "editor", "new", token("new"), afterUpgrade);
+    const view = await readTeam(storage, as("owner"), here);
+    expect(view?.identities).toMatchObject([{ concern: "address_unknown" }]);
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(0);
+    await link(location, "viewer", "old", token("old"), beforeUpgrade);
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(1);
+  });
+
+  test("an install that never ran the first 0.3 release: another address is the one mark that counts", async () => {
+    const { location, storage } = await team();
+    await saveSso(storage, key, singleSignOn);
+    const later = Date.UTC(2100, 0, 1);
+    const email = "editor@example.com";
+    await link(location, "editor", "a", { iss: here, sub: "a" }, later);
+    await link(
+      location,
+      "editor",
+      "b",
+      { email, email_verified: false, iss: here, sub: "b" },
+      later
+    );
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(0);
+    await link(
+      location,
+      "editor",
+      "c",
+      {
+        email: "new.name@example.com",
+        email_verified: true,
+        iss: here,
+        sub: "c",
+      },
+      later
+    );
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(1);
+  });
+
+  test("a database that does not say when it was upgraded: a new marked link counts as an old one", async () => {
+    const { location, storage } = await upgradedTeam();
+    const claims = { iss: here, sub: "new" };
+    await link(location, "editor", "new", claims, afterUpgrade);
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(0);
+    await runSql(location, "UPDATE __drizzle_migrations SET applied_at = NULL");
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(1);
+  });
+
+  test("a marked identity of a deactivated account: not counted until it is reactivated", async () => {
+    const { location, storage } = await upgradedTeam();
+    await link(location, "editor", "stranger");
+    await storage.operatorAccounts.deactivate("editor", now);
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(0);
+    await storage.operatorAccounts.reactivate("editor");
+    expect(await countMarkedIdentities(storage, as("owner"), here)).toBe(1);
+  });
+
+  test("single sign-on switched off: no marked identity is counted until it is on again", async () => {
+    const { location, storage } = await upgradedTeam();
+    await link(location, "editor", "stranger");
+    await saveSso(storage, key, { ...singleSignOn, enabled: false });
+    expect(await countMarkedIdentities(storage, as("owner"))).toBe(0);
+    await saveSso(storage, key, singleSignOn);
+    expect(await countMarkedIdentities(storage, as("owner"))).toBe(1);
+  });
+
   test("one made at another provider says so before anything else, and is no way in to keep", async () => {
     const { location, storage } = await team();
-    const here = "https://idp.example.com";
     const own = { email: "owner@example.com", email_verified: true };
     await saveSso(storage, key, singleSignOn);
     await link(location, "owner", "here", { ...own, iss: here, sub: "here" });

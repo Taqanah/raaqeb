@@ -14,6 +14,7 @@ import {
   type OidcProviderFixture,
   startOidcProvider,
 } from "@/server/auth/oidc-fixture.ts";
+import { saveSso } from "@/server/auth/sso.ts";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { expect, expectPath, hydrated, test } from "./support/fixtures.ts";
 import { operatorEmail, operatorPassword } from "./support/servers.ts";
@@ -300,6 +301,19 @@ test.describe("identities linked to accounts", () => {
       language: "en",
       records: async (storage) => {
         await seedAccount(storage, editor);
+        await saveSso(storage, await scratchInstallKey(), {
+          clientId: provider?.clientId ?? "",
+          clientSecret: provider?.clientSecret ?? "",
+          defaultRole: "viewer",
+          discoveryUrl: provider?.discoveryUrl ?? "",
+          domains: [],
+          enabled: true,
+          name: "Company login",
+          requireSso: false,
+          roleClaim: "groups",
+          roleRules: [],
+          signUp: "invitation",
+        });
         const { adapter } = await (
           await authFor(storage, {
             betterAuthSecrets: undefined,
@@ -307,11 +321,11 @@ test.describe("identities linked to accounts", () => {
           })
         ).$context;
         const owner = await storage.operatorAccounts.findByEmail(operatorEmail);
-        // Written straight to the database: only an old release linked an address that is not verified.
+        // Written straight to the database, older than its migrations: only an old release linked an address that is not verified.
         await adapter.create({
           data: {
             accountId: claims.sub,
-            createdAt: new Date(),
+            createdAt: new Date(0),
             idToken: `e30.${btoa(JSON.stringify(claims))}.signature`,
             providerId: "oidc",
             updatedAt: new Date(),

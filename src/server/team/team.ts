@@ -139,7 +139,7 @@ async function identitiesFor(
     readSsoOffer(storage),
   ]);
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  const presented = linked.flatMap(({ idToken, ...identity }) => {
+  const presented = linked.flatMap(({ idToken, vouched: _, ...identity }) => {
     const account = byId.get(identity.accountId);
     return account
       ? {
@@ -173,20 +173,32 @@ async function identitiesFor(
   return shown.toSorted((a, b) => Number(!a.concern) - Number(!b.concern));
 }
 
-/** How many linked identities that can sign in an owner should look at twice; none for anyone else, who cannot open the list. One of another provider is marked in the list and signs nobody in. */
+/** How many linked identities that can sign in could be a stranger's; none for anyone but an owner, who alone can open the list. A vouched one counts only when it now shows another address. */
 export async function countMarkedIdentities(
   storage: TeamStorage,
   by: Actor,
   issuer?: string
 ): Promise<number> {
-  if (!can(by.role, "owners")) {
+  if (!(can(by.role, "owners") && (await readSsoOffer(storage)))) {
     return 0;
   }
-  const accounts = await storage.operatorAccounts.list();
-  const identities = await identitiesFor(storage, by, accounts, issuer);
-  return identities.filter(
-    ({ concern }) => concern && concern !== "other_provider"
-  ).length;
+  const [accounts, linked] = await Promise.all([
+    storage.operatorAccounts.list(),
+    storage.operatorAccounts.identities(),
+  ]);
+  const active = new Map(
+    accounts
+      .filter(({ deactivatedAt }) => deactivatedAt === null)
+      .map(({ email, id }) => [id, email])
+  );
+  return linked.filter((identity) => {
+    const email = active.get(identity.accountId);
+    const concern = email && presentedBy(identity, email, issuer).concern;
+    return (
+      concern === "other_address" ||
+      (concern && concern !== "other_provider" && !identity.vouched)
+    );
+  }).length;
 }
 
 export async function readTeam(

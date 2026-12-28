@@ -1,7 +1,7 @@
 /**
  * The linked identities' banner: one line above every admin page of an owner
- * while an identity at the provider is marked, linking to the list where it
- * is judged and removed.
+ * while an identity that signs in could be a stranger's, linking to the list
+ * where it is judged and removed.
  */
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";

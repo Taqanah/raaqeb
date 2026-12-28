@@ -24,7 +24,11 @@ import type {
   OperatorAccount,
 } from "@/shared/schemas/team.ts";
 import type { Executor } from "./connection.ts";
+import { migrationsTable } from "./inspect.ts";
 import { type Setting, settingsRepository } from "./settings.ts";
+
+/** The first migration after the first 0.3 release, the one that linked an address nobody had verified. */
+const linksVerifiedFrom = "20261221192644_monitor_resume";
 
 export interface OperatorAccountsRepository {
   /** Removes the account's authenticator app and its backup codes and leaves the second step as it is. */
@@ -223,14 +227,18 @@ export function operatorAccountsRepository(
         created_at: number;
         id_token: string | null;
         subject: string;
+        verified_from: Date | string | null;
       }>(
-        sql`SELECT ${authAccount.userId} AS account_id, ${authAccount.accountId} AS subject, ${authAccount.idToken} AS id_token, ${authAccount.createdAt} AS created_at FROM ${authAccount} WHERE ${authAccount.providerId} <> 'credential' ORDER BY ${authAccount.createdAt}, ${authAccount.id}`
+        sql`SELECT ${authAccount.userId} AS account_id, ${authAccount.accountId} AS subject, ${authAccount.idToken} AS id_token, ${authAccount.createdAt} AS created_at, (SELECT applied_at FROM ${column(migrationsTable)} WHERE name = ${linksVerifiedFrom}) AS verified_from FROM ${authAccount} WHERE ${authAccount.providerId} <> 'credential' ORDER BY ${authAccount.createdAt}, ${authAccount.id}`
       );
       return rows.map((row) => ({
         accountId: row.account_id,
         idToken: row.id_token,
         linkedAt: Number(row.created_at),
         subject: row.subject,
+        vouched:
+          row.verified_from !== null &&
+          Number(row.created_at) >= new Date(row.verified_from).getTime(),
       }));
     },
     list: async () => (await select(sql`1 = 1`)).map(accountOf),

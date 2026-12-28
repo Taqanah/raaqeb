@@ -45,7 +45,7 @@ export function claimsOf({
 
 /** Who the provider says the identity is, and why an owner should look twice before trusting it with the account. */
 export function presentedBy(
-  identity: LinkedIdentity,
+  identity: Pick<LinkedIdentity, "idToken" | "subject">,
   accountEmail: string,
   issuer: string | undefined
 ): PresentedIdentity {

@@ -62,6 +62,8 @@ export interface LinkedIdentity {
   readonly linkedAt: number;
   /** Its id at the provider. */
   readonly subject: string;
+  /** The provider had to say the account's address is verified for the link to be made; false when the database cannot tell. */
+  readonly vouched: boolean;
 }
 
 /** Why an identity may not be the account holder's: its address is another one, not verified, or not known; or it was linked at the provider before this one, and signs in no more. */
@@ -83,7 +85,7 @@ export interface PresentedIdentity {
 /** One row of the team page's identities: the account it signs in as, and who it is at the provider. */
 export interface TeamIdentity
   extends PresentedIdentity,
-    Omit<LinkedIdentity, "idToken"> {
+    Omit<LinkedIdentity, "idToken" | "vouched"> {
   readonly accountEmail: string;
   /** It is another owner's, so removing it asks for the signed-in operator's password. */
   readonly guarded: boolean;
