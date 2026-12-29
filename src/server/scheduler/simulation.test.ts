@@ -1,7 +1,7 @@
 /**
  * An install that lives six hours from a seed, broken on the way, and is judged by `broken`.
- * `SIMULATE=17` or `SIMULATE=1-5000 bun test src/server/scheduler/simulation.test.ts` picks seeds;
- * every fourth one also steps the clock or refuses the checks' own writes.
+ * `SIMULATE=17` or `SIMULATE=1-5000 bun test src/server/scheduler/simulation.test.ts` picks seeds, a
+ * range in processes of its own; every fourth one also steps the clock or refuses the checks' writes.
  */
 import {
   afterAll,
@@ -20,6 +20,10 @@ import { newSigningSecret } from "@/server/notify/webhook.ts";
 import { referenceAddresses } from "@/server/settings/references.ts";
 import type { UnsealedDay } from "@/server/storage/checks.ts";
 import {
+  besideUrl,
+  dropDatabase,
+  fixtureUrl,
+  makeDatabase,
   refuseWrites,
   scratchDatabase,
   seededRandom,
@@ -1710,6 +1714,11 @@ afterAll(() => {
 });
 
 const asked = process.env.SIMULATE;
+const [firstSeed = 1, lastSeed = firstSeed] = (asked ?? "1")
+  .split("-")
+  .map(Number);
+const lanes = Math.min(4, lastSeed - firstSeed + 1);
+const lane = process.env.SIMULATE_LANE;
 // A day is a second or two on a Postgres this machine shares; a range takes what it takes.
 setDefaultTimeout(asked === undefined ? 60_000 : day);
 
@@ -2558,14 +2567,28 @@ if (asked === undefined) {
       expectBroken(await judged(networked(Number(seed))), known);
     });
   }
+} else if (lane === undefined && lanes > 1) {
+  test(`the seeds from ${firstSeed} to ${lastSeed}`, async () => {
+    const codes = await Promise.all(
+      Array.from({ length: lanes }, (_, index) => inProcess(index))
+    );
+    expect(codes).toEqual(codes.map(() => 0));
+  });
 } else {
-  const [first = 1, last = first] = asked.split("-").map(Number);
   /** A day that throws is broken too, and the seeds after it still run. */
   const lines = (plan: Plan) =>
     judged(plan).catch((error: unknown) => [`the day ended: ${error}`]);
-  test(`the seeds from ${first} to ${last}`, async () => {
+  test(`the seeds from ${firstSeed} to ${lastSeed}`, async () => {
     let failed = 0;
-    for (let seed = first; seed <= last; seed += 1) {
+    let ran = 0;
+    for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
+      // The lanes take turns at a group's first seed, so each has its share of every kind.
+      const offset = seed - firstSeed;
+      const turn = (offset + Math.floor(offset / lanes)) % lanes;
+      if (lane !== undefined && turn !== Number(lane)) {
+        continue;
+      }
+      ran += 1;
       // biome-ignore lint/performance/noAwaitInLoops: one install after another
       const alike = await lines(planOf(seed));
       const named = await lines(networked(seed));
@@ -2580,7 +2603,35 @@ if (asked === undefined) {
         );
       }
     }
-    console.log(`${last - first + 1} seeds ran, ${failed} broken`);
+    console.log(`${ran} seeds ran, ${failed} broken`);
     expect(failed).toBe(0);
   });
+}
+
+/** This file again, for one lane's seeds, on Postgres with a database of the lane's own. */
+async function inProcess(index: number): Promise<number> {
+  const run = fixtureUrl();
+  const own = run === undefined ? undefined : besideUrl(run, `lane${index}`);
+  if (own) {
+    await makeDatabase(own);
+  }
+  const { BUN_TEST_WORKER_ID: _, ...env } = process.env;
+  try {
+    return await Bun.spawn(
+      // A run that is killed takes its lanes with it.
+      [process.execPath, "test", "--no-orphans", import.meta.path],
+      {
+        env: {
+          ...env,
+          SIMULATE_LANE: String(index),
+          ...(own && { RAAQEB_TEST_DATABASE_URL: own }),
+        },
+        stdio: ["ignore", "inherit", "inherit"],
+      }
+    ).exited;
+  } finally {
+    if (own) {
+      await dropDatabase(own);
+    }
+  }
 }

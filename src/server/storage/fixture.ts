@@ -13,11 +13,16 @@ import { openPostgres } from "./postgres.ts";
 import { openSqlite, sqliteFileName } from "./sqlite.ts";
 import type { DatabaseLocation } from "./storage.ts";
 
-/** The Postgres the run targets, or nothing in the SQLite run. */
+/**
+ * The Postgres the run targets, or nothing in the SQLite run. A worker of `bun test --parallel`
+ * resets a database of its own beside the run's, which `scripts/test-postgres.ts` makes for it.
+ */
 export function fixtureUrl(
   env: Readonly<Record<string, string | undefined>> = process.env
 ): string | undefined {
-  return env.RAAQEB_TEST_DATABASE_URL;
+  const url = env.RAAQEB_TEST_DATABASE_URL;
+  const worker = env.BUN_TEST_WORKER_ID;
+  return url && worker ? besideUrl(url, `w${worker}`) : url;
 }
 
 /** Which backend this run targets. */
@@ -69,8 +74,47 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-/** What the copies beside a test database begin with. The memory benchmark keeps databases beside it too. */
+/** What the databases a run makes beside its test database begin with. The memory benchmark's own begin otherwise. */
 export const copiesOf = (name: string) => `${name}_copy_`;
+
+/** A database beside the one a URL names, among those the end of the run drops. */
+export function besideUrl(url: string, suffix: string): string {
+  const beside = new URL(url);
+  beside.pathname = `/${copiesOf(beside.pathname.slice(1))}${suffix}`;
+  return beside.toString();
+}
+
+/** Runs statements on the server a URL names, from its `postgres` database. */
+async function onServerOf(
+  url: string,
+  statements: readonly string[]
+): Promise<void> {
+  const server = new URL(url);
+  server.pathname = "/postgres";
+  const admin = new SQL({ max: 1, url: server.toString() });
+  try {
+    for (const statement of statements) {
+      // biome-ignore lint/performance/noAwaitInLoops: one after another by design
+      await admin.unsafe(statement);
+    }
+  } finally {
+    await admin.close();
+  }
+}
+
+const nameOf = (url: string) => new URL(url).pathname.slice(1);
+
+const dropping = (url: string) =>
+  `DROP DATABASE IF EXISTS "${nameOf(url)}" WITH (FORCE)`;
+
+export const dropDatabase = (url: string) => onServerOf(url, [dropping(url)]);
+
+/** Makes the database a URL names anew: a copy of `template`, which the server's default leaves empty. */
+export const makeDatabase = (url: string, template = "template1") =>
+  onServerOf(url, [
+    dropping(url),
+    `CREATE DATABASE "${nameOf(url)}" TEMPLATE "${template}"`,
+  ]);
 
 /** The one database that holds every migration and no more, made once by this process. */
 let migratedOnce: Promise<string> | undefined;
@@ -81,51 +125,23 @@ async function copyOfMigrated(url: string): Promise<{
   location: DatabaseLocation;
   cleanup: () => Promise<void>;
 }> {
-  const name = new URL(url).pathname.slice(1);
-  const at = (database: string) => {
-    const beside = new URL(url);
-    beside.pathname = `/${database}`;
-    return beside.toString();
-  };
-  // Beside the run's own database: `takeDatabase` drops the copies when the run ends.
-  const onServer = async (statements: readonly string[]) => {
-    const admin = new SQL({ max: 1, url: at("postgres") });
-    try {
-      for (const statement of statements) {
-        // biome-ignore lint/performance/noAwaitInLoops: one after another by design
-        await admin.unsafe(statement);
-      }
-    } finally {
-      await admin.close();
-    }
-  };
-  const drop = (database: string) =>
-    `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`;
-  const make = (database: string, from: string) =>
-    onServer([
-      drop(database),
-      `CREATE DATABASE "${database}" TEMPLATE "${from}"`,
-    ]);
   migratedOnce ??= (async () => {
-    const migrated = `${copiesOf(name)}migrated`;
-    await make(migrated, "template0");
-    const connection = await connectTo({
-      backend: "postgres",
-      url: at(migrated),
-    });
+    const migrated = besideUrl(url, "migrated");
+    await makeDatabase(migrated, "template0");
+    const connection = await connectTo({ backend: "postgres", url: migrated });
     const result = await migrateDatabase(connection);
     await closeConnection(connection);
     if (!result.ok) {
       throw new Error(result.message);
     }
-    return migrated;
+    return nameOf(migrated);
   })();
   copies += 1;
-  const own = `${copiesOf(name)}${copies}`;
-  await make(own, await migratedOnce);
+  const own = besideUrl(url, `${copies}`);
+  await makeDatabase(own, await migratedOnce);
   return {
-    cleanup: () => onServer([drop(own)]),
-    location: { backend: "postgres", url: at(own) },
+    cleanup: () => dropDatabase(own),
+    location: { backend: "postgres", url: own },
   };
 }
 

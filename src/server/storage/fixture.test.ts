@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   fixtureBackend,
+  fixtureUrl,
   runSql,
   scratchDatabase,
   seededRandom,
@@ -11,6 +12,19 @@ describe("which backend the tests target", () => {
     expect(
       fixtureBackend({ DATABASE_URL: "postgres://raaqeb:pw@db.example/prod" })
     ).toBe("sqlite");
+  });
+
+  test("each worker of a parallel run: a database of its own, among those the run drops", () => {
+    const of = (worker?: string) =>
+      fixtureUrl({
+        BUN_TEST_WORKER_ID: worker,
+        RAAQEB_TEST_DATABASE_URL: "postgres://raaqeb:raaqeb@localhost:5432/run",
+      });
+    expect([of(), of("1"), of("2")]).toEqual([
+      "postgres://raaqeb:raaqeb@localhost:5432/run",
+      "postgres://raaqeb:raaqeb@localhost:5432/run_copy_w1",
+      "postgres://raaqeb:raaqeb@localhost:5432/run_copy_w2",
+    ]);
   });
 
   test("the Postgres run names its database in its own variable", () => {

@@ -29,7 +29,7 @@
     "serve:seeded": "bun scripts/serve-seeded.ts",
     "shots": "bun scripts/shots.ts",
     "start": "bun dist/server/server.js",
-    "test": "bun run catalog && bun test src scripts bench website --parallel",
+    "test": "bun run catalog && bun test src scripts bench website --parallel --timings=scripts/test-timings.json",
     "test:postgres": "bun scripts/test-postgres.ts",
     "typecheck": "bun --check && bun --cwd=website --check",
     "upgrade:check": "bun scripts/upgrade-check.ts",

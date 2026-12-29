@@ -50,11 +50,21 @@ describe("the Postgres test run", () => {
     ).toBe(postgresUrl({}, checkout));
   });
 
-  test("runs the files it is given, or every test folder when given none", () => {
-    expect(testCommand([])).toEqual(["bun", "test", "src", "scripts", "bench"]);
-    expect(testCommand(["src/server/storage/storage.test.ts"])).toEqual([
+  test("runs the files it is given, or every test folder when given none, over the workers", () => {
+    expect(testCommand([], 3)).toEqual([
       "bun",
       "test",
+      "--parallel=3",
+      "--timings=scripts/test-timings.json",
+      "src",
+      "scripts",
+      "bench",
+    ]);
+    expect(testCommand(["src/server/storage/storage.test.ts"], 3)).toEqual([
+      "bun",
+      "test",
+      "--parallel=3",
+      "--timings=scripts/test-timings.json",
       "src/server/storage/storage.test.ts",
     ]);
   });

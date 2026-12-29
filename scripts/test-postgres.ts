@@ -1,21 +1,17 @@
 /**
- * `bun run test:postgres [files]`: the same test files as `bun run test`, or
- * the files named, run against a database of the checkout's own on the
- * compose Postgres, created for the run and dropped after it, so two checkouts
- * run side by side and a second run in one checkout is refused, plus the email channel's send through the compose
- * Mailpit and the database monitors' checks against the compose MySQL,
- * Redis and the two MongoDB servers. A missing service fails the run and never skips it. The run is named
- * by `RAAQEB_TEST_DATABASE_URL`, its own variable: the boot setting
- * `DATABASE_URL` may name a real database, and the fixture drops every table
- * in the one it targets.
+ * `bun run test:postgres [files]`: the files, over workers with a database each, made for the run and
+ * dropped after it. `RAAQEB_TEST_DATABASE_URL`, never the boot setting `DATABASE_URL`, names another
+ * database: the fixture drops every table in it. A missing service fails the run.
  */
 
 import { SQL } from "bun";
-import { copiesOf } from "@/server/storage/fixture.ts";
+import { besideUrl, copiesOf, makeDatabase } from "@/server/storage/fixture.ts";
 
 const composeServer = "postgres://raaqeb:raaqeb@localhost:5432";
 const composeCommand = "docker compose up -d";
 const checkoutRoot = `${import.meta.dir}/..`;
+// Four workers hold some 25 connections at once, so several runs fit under one server's hundred.
+const maxWorkers = 4;
 
 /** The URL the run targets: RAAQEB_TEST_DATABASE_URL when set, else the checkout's own database on the compose service. */
 export function postgresUrl(
@@ -77,7 +73,7 @@ export async function leaveDatabase(url: string): Promise<void> {
   }
 }
 
-/** Drops what the fixture copied beside the database: the migrated one, and those a test that ran out of time left. */
+/** Drops what the run made beside the database: the workers' own, the migrated one, and those a test that ran out of time left. */
 async function dropCopies(admin: SQL, name: string): Promise<void> {
   const copies: { datname: string }[] =
     await admin`SELECT datname FROM pg_database WHERE starts_with(datname, ${copiesOf(name)})`;
@@ -87,11 +83,16 @@ async function dropCopies(admin: SQL, name: string): Promise<void> {
   }
 }
 
-/** The test command: the files named, or every test folder. */
-export function testCommand(files: readonly string[]): string[] {
+/** The test command: the files named, or every test folder, spread over the workers. */
+export function testCommand(
+  files: readonly string[],
+  workers: number
+): string[] {
   return [
     "bun",
     "test",
+    `--parallel=${workers}`,
+    "--timings=scripts/test-timings.json",
     ...(files.length > 0 ? files : ["src", "scripts", "bench"]),
   ];
 }
@@ -262,7 +263,13 @@ if (import.meta.main) {
       ? `raaqeb: Postgres tests on ${name}, this checkout's own database, dropped when the run ends\n`
       : `raaqeb: Postgres tests on database ${name}\n`
   );
-  const run = Bun.spawn(testCommand(process.argv.slice(2)), {
+  const workers = Math.min(maxWorkers, navigator.hardwareConcurrency);
+  await Promise.all(
+    Array.from({ length: workers }, (_, index) =>
+      makeDatabase(besideUrl(url, `w${index + 1}`))
+    )
+  );
+  const run = Bun.spawn(testCommand(process.argv.slice(2), workers), {
     cwd: `${import.meta.dir}/..`,
     env: {
       ...process.env,
