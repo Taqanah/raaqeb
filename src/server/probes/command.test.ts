@@ -12,6 +12,7 @@ import {
   mainLocation,
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
+import { probeResultsSchema, resultsPath } from "@/shared/schemas/probe.ts";
 import { makeProbe } from "./probes.ts";
 
 const entry = `${import.meta.dir}/../../../dist/server/server.js`;
@@ -164,10 +165,41 @@ describe("a probe process beside the install", () => {
     const installLog = logOf(`${dir}/install.log`);
     expect((await fetch(`http://127.0.0.1:${port}/health`)).ok).toBe(true);
 
+    // The probe reaches the install through here, so the test sees what it reports.
+    let reports = 0;
+    let bothSawUp = false;
+    const relay = Bun.serve({
+      fetch: async (request) => {
+        const { pathname, search } = new URL(request.url);
+        const body = await request.text();
+        const reported =
+          pathname === resultsPath
+            ? probeResultsSchema.parse(JSON.parse(body)).results
+            : [];
+        for (const { monitorId, result } of reported) {
+          if (monitorId !== both.id || result !== "up") {
+            continue;
+          }
+          reports += 1;
+          // Its next check is an interval away, so a request beyond its reports is the install's.
+          bothSawUp ||= (asked.get("/both") ?? 0) > reports;
+        }
+        return await fetch(`http://127.0.0.1:${port}${pathname}${search}`, {
+          body: body || undefined,
+          decompress: false,
+          headers: request.headers,
+          method: request.method,
+        });
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    cleanups.push(() => relay.stop(true));
+
     const probe = Bun.spawn(["bun", entry, "probe"], {
       env: {
         ...process.env,
-        RAAQEB_PROBE_SERVER: `http://127.0.0.1:${port}`,
+        RAAQEB_PROBE_SERVER: `http://127.0.0.1:${relay.port}`,
         RAAQEB_PROBE_TOKEN: made.token,
       },
       stderr: Bun.file(`${dir}/probe.err`),
@@ -194,10 +226,10 @@ describe("a probe process beside the install", () => {
     );
     expect(outage.monitorId).toBe(alone.id);
     // Once both locations see the second one fail, its outage opens and the install's log names them both.
-    // Three checks of it means both locations saw it up once, so neither decides alone when it fails.
+    // It fails once each has seen it up, so neither decides alone.
     await until(
-      () => ((asked.get("/both") ?? 0) >= 3 ? true : undefined),
-      "both locations checking the second monitor",
+      () => bothSawUp || undefined,
+      "both locations seeing the second monitor up",
       60_000
     );
     bothFail = true;

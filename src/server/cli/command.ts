@@ -23,6 +23,7 @@ import {
 } from "./commandline.ts";
 import {
   type Asked,
+  askedOf,
   type Verdict,
   type Waited,
   waitUntilHealthy,
@@ -122,30 +123,18 @@ async function wait(
   let allowed = true;
   const checkNow = async (monitorId: string): Promise<Asked> => {
     if (!allowed) {
-      return { againMs: never };
+      return { againMs: Number.POSITIVE_INFINITY };
     }
     const {
       body,
-      retryMs = askMs,
+      retryMs,
       status: code,
     } = await ask(
       "POST",
       `${apiPrefix}monitors/${encodeURIComponent(monitorId)}/check`
     );
     allowed = code !== 403;
-    if (code === 429) {
-      return { againMs: retryMs, quietMs: retryMs };
-    }
-    if (code >= 400 && code < 500) {
-      return { againMs: never };
-    }
-    const asked = askedSchema.safeParse(body).data;
-    return asked?.answer === "running"
-      ? { againMs: runningMs }
-      : {
-          againMs: askMs,
-          from: asked?.answer === "queued" ? asked.from : undefined,
-        };
+    return askedOf(code, body, retryMs);
   };
   const waited = await waitUntilHealthy(
     { again, checkNow, first },
@@ -166,17 +155,6 @@ async function wait(
   );
   return exitOf[result];
 }
-
-/** A monitor the wait still needs a check of is asked for one this often. */
-const askMs = 15_000;
-/** One whose check was already running needs another soon after it. */
-const runningMs = 4000;
-const never = Number.POSITIVE_INFINITY;
-
-const askedSchema = z.object({
-  answer: z.enum(["queued", "running"]),
-  from: z.number(),
-});
 
 const seenSchema = z.object({
   attempts: z.number().optional(),

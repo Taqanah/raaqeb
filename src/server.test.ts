@@ -1600,44 +1600,243 @@ describe("the raaqeb command", () => {
     }
   });
 
-  test("a stranger queued past Bun's idle timeout still gets its answer", async () => {
-    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
-    const dir = await serverBuild({
-      "server/handler.js":
-        "export default { fetch: async () => new Response('page', { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }) };",
-    });
-    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
-      idleTimeoutSeconds: 1,
-      pace: testPace(1700, 4),
-    });
-    if (typeof result === "number" || !result.storage) {
-      throw new Error("expected a server over a database");
-    }
-    try {
-      const created = await createPage(result.storage, {
-        locale: "ar",
-        slug: "main",
-        title: "Main",
+  // Each waits seconds on a timer of Bun's that takes no clock, so they wait side by side.
+  describe("Bun's idle timer", () => {
+    test.concurrent("a stranger queued past Bun's idle timeout still gets its answer", async () => {
+      const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+      const dir = await serverBuild({
+        "server/handler.js":
+          "export default { fetch: async () => new Response('page', { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }) };",
       });
-      if (!created.ok) {
-        throw new Error(created.reason);
+      const result = await main(
+        ["--port", "0", "--data-dir", dataDir],
+        {},
+        dir,
+        {
+          idleTimeoutSeconds: 1,
+          pace: testPace(1700, 4),
+        }
+      );
+      if (typeof result === "number" || !result.storage) {
+        throw new Error("expected a server over a database");
       }
-      await publish(result.storage, created.page.id);
-      // Bun's timer ticks every few seconds, so the last one waits well past a second.
-      const answers = await Promise.all(
-        ["/", "/en", "/history", "/en/history", "/status/main"].map(
-          async (path) =>
-            await fetch(`http://127.0.0.1:${result.server.port}${path}`).then(
+      try {
+        const created = await createPage(result.storage, {
+          locale: "ar",
+          slug: "main",
+          title: "Main",
+        });
+        if (!created.ok) {
+          throw new Error(created.reason);
+        }
+        await publish(result.storage, created.page.id);
+        // Bun's timer ticks every few seconds, so the last one waits well past a second.
+        const answers = await Promise.all(
+          ["/", "/en", "/history", "/en/history", "/status/main"].map(
+            async (path) =>
+              await fetch(`http://127.0.0.1:${result.server.port}${path}`).then(
+                (each) => each.status,
+                () => "closed"
+              )
+          )
+        );
+        expect(answers).toEqual([200, 200, 200, 200, 200]);
+      } finally {
+        await result.stop();
+      }
+    }, 20_000);
+
+    test.concurrent("a kept-alive connection closes at the idle timeout once answered, even after a 503, and a request joining a slow render keeps its connection until it lands", async () => {
+      const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+      const dir = await serverBuild({
+        "server/handler.js":
+          "export default { fetch: async (r) => { await Bun.sleep(new URL(r.url).pathname === '/' ? 6000 : 0); return new Response('slow', { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }); } };",
+      });
+      const result = await main(
+        ["--port", "0", "--data-dir", dataDir],
+        {},
+        dir,
+        {
+          idleTimeoutSeconds: 1,
+          pace: testPace(0),
+        }
+      );
+      if (typeof result === "number" || !result.storage) {
+        throw new Error("expected a server over a database");
+      }
+      try {
+        const created = await createPage(result.storage, {
+          locale: "ar",
+          slug: "main",
+          title: "Main",
+        });
+        if (!created.ok) {
+          throw new Error(created.reason);
+        }
+        await publish(result.storage, created.page.id);
+        const joined = await Promise.all(
+          [1, 2].map(() =>
+            fetch(`http://127.0.0.1:${result.server.port}/`).then(
               (each) => each.status,
               () => "closed"
             )
-        )
+          )
+        );
+        expect(joined).toEqual([200, 200]);
+        const closedAfter = await new Promise<number>((resolve) => {
+          const started = performance.now();
+          Bun.connect({
+            hostname: "127.0.0.1",
+            port: Number(result.server.port),
+            socket: {
+              close: () => resolve(performance.now() - started),
+              data: () => undefined,
+              error: () => resolve(-1),
+              open: (socket) => {
+                socket.write(
+                  "GET /sign-in?x=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n"
+                );
+              },
+            },
+          }).catch(() => resolve(-1));
+        });
+        expect(closedAfter).toBeGreaterThan(0);
+        expect(closedAfter).toBeLessThan(9000);
+      } finally {
+        await result.stop();
+      }
+    }, 30_000);
+
+    test.concurrent("a request that asks to be held open outlives Bun's idle timer, which closes a quiet request beside it, as test now needs, over HTTP/1.1 and HTTP/2", async () => {
+      const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+      // The quiet requests wait until the idle timer closes them; the held ones answer once both are closed, or say the timer never fired.
+      const dir = await serverBuild({
+        "server/handler.js": `let closes = 0; let fired; const closed = new Promise((resolve) => { fired = resolve; });
+          export default { fetch: async (r, o) => {
+            if (new URL(r.url).pathname === "/api/heartbeat/quiet") {
+              await Promise.race([new Promise((resolve) => r.signal.addEventListener("abort", resolve)), Bun.sleep(8000)]);
+              closes += 1;
+              if (closes === 2) fired();
+              return new Response("late");
+            }
+            o.context.holdOpen(30);
+            return new Response(await Promise.race([closed.then(() => "late"), Bun.sleep(8000).then(() => "the idle timer never fired")]));
+          } };`,
+      });
+      // Bun's timer ticks every few seconds, so one second closes a quiet request within about five.
+      const result = await main(
+        ["--port", "0", "--data-dir", dataDir],
+        {},
+        dir,
+        {
+          idleTimeoutSeconds: 1,
+        }
       );
-      expect(answers).toEqual([200, 200, 200, 200, 200]);
-    } finally {
-      await result.stop();
-    }
-  }, 20_000);
+      if (typeof result === "number") {
+        throw new Error(`expected a server, got exit code ${result}`);
+      }
+      try {
+        const origin = `http://127.0.0.1:${result.server.port}`;
+        // Over HTTP/2 the timer belongs to the connection, so the held request still keeps it open.
+        const [held, heldOverHttp2, quiet, quietOverHttp2] = await Promise.all([
+          fetch(`${origin}/api/heartbeat/held`).then((response) =>
+            response.text()
+          ),
+          overHttp2(origin, "/api/heartbeat/held").then(
+            (answer) => answer.body
+          ),
+          fetch(`${origin}/api/heartbeat/quiet`).then(
+            (response) => response.text(),
+            () => "closed"
+          ),
+          overHttp2(origin, "/api/heartbeat/quiet").then(
+            (answer) => answer.body || "closed",
+            () => "closed"
+          ),
+        ]);
+        expect({ held, heldOverHttp2, quiet, quietOverHttp2 }).toEqual({
+          held: "late",
+          heldOverHttp2: "late",
+          quiet: "closed",
+          quietOverHttp2: "closed",
+        });
+      } finally {
+        await result.stop();
+      }
+    }, 10_000);
+
+    test.concurrent("a download whose reader stops outlives Bun's idle timer, which closes any other answer beside it", async () => {
+      const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
+      // More than the sockets between the two hold, so the server cannot write while nobody reads.
+      const size = 64 * 1024 * 1024;
+      const dir = await serverBuild({
+        "server/handler.js": `const cut = Promise.withResolvers();
+          export default { fetch: async (r, o) => {
+            const { pathname } = new URL(r.url);
+            if (pathname === "/api/heartbeat/cut") {
+              o.context.holdOpen(30);
+              return new Response(await Promise.race([cut.promise, Bun.sleep(15000).then(() => "the idle timer never fired")]));
+            }
+            let left = ${size};
+            const body = new ReadableStream({
+              pull: (c) => { if (left === 0) { c.close(); return; } c.enqueue(new Uint8Array(65536)); left -= 65536; },
+              cancel: () => cut.resolve(pathname),
+            });
+            return new Response(body, { headers: pathname === "/api/heartbeat/file" ? { "content-disposition": "attachment" } : {} });
+          } };`,
+      });
+      const result = await main(
+        ["--port", "0", "--data-dir", dataDir],
+        {},
+        dir,
+        {
+          idleTimeoutSeconds: 1,
+        }
+      );
+      if (typeof result === "number") {
+        throw new Error(`expected a server, got exit code ${result}`);
+      }
+      const { port = 0 } = result.server;
+      /** The bytes that came, the reader stopped at the first of them until `resume`. */
+      const received = async (path: string, resume: Promise<unknown>) => {
+        const ended = Promise.withResolvers<number>();
+        let bytes = 0;
+        const socket = await Bun.connect({
+          hostname: "127.0.0.1",
+          port,
+          socket: {
+            close: () => ended.resolve(bytes),
+            data: (own, data) => {
+              if (bytes === 0) {
+                own.pause();
+              }
+              bytes += data.length;
+            },
+            error: () => undefined,
+          },
+        });
+        socket.write(
+          `GET ${path} HTTP/1.1\r\nhost: raaqeb.test\r\nconnection: close\r\n\r\n`
+        );
+        await resume;
+        socket.resume();
+        return ended.promise;
+      };
+      try {
+        const held = Promise.withResolvers<undefined>();
+        const file = received("/api/heartbeat/file", held.promise);
+        const other = received("/api/heartbeat/other", held.promise);
+        const cut = await fetch(`http://127.0.0.1:${port}/api/heartbeat/cut`);
+        const first = await cut.text();
+        held.resolve(undefined);
+        expect(first).toBe("/api/heartbeat/other");
+        expect(await other).toBeLessThan(size);
+        expect(await file).toBeGreaterThan(size);
+      } finally {
+        await result.stop();
+      }
+    }, 20_000);
+  });
 
   test("thirty subscribers opening their pages at once all get them, in the room the shipped pace has", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
@@ -1783,62 +1982,6 @@ describe("the raaqeb command", () => {
       await result.stop();
     }
   });
-
-  test("a kept-alive connection closes at the idle timeout once answered, even after a 503, and a request joining a slow render keeps its connection until it lands", async () => {
-    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
-    const dir = await serverBuild({
-      "server/handler.js":
-        "export default { fetch: async (r) => { await Bun.sleep(new URL(r.url).pathname === '/' ? 6000 : 0); return new Response('slow', { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'content-type': 'text/html; charset=utf-8' } }); } };",
-    });
-    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
-      idleTimeoutSeconds: 1,
-      pace: testPace(0),
-    });
-    if (typeof result === "number" || !result.storage) {
-      throw new Error("expected a server over a database");
-    }
-    try {
-      const created = await createPage(result.storage, {
-        locale: "ar",
-        slug: "main",
-        title: "Main",
-      });
-      if (!created.ok) {
-        throw new Error(created.reason);
-      }
-      await publish(result.storage, created.page.id);
-      const joined = await Promise.all(
-        [1, 2].map(() =>
-          fetch(`http://127.0.0.1:${result.server.port}/`).then(
-            (each) => each.status,
-            () => "closed"
-          )
-        )
-      );
-      expect(joined).toEqual([200, 200]);
-      const closedAfter = await new Promise<number>((resolve) => {
-        const started = performance.now();
-        Bun.connect({
-          hostname: "127.0.0.1",
-          port: Number(result.server.port),
-          socket: {
-            close: () => resolve(performance.now() - started),
-            data: () => undefined,
-            error: () => resolve(-1),
-            open: (socket) => {
-              socket.write(
-                "GET /sign-in?x=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n"
-              );
-            },
-          },
-        }).catch(() => resolve(-1));
-      });
-      expect(closedAfter).toBeGreaterThan(0);
-      expect(closedAfter).toBeLessThan(9000);
-    } finally {
-      await result.stop();
-    }
-  }, 30_000);
 
   test("a stranger's admin page load, a stale session cookie's too: sent on unrendered past a full room", async () => {
     const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
@@ -2092,124 +2235,6 @@ describe("the raaqeb command", () => {
       }
     );
   });
-
-  test("a request that asks to be held open outlives Bun's idle timer, which closes a quiet request beside it, as test now needs, over HTTP/1.1 and HTTP/2", async () => {
-    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
-    // The quiet requests wait until the idle timer closes them; the held ones answer once both are closed, or say the timer never fired.
-    const dir = await serverBuild({
-      "server/handler.js": `let closes = 0; let fired; const closed = new Promise((resolve) => { fired = resolve; });
-        export default { fetch: async (r, o) => {
-          if (new URL(r.url).pathname === "/api/heartbeat/quiet") {
-            await Promise.race([new Promise((resolve) => r.signal.addEventListener("abort", resolve)), Bun.sleep(8000)]);
-            closes += 1;
-            if (closes === 2) fired();
-            return new Response("late");
-          }
-          o.context.holdOpen(30);
-          return new Response(await Promise.race([closed.then(() => "late"), Bun.sleep(8000).then(() => "the idle timer never fired")]));
-        } };`,
-    });
-    // Bun's timer ticks every few seconds, so one second closes a quiet request within about five.
-    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
-      idleTimeoutSeconds: 1,
-    });
-    if (typeof result === "number") {
-      throw new Error(`expected a server, got exit code ${result}`);
-    }
-    try {
-      const origin = `http://127.0.0.1:${result.server.port}`;
-      // Over HTTP/2 the timer belongs to the connection, so the held request still keeps it open.
-      const [held, heldOverHttp2, quiet, quietOverHttp2] = await Promise.all([
-        fetch(`${origin}/api/heartbeat/held`).then((response) =>
-          response.text()
-        ),
-        overHttp2(origin, "/api/heartbeat/held").then((answer) => answer.body),
-        fetch(`${origin}/api/heartbeat/quiet`).then(
-          (response) => response.text(),
-          () => "closed"
-        ),
-        overHttp2(origin, "/api/heartbeat/quiet").then(
-          (answer) => answer.body || "closed",
-          () => "closed"
-        ),
-      ]);
-      expect({ held, heldOverHttp2, quiet, quietOverHttp2 }).toEqual({
-        held: "late",
-        heldOverHttp2: "late",
-        quiet: "closed",
-        quietOverHttp2: "closed",
-      });
-    } finally {
-      await result.stop();
-    }
-  }, 10_000);
-
-  test("a download whose reader stops outlives Bun's idle timer, which closes any other answer beside it", async () => {
-    const dataDir = await clientBuild({ "raaqeb.sqlite": "" });
-    // More than the sockets between the two hold, so the server cannot write while nobody reads.
-    const size = 64 * 1024 * 1024;
-    const dir = await serverBuild({
-      "server/handler.js": `const cut = Promise.withResolvers();
-        export default { fetch: async (r, o) => {
-          const { pathname } = new URL(r.url);
-          if (pathname === "/api/heartbeat/cut") {
-            o.context.holdOpen(30);
-            return new Response(await Promise.race([cut.promise, Bun.sleep(15000).then(() => "the idle timer never fired")]));
-          }
-          let left = ${size};
-          const body = new ReadableStream({
-            pull: (c) => { if (left === 0) { c.close(); return; } c.enqueue(new Uint8Array(65536)); left -= 65536; },
-            cancel: () => cut.resolve(pathname),
-          });
-          return new Response(body, { headers: pathname === "/api/heartbeat/file" ? { "content-disposition": "attachment" } : {} });
-        } };`,
-    });
-    const result = await main(["--port", "0", "--data-dir", dataDir], {}, dir, {
-      idleTimeoutSeconds: 1,
-    });
-    if (typeof result === "number") {
-      throw new Error(`expected a server, got exit code ${result}`);
-    }
-    const { port = 0 } = result.server;
-    /** The bytes that came, the reader stopped at the first of them until `resume`. */
-    const received = async (path: string, resume: Promise<unknown>) => {
-      const ended = Promise.withResolvers<number>();
-      let bytes = 0;
-      const socket = await Bun.connect({
-        hostname: "127.0.0.1",
-        port,
-        socket: {
-          close: () => ended.resolve(bytes),
-          data: (own, data) => {
-            if (bytes === 0) {
-              own.pause();
-            }
-            bytes += data.length;
-          },
-          error: () => undefined,
-        },
-      });
-      socket.write(
-        `GET ${path} HTTP/1.1\r\nhost: raaqeb.test\r\nconnection: close\r\n\r\n`
-      );
-      await resume;
-      socket.resume();
-      return ended.promise;
-    };
-    try {
-      const held = Promise.withResolvers<undefined>();
-      const file = received("/api/heartbeat/file", held.promise);
-      const other = received("/api/heartbeat/other", held.promise);
-      const cut = await fetch(`http://127.0.0.1:${port}/api/heartbeat/cut`);
-      const first = await cut.text();
-      held.resolve(undefined);
-      expect(first).toBe("/api/heartbeat/other");
-      expect(await other).toBeLessThan(size);
-      expect(await file).toBeGreaterThan(size);
-    } finally {
-      await result.stop();
-    }
-  }, 20_000);
 
   test("a database the onboarding database screen opens through the entry's opener serves every later request", async () => {
     const dataDir = await clientBuild({});

@@ -2,6 +2,7 @@
  * Healthy is judged by a check that began after the wait did, on the install's clock: a state read
  * right after a deploy is the one from before it.
  */
+import { z } from "zod";
 import { type Monitor, pageLimit, type Reading, Stop } from "./client.ts";
 
 export type Verdict = "down" | "healthy" | "unknown";
@@ -41,6 +42,32 @@ export interface Watched {
 }
 
 const pollMs = 2000;
+/** A monitor the wait still needs a check of is asked for one this often. */
+const askMs = 15_000;
+/** One whose check was already running needs another soon after it. */
+const runningMs = 4000;
+
+const answerSchema = z.object({
+  answer: z.enum(["queued", "running"]),
+  from: z.number(),
+});
+
+/** What the install's answer to a request for a check comes to; a refused one is not asked again. */
+export function askedOf(status: number, body: unknown, retryMs = askMs): Asked {
+  if (status === 429) {
+    return { againMs: retryMs, quietMs: retryMs };
+  }
+  if (status >= 400 && status < 500) {
+    return { againMs: Number.POSITIVE_INFINITY };
+  }
+  const asked = answerSchema.safeParse(body).data;
+  return asked?.answer === "running"
+    ? { againMs: runningMs }
+    : {
+        againMs: askMs,
+        from: asked?.answer === "queued" ? asked.from : undefined,
+      };
+}
 
 interface Held {
   /** A check that began before this says nothing about now. */

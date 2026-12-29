@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Monitor, Stop } from "./client.ts";
-import { waitUntilHealthy } from "./wait.ts";
+import { askedOf, waitUntilHealthy } from "./wait.ts";
 
 // Waiting on a pretend install: its clock starts at `start` when the wait
 // does and moves only as the wait sleeps, and each test says what its checks
@@ -73,7 +73,10 @@ function install(scenes: readonly Scene[], silent: readonly number[] = []) {
         const state =
           scene.checks.findLast(({ at }) => at <= elapsed)?.state ?? "up";
         asked[Number(id)]?.push({ at: elapsed, state, takes: 500 });
-        return Promise.resolve({ againMs: 15_000, from: start + elapsed });
+        // The command's own reading of the answer, so how often it asks again is what is tested.
+        return Promise.resolve(
+          askedOf(200, { answer: "queued", from: start + elapsed })
+        );
       },
       first: read(),
     },

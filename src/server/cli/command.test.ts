@@ -120,7 +120,7 @@ describe("the task an agent has", () => {
     expect(healthy.code).toBe(0);
     expect(healthy.out.trimEnd().split("\n").at(-1)).toStartWith("healthy");
     broken = true;
-    const down = await run(["wait", "Shop", "--timeout", "4s"]);
+    const down = await run(["wait", "Shop", "--timeout", "3s"]);
     broken = false;
     expect(down.code).toBe(1);
     expect(down.out).toContain(`raaqeb outage ${id}`);
@@ -453,11 +453,18 @@ test("a target that breaks after its probe last looked: the wait does not call i
   await push("up");
   // The clock of an answer's date is whole seconds: the result is older than the wait by more than one.
   await Bun.sleep(1200);
-  const stale = await run(["wait", "Probed", "--timeout", "4s"]);
+  const stale = await run(["wait", "Probed", "--timeout", "3s"]);
   expect(stale.code).toBe(4);
-  const later = run(["wait", "Probed", "--timeout", "40s"]);
-  await Bun.sleep(2500);
-  await push("up");
+  let answered = false;
+  const later = run(["wait", "Probed", "--timeout", "40s"]).finally(() => {
+    answered = true;
+  });
+  // The install writes the next check from the probe's latest result, so the probe keeps looking.
+  while (!answered) {
+    // biome-ignore lint/performance/noAwaitInLoops: one result after another, until the wait ends
+    await push("up");
+    await Bun.sleep(200);
+  }
   expect((await later).code).toBe(0);
 }, 60_000);
 
