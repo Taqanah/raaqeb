@@ -32,6 +32,8 @@ export interface Flags {
   readonly short: boolean;
   /** A stand-in over this checkout's build in place of a shipped image. */
   readonly standIn: boolean;
+  /** The CPUs of everything but the measured installs, as a kernel CPU list; none means every core an install never takes. */
+  readonly standIns: string | undefined;
   /** The variants to run, in the order given; all three by default. */
   readonly variants: readonly Variant[];
   /** True when a phase is shorter than the full length: a wiring check, never a number to quote. */
@@ -54,7 +56,7 @@ export const wiringPhaseSeconds = { day: 60, idle: 15, load: 15 } as const;
 
 /** The usage line printed on a refused command line. */
 export const usage =
-  "usage: bun bench/floor/run.ts [--variant sqlite|postgres|musl]... [--short] [--monitors n] [--day-monitors n] [--interval s] [--idle s] [--load s] [--day s] [--rate n] [--runs n] [--image ref | --stand-in] [--wiring] [raaqeb serve flags]";
+  "usage: bun bench/floor/run.ts [--variant sqlite|postgres|musl]... [--short] [--monitors n] [--day-monitors n] [--interval s] [--idle s] [--load s] [--day s] [--rate n] [--runs n] [--image ref | --stand-in] [--stand-ins cpus] [--wiring] [raaqeb serve flags]";
 
 /** How long the sweeps hold each step, in seconds, and how far the capacity sweep doubles. */
 export interface SweepLengths {
@@ -102,11 +104,16 @@ const counted = {
 type CountedFlag = keyof typeof counted;
 type Counted = (typeof counted)[CountedFlag];
 
+/** The flags whose value is kept as it is written. */
+const worded = { "--image": "image", "--stand-ins": "standIns" } as const;
+type WordedFlag = keyof typeof worded;
+
 /** The flags that take no value. */
 const switches = ["--short", "--stand-in", "--wiring"] as const;
 type Switch = (typeof switches)[number];
 
 const wholeNumber = /^[1-9]\d*$/;
+const cpuListWord = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
 
 function isCounted(flag: string): flag is CountedFlag {
   return Object.hasOwn(counted, flag);
@@ -114,6 +121,10 @@ function isCounted(flag: string): flag is CountedFlag {
 
 function isSwitch(flag: string): flag is Switch {
   return (switches as readonly string[]).includes(flag);
+}
+
+function isWorded(flag: string): flag is WordedFlag {
+  return Object.hasOwn(worded, flag);
 }
 
 function isVariant(value: string): value is Variant {
@@ -138,6 +149,11 @@ function refusalOf(
   if (flag === "--image") {
     return value === "" ? "--image needs an image name" : undefined;
   }
+  if (flag === "--stand-ins") {
+    return cpuListWord.test(value)
+      ? undefined
+      : "--stand-ins needs a CPU list, such as 2-3,8-11";
+  }
   if (flag === "--variant") {
     return isVariant(value)
       ? undefined
@@ -159,7 +175,7 @@ function read(
   if (isSwitch(flag)) {
     return { own: [flag, inline ?? ""], taken: 1 };
   }
-  if (!(isCounted(flag) || flag === "--image" || flag === "--variant")) {
+  if (!(isCounted(flag) || isWorded(flag) || flag === "--variant")) {
     return { taken: 1 };
   }
   if (inline !== undefined) {
@@ -183,6 +199,7 @@ interface Asked {
   counts: Partial<Record<Counted, number>>;
   image: string | undefined;
   passThrough: string[];
+  standIns: string | undefined;
   switched: Set<Switch>;
   variants: Variant[];
 }
@@ -210,6 +227,7 @@ function completed(asked: Asked): Flags {
     runs: counts.runs ?? 1,
     short,
     standIn: asked.switched.has("--stand-in"),
+    standIns: asked.standIns,
     variants:
       asked.variants.length > 0 ? asked.variants : defaultVariants(asked),
     wiring:
@@ -226,6 +244,7 @@ export function parseFlags(args: readonly string[]): FlagsResult {
     counts: {},
     image: undefined,
     passThrough: [],
+    standIns: undefined,
     switched: new Set(),
     variants: [],
   };
@@ -247,8 +266,8 @@ export function parseFlags(args: readonly string[]): FlagsResult {
       asked.switched.add(flag);
     } else if (isCounted(flag)) {
       asked.counts[counted[flag]] = Number(value);
-    } else if (flag === "--image") {
-      asked.image = value;
+    } else if (isWorded(flag)) {
+      asked[worded[flag]] = value;
     } else if (isVariant(value) && !asked.variants.includes(value)) {
       asked.variants.push(value);
     }

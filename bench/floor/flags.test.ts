@@ -39,6 +39,7 @@ describe("the harness's command line", () => {
       runs: 1,
       short: false,
       standIn: false,
+      standIns: undefined,
       variants: ["sqlite", "postgres", "musl"],
       wiring: false,
     });
@@ -177,6 +178,16 @@ describe("the harness's command line", () => {
     expect(parsed(["--image", "ghcr.io/example/raaqeb:1.0.0"]).image).toBe(
       "ghcr.io/example/raaqeb:1.0.0"
     );
+  });
+
+  test("--stand-ins keeps the stand-ins on the CPUs it lists, and a word that is no list is refused", () => {
+    expect(parsed(["--stand-ins=2-3,8-11"])).toMatchObject({
+      passThrough: [],
+      standIns: "2-3,8-11",
+    });
+    expect(parsed(["--stand-ins", "5"]).standIns).toBe("5");
+    expect(refusal(["--stand-ins="])).toContain("--stand-ins needs a CPU list");
+    expect(refusal(["--stand-ins=2-3,all"])).toContain("--stand-ins");
   });
 
   test("--runs and --interval are read as counts", () => {

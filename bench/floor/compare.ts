@@ -137,6 +137,7 @@ async function measure(
     passThrough: [],
     runs: 1,
     standIn: false,
+    standIns,
     variants: ["sqlite" as const],
     wiring,
   };

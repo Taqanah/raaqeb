@@ -148,12 +148,43 @@ export type CoresResult =
 /** How many installs run at once in the parallel block: the day and three fixed runs. */
 export const installsAtOnce = 4;
 
-/** The cores of this machine from `/sys/devices/cpu_atom/cpus` (absent on a CPU of one kind), `/sys/devices/system/cpu/online` and each online CPU's `topology/thread_siblings_list`, where a CPU listed in none is a core of its own. */
-export function coresOf(input: {
+/** What the kernel says of the CPUs: `/sys/devices/cpu_atom/cpus` (absent on a CPU of one kind), `/sys/devices/system/cpu/online` and each online CPU's `topology/thread_siblings_list`, where a CPU listed in none is a core of its own. */
+interface MachineCpus {
   readonly atom: string | undefined;
   readonly online: string;
   readonly siblings?: readonly string[];
-}): CoresResult {
+}
+
+/** The cores of this machine, the stand-ins on the CPUs asked for when the command line names some. */
+export function coresOf(
+  input: MachineCpus & { readonly standIns?: string | undefined }
+): CoresResult {
+  const machine = wholeMachine(input);
+  if (!machine.ok || input.standIns === undefined) {
+    return machine;
+  }
+  const { cores } = machine;
+  const asked = cpuList(input.standIns);
+  const online = cpuList(input.online);
+  const offline = asked.filter((cpu) => !online.includes(cpu));
+  if (offline.length > 0) {
+    return {
+      message: `--stand-ins names CPU ${offline.join(",")}, which is not online`,
+      ok: false,
+    };
+  }
+  const free = cpuList(cores.standIns);
+  const taken = asked.filter((cpu) => !free.includes(cpu));
+  return taken.length > 0
+    ? {
+        message: `--stand-ins names CPU ${taken.join(",")}, on a core kept for the installs; choose among ${cores.standIns}`,
+        ok: false,
+      }
+    : { cores: { ...cores, standIns: input.standIns }, ok: true };
+}
+
+/** The cores of this machine with the stand-ins on every core the installs leave. */
+function wholeMachine(input: MachineCpus): CoresResult {
   const online = cpuList(input.online);
   if (input.atom !== undefined) {
     const atom = new Set(cpuList(input.atom));

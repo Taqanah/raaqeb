@@ -389,10 +389,10 @@ async function writeBand(
   return undefined;
 }
 
-/** This machine's cores: the efficiency cores for the installs on a hybrid CPU. */
-async function readCores(): Promise<
-  { cores: Cores; ok: true } | { message: string; ok: false }
-> {
+/** This machine's cores: the efficiency cores for the installs on a hybrid CPU, the stand-ins on the CPUs asked for. */
+async function readCores(
+  standIns: string | undefined
+): Promise<{ cores: Cores; ok: true } | { message: string; ok: false }> {
   const atom = Bun.file("/sys/devices/cpu_atom/cpus");
   const online = await Bun.file("/sys/devices/system/cpu/online").text();
   const siblings = await Promise.all(
@@ -408,6 +408,7 @@ async function readCores(): Promise<
     atom: (await atom.exists()) ? await atom.text() : undefined,
     online,
     siblings,
+    standIns,
   });
 }
 
@@ -458,7 +459,7 @@ export async function main(args: readonly string[]): Promise<number> {
     fail(problem);
     return 1;
   }
-  const cores = await readCores();
+  const cores = await readCores(flags.standIns);
   if (!cores.ok) {
     fail(cores.message);
     return 1;

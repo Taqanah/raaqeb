@@ -201,6 +201,50 @@ describe("the machine's cores", () => {
     expect(cpuList(uniform.standIns)).toEqual([0, 1, 2, 3, 8, 9, 10, 11]);
   });
 
+  test("stand-ins asked onto some performance cores take those alone, and the installs stay where they were", () => {
+    const asked = cores({
+      atom: "12-19",
+      online: "0-19",
+      standIns: "2-3,8-11",
+    });
+    expect(asked.standIns).toBe("2-3,8-11");
+    expect(asked.measured).toEqual([12, 13, 14, 15, 16, 17, 18, 19]);
+  });
+
+  test("stand-ins asked onto an offline CPU are refused by its number", () => {
+    expect(
+      coresOf({ atom: "12-19", online: "0-9,12-19", standIns: "8-11" })
+    ).toEqual({
+      message: "--stand-ins names CPU 10,11, which is not online",
+      ok: false,
+    });
+  });
+
+  test("stand-ins asked onto an install's core are refused by its number, its other thread included", () => {
+    const hybrid = coresOf({
+      atom: "12-19",
+      online: "0-19",
+      standIns: "11-13",
+    });
+    expect(hybrid).toMatchObject({
+      message: expect.stringContaining("names CPU 12,13,"),
+      ok: false,
+    });
+    const uniform = coresOf({
+      atom: undefined,
+      online: "0-15",
+      siblings: Array.from(
+        { length: 16 },
+        (_, cpu) => `${cpu % 8},${(cpu % 8) + 8}`
+      ),
+      standIns: "3,12",
+    });
+    expect(uniform).toMatchObject({
+      message: expect.stringContaining("names CPU 12,"),
+      ok: false,
+    });
+  });
+
   test("a CPU of one kind with no core left for the stand-ins is refused", () => {
     expect(coresOf({ atom: undefined, online: "0-3" }).ok).toBe(false);
   });
