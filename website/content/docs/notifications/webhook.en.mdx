@@ -174,7 +174,7 @@ To rotate the secret, turn on **A new signing secret on save**, save, and give t
 
 ## Failures and limits
 
-One attempt gives up after 10 seconds. A failed attempt is retried 30 seconds, 2 minutes and 10 minutes later, with the same `webhook-id`. See [the queue and retries](/en/docs/notifications#the-queue-and-retries).
+One attempt gives up after 10 seconds. A failed one is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries), with the same `webhook-id`, and so is one still on the network when Raaqeb stops.
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

@@ -62,7 +62,7 @@ The click action and buttons need a stored public address; without one they are 
 
 ## Failures and limits
 
-ntfy takes at most 4095 bytes in a message and 1024 bytes in a title. A longer one is cut and ends in `…`. One attempt gives up after 10 seconds, and a failed attempt is retried 30 seconds, 2 minutes and 10 minutes later. The public server's rate limit answers `429`, which retries on the same schedule.
+ntfy takes at most 4095 bytes in a message and 1024 bytes in a title. A longer one is cut and ends in `…`. One attempt gives up after 10 seconds, and a failed one, the public server's rate limit (`429`) included, is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries).
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

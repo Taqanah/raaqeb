@@ -53,7 +53,7 @@ The first line is the subject. The last two lines are links, present only when t
 
 ## Failures and limits
 
-One attempt gives up after 10 seconds. A failed attempt is retried 30 seconds, 2 minutes and 10 minutes later. Slack's rate limit answers `429`, which retries on the same schedule.
+One attempt gives up after 10 seconds. A failed one, Slack's rate limit (`429`) included, is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries).
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

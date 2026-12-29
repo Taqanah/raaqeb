@@ -7,7 +7,7 @@ import { ApiWebhook } from "../../../docs/api/view.tsx";
 
 Raaqeb sends two kinds of webhook. A [webhook channel](/en/docs/notifications/webhook) receives operator notifications, signed with the Standard Webhooks scheme. A subscriber who subscribes to a status page with a webhook receives subscriber notifications in the body Atlassian Statuspage sends, unsigned.
 
-Every POST carries `webhook-id`, the same on each retry so a receiver can drop a duplicate, and `webhook-timestamp`. A receiver that answers anything but `2xx` gets the POST again 30 seconds, 2 minutes and 10 minutes later, unless the answer refuses the body itself: `400`, `413`, `414`, `415` or `422` ends the tries. A body about an outage or a degraded period, `monitor.down`, `monitor.reminder`, `monitor.recovered`, `monitor.degraded_started` or `monitor.degraded_ended`, is then tried every 20 minutes, or every hour if the receiver refused the body itself, until the receiver takes it or a newer one, with an id of its own, takes its place. See [the queue and retries](/en/docs/notifications#the-queue-and-retries).
+Every POST carries `webhook-id`, the same on each retry so a receiver can drop a duplicate, and `webhook-timestamp`. A receiver that answers anything but `2xx` gets the POST again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries); a newer body that takes the place of one that waits has an id of its own.
 
 ## Webhook channel
 

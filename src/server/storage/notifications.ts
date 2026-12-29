@@ -58,7 +58,7 @@ export type NotificationSettlement =
       readonly nextAttemptAt: number;
     };
 
-/** Rows a statement writes at most: a row has fourteen parameters, and both backends cap a statement at 65,535 (Postgres by its protocol; Bun's SQLite numbers them in 16 bits past that, probed on this branch). */
+/** Rows a statement writes at most: a row has fifteen parameters, and both backends cap a statement at 65,535 (Postgres by its protocol; Bun's SQLite numbers them in 16 bits past that, probed on this branch). */
 const rowsPerInsert = 500;
 
 /** A notification the queue holds: for a channel or for a subscription. */
@@ -142,7 +142,7 @@ export interface NotificationsRepository {
     eagerLanes?: readonly string[],
     held?: readonly string[]
   ) => Promise<DueNotification[]>;
-  /** Queues one pending notification for each channel that takes the payload's event, due at `at`; answers them in the order of the channels. A down one or a reminder goes to those the monitor still uses, a reminder where a down one was taken, and takes the place of what waits there. */
+  /** Queues one pending notification for each channel that takes the payload's event, due at `at`; answers them in the channels' order. A down one goes to those the monitor still uses, a reminder where a down one was taken, each in the place of what waits; a slow period's goes by `tellSlow` alone. */
   enqueue: (
     channelIds: readonly string[],
     kind: ChannelNotificationKind,
@@ -359,22 +359,6 @@ export function notificationsRepository(
       }));
     },
     enqueue: async (channelIds, kind, payload, at) => {
-      if (
-        payload.type === "monitor.degraded_started" ||
-        payload.type === "monitor.degraded_ended"
-      ) {
-        const { queued } = await executor.transaction((tx) =>
-          tellSlow(
-            tx,
-            payload.data.monitor.id,
-            payload.type === "monitor.degraded_started",
-            payload,
-            at,
-            { among: new Set(channelIds), newId }
-          )
-        );
-        return queued;
-      }
       if (
         payload.type === "monitor.down" ||
         payload.type === "monitor.reminder"
@@ -606,12 +590,10 @@ export function notificationsRepository(
       });
     },
     takenBy,
-    tellSlow: async (monitorId, isSlow, payload, at) => {
-      const { isWhole, queued } = await executor.transaction((tx) =>
+    tellSlow: (monitorId, isSlow, payload, at) =>
+      executor.transaction((tx) =>
         tellSlow(tx, monitorId, isSlow, payload, at)
-      );
-      return { isQueued: queued.length > 0, isWhole };
-    },
+      ),
   };
 }
 
@@ -950,11 +932,10 @@ async function tellSlow(
   monitorId: string,
   isSlow: boolean,
   payload: NotificationPayload | undefined,
-  at: number,
-  { among, newId }: Asked = {}
-): Promise<{ readonly isWhole: boolean; readonly queued: Notification[] }> {
+  at: number
+): Promise<{ readonly isQueued: boolean; readonly isWhole: boolean }> {
   const event = isSlow ? "degraded_started" : "degraded_ended";
-  const unaware = (await standing(tx, monitorId, at, among)).filter(
+  const unaware = (await standing(tx, monitorId, at)).filter(
     (each) => holdsSlow(each) !== isSlow
   );
   // A start would be ended by the message for a trouble that goes after it, and one that steps aside lets newer ones pass.
@@ -976,15 +957,14 @@ async function tellSlow(
     silent.map(({ pair }) => pair),
     { toldSlow: isSlow }
   );
-  const queued = payload
-    ? await put(
-        tx,
-        told.map(({ pair, slow }) => ({ pair, payload, waits: slow })),
-        at,
-        newId
-      )
-    : [];
-  return { isWhole: later.length === 0, queued };
+  if (payload) {
+    await put(
+      tx,
+      told.map(({ pair, slow }) => ({ pair, payload, waits: slow })),
+      at
+    );
+  }
+  return { isQueued: told.length > 0, isWhole: later.length === 0 };
 }
 
 /** Tells the end of the monitor's trouble, once: the recovered notification where the down one was taken, and one that says both where it still waits. */

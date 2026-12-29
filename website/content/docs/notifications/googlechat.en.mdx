@@ -68,7 +68,7 @@ Raaqeb posts this JSON to the webhook URL, here for a down notification:
 
 ## Failures and limits
 
-Google Chat takes one request a second for a space, shared by all of its webhooks, and a card of at most 32 KB. One attempt gives up after 10 seconds, and a failed attempt is retried 30 seconds, 2 minutes and 10 minutes later. A throttled answer, `429`, retries on the same schedule.
+Google Chat takes one request a second for a space, shared by all of its webhooks, and a card of at most 32 KB. One attempt gives up after 10 seconds, and a failed one, a throttled one (`429`) included, is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries).
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

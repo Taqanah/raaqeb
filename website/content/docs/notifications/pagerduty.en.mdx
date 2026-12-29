@@ -86,7 +86,7 @@ A resolve event carries the same fields, so the recovery's text appears in the a
 
 ## Failures and limits
 
-PagerDuty answers `202` when it has accepted an event. That means the event was received, not that someone was paged: the service's escalation policy decides that. One attempt gives up after 10 seconds, and a failed attempt is retried 30 seconds, 2 minutes and 10 minutes later. PagerDuty's rate limit answers `429`, which retries on the same schedule.
+PagerDuty answers `202` when it has accepted an event. That means the event was received, not that someone was paged: the service's escalation policy decides that. One attempt gives up after 10 seconds, and a failed one, PagerDuty's rate limit (`429`) included, is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries).
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

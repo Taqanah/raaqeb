@@ -55,7 +55,7 @@ The first line is the subject. The last two lines are links, present only when t
 
 ## Failures and limits
 
-Telegram takes at most 4096 characters. A longer message is cut and ends in `…`; the links are kept whole. One attempt gives up after 10 seconds, and a failed attempt is retried 30 seconds, 2 minutes and 10 minutes later. Telegram's rate limit answers `429`, which retries on the same schedule.
+Telegram takes at most 4096 characters. A longer message is cut and ends in `…`; the links are kept whole. One attempt gives up after 10 seconds, and a failed one, Telegram's rate limit (`429`) included, is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries).
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

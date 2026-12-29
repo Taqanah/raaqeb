@@ -71,7 +71,7 @@ If you build the workflow from scratch, its posting step must post the card foun
 
 ## Failures and limits
 
-Teams takes a message of at most 28 KB and throttles a webhook above four requests a second. One attempt gives up after 10 seconds, and a failed attempt is retried 30 seconds, 2 minutes and 10 minutes later. A throttled answer, `429`, retries on the same schedule.
+Teams takes a message of at most 28 KB and throttles a webhook above four requests a second. One attempt gives up after 10 seconds, and a failed one, a throttled one (`429`) included, is made again by [the rules of the queue](/en/docs/notifications#the-queue-and-retries).
 
 | Reason code | Text | Typical cause |
 | --- | --- | --- |

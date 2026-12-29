@@ -77,7 +77,7 @@ A subscriber notification goes to every confirmed subscription of every publishe
 
 Each message is in the subscription language. Your text is in that language where you wrote it, else in the page language. Its links lead to that language's views, on the page's [custom domain](/en/docs/status-pages/custom-domains) if it has one, else on the public address.
 
-Messages to one subscription arrive in order. A message that fails is tried again 30 seconds, 2 minutes and 10 minutes later. A message queued for a page that is no longer published, or for a subscription that no longer takes it, is dropped without a send.
+Messages to one subscription arrive in order, and at most four sends run at once across the install, the channels' included. A message that fails is tried again as [any other notification](/en/docs/notifications#the-queue-and-retries) is. A message queued for a page that is no longer published, or for a subscription that no longer takes it, is dropped without a send.
 
 ### Email
 
