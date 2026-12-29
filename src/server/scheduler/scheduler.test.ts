@@ -4178,6 +4178,12 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "xxxD..R60 xxxD..R60",
     ],
     [
+      "a longer outage before the clock was set back: the second recovered has its own length",
+      ["xxxxxx..", move(-hourMs), "xxx.."],
+      "xDxxxxx.R120. xDxx.R60.",
+      "xxxDxxx..R120 xxxD..R60",
+    ],
+    [
       "the same inside a window at the second recovery: its recovered goes when the window ends",
       ["xxx..", move(-600_000), "xxx", cover(4), "....."],
       "xDxx.R60. xDxx .....R60",
@@ -4818,6 +4824,25 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "B",
     ],
     [
+      "a success threshold lowered to one over a restart, a down waiting: one message for both",
+      [
+        receiverDies,
+        "xxx.",
+        set(1, 1),
+        restart,
+        ".",
+        receiverIsBack,
+        quarterHour,
+        ".",
+      ],
+      "B",
+    ],
+    [
+      "a clock set back after the first good check, a restart: the down, then the recovered",
+      ["xxx.", move(-hourMs), restart, ".."],
+      "DR",
+    ],
+    [
       "a dead channel and a restart in the trouble: one message for both",
       [
         receiverDies,
@@ -5198,6 +5223,10 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
           await settings.remove(notificationHold);
           continue;
         }
+        if (check === "(" || check === ")") {
+          h.refuseHook(check === "(");
+          continue;
+        }
         h.setMode(check === "x" ? "error" : "ok");
         h.advance(20_000);
         await s.tick();
@@ -5270,6 +5299,20 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     expect(await moved("xxx", "xx..")).toEqual([
       ["monitor.down"],
       ["monitor.recovered"],
+    ]);
+  });
+
+  test("an outage exported while its down waited for a dead channel: the down, then its recovered", async () => {
+    expect(await moved("(xxx", ")xx..")).toEqual([
+      ["monitor.down"],
+      ["monitor.down", "monitor.recovered"],
+    ]);
+  });
+
+  test("the same, held as it is imported: the down once the notifications go, then its recovered", async () => {
+    expect(await moved("(xxx", ")x|x..")).toEqual([
+      ["monitor.down"],
+      ["monitor.down", "monitor.recovered"],
     ]);
   });
 
@@ -6598,7 +6641,7 @@ describe("a monitor that depends on another", () => {
     ]);
   });
 
-  test("a waiting down dropped as its channel left the monitor: its page says none is on record", async () => {
+  test("a waiting down dropped as its channel left the monitor: its page names the new one alone", async () => {
     const h = await harness();
     const { after, dead, make, s, settled } = await service(h);
     const site = await make("site", [], 60_000);
@@ -6613,7 +6656,10 @@ describe("a monitor that depends on another", () => {
     await h.storage.monitors.update(site, { ...monitor, channels: [other] });
     await h.storage.bump();
     await after(60_000);
-    expect(await telling(h, s, site)).toEqual({ kind: "no_record" });
+    expect(await telling(h, s, site)).toMatchObject({
+      kind: "sends",
+      sends: [{ channelId: other, status: "pending" }],
+    });
   });
 
   test("an outage its channel missed, and the next one: its page speaks of its own down alone", async () => {
@@ -11081,6 +11127,21 @@ describe("an outage whose write is lost", () => {
     await job.live(3 * minute, minute);
     expect(tries).toBeGreaterThan(1);
     expect(await job.sent()).toEqual([]);
+  });
+
+  test("a channel given to a job that is down: it hears so at once, and its recovered", async () => {
+    const job = await quarterly();
+    await job.live(24 * hour);
+    const second = await webhookChannel(job.h);
+    const told = async () =>
+      (await queuedFor(job.h, second)).map(({ payload }) => payload.type);
+    await job.h.storage.monitors.addChannel([job.id], second);
+    await job.h.storage.bump();
+    await job.live(2 * minute, minute);
+    expect(await told()).toEqual(["monitor.down"]);
+    await job.call();
+    await job.live(minute, minute);
+    expect(await told()).toEqual(["monitor.down", "monitor.recovered"]);
   });
 
   test("paused and resumed since it was down, then a restart: no outage spans the pause", async () => {

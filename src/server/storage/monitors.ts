@@ -35,7 +35,7 @@ import {
 import { alertsRepository } from "./alerts.ts";
 import { certificatesRepository } from "./certificates.ts";
 import type { Executor } from "./connection.ts";
-import { dropChannels, forget } from "./notifications.ts";
+import { dropChannels, forget, lastWordDown } from "./notifications.ts";
 import { endedFrom } from "./outages.ts";
 import { registrationsRepository } from "./registrations.ts";
 import { tellsNoOne } from "./told.ts";
@@ -426,7 +426,7 @@ export function monitorsRepository(
       return;
     }
     await run.run(
-      sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitorId}, ${channels.id} FROM ${channels} WHERE ${inArray(channels.id, wanted)} ON CONFLICT DO NOTHING`
+      sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}, ${column("told_down")}) SELECT ${monitorId}, ${channels.id}, ${lastWordDown(run, monitorId, channels.id)} FROM ${channels} WHERE ${inArray(channels.id, wanted)} ON CONFLICT DO NOTHING`
     );
   };
 
@@ -760,7 +760,7 @@ export function monitorsRepository(
         const lacks = sql`NOT ${selects(channelId)}`;
         const count = await touch(tx, ids, lacks);
         await tx.run(
-          sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}) SELECT ${monitors.id}, ${channelId} FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} AND ${lacks}`
+          sql`INSERT INTO ${monitorChannels} (${column("monitor_id")}, ${column("channel_id")}, ${column("told_down")}) SELECT ${monitors.id}, ${channelId}, ${lastWordDown(tx, monitors.id, channelId)} FROM ${monitors} WHERE ${inArray(monitors.id, [...ids])} AND ${lacks}`
         );
         return count;
       }),

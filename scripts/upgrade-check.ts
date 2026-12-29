@@ -7,6 +7,8 @@ import { chromium, type Page } from "@playwright/test";
 import { z } from "zod";
 import { appCode } from "@/server/auth/fixture.ts";
 import { linesOf } from "@/server/export/fixture.ts";
+import { runSql } from "@/server/storage/fixture.ts";
+import type { DatabaseLocation } from "@/server/storage/storage.ts";
 import { importAnswerSchema } from "@/shared/schemas/export.ts";
 import {
   expectPath,
@@ -454,6 +456,37 @@ const waitingSchema = z.object({
 /** More monitors than half the messages a channel keeps: a down and a recovered of each push out what it was sent before. */
 const busy = Array.from({ length: 26 }, (_, index) => `busy-${index}`);
 
+/** Leaves the monitor's down as the old version does once its last attempt failed, 12.5 minutes after the first: the install is stopped. */
+async function giveUp(
+  container: string,
+  databaseUrl: string | undefined,
+  monitor: string
+): Promise<void> {
+  const spend = async (location: DatabaseLocation) => {
+    const spent = await runSql(
+      location,
+      "UPDATE notifications SET status = 'failed', attempts = 4, next_attempt_at = NULL, finished_at = queued_at WHERE status = 'pending' AND attempts > 0 AND payload LIKE ? RETURNING id",
+      [`%"name":"${monitor}"%`]
+    );
+    if (spent.length !== 1) {
+      throw new Error(`${spent.length} downs of ${monitor} waited, not one`);
+    }
+  };
+  if (databaseUrl !== undefined) {
+    await spend({ backend: "postgres", url: databaseUrl });
+    return;
+  }
+  const inside = `${container}:/data/raaqeb.sqlite`;
+  const folder = (await Bun.$`mktemp -d`.text()).trim();
+  const file = `${folder}/raaqeb.sqlite`;
+  await must(["docker", "cp", inside, file]);
+  await spend({ backend: "sqlite", file });
+  // Copied back as root's, which the install does not run as.
+  await must(["chmod", "666", file]);
+  await must(["docker", "cp", file, inside]);
+  await Bun.$`rm -rf ${folder}`.quiet();
+}
+
 /** Outages the old version could not tell anyone of, and some it told so long ago that the message is no longer kept, upgraded as their messages wait: once it answers, the channel gets what it is owed of each, once. */
 async function checkWaiting(
   backend: Backend,
@@ -472,7 +505,7 @@ async function checkWaiting(
     const page = await open();
     await onboard(page, old.origin, databaseUrl);
     const told = ["told-up", "told-down"];
-    const names = ["lost", "back", ...told, ...busy];
+    const names = ["given-up", "lost", "back", ...told, ...busy];
     const file = await waitingSeed(seed, names, world.urls);
     await importSeed(page, old.origin, file).catch((error: unknown) => {
       neverCameUp = backend;
@@ -490,15 +523,17 @@ async function checkWaiting(
     );
     world.hook.status = 503;
     world.hook.tries = 0;
+    await world.set(["given-up"], 500);
     await world.set(["lost", "back"], 500);
     await world.set(["back", "told-up"], 200);
     if (world.hook.tries === 0) {
       throw new Error("the old version tried to tell nobody of the outages");
     }
     await stop(old.name);
+    await giveUp(old.name, databaseUrl, "given-up");
     say(
       backend,
-      "the old version stopped with two outages it told nobody of, and two it told long ago, one of them over"
+      "the old version stopped with three outages it told nobody of, one of them given up, and two it told long ago, one of them over"
     );
 
     world.hook.status = 200;
@@ -506,15 +541,16 @@ async function checkWaiting(
     const upgraded = await start(base, to, "to", port);
     await until(
       "the waiting messages",
-      () => Promise.resolve(world.taken.length >= 3),
+      () => Promise.resolve(world.taken.length >= 4),
       waitingWithinMs
     );
     await world.set(["told-down"], 200);
     // Another check of the others, which owes nothing more.
-    await world.set(["lost"], 500);
+    await world.set(["given-up", "lost"], 500);
     await world.set(["back", "told-up"], 200);
     await stop(upgraded.name);
     const wanted = [
+      "monitor.down: given-up",
       "monitor.down: lost",
       "monitor.recovered and was down: back",
       "monitor.recovered: told-up",
@@ -532,7 +568,7 @@ async function checkWaiting(
     }
     say(
       backend,
-      "the new version told of each once: one still down, one down and up again, and the end of the two told before"
+      "the new version told of each once: two still down, one down and up again, and the end of the two told before"
     );
   } finally {
     world.stop();

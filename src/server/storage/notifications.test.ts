@@ -25,7 +25,6 @@ import {
   type NotificationsRepository,
   notificationsRepository,
   type Owed,
-  owesEnd,
   tell,
 } from "./notifications.ts";
 import { outagesRepository } from "./outages.ts";
@@ -1170,10 +1169,15 @@ describe("what waits to tell a channel of a monitor's outage", () => {
     const { a, enqueue, notifications, run, says, take } = await watched();
     await enqueue(down, t0, [a]);
     await take(a);
+    const outages = outagesRepository(run);
+    await outages.open("m1", t0, reasons.timeout, () =>
+      Promise.resolve({ at: t0, tells: "nothing" })
+    );
+    await outages.close("m1", t0 + 1);
     await run.transaction((tx) => forget(tx, ["m1"], new Set()));
-    expect(await owesEnd(run, "m1")).toBe(true);
+    expect(await outages.owed("m1")).toMatchObject({ startedAt: t0 });
     await run.transaction((tx) => forget(tx, ["m1"], new Set(["m1"])));
-    expect(await owesEnd(run, "m1")).toBe(false);
+    expect(await outages.owed("m1")).toBeUndefined();
     await says(over);
     expect(await kept(notifications, a)).toEqual([["monitor.down", "sent"]]);
   });

@@ -615,6 +615,24 @@ describe("a channel that stopped delivering", () => {
     expect(taken).toEqual([]);
   });
 
+  test("a message taken, then a down refused for what it says, a restart: told in the same time", async () => {
+    const { answers, enqueue, id, move, pass, restart, send, taken } =
+      await install("slack", "mail");
+    await watchedBy(location, id("slack"), ["m1"]);
+    await send("slack");
+    await pass(9 * minute);
+    answers.set("slack", 400);
+    await enqueue("slack", sampleDownOf({ id: "m1" }));
+    await pass(3 * minute);
+    restart();
+    // As a boot does, which pulls the next try in.
+    await move(0);
+    await pass(fourAttempts - 4 * minute);
+    expect(taken).toEqual([]);
+    await pass(2 * minute);
+    expect(taken).toEqual(["mail: channel.failing slack"]);
+  });
+
   test("a down in the place of a refused one, then a restart: the refusals count from the first", async () => {
     const { answers, enqueue, id, pass, restart, taken } = await install(
       "slack",

@@ -87,6 +87,8 @@ export type Owed = { readonly at: number } & (
       readonly missed: Recovered | undefined;
       /** Nothing when the monitor does not send Recovered. */
       readonly payload: Recovered | undefined;
+      /** The down one, for a channel that never heard of the outage. */
+      readonly unheard?: NotificationPayload | undefined;
     }
 );
 
@@ -675,6 +677,8 @@ export async function pairsOf(tx: Executor, chosen: SQL): Promise<Pair[]> {
 interface Asked {
   readonly among?: ReadonlySet<string>;
   readonly newId?: () => string;
+  /** Only those that hold no down one and have nothing waiting. */
+  readonly unheard?: boolean;
 }
 
 /** The monitor's pairs, held, and what waits for each at `at`. */
@@ -749,6 +753,9 @@ async function dropWaiting(
   }
 }
 
+/** A stored message whose type, its last part, is a recovered one's; a name's quotes are escaped, so none matches. */
+const ends = '%"type":"monitor.recovered"}';
+
 /** Queues each payload in the place of what waits there, under a new id, since its receiver may drop one it saw. It keeps the turn, unless that one was refused and others wait: they would wait as long as newer ones come. */
 async function put(
   tx: Executor,
@@ -789,9 +796,11 @@ async function tellDown(
   monitorId: string,
   payload: NotificationPayload | undefined,
   at: number,
-  { among, newId }: Asked = {}
+  { among, newId, unheard }: Asked = {}
 ): Promise<Notification[]> {
-  const all = await standing(tx, monitorId, at, among);
+  const all = (await standing(tx, monitorId, at, among)).filter(
+    ({ pair, waits }) => !(unheard && (pair.told || waits))
+  );
   const takes = ({ pair }: (typeof all)[number]) =>
     payload !== undefined && pair.takes.includes("down");
   const others = all.filter((each) => !takes(each));
@@ -886,8 +895,39 @@ export async function tell(
   if (owed.tells === "down") {
     await tellDown(tx, monitorId, owed.payload, owed.at);
   } else if (owed.tells === "recovered") {
+    if (owed.unheard) {
+      // The one for both takes its place at once.
+      await tellDown(tx, monitorId, owed.unheard, owed.at, { unheard: true });
+    }
     await tellRecovered(tx, monitorId, owed);
   }
+}
+
+/** Tells the channels that hold no down of the monitor's outage, and have none waiting, that it is down: one given to it since, or whose down was lost with an install before. Answers whether any is told. */
+export async function ask(
+  tx: Executor,
+  monitorId: string,
+  payload: NotificationPayload | undefined,
+  at: number
+): Promise<boolean> {
+  const told = await tellDown(tx, monitorId, payload, at, { unheard: true });
+  return told.length > 0;
+}
+
+/** Whether the channel's last kept word on the monitor, whose outage goes on, is a down one: what a pair made anew starts from. */
+export function lastWordDown(
+  tx: Executor,
+  monitorId: SQLWrapper | string,
+  channelId: SQLWrapper | string
+): SQL {
+  const { notifications, outages } = tx.tables;
+  return sql`CASE WHEN EXISTS (SELECT 1 FROM ${outages} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.endedAt} IS NULL AND ${outages.announcedAt} IS NOT NULL) AND (SELECT CASE WHEN ${notifications.payload} LIKE ${ends} THEN 0 ELSE 1 END FROM ${notifications} WHERE ${notifications.monitorId} = ${monitorId} AND ${notifications.channelId} = ${channelId} AND ${notifications.topic} = ${"down"} AND ${notifications.status} = ${"sent"} ORDER BY ${notifications.queuedAt} DESC, ${notifications.id} DESC LIMIT 1) = 1 THEN 1 ELSE 0 END`;
+}
+
+/** Whether some channel of the monitor holds a down one, or is to get one, with no end of it queued. */
+export function owesEnd(tx: Executor, monitorId: string): SQL {
+  const { monitorChannels, notifications } = tx.tables;
+  return sql`EXISTS (SELECT 1 FROM ${monitorChannels} LEFT JOIN ${notifications} ON ${notifications.channelId} = ${monitorChannels.channelId} AND ${notifications.monitorId} = ${monitorChannels.monitorId} AND ${notifications.topic} = ${"down"} AND ${notifications.status} = ${"pending"} WHERE ${monitorChannels.monitorId} = ${monitorId} AND CASE WHEN ${notifications.id} IS NULL THEN ${monitorChannels.toldDown} = 1 ELSE ${notifications.payload} NOT LIKE ${ends} END)`;
 }
 
 /** Forgets what waits to tell of these monitors' outages as a pause closes them, and that a down one of `closed` was told. */
@@ -940,16 +980,6 @@ export async function dropReminders(
         ({ waits }) => waits?.payload?.type === "monitor.reminder"
       )
     )
-  );
-}
-
-/** Whether some channel was told the monitor is down, or waits to be, and no end of it is queued. */
-export async function owesEnd(
-  tx: Executor,
-  monitorId: string
-): Promise<boolean> {
-  return (await standing(tx, monitorId, 0)).some(({ pair, waits }) =>
-    waits ? waits.payload?.type !== "monitor.recovered" : pair.told
   );
 }
 

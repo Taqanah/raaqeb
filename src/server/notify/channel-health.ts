@@ -414,7 +414,9 @@ function spellsOf(
     const at =
       row.attempts === 0 && failingSince !== undefined
         ? failingSince
-        : (row.finishedAt ?? (row.nextAttemptAt ?? 0) - waited);
+        : (row.finishedAt ??
+          // A next try pulled in, as a clock set back does, would date it before it was refused.
+          Math.max((row.nextAttemptAt ?? 0) - waited, failingSince ?? 0));
     // Its first attempt was made at least this long before its last.
     const span = delays
       .slice(0, row.attempts - 1)

@@ -1044,41 +1044,55 @@ describe("one waiting message for each monitor and channel arriving on an instal
     });
   });
 
-  test("thousands that wait for one monitor: joined within the time a start may take", async () => {
-    const connection = await fresh();
-    const messages = Array.from({ length: 6000 }, (_, at) => ({
-      at,
-      payload: JSON.stringify({
-        data: {
-          monitor: { checkType: "http", id: "m1", name: "API", target: null },
-          ...(at % 2 === 0 ? { reason: "timeout" } : { downtimeMs: 5 }),
-        },
-        timestamp: new Date(at).toISOString(),
-        type: at % 2 === 0 ? "monitor.down" : "monitor.recovered",
-      }),
-    }));
-    await migratedAround(connection, "_waiting_state", [
-      sql`INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES ('c1', 'Ops', 'webhook', '{}', 0, 0, 0)`,
-      sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES ('m1', 'API', 'http', '{}', 60000, 5000, 0, 0, 0, 0)`,
-      sql`INSERT INTO monitor_channels (monitor_id, channel_id) VALUES ('m1', 'c1')`,
-      ...Array.from(
-        { length: 12 },
-        (_, batch) =>
-          sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at) VALUES ${sql.join(
-            messages
-              .slice(batch * 500, (batch + 1) * 500)
-              .map(
-                ({ at, payload }) =>
-                  sql`(${`n${String(at).padStart(4, "0")}`}, 'c1', 'operator', ${payload}, 'pending', 0, ${at})`
-              ),
-            sql`, `
-          )}`
-      ),
-    ]);
-    const left = await notificationsRepository(executor(connection)).recent(
-      "c1",
-      10
-    );
-    expect(left.map(({ id }) => id)).toEqual(["n5999"]);
-  });
+  test.each([1, 3])(
+    "thousands that wait for %d of its monitors: joined within the time a start may take",
+    async (monitors) => {
+      const connection = await fresh();
+      const isDown = (at: number) => Math.floor(at / monitors) % 2 === 0;
+      const messages = Array.from({ length: 12_000 }, (_, at) => ({
+        at,
+        payload: JSON.stringify({
+          data: {
+            monitor: {
+              checkType: "http",
+              id: `m${at % monitors}`,
+              name: "API",
+              target: null,
+            },
+            ...(isDown(at) ? { reason: "timeout" } : { downtimeMs: 5 }),
+          },
+          timestamp: new Date(at).toISOString(),
+          type: isDown(at) ? "monitor.down" : "monitor.recovered",
+        }),
+      }));
+      await migratedAround(connection, "_waiting_state", [
+        sql`INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES ('c1', 'Ops', 'webhook', '{}', 0, 0, 0)`,
+        ...Array.from({ length: monitors }, (_, at) => [
+          sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES (${`m${at}`}, 'API', 'http', '{}', 60000, 5000, 0, 0, 0, 0)`,
+          sql`INSERT INTO monitor_channels (monitor_id, channel_id) VALUES (${`m${at}`}, 'c1')`,
+        ]).flat(),
+        ...Array.from(
+          { length: 24 },
+          (_, batch) =>
+            sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at) VALUES ${sql.join(
+              messages
+                .slice(batch * 500, (batch + 1) * 500)
+                .map(
+                  ({ at, payload }) =>
+                    sql`(${`n${String(at).padStart(5, "0")}`}, 'c1', 'operator', ${payload}, 'pending', 0, ${at})`
+                ),
+              sql`, `
+            )}`
+        ),
+        sql`ANALYZE`,
+      ]);
+      const left = await notificationsRepository(executor(connection)).recent(
+        "c1",
+        10
+      );
+      expect(left.map(({ id }) => id)).toEqual(
+        Array.from({ length: monitors }, (_, at) => `n${11_999 - at}`)
+      );
+    }
+  );
 });

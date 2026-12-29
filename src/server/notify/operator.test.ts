@@ -563,7 +563,8 @@ function world(
         list: () => Promise.resolve([]),
         since: () => Promise.resolve(new Map()),
         recover: () => Promise.resolve(),
-        owesEnd: () => Promise.resolve(true),
+        ask: () => Promise.resolve(false),
+        owed: () => Promise.resolve(undefined),
         ongoing: async () => {
           outageReads.count += 1;
           await hooks.duringOngoing?.();
@@ -863,7 +864,8 @@ describe("edges of the reminders", () => {
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
           recover: () => Promise.resolve(),
-          owesEnd: () => Promise.resolve(true),
+          ask: () => Promise.resolve(false),
+          owed: () => Promise.resolve(undefined),
           ongoing: () => Promise.resolve([opened]),
           open: () => Promise.resolve(false),
           pullBack: () => Promise.resolve(0),
@@ -900,7 +902,8 @@ describe("edges of the reminders", () => {
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
           recover: () => Promise.resolve(),
-          owesEnd: () => Promise.resolve(true),
+          ask: () => Promise.resolve(false),
+          owed: () => Promise.resolve(undefined),
           ongoing: () => {
             reads += 1;
             return reads === 1
@@ -1420,7 +1423,8 @@ describe("a window's end whose open outages cannot be read yet", () => {
           list: () => Promise.resolve([]),
           since: () => Promise.resolve(new Map()),
           recover: () => Promise.resolve(),
-          owesEnd: () => Promise.resolve(true),
+          ask: () => Promise.resolve(false),
+          owed: () => Promise.resolve(undefined),
           ongoing: () => {
             reads += 1;
             return reads === 1

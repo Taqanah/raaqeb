@@ -1788,6 +1788,8 @@ const seeds: Readonly<Record<number, readonly string[]>> = {
   1162: [],
   // A queue read while the end of what waits is refused again.
   1445: [],
+  // A down whose window ends as its channel is dead.
+  668: [],
   1272: [],
   1284: [],
 };
@@ -2255,6 +2257,57 @@ const examples: Readonly<
       ],
     },
   },
+  "a channel given to a monitor that is down: the down, then its recovered": {
+    hears: [
+      [
+        ["down", 60, 61],
+        ["recovered", 120, 121],
+      ],
+      [
+        ["down", 70, 72],
+        ["recovered", 120, 121],
+      ],
+    ],
+    plan: {
+      ...dayOf([], {
+        changes: [{ at: 70 * minute, channels: [0, 1], monitor: 0 }],
+        monitors: [site([minutes(60, 120)])],
+      }),
+      channels: [[], []],
+    },
+  },
+  "a channel given to a monitor before its good check: one message for both": {
+    hears: [
+      [
+        ["down", 60, 61],
+        ["recovered", 120, 121],
+      ],
+      [["both", 120, 121]],
+    ],
+    plan: {
+      ...dayOf([], {
+        changes: [{ at: 120 * minute, channels: [0, 1], monitor: 0 }],
+        monitors: [site([minutes(60, 120)])],
+      }),
+      channels: [[], []],
+    },
+  },
+  "a channel taken off a monitor and put back while it is down: the recovered alone":
+    {
+      hears: [
+        [
+          ["down", 60, 61],
+          ["recovered", 120, 121],
+        ],
+      ],
+      plan: dayOf([], {
+        changes: [
+          { at: 70 * minute, channels: [], monitor: 0 },
+          { at: 80 * minute, channels: [0], monitor: 0 },
+        ],
+        monitors: [site([minutes(60, 120)])],
+      }),
+    },
   "an answer of 400 to a down until it is mended: the down within the hour": {
     hears: [[["down", 90, 165]]],
     plan: dayOf(
