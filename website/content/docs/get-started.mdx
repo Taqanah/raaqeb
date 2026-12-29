@@ -30,7 +30,7 @@ curl -fsSL https://raaqeb.dev/install.sh | sudo sh
 
 ```sh
 docker run -d --name raaqeb --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
+  -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.4.0
 ```
 
 ولا يصل إليه هناك إلا الخادم نفسه، كما مع المُثبِّت: فافتحه عبر وكيل عكسي، أو عبر SSH كما سبق. احتفظ بوحدة التخزين المسمّاة: ففيها قاعدة البيانات ومفتاح راقب.

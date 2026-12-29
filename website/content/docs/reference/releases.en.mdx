@@ -7,6 +7,213 @@ Releases are published at [github.com/Taqanah/raaqeb/releases](https://github.co
 
 This page lists each release, newest first, with its release notes.
 
+## 0.4.0
+
+2026-12-29. [Release page](https://github.com/Taqanah/raaqeb/releases/tag/v0.4.0)
+
+0.4.0 is the security release for 0.3.0, and the largest release so far: four new kinds of check and seventeen new channels, notifications that say what a check saw and wait until a channel takes them, monitors kept in a file, a command line for scripts and AI agents, and uptime that counts only the time a monitor was observed. **Upgrade every 0.3.0 install: no 0.3.x release will follow.** Read "Before you upgrade" first: it is long, and there is no way back to 0.3.0.
+
+<Callout type="warn">
+**0.3.0 has security faults that this release fixes.** With single sign-on turned on, a person could be signed in as an account that was not theirs, the owner's included. A site you monitor could kill the install with one small compressed answer, or freeze it through a pattern. One request could run a small install out of memory. The whole list is under "Fixes", "Security". The upgrade closes the single sign-on holes and removes nobody who already got in: if you use single sign-on, do the steps under "Sign-in and single sign-on" below.
+</Callout>
+
+### The short version
+
+- **Security fixes** for every 0.3.0 install, most of them in single sign-on
+- **A reverse proxy is required** in front of an install on the internet
+- **New checks**: WebSocket, UDP, gRPC and External alert, TCP over TLS that sends and expects, and more rules for HTTP, DNS and database checks
+- **Seventeen new channels**, a choice of events for each channel, and custom headers on a webhook
+- **Notifications** that say what the check saw, wait until the channel takes them, and can wait for several failed checks or for a monitor they depend on
+- **Raaqeb watches itself**: its own network, its clock, its channels and whether its checks are recorded
+- **Uptime** that counts only observed time, and each month's uptime in a status page's history
+- **A status page** that says how old it is and what its monitors detected
+- **Monitors in a file**, `raaqeb apply`, `raaqeb status`, `wait` and `outage`, and API keys for AI agents
+- **Shorter forms**: a new monitor asks for its name, kind, target, interval and channels
+- **The Linux x64 binary** holds 27 MB at rest where it held 70
+
+### Before you upgrade
+
+**Every install**
+- **Back up first: there is no way back to 0.3.0.** 0.4.0 migrates the database forward, and 0.3.0 then refuses to open it. On SQLite, Raaqeb first copies the database into `snapshots/`. On Postgres it copies nothing, so take a `pg_dump` yourself.
+- **Put a reverse proxy in front of an install on the internet.** From 0.4 Raaqeb leaves the network side of a request to the proxy: how large a body may be, how long a client may take, and how many requests one address may have. The rate rules by address of 0.3 are gone, and Raaqeb no longer answers `408`, or `429` and `503` from them. Use the Caddy or Nginx file of [the reverse proxy page](/en/docs/operate/reverse-proxy). Fly.io is supported with the limits its guide names. With no proxy Raaqeb still starts, and a flood can hold it down.
+- **Behind an Nginx of your own, replace its file with the reverse proxy page's before or with this upgrade.** 0.4 no longer turns a flood away itself, and the file must keep its connections to Raaqeb. [The upgrades page has the steps.](/en/docs/operate/upgrades#nginx-to-0-4) A Caddyfile written from the 0.3 page holds none of the limits: replace it too.
+- **Compose: take the install down before you bring it up on the new `compose.yaml`,** naming every profile in use: `docker compose --profile caddy --profile postgres down`, then the same with `up -d`. Never add `-v`, which deletes the data. The new `compose.yaml` and `Caddyfile` go together. With them `http://<server>:3000` no longer opens from another machine, and a proxy on another host or in another container no longer reaches Raaqeb through the host's port. An install that only changes the image tag keeps its old files and needs none of this. [The steps.](/en/docs/operate/upgrades#compose-to-0-4)
+- **Move your settings out of `.env.local` and `.env.production`.** Raaqeb reads `.env` in its working directory and no other file. 0.3.0 also read those two.
+- **On Linux x64, remove `--unhandled-rejections`, `--hot`, `--watch` and every `--inspect` option from `BUN_OPTIONS`.** The Linux x64 binary, which the amd64 image carries, does not start with them, and its error names the option. `BUN_INSPECT` is ignored there.
+- **A release holds the binaries only compressed, as `.zst` and `.gz`.** If you download one by hand, unpack it first. If you mirror the release's files, mirror these and `SHA256SUMS`, and check them with `sha256sum -c --ignore-missing SHA256SUMS`, since it also lists the unpacked binaries. An `install.sh` saved from 0.2 cannot install 0.4: use the current one. A server with neither `zstd` nor `gzip` needs one of them before it installs or upgrades.
+- **Exports are a new version.** 0.3.0 cannot import a file 0.4.0 writes. Exports from 0.1 to 0.3 still import.
+- **On Fly.io, add `swap_size_mb = 512` to a `fly.toml` you copied earlier.** The shipped file has it now, and an older copy gets no swap from the upgrade.
+- **Some requests are now refused.** A request whose `Host` header names no host, or that carries two, answers `400`: check a load balancer's plain health check. A body under `/api/auth/` over 8 KiB answers `413`, a JSON body nested over 100 levels `400`, and a path over 1,024 characters `414`.
+
+**Sign-in and single sign-on**
+- **With single sign-on on 0.3.0: after the upgrade, as an owner, read "Single sign-on identities" on the team page.** Remove every identity marked **Address not verified**, **Address unknown** or **Another address** that you do not recognise, then set a new password for that account, revoke API keys you do not recognise, and read the audit log. Do it whether or not the banner shows. [The steps.](/en/docs/operate/upgrades#linked-identities)
+- **If you replaced your identity provider while on 0.3.0, do the same even if nothing looked wrong.** Someone at the new provider could sign in as an account linked under the same ID at the old one. The upgrade does not undo that, and a session they opened stays open.
+- **Look for accounts a posted token made.** On the team page: a viewer whose last sign-in reads "Not yet", with an invitation to the same address still open. Remove the account, revoke the invitation and invite the person again. For an account that existed already: a session on its account page with no sign-in in the audit log at that time. Set a new password for it through "Forgot password", which ends every session.
+- **Set a new password for every account that is not an owner and has both a password and a provider sign-in.** The checks above miss one case: someone took an invitation and set a password, and the real person has since signed in through the provider.
+- **If you cannot tell, deactivate the account and reactivate it.** That ends every session. It also revokes the account's API keys and the open invitations it sent.
+- **Some provider answers are now refused:** an `email_verified` that is neither true nor the text `"true"`, a userinfo `sub` that differs from the ID token's, and an ID token without `iat`.
+- **Sign-in's `429` has another shape:** JSON `{"message": …}` with `X-Retry-After`, where 0.3 answered plain text with `Retry-After`. One client gets three sign-ins in a row less than ten seconds apart, where 0.3 gave six and then one every 10 seconds.
+
+**Monitors and probes**
+- **Upgrade your probes first, then the install.** A 0.4 probe works with a 0.3.0 install. A probe at 0.3.0 does not: a 0.4 install no longer gives it the monitors with a **JSON value matches** rule, and it stops checking altogether once one of its monitors uses a new kind of check or a new rule. Channels are told once that the probe needs an upgrade.
+- **Check every "JSON value matches" pattern.** Patterns run on an engine a monitored site cannot stall, which does not take lookarounds `(?=…)` `(?!…)` `(?<=…)` `(?<!…)`, backreferences `\1` and `\k<name>`, `\p{…}`, `[[:alpha:]]`, `\x{…}`, `\u{…}`, `\A`, `\z`, `\Q`, `\E`, `\a`, `[\b]` or `(?m:…)`. A monitor saved with one goes down with "The assertion's pattern is not supported" until you change it. A value over 8,192 characters fails the rule, very large patterns are refused (a long repeat of a large class under `(?i:…)` among them), an emoji counts as one character, and `(?i:k)` and `(?i:s)` also match the Kelvin sign and the long s.
+- **A monitor's description now goes out in its notifications.** Until now only the form showed it. If you kept private notes there, move them before you upgrade: there is no switch.
+- **A JSON path that starts with `$` reads from the body itself.** A body whose top-level key is exactly `$`, read as `$.status`, is now reached as `$.$.status`.
+- **If you shortened a monitor's interval in the last 30 days and mean to set it back, do so before upgrading.** From 0.4 a changed interval no longer rewrites earlier uptime, and one shortened before the upgrade and set back after it leaves the earlier checks as no data for up to 30 days.
+
+**Uptime figures**
+- **Past uptime can move after this upgrade,** on monitor pages, status pages, reports, the management API and `/metrics`. It can rise: time Raaqeb itself was stopped during an outage no longer counts as downtime, on up to 90 days of a published status page. It can rise or fall for a job that does not run every day: the days between its runs now count, a missed run counts in full, and the first night fills the last 30 days.
+- **A monitor whose only check failed and was then paused reads 0%,** where it read "No data". Check an alert you built on the uptime metric.
+
+**Notifications and webhook receivers**
+- **A webhook receiver may get the same message more than once.** A down, recovered or degraded message that is not answered with `2xx` is sent again every 20 minutes until it is, under the same `webhook-id`, where 0.3 gave up after four attempts. Drop a repeat by its `webhook-id`. One answered `400`, `413`, `414`, `415` or `422` is tried every hour.
+- **Webhook receivers get new values.** One that checks against a fixed list must accept the new events `monitor.unreadable`, `monitor.readable`, `checks.failing`, `checks.recovered`, `network.recovered`, `channel.failing` and `channel.recovered`, the new reasons `alert_open`, `heartbeat_overran`, `value_too_long`, `pattern_unsupported` and `not_a_number`, and new optional fields: `text`, a monitor's `description`, `expected`, `observed`, `limitMs`, `observedMs`, `assertion`, `down` on a recovered notice, `intermediate` on a certificate and `outdated` on a probe event.
+- **Notifications are worded differently.** The subject says what happened, to what and why ("Payments is down: status 503"), and the lines "The monitor is down", "Monitor:" and "Reason:" are gone. Change a mail filter or a receiver that matches on the words.
+
+**The management API**
+- **Refused inputs carry a `code`.** Match on `code`, not on `message`: every message is worded differently in this release. Accept a code you do not know.
+- **A body the API used to ignore is refused.** An unknown key answers `422`, `unknown_key`, at any depth, when creating, changing or testing a monitor, changing a status page, creating or changing a channel, opening an incident, posting an incident's update and changing a maintenance window. A password sent under a misspelled key was accepted and the old one stayed: if you changed a password through the API, check that the new one works. A pause takes no body, `{}` or `durationMs` alone. `paused` on a new monitor is refused: create it, then pause it.
+- **An id that does not exist is refused.** Testing, acknowledging or grouping a monitor that does not exist answers `404`, and a group takes all the monitors or none. A call that lists a channel, location, monitor or component that does not exist answers `422`, where the entry was left out. Drop old ids from what a script sends.
+- **A save keeps every secret it does not send.** `PUT` of a monitor without `credentials` keeps what is stored: send `null` for `auth`, `proxyAuth` or `clientKey` to clear it. A channel's secret sent as `""` clears it. `PUT` of a status page without `access` leaves it as it is, where it made the page public: send `{ "mode": "public" }` to open a page. `access.passwordDigest` is gone from answers.
+- **A stored secret stays with its address.** A save or a test that moves a monitor's URL, token URL or proxy, or a channel's server or webhook URL, to another protocol, host or port must send the secret again, or it is refused with `secret_not_stored`. The forms ask the same.
+- **A query parameter an operation does not take answers `422`,** and so does one sent twice. They were ignored.
+- **A change to a maintenance window no longer drops a part it cannot use.** To change the text alone, leave `startsAt`, `endsAt` and `componentIds` out; one sent as `null` is refused. On a scheduled window send the three together or none. On a window in progress send only `endsAt` beside the text. A change that leaves `message` out removes the description, which is now optional.
+- **Limits.** A body may hold 10,000 list items and fields (`422`, `too_many`), a refusal names at most 100 problems and counts the rest in `issuesOmitted`, and a text with a NUL is refused (`unstorable_text`). An account holds at most 50 API keys that have not expired: one already over that keeps its keys and makes no new one.
+- **"Check now" on a monitor checked only from probes answers `409`, `probes_only`,** where it answered `unknown`.
+- **A script that downloads a backup checks what it got.** Check for `Content-Type: application/zstd`: a script whose session ended is redirected to the sign-in page. The header `raaqeb-left-out` counts the monitors the file leaves out. A fifth history download at once is redirected too.
+- **Regenerate a client made from the OpenAPI document.** It now says what the API answers.
+
+### New features
+
+**Monitors**
+- **WebSocket, UDP and gRPC monitors.** A WebSocket or UDP monitor can send a text and expect one in the first reply. A gRPC monitor asks the standard health service.
+- **External alert monitor.** Axiom, Alertmanager, Grafana or any JSON sender posts to the monitor's URL when an alert opens and closes. The monitor is down while an alert is open, its page lists the latest calls and the refused ones, and **Close open alerts** closes them by hand.
+- **TCP over TLS.** A TCP monitor can connect over TLS from the first byte or after STARTTLS (SMTP, IMAP, LDAP), warn before the certificate expires, and send text or bytes and expect a reply. It is "TCP / TLS" in the list.
+- **More HTTP rules.** A JSON value exists, compares as a number, is one of a list, or an array has a length. A monitor can be kept to IPv4 or IPv6, and can require that the address it reached is in a list (**Resolved IP in**).
+- **DNS response code.** A DNS monitor can expect `NXDOMAIN` or `SERVFAIL`.
+- **A number limit on a database monitor.** A Postgres, MySQL, Redis or MongoDB monitor compares its answer with a number (=, \<, \<=, >, >=), so it goes down when a queue passes a limit.
+- **Certificate warnings.** A new HTTPS monitor starts with the warning on, a short-lived certificate warns in the last quarter of its life, and an intermediate certificate about to expire is warned of by name.
+- **A job's run time.** A job calls its heartbeat URL with `/start` when it begins, or sends `duration` when it ends. The page charts the run time, and **Longest run** takes the monitor down when a job runs too long or never ends.
+- **A pause that ends.** Pause for 30 minutes, 1, 4 or 24 hours, or until resumed; the API takes any length up to 30 days.
+- **Dependencies.** A monitor names up to 20 monitors it depends on. While one of them is down it is still checked, and its down notification waits.
+- **Failure and recovery thresholds.** Tell a down only after 1 to 10 failed checks in a row, and a recovery after as many good ones. State and uptime still follow every check.
+- **Reference addresses.** Name two or three, and while none of them answers Raaqeb takes its own network to be gone: failing checks are not judged for up to ten minutes, the status page says "Last confirmed at", and channels hear when the network is back.
+- **Recipes** in the docs: a Prometheus number, a vendor's status page, a DNS change, Raaqeb itself and a queue.
+
+**Notifications**
+- **Seventeen channels.** incident.io, ilert, SIGNL4, Squadcast, Jira Service Management, GitLab alerts, Splunk, Datadog, New Relic, Mattermost, Rocket.Chat, Zulip, Matrix, Webex, Pushover, Gotify and Twilio SMS, chosen from one searchable list.
+- **What the check saw.** Every notification says what was expected and what was observed, names the failed rule, and carries the monitor's description.
+- **A channel hears what is true.** A down, recovered or degraded message waits until the channel takes it, one for each monitor, tried every 20 minutes. If the monitor recovered meanwhile, one message says both. A channel given to a monitor that is already down is told so. Nothing about an outage arrives during the monitor's maintenance window. [The five rules.](/en/docs/notifications#the-queue-and-retries)
+- **Events for each channel.** A channel chooses which of six events it takes. New on-call and phone channels start with Down and Recovered only, and apply to no new monitor until you say so.
+- **Webhook headers and text.** A webhook channel sends request headers of your own, kept secret, and every body carries a `text` line in English with a link to the monitor.
+- **Who was told.** A down monitor's page says, for each channel, whether the notification was sent, failed, waits, or what holds it.
+- **No one is told.** A monitor that no channel takes Down from says so on its page and in the list, and a new channel offers to take the monitors that have none.
+- **A channel that stops delivering.** After 12.5 minutes of refusals the other channels are told once, and again when it is back. Every admin page shows a banner.
+- **Checks that are not recorded.** When no check can be stored for two minutes, the channels are told once, and again when it is over.
+
+**Status pages and incidents**
+- **Last confirmed.** A page that cannot refresh, or is over ten minutes old, turns grey and says when it was last confirmed. A CDN may serve the last copy for up to an hour while the install is down.
+- **Detected automatically.** A component its monitors found down, with no incident written yet, says so and names the affected components.
+- **Readable while the database is away.** A public page answers `503` with its last copy, for at most an hour.
+- **Monthly uptime.** The history shows each component's uptime and downtime for every month.
+- **Status as JSON for other sites.** `status.json` and `components.json` in the Statuspage shape, which a browser on any site may read from a public page.
+- **An incident's real times.** Say when the problem began, or publish an incident as already resolved with both times. **Notify subscribers** can be unticked for one incident or update.
+- **A maintenance window without a description.**
+
+**The command line, files and the API**
+- **`raaqeb status`, `wait`, `outage` and `api`** ask a running install from a terminal or a CI job, with `RAAQEB_SERVER` and `RAAQEB_KEY`. `wait` returns once a monitor or a group is healthy, for a deploy.
+- **Monitors in a file.** `raaqeb apply <file>` makes the install's monitors match a YAML or JSON file, all or nothing, with `--dry-run`. A monitor a file manages is read-only in the admin until you release it.
+- **API keys for AI agents.** A key marked **For an agent** reads, checks, acknowledges and changes monitors, and leaves deleting, channels and publishing to a person: for an incident it gets a link that opens the form filled in.
+- **More of the API.** List outages, read why an outage opened, acknowledge, read uptime, filter the monitor list by name, tag and group, and read a monitor's state with when it was measured.
+- **Tests in the audit log.** Testing a monitor or a channel is recorded with who did it and where it went.
+
+**The install itself**
+- **Outgoing heartbeat.** Raaqeb calls a URL of yours every minute while its checks are recorded, so another service notices when it stops.
+- **Raaqeb's own metrics and health.** `/metrics` reports the last recorded check, the most overdue check, waiting and failed notifications, database size and memory. `/health` says `checks` and `channels`, and still answers `200`.
+- **Linked identities.** Owners see on the team page who at the identity provider signs in as which account, and remove a link.
+- **A lost Postgres connection.** Raaqeb replaces its connections by itself in about ten seconds, where it took a restart or 16 minutes.
+- **A fuller backup.** A full export carries monitor dependencies, what each maintenance window covered and what each channel was told, and it names a monitor it had to leave out because it could not be read.
+
+**The admin area**
+- **Shorter forms.** A new monitor asks for its name, kind, target, interval and channels, with the kind picked from one searchable list. The status page, maintenance and single sign-on forms open on one screen, a text shows one language until you add the other, and the rest is under **Advanced**.
+- **A down monitor's page** opens with the reason, the value seen, since when, the description, and **Acknowledge** and **Open an incident**.
+- **A list that keeps up.** The monitor list shows what is down first and refreshes every minute. A row can pause for a chosen length.
+- **Settings in two groups,** **My account** and **Install**, and links to the docs beside each kind of check and channel.
+
+### Fixes
+
+**Security**
+- With single sign-on, a provider that sent "email not verified" as text was read as verified, so a person could be signed in as the account that holds an address, the owner's included.
+- With single sign-on, an identity token posted straight to the server signed its holder in, past the invitation's role, the second step and the audit log.
+- After the identity provider was replaced, a person at the new one whose ID matched was signed in as the old account.
+- Required single sign-on could be got round by a sign-in already waiting for its second step or already under way, and by an old password session.
+- A stored secret followed a changed address: a monitor's or a channel's to a new URL, and the single sign-on client secret to a new discovery URL.
+- Any role's API key could read a digest of a status page's password, and a page saved through the API without its access became public.
+- A site you monitor, or a subscriber's webhook, could kill the install with one small compressed answer. Raaqeb now runs on Bun 1.5 and decodes answers itself.
+- A site you monitor could freeze the install for seconds with an answer built against a **JSON value matches** pattern.
+- One request holding far more than any form sends could run a small install out of memory: through the management API, from a signed-in account or a probe token, and from anyone at the sign-in form.
+- A signed-in account could do the same with downloads it never read, and freeze the install with an SVG full of comments.
+- A sign-in with an empty password told a stranger whether an address has an account.
+- Wrong second-step codes sent all at once were all judged, past the limit of ten.
+- A script could fill the audit log and the sign-in log with refused sign-ins that never happened.
+
+Every 0.3.0 install should upgrade.
+
+**Notifications**
+- A message that failed four times in about 12 minutes was lost, so a channel could miss an outage or never hear that it was over.
+- One failing message held back every later alert on its channel.
+- A recovery inside a maintenance window was never told, which left an on-call alert open.
+- Deleting a channel could silence a monitor's other channel until a restart or an edit.
+- One slow check sent "degraded" and its end. It now takes two slow checks in a row.
+- A degraded monitor's message said "check passed". It says the response time.
+- After an import with notifications held, a down monitor later sent "recovered" with no "down".
+
+**Uptime and history**
+- Changing a monitor's interval rewrote its earlier uptime.
+- Time Raaqeb itself was stopped during an outage counted as downtime on status pages and in reports.
+- A job that runs weekly or less often showed a week's outage as one day, its figure changed with the weekday it was read on, and it lost its state once its checks were purged: a job down for months read "operational".
+- Linking or unlinking a monitor and a component changed past maintenance and downtime.
+- Pausing a down job for a second ended its downtime.
+- A lost write could leave a recovered monitor "down" until its next check, or a missed job untold.
+
+**Monitors and scheduling**
+- A stopped daily job could be told up to a day after its grace, and a job missed around a restart was lost.
+- Monitors created or resumed together ran in the same second from then on.
+- One monitor whose stored settings could not be read stopped the list from opening, and after a restart nothing was checked. Only that monitor is set aside now, and its channels are told.
+- Moving the server's clock could leave monitors unchecked.
+- On SQLite, a backup tool reading the database froze Raaqeb for five seconds at a time.
+- "Check now" on a monitor checked only from probes recorded an old result.
+- An expired certificate read "expires soon".
+
+**Forms, pages and the API**
+- A form lost what was typed when Enter was pressed before the page was ready, when a link failed to load under the mouse, and when a save met an ended session, a new version or a silent database. The page now stays and says why beside the button.
+- With the database silent, an operator was sent to the sign-in form. The admin says "The database is not answering; try again shortly." and keeps the session.
+- A form saved after something chosen in it was deleted elsewhere said "saved" and dropped it, so a monitor could end up alerting nobody. It names what was deleted.
+- In the hour that comes twice when clocks go back, an incident or maintenance time was saved as the earlier one without asking.
+- A browser that did not know one of the server's time zones could not open the status page, and Safari's engine broke Arabic pages that hold a count.
+- On a phone a component that is not operational showed only an icon, and Arabic labels ran into their values.
+- A backup or a report downloaded over a slow line behind a proxy arrived cut short.
+- The management API answered `500` for a field of the wrong JSON kind, and a server error for a NUL or an oversized token in an address.
+- On Postgres, monitors added at once to a new group were refused.
+
+### Changes
+
+- Raaqeb runs on Bun 1.5. The Linux x64 binary and the amd64 image are compiled ahead of time: 27 MB at rest where 0.3.0 held 70, about three times faster to start, and about 104 MB. The other binaries are about half as large again as 0.3.0's.
+- The Arabic interface says مصادقة, خادم, مشفّر and السبب where it said استيثاق, خادوم, معمّى and العلة, and keeps تنبيه for a message about a problem.
+- A monitor's page shows uptime for 24 hours and 90 days; the 7-day and 30-day figures are gone. The monitor list has no sort control.
+- Ctrl+S saves the page's one form and never publishes an incident or sends anything.
+- Once single sign-on is required, API keys of accounts that are not owners keep working until you revoke them. Changing the discovery URL asks for the client secret again and ends single sign-on sessions.
+- An account is mailed at most five sign-in codes in 5 minutes and five password reset links an hour, whoever asks for them.
+- The audit log no longer records a command that changed nothing, such as deleting what is already gone.
+- Public pages send `Cache-Control: public, max-age=0, stale-if-error=3600`. After you make a page private or delete it, purge it from your CDN, which may otherwise show its copy for up to an hour while the install is down.
+- The getting-started checklist ticks its channel step only when a monitor notifies a channel.
+- A channel's page no longer shows a preview of its notifications; the docs show what each kind sends.
+- The shipped Caddy file and the documented Nginx and Traefik files compress pages, scripts and JSON. A proxy file you copied earlier needs the lines added.
+- `raaqeb --version` and the health check start faster, and the heartbeat form's `curl` command retries for about 30 seconds while Raaqeb restarts.
+- The docs say what 0.4 does on every page, with a page for AI agents and one for the reverse proxy.
+
+**Full changelog**: [v0.3.0...v0.4.0](https://github.com/Taqanah/raaqeb/compare/v0.3.0...v0.4.0)
+
 ## 0.3.0
 
 2026-11-24. [Release page](https://github.com/Taqanah/raaqeb/releases/tag/v0.3.0)

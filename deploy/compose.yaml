@@ -13,7 +13,7 @@ name: raaqeb
 
 services:
   raaqeb:
-    image: ghcr.io/taqanah/raaqeb:0.3.0
+    image: ghcr.io/taqanah/raaqeb:0.4.0
     restart: unless-stopped
     ports:
       # Published to this machine alone, for a proxy on it: a port open to every interface is a way around the proxy.

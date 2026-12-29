@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/** The ICANN section of the Public Suffix List (https://publicsuffix.org/list/public_suffix_list.dat), VERSION 2026-11-23_15-54-01_UTC: its rules alone, in punycode, one a line, with a newline before the first and after the last. Written by scripts/public-suffixes.ts; never edited by hand. */
+/** The ICANN section of the Public Suffix List (https://publicsuffix.org/list/public_suffix_list.dat), VERSION 2026-12-23_14-22-00_UTC: its rules alone, in punycode, one a line, with a newline before the first and after the last. Written by scripts/public-suffixes.ts; never edited by hand. */
 export const publicSuffixRules = `
 ac
 com.ac
@@ -585,10 +585,13 @@ org.bt
 bv
 bw
 ac.bw
+agric.bw
 co.bw
 gov.bw
+me.bw
 net.bw
 org.bw
+shop.bw
 by
 gov.by
 mil.by

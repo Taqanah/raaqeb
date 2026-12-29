@@ -40,7 +40,7 @@ The script stops with a message when the network is down, when the repository ha
 The script:
 
 1. picks the binary for the machine: `x86_64` or `aarch64` from `uname -m`, musl when the system's own `ldd` says so;
-2. downloads `SHA256SUMS` and the binary compressed: the `.zst` where `zstd` is installed; without it, or when the `.zst` cannot be downloaded, the `.gz` where `gzip` is. It checks the download against `SHA256SUMS` before unpacking it and the binary after, and refuses either if it does not match. Where neither is installed, it stops and asks you to install one, unless the release or mirror holds the raw binary, as releases before 0.4 do: it then downloads that and checks it. It also takes the raw binary when the release lists or holds no compressed file, as one before 0.3.0;
+2. downloads `SHA256SUMS` and the binary compressed: the `.zst` where `zstd` is installed; without it, or when the `.zst` cannot be downloaded, the `.gz` where `gzip` is. It checks the download against `SHA256SUMS` before unpacking it and the binary after, and refuses either if it does not match. Where neither is installed, it stops and asks you to install one, unless the release or mirror holds the raw binary, as releases before 0.4 do: it then downloads that and checks it. It also takes the raw binary when the release lists or holds no compressed file, as one before 0.3;
 3. on Alpine, adds `libstdc++` and `libgcc`;
 4. installs `/usr/local/bin/raaqeb`;
 5. creates the `raaqeb` system user and group, and the data directory `/var/lib/raaqeb`, mode 0700, owned by that user;
@@ -94,7 +94,7 @@ irm https://raaqeb.dev/install.ps1 | iex
 It installs the latest stable release. `$env:RAAQEB_VERSION = '0.3.0-beta.1'; irm https://raaqeb.dev/install.ps1 | iex` installs the release you name, a pre-release for one. `RAAQEB_DOWNLOAD_URL` wins over both and may be a URL or a local folder holding the binaries, compressed or not, `SHA256SUMS` and `install.ps1`: `$env:RAAQEB_DOWNLOAD_URL = 'C:\raaqeb'; iex (Get-Content -Raw C:\raaqeb\install.ps1)`. The script:
 
 1. picks `raaqeb-windows-x64.exe` or `raaqeb-windows-arm64.exe` by the machine's own architecture, which an emulated PowerShell does not change;
-2. downloads `SHA256SUMS` and the binary as `.exe.gz`, which PowerShell unpacks itself. It checks the download against `SHA256SUMS` before unpacking it and the binary after, and refuses either if it does not match. A release that lists or holds no `.exe.gz`, as one before 0.3.0, gives the raw binary, checked the same way;
+2. downloads `SHA256SUMS` and the binary as `.exe.gz`, which PowerShell unpacks itself. It checks the download against `SHA256SUMS` before unpacking it and the binary after, and refuses either if it does not match. A release that lists or holds no `.exe.gz`, as one before 0.3, gives the raw binary, checked the same way;
 3. installs `C:\Program Files\Raaqeb\raaqeb.exe`;
 4. creates `C:\ProgramData\Raaqeb`, owned by the Administrators. Only they and SYSTEM have full access, and the folder inherits no permissions. Local Service may read the folder and the env file `.env` in it, and write only in the data directory, `data`. The installer writes `.env` the first time only. A folder of that name that another account made first is refused, since a planted `.env` or install key cannot be trusted: look inside it, remove it, and run the installer again;
 5. registers the task `Raaqeb` in Task Scheduler: the binary itself, run as Local Service from that folder, started at boot and again within a minute whenever it is not running, with no time limit;
@@ -117,7 +117,7 @@ The image runs the glibc binary on distroless, as uid 65532, with `/data` as its
 
 ```sh
 docker run -d --name raaqeb --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.3.0
+  -p 127.0.0.1:3000:3000 -v raaqeb-data:/data ghcr.io/taqanah/raaqeb:0.4.0
 ```
 
 The port is published to the server alone, `127.0.0.1:3000`, because an install that faces the internet [runs behind a reverse proxy](/en/docs/operate/reverse-proxy) and an open port is a way around it. Open it from your own machine with `ssh -L 3000:127.0.0.1:3000 <server>`, then `http://127.0.0.1:3000`. To answer other machines directly, on a private network, write `-p 3000:3000`.
