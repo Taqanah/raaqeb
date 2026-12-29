@@ -945,10 +945,7 @@ describe("one waiting message for each monitor and channel arriving on an instal
       told: 0,
     },
     {
-      left: [
-        ["degraded_started", "pending"],
-        ["degraded_started", "pending"],
-      ],
+      left: [["degraded_started", "pending"]],
       rows: [
         ["degraded_started", "pending"],
         ["degraded_started", "pending"],
@@ -1042,6 +1039,226 @@ describe("one waiting message for each monitor and channel arriving on an instal
       timestamp: new Date(1).toISOString(),
       type: "monitor.recovered",
     });
+  });
+
+  type Slow = readonly [
+    kind: "both" | "degraded_ended" | "degraded_started" | "down" | "recovered",
+    status: "pending" | "sent",
+    failure?: string,
+  ];
+  const late =
+    '{"params":{"expected":["2xx"],"observed":504,"reason":"unexpected_status"}}';
+  test.each<
+    [
+      title: string,
+      rows: readonly Slow[],
+      left: readonly string[],
+      told: 0 | 1 | 2,
+    ]
+  >([
+    ["told slow", [["degraded_started", "sent"]], [], 1],
+    [
+      "its start waits",
+      [["degraded_started", "pending"]],
+      ["degraded_started"],
+      0,
+    ],
+    [
+      "fast again, both wait",
+      [
+        ["degraded_started", "pending"],
+        ["degraded_ended", "pending"],
+      ],
+      [],
+      0,
+    ],
+    [
+      "told slow, its end waits",
+      [
+        ["degraded_started", "sent"],
+        ["degraded_ended", "pending"],
+      ],
+      ["degraded_ended"],
+      1,
+    ],
+    [
+      "told slow, slow again before its end went",
+      [
+        ["degraded_started", "sent"],
+        ["degraded_ended", "pending"],
+        ["degraded_started", "pending"],
+      ],
+      [],
+      1,
+    ],
+    [
+      "told slow and then down",
+      [
+        ["degraded_started", "sent"],
+        ["down", "sent"],
+      ],
+      [],
+      0,
+    ],
+    [
+      "told slow, then both of an outage",
+      [
+        ["degraded_started", "sent"],
+        ["both", "sent"],
+      ],
+      [],
+      0,
+    ],
+    [
+      "told slow in an outage's good checks, then up",
+      [
+        ["down", "sent"],
+        ["degraded_started", "sent"],
+        ["recovered", "sent"],
+      ],
+      [],
+      1,
+    ],
+    [
+      "its start waits, then a down",
+      [
+        ["degraded_started", "pending"],
+        ["down", "pending"],
+      ],
+      ["down"],
+      0,
+    ],
+    [
+      "the message for both waits, then its start",
+      [
+        ["both", "pending"],
+        ["degraded_started", "pending"],
+      ],
+      ["recovered"],
+      0,
+    ],
+    [
+      "its start waits, and may have arrived",
+      [["degraded_started", "pending", late]],
+      ["degraded_started"],
+      2,
+    ],
+    [
+      "its end waits, and may have arrived",
+      [
+        ["degraded_started", "sent"],
+        ["degraded_ended", "pending", late],
+      ],
+      ["degraded_ended"],
+      2,
+    ],
+  ])(
+    "a slow monitor of an install from before, %s",
+    async (_, rows, left, told) => {
+      const connection = await fresh();
+      await migratedAround(connection, "_slow_pair", [
+        sql`INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES ('c1', 'Ops', 'webhook', '{}', 0, 0, 0)`,
+        sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES ('m1', 'API', 'http', '{}', 60000, 5000, 0, 0, 0, 0)`,
+        sql`INSERT INTO monitor_channels (monitor_id, channel_id) VALUES ('m1', 'c1')`,
+        ...rows.map(([kind, status, failure], at) => {
+          const type = kind === "both" ? "recovered" : kind;
+          const payload = JSON.stringify({
+            data: {
+              monitor: { checkType: "http", id: "m1", name: "A", target: null },
+              ...(type === "recovered" && { downtimeMs: 5 }),
+              ...(kind === "both" && { down: { reason: "timeout" } }),
+              ...(kind === "down" && { reason: "timeout" }),
+              ...(kind === "degraded_started" && {
+                limitMs: 1,
+                observedMs: 2,
+                reason: "slow",
+              }),
+            },
+            timestamp: new Date(at).toISOString(),
+            type: `monitor.${type}`,
+          });
+          // As the migration before this one leaves an outage's.
+          const state = kind.startsWith("degraded")
+            ? [null, null]
+            : ["m1", "down"];
+          return sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at, monitor_id, topic, reason, failure) VALUES (${`n${at}`}, 'c1', 'operator', ${payload}, ${status}, 0, ${at}, ${state[0]}, ${state[1]}, ${failure ? 2 : null}, ${failure ?? null})`;
+        }),
+      ]);
+      const run = executor(connection);
+      const waits = (
+        await notificationsRepository(run).recent("c1", 10)
+      ).flatMap(({ payload, status }) =>
+        status === "pending" ? [payload.type.slice("monitor.".length)] : []
+      );
+      expect(waits).toEqual([...left]);
+      expect(
+        await run.rows(sql`SELECT told_slow FROM monitor_channels`)
+      ).toEqual([{ told_slow: told }]);
+    }
+  );
+
+  test("slow monitors on a channel that dropped messages: told by what is left, and by their checks", async () => {
+    const connection = await fresh();
+    const tested = JSON.stringify({
+      data: { channel: { id: "c1", name: "Ops" } },
+      timestamp: new Date(1).toISOString(),
+      type: "channel.test",
+    });
+    const says = (id: string, kind: "ended" | "started") =>
+      JSON.stringify({
+        data: {
+          monitor: { checkType: "http", id, name: id, target: null },
+          ...(kind === "started" && {
+            limitMs: 1,
+            observedMs: 2,
+            reason: "slow",
+          }),
+        },
+        timestamp: new Date(60).toISOString(),
+        type: `monitor.degraded_${kind}`,
+      });
+    const monitors = [
+      { id: "slow", result: 1 },
+      { id: "fast", result: 0 },
+      { id: "slow, its start waits", result: 1, waits: "started" },
+      { id: "fast, its end waits", result: 0, waits: "ended" },
+    ] as const;
+    await migratedAround(connection, "_slow_pair", [
+      sql`INSERT INTO channels (id, name, type, config, applies_to_new, created_at, updated_at) VALUES ('c1', 'Ops', 'webhook', '{}', 0, 0, 0), ('c2', 'Mail', 'webhook', '{}', 0, 0, 0)`,
+      ...Array.from(
+        { length: 50 },
+        (_, at) =>
+          sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at) VALUES (${`t${at}`}, 'c1', 'test', ${tested}, 'sent', 1, ${at})`
+      ),
+      ...monitors.flatMap(({ id, result, ...more }) => [
+        sql`INSERT INTO monitors (id, name, check_type, config, interval_ms, timeout_ms, retries, paused, created_at, updated_at) VALUES (${id}, ${id}, 'http', '{}', 60000, 5000, 0, 0, 0, 0)`,
+        sql`INSERT INTO monitor_channels (monitor_id, channel_id) VALUES (${id}, 'c1'), (${id}, 'c2')`,
+        sql`INSERT INTO checks (monitor_id, started_at, result, reason, attempts, bytes) VALUES (${id}, 1, 0, 0, 1, 0), (${id}, 2, ${result}, 0, 1, 0)`,
+        ...("waits" in more
+          ? [
+              sql`INSERT INTO notifications (id, channel_id, kind, payload, status, attempts, queued_at) VALUES (${`w ${id}`}, 'c1', 'operator', ${says(id, more.waits)}, 'pending', 0, 60)`,
+            ]
+          : []),
+      ]),
+    ]);
+    const run = executor(connection);
+    // The other channel keeps few messages, so it dropped none and was told of nothing.
+    expect(
+      await run.rows(
+        sql`SELECT monitor_id, channel_id FROM monitor_channels WHERE told_slow = 1 ORDER BY monitor_id`
+      )
+    ).toEqual([
+      { channel_id: "c1", monitor_id: "fast, its end waits" },
+      { channel_id: "c1", monitor_id: "slow" },
+    ]);
+    expect(
+      await run.rows(
+        sql`SELECT id FROM notifications WHERE status = 'pending' ORDER BY id`
+      )
+    ).toEqual([
+      { id: "w fast, its end waits" },
+      { id: "w slow, its start waits" },
+    ]);
   });
 
   test.each([1, 3])(

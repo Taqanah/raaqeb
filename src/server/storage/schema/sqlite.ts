@@ -525,6 +525,8 @@ export const monitorChannels = sqliteTable(
       .references(() => channels.id, { onDelete: "cascade" }),
     /** 1 while the last thing the channel took of the monitor's outages is a down one with no end; also when it takes none, so an end is still owed. */
     toldDown: integer("told_down").notNull().default(0),
+    /** It holds a slow period's start with no end: its end is owed. 2 when nobody knows, since one of the two may have arrived. */
+    toldSlow: integer("told_slow").notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.monitorId, table.channelId] }),

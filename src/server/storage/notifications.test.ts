@@ -439,28 +439,6 @@ describe("the notification queue's table", () => {
     ).toEqual([t0 + 4, t0 + 1]);
   });
 
-  test("many messages about other channels: a channel's own sends are still all kept", async () => {
-    const repos = await repositories();
-    const { a, b } = await twoChannels(repos);
-    const about: NotificationPayload = {
-      data: { channel: { id: b, name: "b" } },
-      timestamp: new Date(t0).toISOString(),
-      type: "channel.recovered",
-    };
-    for (const payload of [notice, about, about]) {
-      // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
-      await repos.notifications.record({
-        channelId: a,
-        kind: "operator",
-        payload,
-        queuedAt: t0,
-        settlement: { at: t0, attempts: 1, status: "sent" },
-      });
-    }
-    expect(await repos.notifications.cutSince(2, t0)).toEqual(new Set());
-    expect(await repos.notifications.cutSince(1, t0)).toEqual(new Set([a]));
-  });
-
   test("a notification waiting behind a failed one: the channel's latest is the failed one", async () => {
     const repos = await repositories();
     const { a } = await twoChannels(repos);
@@ -546,6 +524,30 @@ describe("the notification queue's table", () => {
     const back = t0 - 3_600_000;
     await repos.notifications.pullBack(back, back + 1, back + 3_600_000);
     expect(await backlog(back)).toEqual([1, back]);
+  });
+
+  test("many messages about other channels: a channel's own sends are still all kept", async () => {
+    const repos = await repositories();
+    const { a, b } = await twoChannels(repos);
+    const about: NotificationPayload = {
+      data: { channel: { id: b, name: "b" } },
+      timestamp: new Date(t0).toISOString(),
+      type: "channel.recovered",
+    };
+    for (const payload of [notice, about, about]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each send is recorded after the one before it
+      await repos.notifications.record({
+        channelId: a,
+        kind: "operator",
+        payload,
+        queuedAt: t0,
+        settlement: { at: t0, attempts: 1, status: "sent" },
+      });
+    }
+    const isCut = async (keep: number) =>
+      (await repos.notifications.ofOutage("m1", t0, keep)).isCut;
+    expect(await isCut(2)).toBe(false);
+    expect(await isCut(1)).toBe(true);
   });
 
   test("pruning keeps the newest finished notifications and every pending one", async () => {
@@ -1204,6 +1206,167 @@ describe("what waits to tell a channel of a monitor's outage", () => {
     });
     expect(await backlog([])).toEqual([1, t0]);
     expect(await backlog(["m1"])).toEqual([0, undefined]);
+  });
+
+  const slow: NotificationPayload = {
+    data: {
+      limitMs: 1,
+      monitor: down.data.monitor,
+      observedMs: 2,
+      reason: "slow",
+    },
+    timestamp: new Date(t0).toISOString(),
+    type: "monitor.degraded_started",
+  };
+  const fast: NotificationPayload = {
+    data: { monitor: down.data.monitor },
+    timestamp: new Date(t0).toISOString(),
+    type: "monitor.degraded_ended",
+  };
+
+  test("a slow period: its start once, and its end only where the start was taken", async () => {
+    const { a, b, notifications, take } = await watched();
+    await notifications.tellSlow("m1", true, slow, t0);
+    await take(a);
+    expect(await notifications.tellSlow("m1", true, slow, t0 + 1)).toEqual({
+      isQueued: false,
+      isWhole: true,
+    });
+    await notifications.tellSlow("m1", false, fast, t0 + 2);
+    await notifications.tellSlow("m1", false, fast, t0 + 3);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.degraded_ended", "pending"],
+      ["monitor.degraded_started", "sent"],
+    ]);
+    expect(await kept(notifications, b)).toEqual([]);
+    // Slow again before the end is taken: the channel still holds the start.
+    await notifications.tellSlow("m1", true, slow, t0 + 4);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.degraded_started", "sent"],
+    ]);
+  });
+
+  test("a slow start that may have arrived, and was then refused: its end goes, and slow again its start", async () => {
+    const { a, b, notifications } = await watched();
+    await notifications.tellSlow("m1", true, slow, t0);
+    await notifications.heardSlow({ channelId: a, payload: slow }, false);
+    for (const channel of [a, b]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one channel after the other
+      const [row] = await notifications.recent(channel, 1);
+      await notifications.settle(defined(row).id, {
+        at: t0,
+        attempts: 1,
+        failure: {
+          error: undefined,
+          params: {
+            expected: ["2xx"],
+            observed: 503,
+            reason: "unexpected_status",
+          },
+          reason: "unexpected_status",
+        },
+        nextAttemptAt: t0 + 30_000,
+        status: "pending",
+      });
+    }
+    await notifications.tellSlow("m1", false, fast, t0 + 1);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.degraded_ended", "pending"],
+    ]);
+    expect(await kept(notifications, b)).toEqual([]);
+    // Slow again: whether the channel holds the start is not known still, so it goes.
+    await notifications.tellSlow("m1", true, slow, t0 + 2);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.degraded_started", "pending"],
+    ]);
+  });
+
+  test.each([
+    { first: slow, isSlow: true, name: "a start", next: fast },
+    { first: fast, isSlow: false, name: "an end", next: slow },
+  ])(
+    "$name on its way as the monitor turns: the other goes once the channel has it",
+    async ({ first, isSlow, next }) => {
+      const { a, notifications, take } = await watched();
+      if (!isSlow) {
+        await notifications.tellSlow("m1", true, slow, t0);
+        await take(a);
+      }
+      await notifications.tellSlow("m1", isSlow, first, t0 + 1);
+      const [onItsWay] = await notifications.recent(a, 1);
+      await notifications.tellSlow("m1", !isSlow, next, t0 + 2);
+      const { id } = defined(onItsWay);
+      expect(await notifications.settle(id, sent)).toBe(false);
+      await notifications.heardSlow({ channelId: a, payload: first }, true);
+      expect(
+        await notifications.tellSlow("m1", !isSlow, next, t0 + 3)
+      ).toMatchObject({ isQueued: true });
+      expect((await kept(notifications, a))[0]).toEqual([next.type, "pending"]);
+    }
+  );
+
+  test("a channel told slow, taken off its monitors and put back: it holds the start still", async () => {
+    const { a, notifications, run, take } = await watched();
+    const monitors = monitorsRepository(run, () => t0);
+    await notifications.tellSlow("m1", true, slow, t0);
+    await take(a);
+    const putBack = async () => {
+      await monitors.removeChannel(["m1"], a);
+      await monitors.addChannel(["m1"], a);
+    };
+    await putBack();
+    await notifications.tellSlow("m1", false, fast, t0 + 1);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.degraded_ended", "pending"],
+      ["monitor.degraded_started", "sent"],
+    ]);
+    await take(a);
+    await putBack();
+    expect(
+      await notifications.tellSlow("m1", false, fast, t0 + 2)
+    ).toMatchObject({ isQueued: false });
+  });
+
+  test("a down one ends a slow period, its start taken or not, and a recovered alone does not", async () => {
+    const { a, enqueue, notifications, says, take } = await watched();
+    const holdsSlow = async () => {
+      await notifications.tellSlow("m1", false, fast, t0 + 50);
+      return (await kept(notifications, a)).some(
+        ([type]) => type === "monitor.degraded_ended"
+      );
+    };
+    await notifications.tellSlow("m1", true, slow, t0);
+    await enqueue(down, t0 + 1, [a]);
+    expect(await kept(notifications, a)).toEqual([["monitor.down", "pending"]]);
+    await take(a);
+    expect(await holdsSlow()).toBe(false);
+    // Slow in the good checks of the trouble it was told of.
+    await notifications.tellSlow("m1", true, slow, t0 + 2);
+    await take(a);
+    await says(over);
+    await take(a);
+    expect(await holdsSlow()).toBe(true);
+  });
+
+  test("a slow start waits for the end of a trouble the channel never heard of", async () => {
+    const { a, enqueue, notifications, says, take } = await watched();
+    await enqueue(down, t0, [a]);
+    const heldBack = async (at: number) => {
+      const { isWhole } = await notifications.tellSlow("m1", true, slow, at);
+      return !isWhole;
+    };
+    expect(await heldBack(t0 + 1)).toBe(true);
+    expect((await kept(notifications, a)).length).toBe(1);
+    // The message for both would end it as well, and may step aside behind it.
+    await says(over);
+    expect(await heldBack(t0 + 2)).toBe(true);
+    expect(await kept(notifications, a)).toEqual([["both", "pending"]]);
+    await take(a);
+    expect(await heldBack(t0 + 3)).toBe(false);
+    expect(await kept(notifications, a)).toEqual([
+      ["monitor.degraded_started", "pending"],
+      ["both", "sent"],
+    ]);
   });
 
   test("a covered monitor's: it waits, and what is queued behind it goes", async () => {

@@ -132,8 +132,6 @@ export interface NotificationsRepository {
     spentBefore: number,
     held?: readonly string[]
   ) => Promise<NotificationBacklog>;
-  /** The channels whose finished notifications queued from `since` on may have been pruned to the newest `keep`. */
-  cutSince: (keep: number, since: number) => Promise<ReadonlySet<string>>;
   /** Deletes a notification that will never be sent: its subscription no longer takes it. */
   drop: (id: string) => Promise<void>;
   /** Up to `limit` pending notifications due at `now`, the earliest first: each the oldest of its lane, with no busy lane and none that tells the state of a `held` monitor, which holds nothing back. An eager lane's is due before its retry, one that stepped aside too. */
@@ -157,6 +155,11 @@ export interface NotificationsRepository {
     payload: SubscriberPayload,
     at: number
   ) => Promise<SubscriberNotification[]>;
+  /** Notes what a channel holds of a slow period by one of its two messages: `sure` when it took one after its row had gone, else one that may have arrived. */
+  heardSlow: (
+    { channelId, payload }: Pick<Notification, "channelId" | "payload">,
+    sure: boolean
+  ) => Promise<void>;
   /** Makes everything that waits in the lane due at `now`, what stepped aside included. */
   hurry: (laneId: string, now: number) => Promise<void>;
   /** Whether what waits to tell a channel of an outage is still there and the monitor still uses the channel. */
@@ -167,24 +170,20 @@ export interface NotificationsRepository {
   ) => Promise<ReadonlyMap<string, SubscriberNotification>>;
   /** Each channel's newest notification that an attempt was made of, or its newest when none was, by channel id. */
   latest: () => Promise<ReadonlyMap<string, Notification>>;
-  /** The notifications about the monitor queued for these channels from `from` on, newest first. */
-  naming: (
-    monitorId: string,
-    channelIds: readonly string[],
-    from: number
-  ) => Promise<Notification[]>;
   /** When the earliest notification that may go is due (the oldest pending one of each channel), leaving out what tells the state of a `held` monitor, or nothing when none is pending. */
   nextDueAt: (held?: readonly string[]) => Promise<number | undefined>;
-  /** What each channel was told of the monitor's open outage, or still waits to be: the notifications of it, newest first, and whether the channel took one. A channel the monitor no longer uses has those queued from `since` on. */
+  /** What each channel was told of the monitor's open outage, or waits to be: its notifications, newest first, and whether the channel took one. One the monitor no longer uses has those queued from `since` on. `isCut` when a channel may have dropped some queued since, past the `keep` it keeps. */
   ofOutage: (
     monitorId: string,
-    since: number
-  ) => Promise<
-    ReadonlyMap<
+    since: number,
+    keep: number
+  ) => Promise<{
+    readonly byChannel: ReadonlyMap<
       string,
       { readonly rows: readonly Notification[]; readonly told: boolean }
-    >
-  >;
+    >;
+    readonly isCut: boolean;
+  }>;
   /** Deletes the lane's finished notifications past its newest `keep` finished ones, and as many again of those about a channel, which say what it was told; answers how many went. Pending ones stay. The lane is a channel or a subscription id. */
   prune: (laneId: string, keep: number) => Promise<number>;
   /** Brings back what a clock set back left dated ahead, which would hold a lane until the clock caught up: a pending one to `now`, a retry to `latest`, one that stepped aside to `again`, and when one finished to `now`. */
@@ -200,6 +199,13 @@ export interface NotificationsRepository {
     channelIds: readonly string[],
     type: NotificationType
   ) => Promise<ReadonlySet<string>>;
+  /** Tells that the monitor's slow period started or ended, to each channel that will not know it once it has taken what waits; no `payload` when the monitor does not send it. A start held back where a message of a trouble waits leaves it not whole. */
+  tellSlow: (
+    monitorId: string,
+    isSlow: boolean,
+    payload: NotificationPayload | undefined,
+    at: number
+  ) => Promise<{ readonly isQueued: boolean; readonly isWhole: boolean }>;
 }
 
 /** Thrown by a read when a stored notification no longer fits its schema; the message names the notification, never the text. */
@@ -323,12 +329,6 @@ export function notificationsRepository(
         oldestPendingAt: oldest === undefined ? undefined : Number(oldest),
       };
     },
-    cutSince: async (keep, since) => {
-      const rows = await executor.rows<{ channel_id: string }>(
-        sql`SELECT ${notifications.channelId} AS channel_id FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND ${notifications.status} <> ${"pending"} AND NOT ${aboutChannel} GROUP BY ${notifications.channelId} HAVING COUNT(*) >= ${keep} AND MIN(${notifications.queuedAt}) >= ${since}`
-      );
-      return new Set(rows.map((row) => row.channel_id));
-    },
     drop: async (id) => {
       await executor.run(
         sql`DELETE FROM ${notifications} WHERE ${notifications.id} = ${id}`
@@ -359,6 +359,22 @@ export function notificationsRepository(
       }));
     },
     enqueue: async (channelIds, kind, payload, at) => {
+      if (
+        payload.type === "monitor.degraded_started" ||
+        payload.type === "monitor.degraded_ended"
+      ) {
+        const { queued } = await executor.transaction((tx) =>
+          tellSlow(
+            tx,
+            payload.data.monitor.id,
+            payload.type === "monitor.degraded_started",
+            payload,
+            at,
+            { among: new Set(channelIds), newId }
+          )
+        );
+        return queued;
+      }
       if (
         payload.type === "monitor.down" ||
         payload.type === "monitor.reminder"
@@ -405,6 +421,23 @@ export function notificationsRepository(
       await insertAll(executor, queued);
       return queued;
     },
+    heardSlow: async ({ channelId, payload }, sure) => {
+      if (!("monitor" in payload.data)) {
+        return;
+      }
+      const { id } = payload.data.monitor;
+      await executor.transaction(async (tx) => {
+        const pairs = await pairsOf(
+          tx,
+          sql`${monitorChannels.monitorId} = ${id} AND ${monitorChannels.channelId} = ${channelId}`
+        );
+        await setTold(
+          tx,
+          pairs,
+          sure ? knownFrom(payload) : { toldSlow: "unsure" }
+        );
+      });
+    },
     hurry: async (laneId, now) => {
       await executor.run(
         sql`UPDATE ${notifications} SET ${column("next_attempt_at")} = ${now} WHERE ${inOneOrder(executor, sql`${lane} = ${laneId} AND ${notifications.status} = ${"pending"} AND ${notifications.nextAttemptAt} > ${now}`)}`
@@ -438,15 +471,6 @@ export function notificationsRepository(
       );
       return new Map(rows.map((row) => [row.channelId, row]));
     },
-    naming: async (monitorId, channelIds, from) => {
-      if (channelIds.length === 0) {
-        return [];
-      }
-      // The id is a UUID of ours, and quotes inside a name or a description are escaped, so the text matches the monitor's own field alone.
-      return await readChannel(
-        sql`SELECT ${columns} FROM ${notifications} WHERE ${inArray(notifications.channelId, [...channelIds])} AND ${notifications.queuedAt} >= ${from} AND ${notifications.payload} LIKE ${`%"id":"${monitorId}"%`} ${newest}`
-      );
-    },
     nextDueAt: async (held = []) => {
       const [row] = await executor.rows<{ due: number | null }>(
         sql`SELECT MIN(${notifications.nextAttemptAt}) AS due FROM ${notifications} WHERE ${notifications.status} = ${"pending"}${notOf(held, notifications.monitorId)} AND NOT EXISTS (${olderPending}${notOf(held, other("monitor_id"))})`
@@ -455,7 +479,10 @@ export function notificationsRepository(
         ? undefined
         : Number(row.due);
     },
-    ofOutage: async (monitorId, since) => {
+    ofOutage: async (monitorId, since, keep) => {
+      const cut = await executor.rows(
+        sql`SELECT ${notifications.channelId} FROM ${notifications} WHERE ${notifications.channelId} IS NOT NULL AND ${notifications.status} <> ${"pending"} AND NOT ${aboutChannel} GROUP BY ${notifications.channelId} HAVING COUNT(*) >= ${keep} AND MIN(${notifications.queuedAt}) >= ${since} LIMIT 1`
+      );
       const pairs = await executor.rows<{ channel_id: string; told: number }>(
         sql`SELECT ${monitorChannels.channelId} AS channel_id, ${monitorChannels.toldDown} AS told FROM ${monitorChannels} WHERE ${monitorChannels.monitorId} = ${monitorId}`
       );
@@ -482,12 +509,13 @@ export function notificationsRepository(
           own.set(channelId, [...(own.get(channelId) ?? []), row]);
         }
       }
-      return new Map(
+      const byChannel = new Map(
         [...own].map(([channelId, sends]) => [
           channelId,
           { rows: sends, told: told.get(channelId) ?? false },
         ])
       );
+      return { byChannel, isCut: cut.length > 0 };
     },
     prune: (laneId, keep) => {
       const inLane = sql`(${notifications.channelId} = ${laneId} OR ${notifications.subscriptionId} = ${laneId})`;
@@ -572,13 +600,18 @@ export function notificationsRepository(
         const pairs = await pairsOf(tx, pair);
         const stored = await write(tx);
         if (stored) {
-          const { type } = payloadOf(id, row.payload);
-          await setTold(tx, pairs, type !== "monitor.recovered");
+          await setTold(tx, pairs, knownFrom(payloadOf(id, row.payload)));
         }
         return stored;
       });
     },
     takenBy,
+    tellSlow: async (monitorId, isSlow, payload, at) => {
+      const { isWhole, queued } = await executor.transaction((tx) =>
+        tellSlow(tx, monitorId, isSlow, payload, at)
+      );
+      return { isQueued: queued.length > 0, isWhole };
+    },
   };
 }
 
@@ -635,18 +668,24 @@ export function inOneOrder(tx: Executor, chosen: SQL): SQL {
   return sql`${notifications.id} IN (SELECT ${notifications.id} FROM ${notifications} WHERE ${chosen} ORDER BY ${notifications.id}${lock})`;
 }
 
+/** How `told_slow` says that nobody knows. */
+const unsure = 2;
+
 /** A channel a monitor notifies, held until the transaction ends. */
 interface Pair {
   readonly channelId: string;
   readonly monitorId: string;
   /** Which events the channel takes. */
   readonly takes: ReturnType<typeof eventsTaken>;
+  /** It holds a down with no end. */
   readonly told: boolean;
+  /** It holds a slow period's start with no end; unsure when one of the two may have arrived. */
+  readonly toldSlow: boolean | "unsure";
 }
 
 /** What waits to tell a channel of a monitor's outage. */
 interface Waiting
-  extends Pick<Notification, "failingSince" | "id" | "queuedAt"> {
+  extends Pick<Notification, "failingSince" | "failure" | "id" | "queuedAt"> {
   /** Another message's turn has come in the channel. */
   readonly crowded: boolean;
   /** Nothing when this version cannot read it, which then gives way to whatever comes next. */
@@ -661,15 +700,17 @@ export async function pairsOf(tx: Executor, chosen: SQL): Promise<Pair[]> {
     channel_id: string;
     events: string;
     monitor_id: string;
+    slow: number;
     told: number;
   }>(
-    sql`SELECT ${monitorChannels.monitorId} AS monitor_id, ${monitorChannels.channelId} AS channel_id, ${monitorChannels.toldDown} AS told, (SELECT ${channels.events} FROM ${channels} WHERE ${channels.id} = ${monitorChannels.channelId}) AS events FROM ${monitorChannels} WHERE ${chosen} ORDER BY ${monitorChannels.monitorId}, ${monitorChannels.channelId}${lock}`
+    sql`SELECT ${monitorChannels.monitorId} AS monitor_id, ${monitorChannels.channelId} AS channel_id, ${monitorChannels.toldDown} AS told, ${monitorChannels.toldSlow} AS slow, (SELECT ${channels.events} FROM ${channels} WHERE ${channels.id} = ${monitorChannels.channelId}) AS events FROM ${monitorChannels} WHERE ${chosen} ORDER BY ${monitorChannels.monitorId}, ${monitorChannels.channelId}${lock}`
   );
   return rows.map((row) => ({
     channelId: row.channel_id,
     monitorId: row.monitor_id,
     takes: eventsTaken(row.events),
     told: row.told === 1,
+    toldSlow: row.slow === unsure ? "unsure" : row.slow === 1,
   }));
 }
 
@@ -681,13 +722,20 @@ interface Asked {
   readonly unheard?: boolean;
 }
 
+/** A pair, with what waits to tell its channel of the monitor's outage, and of its slow period. */
+interface Standing {
+  readonly pair: Pair;
+  readonly slow: Waiting | undefined;
+  readonly waits: Waiting | undefined;
+}
+
 /** The monitor's pairs, held, and what waits for each at `at`. */
 async function standing(
   tx: Executor,
   monitorId: string,
   at: number,
   among?: ReadonlySet<string>
-): Promise<{ readonly pair: Pair; readonly waits: Waiting | undefined }[]> {
+): Promise<Standing[]> {
   const { monitorChannels, notifications } = tx.tables;
   const pairs = await pairsOf(
     tx,
@@ -699,18 +747,22 @@ async function standing(
     channel_id: string;
     crowded: number;
     failing_since: number | null;
+    failure: string | null;
     id: string;
     payload: string;
     queued_at: number;
+    reason: number | null;
+    topic: string;
   }>(
-    sql`SELECT ${notifications.id} AS id, ${notifications.channelId} AS channel_id, ${notifications.payload} AS payload, ${notifications.queuedAt} AS queued_at, ${notifications.failingSince} AS failing_since, CASE WHEN EXISTS (SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("channel_id")} = ${notifications.channelId} AND ${other("status")} = ${"pending"} AND ${other("queued_at")} <= ${at} AND ${other("id")} <> ${notifications.id}) THEN 1 ELSE 0 END AS crowded FROM ${notifications} WHERE ${notifications.monitorId} = ${monitorId} AND ${notifications.topic} = ${"down"} AND ${notifications.status} = ${"pending"}`
+    sql`SELECT ${notifications.id} AS id, ${notifications.channelId} AS channel_id, ${notifications.payload} AS payload, ${notifications.queuedAt} AS queued_at, ${notifications.failingSince} AS failing_since, ${notifications.reason} AS reason, ${notifications.failure} AS failure, ${notifications.topic} AS topic, CASE WHEN EXISTS (SELECT 1 FROM ${notifications} AS ${sql.identifier("other")} WHERE ${other("channel_id")} = ${notifications.channelId} AND ${other("status")} = ${"pending"} AND ${other("queued_at")} <= ${at} AND ${other("id")} <> ${notifications.id}) THEN 1 ELSE 0 END AS crowded FROM ${notifications} WHERE ${notifications.monitorId} = ${monitorId} AND ${notifications.status} = ${"pending"}`
   );
   const waiting = new Map(
     rows.map((row) => [
-      row.channel_id,
+      `${row.topic} ${row.channel_id}`,
       {
         crowded: row.crowded === 1,
         failingSince: row.failing_since ?? undefined,
+        failure: failureOf(row) || undefined,
         id: row.id,
         payload: readable(row.payload),
         queuedAt: row.queued_at,
@@ -719,20 +771,48 @@ async function standing(
   );
   return pairs
     .filter(({ channelId }) => !among || among.has(channelId))
-    .map((pair) => ({ pair, waits: waiting.get(pair.channelId) }));
+    .map((pair) => ({
+      pair,
+      slow: waiting.get(`slow ${pair.channelId}`),
+      waits: waiting.get(`down ${pair.channelId}`),
+    }));
+}
+
+/** What a channel knows of the monitor from now on; what is absent stays as it was. */
+type Known = Partial<Pick<Pair, "told" | "toldSlow">>;
+
+/** What a channel that took the message knows. A down one ends the slow period too, and so does a recovered one that stands for it; a reminder repeats a down it took before. */
+function knownFrom(payload: NotificationPayload): Known {
+  switch (payload.type) {
+    case "monitor.down":
+      return { told: true, toldSlow: false };
+    case "monitor.recovered":
+      return {
+        told: false,
+        ...(payload.data.down !== undefined && { toldSlow: false }),
+      };
+    case "monitor.degraded_started":
+      return { toldSlow: true };
+    case "monitor.degraded_ended":
+      return { toldSlow: false };
+    default:
+      return { told: true };
+  }
 }
 
 async function setTold(
   tx: Executor,
   pairs: readonly Pair[],
-  told: boolean
+  known: Known
 ): Promise<void> {
   const { monitorChannels } = tx.tables;
-  for (const { channelId, monitorId, told: was } of pairs) {
-    if (was !== told) {
+  for (const pair of pairs) {
+    const { channelId, monitorId } = pair;
+    const { told, toldSlow } = { ...pair, ...known };
+    if (told !== pair.told || toldSlow !== pair.toldSlow) {
       // biome-ignore lint/performance/noAwaitInLoops: a monitor has a few channels, and all are held already
       await tx.run(
-        sql`UPDATE ${monitorChannels} SET ${sql.identifier("told_down")} = ${told ? 1 : 0} WHERE ${monitorChannels.monitorId} = ${monitorId} AND ${monitorChannels.channelId} = ${channelId}`
+        sql`UPDATE ${monitorChannels} SET ${sql.identifier("told_down")} = ${told ? 1 : 0}, ${sql.identifier("told_slow")} = ${toldSlow === "unsure" ? unsure : Number(toldSlow)} WHERE ${monitorChannels.monitorId} = ${monitorId} AND ${monitorChannels.channelId} = ${channelId}`
       );
     }
   }
@@ -808,16 +888,23 @@ async function tellDown(
   await setTold(
     tx,
     others.map(({ pair }) => pair),
-    true
+    { told: true }
   );
-  return payload
-    ? await put(
-        tx,
-        all.filter(takes).map((each) => ({ ...each, payload })),
-        at,
-        newId
-      )
-    : [];
+  if (!payload) {
+    return [];
+  }
+  const takers = all.filter(takes);
+  // The down one says what a slow period's start or end would.
+  await dropWaiting(
+    tx,
+    takers.flatMap(({ slow }) => (slow ? [slow.id] : []))
+  );
+  return await put(
+    tx,
+    takers.map((each) => ({ ...each, payload })),
+    at,
+    newId
+  );
 }
 
 /** Repeats a down notification to the channels that took it; where one still waits, it says as much. */
@@ -843,6 +930,61 @@ async function tellReminder(
     at,
     newId
   );
+}
+
+/** Whether the channel holds the monitor for slow once it has taken what waits. */
+function holdsSlow({ pair, slow, waits }: Standing): Pair["toldSlow"] {
+  if (slow) {
+    return slow.payload?.type !== "monitor.degraded_ended";
+  }
+  return endsSlow(waits) ? false : pair.toldSlow;
+}
+
+/** Whether what waits tells of an outage, or of one that is over: a slow period ends with it. */
+const endsSlow = (waits: Waiting | undefined) =>
+  waits?.payload !== undefined && knownFrom(waits.payload).toldSlow === false;
+
+/** Tells the monitor's channels that it is slow, or no longer. What waits goes, in place of being told and taken back, where the channel knows what is true already. */
+async function tellSlow(
+  tx: Executor,
+  monitorId: string,
+  isSlow: boolean,
+  payload: NotificationPayload | undefined,
+  at: number,
+  { among, newId }: Asked = {}
+): Promise<{ readonly isWhole: boolean; readonly queued: Notification[] }> {
+  const event = isSlow ? "degraded_started" : "degraded_ended";
+  const unaware = (await standing(tx, monitorId, at, among)).filter(
+    (each) => holdsSlow(each) !== isSlow
+  );
+  // A start would be ended by the message for a trouble that goes after it, and one that steps aside lets newer ones pass.
+  const later = unaware.filter(({ waits }) => isSlow && endsSlow(waits));
+  const now = unaware.filter((each) => !later.includes(each));
+  const isTakenBack = ({ pair, slow }: Standing) =>
+    slow !== undefined && pair.toldSlow === isSlow;
+  const takenBack = now.filter(isTakenBack);
+  const others = now.filter((each) => !isTakenBack(each));
+  const told = others.filter(
+    ({ pair }) => payload !== undefined && pair.takes.includes(event)
+  );
+  const silent = others.filter((each) => !told.includes(each));
+  const slowIds = (all: readonly Standing[]) =>
+    all.flatMap(({ slow }) => (slow ? [slow.id] : []));
+  await dropWaiting(tx, slowIds([...takenBack, ...silent]));
+  await setTold(
+    tx,
+    silent.map(({ pair }) => pair),
+    { toldSlow: isSlow }
+  );
+  const queued = payload
+    ? await put(
+        tx,
+        told.map(({ pair, slow }) => ({ pair, payload, waits: slow })),
+        at,
+        newId
+      )
+    : [];
+  return { isWhole: later.length === 0, queued };
 }
 
 /** Tells the end of the monitor's trouble, once: the recovered notification where the down one was taken, and one that says both where it still waits. */
@@ -873,7 +1015,7 @@ async function tellRecovered(
   await setTold(
     tx,
     silent.map(({ pair }) => pair),
-    false
+    { told: false }
   );
   await put(tx, next, at);
 }
@@ -924,6 +1066,16 @@ export function lastWordDown(
   return sql`CASE WHEN EXISTS (SELECT 1 FROM ${outages} WHERE ${outages.monitorId} = ${monitorId} AND ${outages.endedAt} IS NULL AND ${outages.announcedAt} IS NOT NULL) AND (SELECT CASE WHEN ${notifications.payload} LIKE ${ends} THEN 0 ELSE 1 END FROM ${notifications} WHERE ${notifications.monitorId} = ${monitorId} AND ${notifications.channelId} = ${channelId} AND ${notifications.topic} = ${"down"} AND ${notifications.status} = ${"sent"} ORDER BY ${notifications.queuedAt} DESC, ${notifications.id} DESC LIMIT 1) = 1 THEN 1 ELSE 0 END`;
 }
 
+/** Whether the channel's last kept word on the monitor leaves it slow: what a pair made anew starts from. */
+export function lastWordSlow(
+  tx: Executor,
+  monitorId: SQLWrapper | string,
+  channelId: SQLWrapper | string
+): SQL {
+  const { notifications } = tx.tables;
+  return sql`COALESCE((SELECT CASE WHEN ${notifications.payload} LIKE ${'%"type":"monitor.degraded_started"}'} THEN 1 ELSE 0 END FROM ${notifications} WHERE ${notifications.monitorId} = ${monitorId} AND ${notifications.channelId} = ${channelId} AND ${notifications.status} = ${"sent"} AND (${notifications.topic} = ${"slow"} OR ${notifications.payload} LIKE ${'%"type":"monitor.down"}'} OR ${notifications.payload} LIKE ${'%"down":{%'}) ORDER BY ${notifications.queuedAt} DESC, ${notifications.id} DESC LIMIT 1), 0)`;
+}
+
 /** Whether some channel of the monitor holds a down one, or is to get one, with no end of it queued. */
 export function owesEnd(tx: Executor, monitorId: string): SQL {
   const { monitorChannels, notifications } = tx.tables;
@@ -942,7 +1094,7 @@ export async function forget(
     inArray(monitorChannels.monitorId, [...monitorIds])
   );
   const rows = await tx.rows<{ id: string; payload: string }>(
-    sql`SELECT ${notifications.id} AS id, ${notifications.payload} AS payload FROM ${notifications} WHERE ${inArray(notifications.monitorId, [...monitorIds])} AND ${notifications.status} = ${"pending"}`
+    sql`SELECT ${notifications.id} AS id, ${notifications.payload} AS payload FROM ${notifications} WHERE ${inArray(notifications.monitorId, [...monitorIds])} AND ${notifications.topic} = ${"down"} AND ${notifications.status} = ${"pending"}`
   );
   await dropWaiting(
     tx,
@@ -953,7 +1105,7 @@ export async function forget(
   await setTold(
     tx,
     pairs.filter(({ monitorId }) => closed.has(monitorId)),
-    false
+    { told: false }
   );
 }
 
@@ -1041,7 +1193,9 @@ function payloadOf(id: string, text: string): NotificationPayload {
 }
 
 /** The stored failure, nothing when there is none, or false when it does not fit. */
-function failureOf(row: NotificationRow): SendFailure | undefined | false {
+function failureOf(
+  row: Pick<NotificationRow, "failure" | "reason">
+): SendFailure | undefined | false {
   if (row.reason === null) {
     return row.failure === null ? undefined : false;
   }

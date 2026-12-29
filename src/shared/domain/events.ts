@@ -7,7 +7,10 @@ import {
   type MonitorFields,
   monitorEventKinds,
 } from "@/shared/schemas/monitor.ts";
-import type { NotificationType } from "@/shared/schemas/notification.ts";
+import type {
+  NotificationType,
+  SendFailure,
+} from "@/shared/schemas/notification.ts";
 import { expiryDaysOf } from "./certificates.ts";
 import { registrationHost } from "./registrations.ts";
 
@@ -44,10 +47,27 @@ export function eventOf(type: NotificationType): MonitorEventKind | undefined {
     : monitorEventKinds.find((kind) => type === `monitor.${kind}`);
 }
 
-/** What a notification tells of a monitor's state, which has one that waits at most for each channel: an outage, its reminder and its end. None for any other, which waits in its own right. */
-export const topicOf = (type: string): "down" | undefined =>
-  type === "monitor.down" ||
-  type === "monitor.reminder" ||
-  type === "monitor.recovered"
-    ? "down"
-    : undefined;
+/** What a notification tells of a monitor's state, which has one that waits at most for each channel: an outage, its reminder and its end; or a slow period's start and end. None for any other, which waits in its own right. */
+export function topicOf(type: string): "down" | "slow" | undefined {
+  switch (type) {
+    case "monitor.down":
+    case "monitor.reminder":
+    case "monitor.recovered":
+      return "down";
+    case "monitor.degraded_started":
+    case "monitor.degraded_ended":
+      return "slow";
+    default:
+      return;
+  }
+}
+
+/** Whether the message may be there although no answer came in time: another try may post it again. A host that drops every packet cannot be told from it. */
+export function mayHaveArrived({ params }: SendFailure): boolean {
+  return (
+    params.reason === "timeout" ||
+    params.reason === "smtp_stalled" ||
+    // The receiver's own proxy gave up waiting for it.
+    (params.reason === "unexpected_status" && params.observed === 504)
+  );
+}

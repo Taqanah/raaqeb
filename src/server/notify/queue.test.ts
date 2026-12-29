@@ -1016,6 +1016,34 @@ describe("a down notification whose attempts are spent", () => {
     ]);
   });
 
+  test("a slow start its channel never took: tried every twenty minutes, not given up", async () => {
+    const store = await storage();
+    const net = network((_, call) => (call <= 4 ? "refuse" : "ok"));
+    const channel = await webhook(store, "ops", "https://hooks.example.test/a");
+    const queue = queueOver(store, net.io);
+    await queue.enqueue(
+      [channel],
+      {
+        data: {
+          limitMs: 1,
+          monitor: down.data.monitor,
+          observedMs: 2,
+          reason: "slow",
+        },
+        timestamp: new Date(t0).toISOString(),
+        type: "monitor.degraded_started",
+      },
+      t0
+    );
+    for (const after of [...fourAttempts, 750_000 + twentyMinutes]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one attempt after another
+      await tickAt(queue, net, t0 + after);
+    }
+    expect(await store.notifications.recent(channel, 5)).toMatchObject([
+      { attempts: 5, status: "sent" },
+    ]);
+  });
+
   test("a lost down and a certificate warning taken since: the down still goes within twenty minutes", async () => {
     const store = await storage();
     const net = network((_, call) => (call <= 4 ? "refuse" : "ok"));

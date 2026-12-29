@@ -4603,10 +4603,10 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       "sssS  xxxDx..R80.",
     ],
     [
-      "an end after the down, the clock set back while slow and a restart while down",
+      "no end after the down, the clock set back while slow and a restart while down",
       ["sss", move(-hourMs), "xxxx", restart, "...."],
-      "ssSs xDxxx .R80E...",
-      "sssS xxxDx .E.R80..",
+      "ssSs xDxxx .R80...",
+      "sssS xxxDx ..R80..",
     ],
     [
       "a slow period whose first slow checks came before a pause",
@@ -5337,9 +5337,11 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     ]);
   });
 
-  /** What each check of a slow monitor queued, by channel, kind and order, though nothing at the channels' address answers. */
+  /** What each check of a slow monitor queued, by channel, kind and order; their receiver answers until it is `dead`. */
   async function slowThen(
     modes: readonly (
+      | "alive"
+      | "dead"
       | "error"
       | "ok"
       | "pause"
@@ -5354,24 +5356,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     const channels: string[] = [];
     for (const taken of events) {
       // biome-ignore lint/performance/noAwaitInLoops: created in order
-      const { id } = await h.storage.channels.create(
-        {
-          appliesToNew: false,
-          config: {},
-          events: [...taken],
-          locale: undefined,
-          name: "ops",
-          type: "webhook",
-        },
-        await encrypt(
-          key,
-          JSON.stringify({
-            secret: newSigningSecret(),
-            url: "http://127.0.0.1:1/hook",
-          })
-        )
-      );
-      channels.push(id);
+      channels.push(await webhookChannel(h, taken));
     }
     const { id } = await h.storage.monitors.create(
       input("Site", http(h.port), {
@@ -5394,9 +5379,14 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
           await resumeMonitors(h.storage, [id]);
         } else if (mode === "restart") {
           await restart(now);
+        } else if (mode === "alive" || mode === "dead") {
+          h.refuseHook(mode === "dead");
+          h.advance(900_000);
         } else {
           h.setMode(mode, 500);
           await tick(now, 20_000);
+          // What the check made due goes at the tick after.
+          await tick(now, 0);
         }
       }
       await now.s.stop();
@@ -5419,7 +5409,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       )
     ).toEqual([
       ["monitor.degraded_started", "monitor.degraded_ended"],
-      ["monitor.degraded_started", "monitor.recovered"],
+      ["monitor.degraded_started", "monitor.down", "monitor.recovered"],
     ]);
   });
 
@@ -5539,50 +5529,186 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
 
   test("a down that waits as its monitor recovers: the message in its place ends the slow period too", async () => {
     expect(
-      await slowThen(["slow", "slow", "error", "ok", "restart", "ok", "ok"])
+      await slowThen([
+        "slow",
+        "slow",
+        "dead",
+        "error",
+        "ok",
+        "restart",
+        "ok",
+        "ok",
+      ])
     ).toEqual([["monitor.degraded_started", "monitor.recovered"]]);
   });
 
   test("a down that waits as its monitor is paused: the slow period ends once good checks say so", async () => {
     expect(
-      await slowThen(["slow", "slow", "error", "pause", "ok", "ok"])
+      await slowThen(["slow", "slow", "dead", "error", "pause", "ok", "ok"])
     ).toEqual([["monitor.degraded_started", "monitor.degraded_ended"]]);
   });
 
   test("a down that waits, its monitor paused and resumed at once: good checks end the slow period", async () => {
     expect(
-      await slowThen(["slow", "slow", "error", "pause and resume", "ok", "ok"])
+      await slowThen([
+        "slow",
+        "slow",
+        "dead",
+        "error",
+        "pause and resume",
+        "ok",
+        "ok",
+      ])
     ).toEqual([["monitor.degraded_started", "monitor.degraded_ended"]]);
   });
 
   test.each([
-    ["fast again: its end goes", "ok", ["monitor.degraded_ended"]],
-    ["slow on: its start stands", "slow", []],
+    ["fast again: nothing of it", "ok", []],
+    [
+      "slow on: its start, after that message",
+      "slow",
+      ["monitor.degraded_started"],
+    ],
   ] as const)(
     "slow since a down its channel missed, which one message speaks for, a restart, %s",
     async (_, then, told) => {
       expect(
         await slowThen(
           [
-            ...(["slow", "slow", "error", "slow", "slow", "slow"] as const),
+            "slow",
+            "slow",
+            "dead",
+            ...(["error", "slow", "slow", "slow"] as const),
             "restart",
             then,
+            then,
+            then,
+            "alive",
             then,
             then,
           ],
           undefined,
           3
         )
-      ).toEqual([
-        [
-          "monitor.degraded_started",
-          "monitor.degraded_started",
-          "monitor.recovered",
-          ...told,
-        ],
-      ]);
+      ).toEqual([["monitor.degraded_started", "monitor.recovered", ...told]]);
     }
   );
+
+  test("a slow monitor back from an outage its channel missed: one message for both, then its start", async () => {
+    expect(
+      await slowThen(
+        [
+          "dead",
+          ...(["error", "slow", "slow", "slow", "slow"] as const),
+          "alive",
+          "slow",
+          "slow",
+        ],
+        undefined,
+        3
+      )
+    ).toEqual([["monitor.recovered", "monitor.degraded_started"]]);
+  });
+
+  test("a slow start on its way as the monitor turns fast: its end follows, once it was taken", async () => {
+    const h = await harness();
+    const channel = await webhookChannel(h);
+    await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [channel],
+        degradedMs: 100,
+        intervalMs: 60_000,
+        retries: 0,
+      })
+    );
+    const now: Play = { channel, h, id: "", s: scheduler(h) };
+    const types = async () =>
+      (await queuedFor(h, channel)).map(({ payload, status }) => [
+        payload.type,
+        status,
+      ]);
+    const quiet = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      h.refuseHook(true);
+      h.setMode("slow", 500);
+      await tick(now, 0);
+      await tick(now, 60_000);
+      await tick(now, 0);
+      expect(await types()).toEqual([["monitor.degraded_started", "pending"]]);
+      h.refuseHook(false);
+      h.setMode("held");
+      h.advance(30_000);
+      const seen = h.seen.length;
+      await now.s.tick();
+      await until(() => h.seen.length > seen);
+      h.setMode("ok");
+      await until(async () => {
+        h.advance(60_000);
+        await now.s.tick();
+        return (await types()).length === 0;
+      });
+      h.release();
+      await now.s.idle();
+      await tick(now, 60_000);
+      await tick(now, 0);
+      expect(await types()).toEqual([["monitor.degraded_ended", "sent"]]);
+    } finally {
+      quiet.mockRestore();
+    }
+    await now.s.stop();
+  });
+
+  test("slow and fast again behind a dead channel: nothing of it", async () => {
+    expect(await slowThen(["dead", "slow", "slow", "ok", "ok", "ok"])).toEqual([
+      [],
+    ]);
+  });
+
+  test("fast and slow again before the end is taken: nothing more of it", async () => {
+    expect(
+      await slowThen(["slow", "slow", "dead", "ok", "ok", "slow", "slow"])
+    ).toEqual([["monitor.degraded_started"]]);
+  });
+
+  test("a channel given to a monitor that is slow: its start, and none again to the others", async () => {
+    const h = await harness();
+    const first = await webhookChannel(h);
+    const second = await webhookChannel(h);
+    const { id } = await h.storage.monitors.create(
+      input("Site", http(h.port), {
+        channels: [first],
+        degradedMs: 100,
+        retries: 0,
+      })
+    );
+    const now: Play = { channel: first, h, id, s: scheduler(h) };
+    const run = async (mode: Mode) => {
+      h.setMode(mode, 500);
+      await tick(now, 20_000);
+      await tick(now, 20_000);
+      await tick(now, 0);
+    };
+    const told = async () =>
+      await Promise.all(
+        [first, second].map(async (each) =>
+          (await queuedFor(h, each)).map(({ payload }) => payload.type)
+        )
+      );
+    await run("slow");
+    await h.storage.monitors.addChannel([id], second);
+    await h.storage.bump();
+    await run("slow");
+    expect(await told()).toEqual([
+      ["monitor.degraded_started"],
+      ["monitor.degraded_started"],
+    ]);
+    await run("ok");
+    expect(await told()).toEqual([
+      ["monitor.degraded_started", "monitor.degraded_ended"],
+      ["monitor.degraded_started", "monitor.degraded_ended"],
+    ]);
+    await now.s.stop();
+  });
 
   test("a slow monitor's page: the slow checks counted so far, until its notification goes", async () => {
     const h = await harness();

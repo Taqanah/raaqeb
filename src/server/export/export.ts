@@ -102,12 +102,13 @@ function without(
   };
 }
 
-/** The configuration with no channel told of an outage, for a file that carries none. */
+/** The configuration with no channel told of an outage or a slow period, for a file that carries none. */
 const untold = (configuration: StoredConfiguration): StoredConfiguration => ({
   ...configuration,
   monitorChannels: configuration.monitorChannels.map((row) => ({
     ...row,
     toldDown: 0,
+    toldSlow: 0,
   })),
 });
 

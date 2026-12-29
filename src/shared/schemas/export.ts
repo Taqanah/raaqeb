@@ -86,6 +86,16 @@ const flagCodec = z.codec(z.boolean(), z.number().int().min(0).max(1), {
   encode: (stored) => stored === 1,
 });
 
+/** What a channel was told of a slow period: a flag, or that nobody knows, which storage writes as 2. */
+const toldSlowCodec = z.codec(
+  z.union([z.boolean(), z.literal("unsure")]),
+  z.number().int().min(0).max(2),
+  {
+    decode: (told) => (told === "unsure" ? 2 : Number(told)),
+    encode: (stored) => (stored === 2 ? "unsure" : stored === 1),
+  }
+);
+
 /** Bytes: base64 in the file, bytes in storage. */
 const bytesCodec = z.codec(z.base64(), z.instanceof(Uint8Array), {
   decode: (text) => Uint8Array.fromBase64(text),
@@ -217,6 +227,7 @@ export const configurationSchema = z.object({
       monitorId: id,
       channelId: id,
       toldDown: flagCodec.default(0),
+      toldSlow: toldSlowCodec.default(0),
     })
   ),
   // A file written before the export carried them has none, though its monitors may have depended on each other.

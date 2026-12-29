@@ -1,4 +1,3 @@
-/** What became of an open outage's down notification: what was sent, read from the queue, or what the scheduler says withholds it. */
 import { sendsKept } from "@/server/notify/queue.ts";
 import type { HoldRequests } from "@/server/scheduler/scheduler.ts";
 import { readNotificationHold } from "@/server/settings/hold.ts";
@@ -76,11 +75,11 @@ async function wentOut(
   }
   const [channels, held, takers] = await Promise.all([
     storage.channels.list(),
-    storage.notifications.ofOutage(monitor.id, since),
+    storage.notifications.ofOutage(monitor.id, since, sendsKept),
     downTakers(storage, monitor),
   ]);
   const sends = channels.flatMap(({ id, name }): OutageSend[] => {
-    const { rows = [], told = false } = held.get(id) ?? {};
+    const { rows = [], told = false } = held.byChannel.get(id) ?? {};
     const send = sendOf(rows);
     if (send) {
       return [{ ...send, channelId: id, name }];
@@ -93,10 +92,7 @@ async function wentOut(
     return { kind: "sends", sends };
   }
   // A channel taken off the monitor since may have been told.
-  return edited &&
-    (await storage.notifications.cutSince(sendsKept, since)).size > 0
-    ? { kind: "not_kept" }
-    : undefined;
+  return edited && held.isCut ? { kind: "not_kept" } : undefined;
 }
 
 /** The monitor's channels that take Down, by the queue's own rule. */

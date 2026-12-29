@@ -944,7 +944,7 @@ function webhook(
       responses: {
         "2XX": {
           description:
-            "Received. Any other answer, a redirect included, is a failed attempt, tried again 30 seconds, 2 minutes and 10 minutes later, and every 30 seconds while other notifications wait behind it, less and less often when no answer came in time; `400`, `413`, `414`, `415` and `422` refuse the message itself, and end the tries. A `monitor.down`, `monitor.reminder` or `monitor.recovered` not received by then is tried every 20 minutes, or every hour if the body itself was refused, under the same `webhook-id`, until it is received or a newer one, with an id of its own, takes its place.",
+            "Received. Any other answer, a redirect included, is a failed attempt, tried again 30 seconds, 2 minutes and 10 minutes later, and every 30 seconds while other notifications wait behind it, less and less often when no answer came in time; `400`, `413`, `414`, `415` and `422` refuse the message itself, and end the tries. A `monitor.down`, `monitor.reminder`, `monitor.recovered`, `monitor.degraded_started` or `monitor.degraded_ended` not received by then is tried every 20 minutes, or every hour if the body itself was refused, under the same `webhook-id`, until it is received or a newer one, with an id of its own, takes its place.",
         },
       },
       summary: capitalized(words.join(" ")),

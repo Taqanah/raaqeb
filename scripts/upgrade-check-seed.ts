@@ -430,6 +430,8 @@ export async function waitingSeed(
         url: urls.site(name),
       },
       credentials: null,
+      degradedMs: 500,
+      events: ["down", "recovered", "degraded_started", "degraded_ended"],
       groupId: null,
       id: name,
       intervalMs: 20_000,

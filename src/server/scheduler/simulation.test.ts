@@ -12,8 +12,12 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { z } from "zod";
 import { scratchInstallKey } from "@/server/boot/fixture.ts";
 import { liveIo } from "@/server/checks/io.ts";
+import { exportInstall } from "@/server/export/export.ts";
+import { fileOf, linesOf } from "@/server/export/fixture.ts";
+import { importInstall } from "@/server/export/import.ts";
 import { createWindow } from "@/server/maintenance/maintenance.ts";
 import { pauseMonitors, resumeMonitors } from "@/server/monitors/monitors.ts";
 import { newSigningSecret } from "@/server/notify/webhook.ts";
@@ -25,6 +29,7 @@ import {
   fixtureUrl,
   makeDatabase,
   refuseWrites,
+  runSql,
   scratchDatabase,
   seededRandom,
 } from "@/server/storage/fixture.ts";
@@ -68,7 +73,13 @@ interface Plan {
   readonly changes: readonly Change[];
   /** The faults of each channel; one with a monitor refuses that monitor's messages for what they are. */
   readonly channels: readonly (readonly (Span & {
-    readonly kind: "bad request" | "rate limit" | "unavailable" | "unreachable";
+    /** A late answer comes after the message was taken. */
+    readonly kind:
+      | "bad request"
+      | "late answer"
+      | "rate limit"
+      | "unavailable"
+      | "unreachable";
     readonly monitor?: number;
   })[])[];
   /** Steps of the clock. */
@@ -82,6 +93,8 @@ interface Plan {
     readonly parents: readonly number[];
     readonly probed: boolean;
     readonly reminderMs?: number;
+    /** When its target answers slowly, past its degraded threshold; absent, it has none. */
+    readonly slow?: readonly Span[];
     /** How many failing checks in a row tell a down, and good ones a recovered; one of each when absent. */
     readonly thresholds?: { readonly bad: number; readonly good: number };
     /** How long a check that gets no answer waits for one. */
@@ -106,10 +119,11 @@ interface Plan {
   })[];
 }
 
-/** The operator pauses or resumes a monitor, or gives it other channels. */
+/** The operator pauses or resumes a monitor, gives it other channels, or moves the install to a new database by its full export. */
 type Change = { readonly at: number; readonly monitor: number } & (
   | { readonly paused: boolean }
   | { readonly channels: readonly number[] }
+  | { readonly moved: true }
 );
 
 const within = (span: Span, at: number) => at >= span.from && at < span.to;
@@ -293,6 +307,89 @@ function networked(seed: number): Plan {
   };
 }
 
+const slowDays = ["plain", "late", "paused", "relinked", "moved"] as const;
+
+/** One monitor that is fast, slow and down by turns behind channels that fail, on one of five kinds of day by its seed. */
+function slowed(seed: number): Plan {
+  const next = seededRandom(seed + 2_000_000);
+  const pick = <T>(...of: readonly [T, ...T[]]): T =>
+    of[Math.floor(next() * of.length)] ?? of[0];
+  const chance = (share: number) => next() < share;
+  const moment = () => Math.floor((next() * faultsEnd) / step) * step;
+  const kind = slowDays[seed % slowDays.length];
+  const down: Span[] = [];
+  const slow: Span[] = [];
+  for (let at = 10 * minute; at < faultsEnd; ) {
+    const long = at + pick(2, 5, 12, 30, 70) * minute;
+    // The last goes on past the faults.
+    const to = long < faultsEnd ? long : Number.POSITIVE_INFINITY;
+    pick(down, slow, slow, [])?.push({ from: at, to });
+    at = long;
+  }
+  const faults = () => {
+    const made: Plan["channels"][number][number][] = [];
+    for (let at = pick(5, 20, 60) * minute; at < faultsEnd; ) {
+      const to = Math.min(at + pick(3, 15, 40, 90) * minute, faultsEnd);
+      made.push({
+        from: at,
+        kind:
+          kind === "late" && chance(0.6)
+            ? "late answer"
+            : pick("unavailable", "unreachable"),
+        to,
+      });
+      at = to + pick(0, 5, 20, 60) * minute;
+    }
+    return made;
+  };
+  const changes: Change[] = Array.from({ length: 3 }, (): Change[] => {
+    const at = moment();
+    const back = at + pick(1, 5, 40) * minute;
+    if (kind === "paused") {
+      return [
+        { at, monitor: 0, paused: true },
+        { at: back, monitor: 0, paused: false },
+      ];
+    }
+    if (kind === "relinked") {
+      return [
+        { at, channels: [1], monitor: 0 },
+        { at: back, channels: [0, 1], monitor: 0 },
+      ];
+    }
+    return kind === "moved" ? [{ at, monitor: 0, moved: true }] : [];
+  }).flat();
+  return {
+    ...plain,
+    changes: changes.toSorted((a, b) => a.at - b.at),
+    channels: [faults(), faults()],
+    end: faultsEnd + quiet,
+    monitors: [
+      {
+        ...site(down),
+        channels: [0, 1],
+        slow,
+        ...(chance(0.4) && {
+          thresholds: { bad: pick(1, 2, 3), good: pick(1, 2, 3) },
+        }),
+      },
+    ],
+    strikes: Array.from({ length: pick(0, 0, 1, 3) }, () => ({
+      at: moment(),
+      backAfter: pick(0, 1, 10) * minute,
+      calls: 1 + Math.floor(next() * 5),
+      lands: chance(0.5),
+    })).toSorted((a, b) => a.at - b.at),
+    windows: chance(0.4)
+      ? [moment() + 5 * minute].map((from) => ({
+          from,
+          monitors: [0],
+          to: from + pick(10, 45, 120) * minute,
+        }))
+      : [],
+  };
+}
+
 /** What a channel received: once for each notification, however often it was sent. */
 interface Received {
   /** The other channel it is about, for one that tells of a channel. */
@@ -316,6 +413,7 @@ interface Seen {
   readonly at: number;
   readonly failing: boolean;
   readonly monitor: number;
+  readonly slow?: boolean;
 }
 
 /** What a run left to judge. */
@@ -341,6 +439,9 @@ interface Day {
 
 /** The storage calls of one tick past which it is taken to never end; a busy one makes a few hundred. */
 const callsPerTick = 5000;
+
+/** How long a slow answer takes, all of it in its tick. */
+const slowMs = 50;
 
 /** A promise a dead process waits on. */
 const never = new Promise<never>(() => undefined);
@@ -388,6 +489,7 @@ const cutAt = ({ network }: Plan, at: number) =>
 
 const answers = {
   "bad request": 400,
+  "late answer": 504,
   "rate limit": 429,
   unavailable: 503,
 } as const;
@@ -399,24 +501,30 @@ async function live(plan: Plan): Promise<Day> {
   let at = 0;
   let skew = 0;
   let stepped = 0;
-  const now = () => startsAt + at + skew;
+  /** What a slow answer took, of this tick. */
+  let took = 0;
+  const now = () => startsAt + at + skew + took;
   /** The moment each wall-clock time was; a clock step ends in odd milliseconds, so no two moments share one. */
   const moments = new Map([[now(), 0]]);
-  const scratch = await scratchDatabase();
-  const opened = await openStorage(scratch.location, {
-    freeBytes: () => Promise.resolve(Number.MAX_SAFE_INTEGER),
-    now,
-  });
-  if (!opened.ok) {
-    throw new Error(opened.message);
-  }
-  const { storage } = opened;
-  await using _ = {
-    [Symbol.asyncDispose]: async () => {
+  const fresh = async () => {
+    const scratch = await scratchDatabase();
+    const opened = await openStorage(scratch.location, {
+      freeBytes: () => Promise.resolve(Number.MAX_SAFE_INTEGER),
+      now,
+    });
+    if (!opened.ok) {
+      throw new Error(opened.message);
+    }
+    const { storage } = opened;
+    const close = async () => {
       await storage.close();
       await scratch.cleanup();
-    },
+    };
+    return { close, location: scratch.location, storage };
   };
+  let own = await fresh();
+  let { storage } = own;
+  await using _ = { [Symbol.asyncDispose]: () => own.close() };
   const ids = await install(plan, storage, now());
   const channelIds = (await storage.channels.list())
     .toSorted((a, b) => a.name.localeCompare(b.name))
@@ -560,6 +668,10 @@ async function live(plan: Plan): Promise<Day> {
           }
           throw unreachable();
         }
+        if (plan.monitors[index]?.slow?.some((span) => within(span, at))) {
+          took = slowMs;
+          moments.set(now(), at);
+        }
         return new Response("", { status: failing ? 500 : 200 });
       }
       const payload = notificationPayloadSchema.parse(
@@ -575,8 +687,11 @@ async function live(plan: Plan): Promise<Day> {
       if (fault?.kind === "unreachable" || cutAt(plan, at)) {
         throw unreachable();
       }
-      if (fault) {
-        return new Response("", { status: answers[fault.kind] });
+      const answer = new Response("", {
+        status: fault ? answers[fault.kind] : 200,
+      });
+      if (fault && fault.kind !== "late answer") {
+        return answer;
       }
       const id = new Headers(init?.headers).get("webhook-id") ?? "";
       if (!received.has(id)) {
@@ -597,7 +712,7 @@ async function live(plan: Plan): Promise<Day> {
           type,
         });
       }
-      return new Response("");
+      return answer;
     };
     const scheduler = createScheduler(
       through(storage, gate),
@@ -618,7 +733,7 @@ async function live(plan: Plan): Promise<Day> {
           cutAt(plan, at)
             ? Promise.reject(unreachable())
             : Promise.resolve(["93.184.216.34"]),
-        monotonic: () => startsAt + at,
+        monotonic: () => startsAt + at + took,
       }
     );
     return {
@@ -672,11 +787,63 @@ async function live(plan: Plan): Promise<Day> {
 
   const [{ id: probeId } = { id: "" }] = await storage.probes.list();
   let process: ReturnType<typeof boot> | undefined;
+  /** Leaves the install for a new one that its full export is read into. */
+  const move = async () => {
+    await process?.stop();
+    process = undefined;
+    const file = await exportInstall(storage, key, "full", now());
+    if (!file.ok) {
+      throw new Error(file.reason);
+    }
+    const [header, ...records] = await linesOf(file.body);
+    const { configuration } = z
+      .object({
+        configuration: z.looseObject({
+          channels: z.array(
+            z.looseObject({ config: z.unknown(), id: z.string() })
+          ),
+        }),
+      })
+      .parse(header);
+    // Its channels are in clear, which only this file's installs are: a file has them as credentials.
+    const channels = configuration.channels.map((each) => ({
+      ...each,
+      config: {},
+      credentials: each.config,
+    }));
+    const lines = [
+      { ...header, configuration: { ...configuration, channels } },
+      ...records,
+    ].map((line) => JSON.stringify(line));
+    const target = await fresh();
+    const read = await importInstall(
+      target.storage,
+      key,
+      fileOf(lines),
+      now(),
+      false
+    );
+    if (!read.ok) {
+      throw new Error(`the new install refused the export: ${read.reason}`);
+    }
+    for (const { config, id } of configuration.channels) {
+      // biome-ignore lint/performance/noAwaitInLoops: one channel after another
+      await runSql(
+        target.location,
+        "UPDATE channels SET config = ?, credentials = NULL WHERE id = ?",
+        [JSON.stringify(config), id]
+      );
+    }
+    await own.close();
+    own = target;
+    ({ storage } = own);
+  };
   for (; at <= plan.end; at += step) {
     for (const each of plan.clock.filter((one) => one.at === at)) {
       stepped += 1;
       skew += each.by + stepped;
     }
+    took = 0;
     moments.set(now(), at);
     for (const { end } of waiting.filter(({ until }) => until <= at)) {
       end();
@@ -685,16 +852,15 @@ async function live(plan: Plan): Promise<Day> {
     for (const refusal of plan.refusals) {
       if (refusal.from === at || refusal.to === at) {
         // biome-ignore lint/performance/noAwaitInLoops: the day goes on tick after tick
-        await refuseWrites(
-          scratch.location,
-          refusal.table,
-          refusal.from === at
-        );
+        await refuseWrites(own.location, refusal.table, refusal.from === at);
       }
     }
     for (const change of plan.changes.filter((each) => each.at === at)) {
-      // biome-ignore lint/performance/noAwaitInLoops: one change after another
-      if (await changed(storage, ids, change)) {
+      if ("moved" in change) {
+        // biome-ignore lint/performance/noAwaitInLoops: one change after another
+        await move();
+        changes.push(change);
+      } else if (await changed(storage, ids, change)) {
         changes.push(change);
       }
     }
@@ -732,6 +898,7 @@ async function live(plan: Plan): Promise<Day> {
         at: moments.get(startedAt) ?? -1,
         failing: result === "down",
         monitor: ids.indexOf(monitorId),
+        slow: result === "degraded",
       }))
       .toSorted((a, b) => a.at - b.at),
     lives,
@@ -748,7 +915,7 @@ async function live(plan: Plan): Promise<Day> {
 async function changed(
   storage: Storage,
   ids: readonly string[],
-  change: Change
+  change: Exclude<Change, { readonly moved: true }>
 ): Promise<boolean> {
   const id = ids[change.monitor] ?? "";
   if ("paused" in change) {
@@ -814,6 +981,7 @@ async function install(
         confirmations: 2,
         locations: [mainLocation, probe.id],
       }),
+      degradedMs: monitor.slow && slowMs - 1,
       events: [...monitorEventKinds],
       failureThreshold: monitor.thresholds?.bad,
       intervalMs: monitor.intervalMs,
@@ -938,9 +1106,9 @@ const clockOf = (at: number) =>
     : "now";
 
 /**
- * Each way the day breaks a rule: (1) an outage is recorded and told in time; (2) no lone "recovered",
- * nor a "down" that is over; (3) no monitor unchecked; (4) sealed days equal raw checks; (5) no
- * reporting probe silent; (6) a dead channel told of once; (7) a channel hears the present.
+ * Each way the day breaks a rule: (1) an outage is recorded, and told in time; (2) no lone "recovered"
+ * or late "down"; (3) no monitor unchecked; (4) sealed days equal raw checks; (5) no reporting probe
+ * silent; (6) a dead channel told of once; (7) a channel hears the present, (8) slow periods too.
  */
 function broken(lived: Day): string[] {
   const { changes, checks, lives, plan, received, sealing, spun, struck } =
@@ -974,7 +1142,7 @@ function broken(lived: Day): string[] {
     for (const each of before) {
       if ("paused" in each) {
         ({ paused } = each);
-      } else {
+      } else if ("channels" in each) {
         ({ channels } = each);
       }
     }
@@ -1378,7 +1546,71 @@ function broken(lived: Day): string[] {
     ...brokenTroubles(lived, { accepts, calm, checksOf, covered, windows }),
     ...untoldChannels(lived, { calm }),
     ...untrueWords(lived, { accepts, covered, setAt, windows }),
+    ...untrueSlowness(lived, { accepts, covered, setAt }),
   ];
+}
+
+/** Whether a channel that took these holds the monitor for slow. A down notification ends a slow period, and so does the one for both. */
+const holdsSlow = (words: readonly Received[]): boolean =>
+  [
+    "monitor.degraded_ended",
+    "monitor.degraded_started",
+    "monitor.down",
+    "both",
+  ].includes(words.at(-1)?.type ?? "")
+    ? words.at(-1)?.type === "monitor.degraded_started"
+    : words.length > 1 && holdsSlow(words.slice(0, -1));
+
+/** Rule 8: once the faults are over, what a channel last took says of a steady monitor whether it is slow. */
+function untrueSlowness(
+  { judged: checks, plan, received }: Day,
+  {
+    accepts,
+    covered,
+    setAt,
+  }: {
+    readonly accepts: (
+      channel: number,
+      monitor: number,
+      from: number,
+      to: number
+    ) => boolean;
+    readonly covered: (monitor: number, at: number) => boolean;
+    readonly setAt: (
+      monitor: number,
+      at: number
+    ) => { readonly channels: readonly number[] };
+  }
+): string[] {
+  const since = plan.end - owedWithin;
+  return plan.monitors.flatMap(({ slow }, monitor) => {
+    const late = checks.filter(
+      (each) => each.monitor === monitor && each.at >= since
+    );
+    const isSlow = late[0]?.slow;
+    if (
+      !slow ||
+      isSlow === undefined ||
+      late.some((each) => each.slow !== isSlow) ||
+      covered(monitor, plan.end)
+    ) {
+      return [];
+    }
+    return setAt(monitor, plan.end)
+      .channels.filter(
+        (channel) =>
+          accepts(channel, monitor, since, plan.end) &&
+          holdsSlow(
+            received.filter(
+              (each) => each.channel === channel && each.monitor === monitor
+            )
+          ) !== isSlow
+      )
+      .map(
+        (channel) =>
+          `rule 8: c${channel} holds m${monitor} for ${isSlow ? "fast, and it is slow" : "slow, and it is not"}`
+      );
+  });
 }
 
 /** How long a channel that answers may wait for what it is owed: a try an hour after a refusal for what it says, and the four attempts. */
@@ -1695,6 +1927,14 @@ function untoldChannels(
 /** Lives the seed's day and answers what it broke. */
 const judged = async (plan: Plan) => broken(await live(plan));
 
+/** The same of a day with slow periods. But for a plain one, only the eighth rule judges it: the others know one install, whose channels say what they took and are tried again soon. */
+async function judgedSlow(seed: number): Promise<string[]> {
+  const kind = slowDays[seed % slowDays.length];
+  return (await judged(slowed(seed))).filter(
+    (line) => kind === "plain" || line.startsWith("rule 8")
+  );
+}
+
 const quieted: { mockRestore: () => void }[] = [];
 beforeAll(async () => {
   quieted.push(
@@ -1793,6 +2033,11 @@ const seeds: Readonly<Record<number, readonly string[]>> = {
   1272: [],
   1284: [],
 };
+
+/** Seeds of days with slow periods, one or two of each kind. */
+const slowSeeds: readonly number[] = [
+  1, 8, 64, 120, 289, 320, 561, 842, 1088, 1312,
+];
 
 /** The same with reference addresses named and the install's own network cut now and then. */
 const referenceSeeds: Readonly<Record<number, readonly string[]>> = {
@@ -2052,7 +2297,13 @@ const rows: Readonly<
 
 /** A message its channel takes, and the minutes from the start it may take it between. */
 type Heard = readonly [
-  type: "both" | "down" | "recovered" | "reminder",
+  type:
+    | "both"
+    | "degraded_ended"
+    | "degraded_started"
+    | "down"
+    | "recovered"
+    | "reminder",
   from: number,
   to: number,
 ];
@@ -2083,6 +2334,73 @@ const examples: Readonly<
     { readonly hears: readonly (readonly Heard[])[]; readonly plan: Plan }
   >
 > = {
+  "slow since an outage its channel missed: one message for both, then the slow start":
+    {
+      hears: [
+        [
+          ["both", 84, 105],
+          ["degraded_started", 84, 106],
+        ],
+      ],
+      plan: dayOf([minutes(59, 84)], {
+        monitors: [{ ...site([minutes(60, 70)]), slow: [minutes(70, 1000)] }],
+      }),
+    },
+  "slow as a window begins and fast before it ends, the channel dead until then: nothing":
+    {
+      hears: [[]],
+      plan: dayOf([minutes(59, 90)], {
+        monitors: [{ ...site([]), slow: [minutes(60, 100)] }],
+        windows: [{ ...minutes(70, 150), monitors: [0] }],
+      }),
+    },
+  "told slow, and fast inside a window: the end, when the window ends": {
+    hears: [
+      [
+        ["degraded_started", 61, 62],
+        ["degraded_ended", 150, 151],
+      ],
+    ],
+    plan: dayOf([], {
+      monitors: [{ ...site([]), slow: [minutes(60, 100)] }],
+      windows: [{ ...minutes(70, 150), monitors: [0] }],
+    }),
+  },
+  "a slow start taken and answered too late, then refused, and fast: its end": {
+    hears: [
+      [
+        ["degraded_started", 61, 62],
+        ["degraded_ended", 80, 101],
+      ],
+    ],
+    plan: {
+      ...plain,
+      channels: [
+        [
+          { ...minutes(59, 61.5), kind: "late answer" },
+          { ...minutes(61.5, 80), kind: "unavailable" },
+        ],
+      ],
+      monitors: [{ ...site([]), slow: [minutes(60, 75)] }],
+    },
+  },
+  "a channel told slow, taken off as the monitor turns fast and put back: the end":
+    {
+      hears: [
+        [
+          ["degraded_started", 61, 62],
+          ["degraded_ended", 75, 77],
+        ],
+      ],
+      plan: {
+        ...plain,
+        changes: [
+          { at: 70 * minute, channels: [], monitor: 0 },
+          { at: 75 * minute, channels: [0], monitor: 0 },
+        ],
+        monitors: [{ ...site([]), slow: [minutes(60, 74)] }],
+      },
+    },
   "a channel dead for hours, the monitor still down: one down": {
     hears: [[["down", 120, 141]]],
     plan: dayOf([minutes(59, 120)], {
@@ -2483,6 +2801,17 @@ if (asked === undefined) {
       }
     );
 
+    test("a monitor slow since an outage its dead channel missed: no more tries than its message has", async () => {
+      const { attempts } = await live(
+        dayOf([minutes(59, 299)], {
+          end: 299 * minute,
+          monitors: [{ ...site([minutes(60, 70)]), slow: [minutes(70, 1000)] }],
+        })
+      );
+      // Four, once more as the outage ends, and three an hour.
+      expect(attempts.length).toBeLessThanOrEqual(17);
+    });
+
     test("a new alert behind ten monitors that flapped for two hours: one message of each before it", async () => {
       const flapping = Array.from({ length: 10 }, (_, each) =>
         site(
@@ -2613,6 +2942,12 @@ if (asked === undefined) {
     });
   }
 
+  for (const seed of slowSeeds) {
+    test(`seed ${seed} with slow periods, a ${slowDays[seed % slowDays.length]} day: no rule breaks`, async () => {
+      expect(await judgedSlow(seed)).toEqual([]);
+    });
+  }
+
   for (const [seed, known] of Object.entries(referenceSeeds)) {
     const outcome =
       known.length === 0 ? "no rule breaks" : "known defects only";
@@ -2629,8 +2964,8 @@ if (asked === undefined) {
   });
 } else {
   /** A day that throws is broken too, and the seeds after it still run. */
-  const lines = (plan: Plan) =>
-    judged(plan).catch((error: unknown) => [`the day ended: ${error}`]);
+  const caught = (judging: Promise<string[]>) =>
+    judging.catch((error: unknown) => [`the day ended: ${error}`]);
   test(`the seeds from ${firstSeed} to ${lastSeed}`, async () => {
     let failed = 0;
     let ran = 0;
@@ -2643,11 +2978,13 @@ if (asked === undefined) {
       }
       ran += 1;
       // biome-ignore lint/performance/noAwaitInLoops: one install after another
-      const alike = await lines(planOf(seed));
-      const named = await lines(networked(seed));
+      const alike = await caught(judged(planOf(seed)));
+      const named = await caught(judged(networked(seed)));
+      const slow = await caught(judgedSlow(seed));
       const wrong = [
         ...alike,
         ...named.map((line) => `with references: ${line}`),
+        ...slow.map((line) => `with slow periods: ${line}`),
       ];
       if (wrong.length > 0) {
         failed += 1;

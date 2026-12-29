@@ -399,15 +399,19 @@ async function checkBackend(
 
 /** What a receiver was sent while it took what came, and sites that answer as they are told. */
 function outside() {
-  const sites = new Map<string, { checks: number; status: number }>();
+  const sites = new Map<
+    string,
+    { checks: number; delayMs: number; status: number }
+  >();
   const taken: string[] = [];
   const hook = { status: 200, tries: 0 };
   const server = Bun.serve({
     fetch: async (request) => {
       const [, kind, name = ""] = new URL(request.url).pathname.split("/");
       if (kind === "site") {
-        const site = sites.get(name) ?? { checks: 0, status: 200 };
+        const site = sites.get(name) ?? { checks: 0, delayMs: 0, status: 200 };
         sites.set(name, { ...site, checks: site.checks + 1 });
+        await Bun.sleep(site.delayMs);
         return new Response("", { status: site.status });
       }
       hook.tries += 1;
@@ -426,9 +430,9 @@ function outside() {
   return {
     hook,
     /** The sites answer this from now on; resolves once each was checked twice so. */
-    set: async (names: readonly string[], status: number) => {
+    set: async (names: readonly string[], status: number, delayMs = 0) => {
       for (const name of names) {
-        sites.set(name, { checks: 0, status });
+        sites.set(name, { checks: 0, delayMs, status });
       }
       await until(
         `${names.join(", ")} to be checked`,
@@ -452,6 +456,9 @@ const waitingSchema = z.object({
   data: z.looseObject({ monitor: z.looseObject({ name: z.string() }) }),
   type: z.string(),
 });
+
+/** How long a slow site takes to answer, past the threshold its monitor has. */
+const slowMs = 1000;
 
 /** More monitors than half the messages a channel keeps: a down and a recovered of each push out what it was sent before. */
 const busy = Array.from({ length: 26 }, (_, index) => `busy-${index}`);
@@ -505,7 +512,8 @@ async function checkWaiting(
     const page = await open();
     await onboard(page, old.origin, databaseUrl);
     const told = ["told-up", "told-down"];
-    const names = ["given-up", "lost", "back", ...told, ...busy];
+    const slow = ["slow-told", "slow-lost"];
+    const names = ["given-up", "lost", "back", ...told, ...slow, ...busy];
     const file = await waitingSeed(seed, names, world.urls);
     await importSeed(page, old.origin, file).catch((error: unknown) => {
       neverCameUp = backend;
@@ -521,11 +529,19 @@ async function checkWaiting(
         Promise.resolve(world.taken.length >= told.length + 2 * busy.length),
       waitingWithinMs
     );
+    await world.set(["slow-told"], 200, slowMs);
+    await until(
+      "the slow monitor to be told of",
+      () =>
+        Promise.resolve(world.taken.some((each) => each.endsWith("slow-told"))),
+      waitingWithinMs
+    );
     world.hook.status = 503;
     world.hook.tries = 0;
     await world.set(["given-up"], 500);
     await world.set(["lost", "back"], 500);
     await world.set(["back", "told-up"], 200);
+    await world.set(["slow-lost"], 200, slowMs);
     if (world.hook.tries === 0) {
       throw new Error("the old version tried to tell nobody of the outages");
     }
@@ -533,7 +549,7 @@ async function checkWaiting(
     await giveUp(old.name, databaseUrl, "given-up");
     say(
       backend,
-      "the old version stopped with three outages it told nobody of, one of them given up, and two it told long ago, one of them over"
+      "the old version stopped with three outages it told nobody of, one of them given up, two it told long ago, one of them over, and two slow monitors, one of them told"
     );
 
     world.hook.status = 200;
@@ -541,15 +557,17 @@ async function checkWaiting(
     const upgraded = await start(base, to, "to", port);
     await until(
       "the waiting messages",
-      () => Promise.resolve(world.taken.length >= 4),
+      () => Promise.resolve(world.taken.length >= 5),
       waitingWithinMs
     );
-    await world.set(["told-down"], 200);
+    await world.set(["told-down", "slow-told"], 200);
     // Another check of the others, which owes nothing more.
     await world.set(["given-up", "lost"], 500);
     await world.set(["back", "told-up"], 200);
     await stop(upgraded.name);
     const wanted = [
+      "monitor.degraded_ended: slow-told",
+      "monitor.degraded_started: slow-lost",
       "monitor.down: given-up",
       "monitor.down: lost",
       "monitor.recovered and was down: back",
@@ -568,7 +586,7 @@ async function checkWaiting(
     }
     say(
       backend,
-      "the new version told of each once: two still down, one down and up again, and the end of the two told before"
+      "the new version told of each once: two still down, one down and up again, the end of the two told before, a slow period begun and one over"
     );
   } finally {
     world.stop();

@@ -4,7 +4,7 @@
  * and a reminder. No I/O.
  */
 
-import type { Check, CheckResult } from "@/shared/schemas/check.ts";
+import type { CheckResult } from "@/shared/schemas/check.ts";
 import type { MonitorFields } from "@/shared/schemas/monitor.ts";
 
 /** What holds a monitor's notifications now. */
@@ -49,7 +49,7 @@ export function downNeeds(
 
 /**
  * Whether a notification other than a down one is due. A degraded end goes even behind a down parent, so
- * an on-call tool's alert never stays open; a recovered one waits in the queue for a window's end.
+ * an on-call tool's alert never stays open. A recovered one and the degraded pair wait in the queue for a window's end.
  */
 export function goes(
   kind:
@@ -65,13 +65,15 @@ export function goes(
   if (kind === "recovered") {
     return announced && !held.counting;
   }
-  if (held.covered) {
-    return false;
-  }
   if (kind === "degraded_ended") {
     return true;
   }
-  return !held.parentDown && (kind !== "reminder" || announced);
+  if (kind === "degraded_started") {
+    return !held.parentDown;
+  }
+  return (
+    !(held.covered || held.parentDown) && (kind !== "reminder" || announced)
+  );
 }
 
 /** How many of a monitor's latest checks in a row were each of these: the one count its thresholds are held to. */
@@ -106,38 +108,17 @@ export function slowNeeded(threshold = 1): number {
   return Math.max(slowChecksMin, threshold);
 }
 
-/** Which of the degraded pair the counts call for; `told` when a start went and nothing since said its end. */
+/** Which of the degraded pair the counts call for; a channel that knows it already is not told again. */
 export function slowNeeds(
-  told: boolean,
   { failing, notSlow, slow }: InARow,
   { failureThreshold = 1, successThreshold }: Thresholds
 ): "degraded_ended" | "degraded_started" | undefined {
-  if (!told) {
-    return slow >= slowNeeded(failureThreshold)
-      ? "degraded_started"
-      : undefined;
+  if (slow >= slowNeeded(failureThreshold)) {
+    return "degraded_started";
   }
   // While failing checks are still counted, a down notification may be about to say it.
   const counting = failing > 0 && failing < failureThreshold;
   return notSlow >= slowNeeded(successThreshold) && !counting
     ? "degraded_ended"
     : undefined;
-}
-
-/** When the check began that started the slow period a monitor's stored checks, oldest first, leave told; nothing when they leave none. After a restart, what they called for is taken to have gone, so its end goes rather than leave an alert open. */
-export function slowSince(
-  checks: readonly Pick<Check, "result" | "startedAt">[],
-  thresholds: Thresholds
-): number | undefined {
-  let row = noChecks;
-  let since: number | undefined;
-  for (const { result, startedAt } of checks) {
-    row = countOn(row, result);
-    if (row.failing >= (thresholds.failureThreshold ?? 1)) {
-      since = undefined;
-    } else if (slowNeeds(since !== undefined, row, thresholds)) {
-      since = since === undefined ? startedAt : undefined;
-    }
-  }
-  return since;
 }

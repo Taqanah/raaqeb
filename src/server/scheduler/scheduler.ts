@@ -1030,6 +1030,7 @@ export function createScheduler(
 
   /** The notification queue's drain, on the same tick. */
   const queue = createNotificationQueue(storage, io, {
+    doubted: (monitorId) => operator.doubted(monitorId),
     installKey: options.installKey,
     isStopped,
     silenced,
@@ -1082,7 +1083,6 @@ export function createScheduler(
       freedAt: freedAt.get(monitorId),
       parentDown: parentDown(monitorId),
     }),
-    recent: storage.checks.recent,
     recheck,
   });
 
@@ -1259,7 +1259,7 @@ export function createScheduler(
     // Before the outage opens or closes, since what that owes depends on the count.
     await countCheck(monitor, check);
     if (monitor.degradedMs !== undefined) {
-      await operator.saw(monitor, check);
+      operator.saw(monitor, check);
     }
     await writeOutages(monitor, {
       began: beganAt(monitor, settled),

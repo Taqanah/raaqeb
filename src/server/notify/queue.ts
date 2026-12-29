@@ -16,7 +16,7 @@ import {
   type QueuedNotification,
 } from "@/server/storage/notifications.ts";
 import type { Storage } from "@/server/storage/storage.ts";
-import { topicOf } from "@/shared/domain/events.ts";
+import { mayHaveArrived, topicOf } from "@/shared/domain/events.ts";
 import type {
   Notification,
   NotificationPayload,
@@ -83,6 +83,8 @@ export type QueueStorage = Pick<
 >;
 
 export interface QueueOptions {
+  /** Called with a monitor whose slow period a channel may hold for other than its row said. */
+  readonly doubted?: (monitorId: string) => void;
   /** Opens each channel's sealed secrets at delivery. */
   readonly installKey: InstallKey;
   /** Whether the scheduler has stopped; nothing new starts and an attempt that ends later is not settled. */
@@ -315,6 +317,7 @@ export function createNotificationQueue(
       unsettled.delete(id);
       return;
     }
+    await heardSlow(notification, outcome);
     const at = io.now();
     if (!(await counts(notification, outcome, startedAt, at))) {
       unsettled.delete(id);
@@ -326,6 +329,7 @@ export function createNotificationQueue(
       rest(notification, settlement, at);
     }
     const stored = await track(storage.notifications.settle(id, settlement));
+    await heardSlow(notification, outcome, stored);
     unsettled.delete(id);
     if (notification.kind !== "subscriber") {
       health.settled(notification, settlement);
@@ -336,6 +340,27 @@ export function createNotificationQueue(
         notification.kind === "subscriber" ? subscriberSendsKept : sendsKept;
       await track(storage.notifications.prune(laneOf(notification), kept));
     }
+  }
+
+  /** Notes what an attempt says of a slow period where its row cannot: one with no answer, or, once settled, one that another took the place of on its way. */
+  async function heardSlow(
+    notification: DueNotification,
+    outcome: SendOutcome,
+    stored?: boolean
+  ): Promise<void> {
+    const isNews = outcome.ok
+      ? stored === false
+      : stored === undefined && mayHaveArrived(outcome.failure);
+    if (
+      !isNews ||
+      notification.kind === "subscriber" ||
+      topicOf(notification.payload.type) !== "slow" ||
+      !("monitor" in notification.payload.data)
+    ) {
+      return;
+    }
+    await track(storage.notifications.heardSlow(notification, outcome.ok));
+    options.doubted?.(notification.payload.data.monitor.id);
   }
 
   /** The channel may have been taken off the monitor as the message was queued, or since it was read. */
@@ -548,16 +573,6 @@ export function createNotificationQueue(
     },
     wake,
   };
-}
-
-/** Whether the message may be there although no answer came in time: another try may post it again. A host that drops every packet cannot be told from it. */
-function mayHaveArrived({ params }: SendFailure): boolean {
-  return (
-    params.reason === "timeout" ||
-    params.reason === "smtp_stalled" ||
-    // The receiver's own proxy gave up waiting for it.
-    (params.reason === "unexpected_status" && params.observed === 504)
-  );
 }
 
 /** What an attempt's outcome leaves on its notification: sent, waiting for its next attempt, or failed for good. */

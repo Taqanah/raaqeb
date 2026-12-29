@@ -151,6 +151,24 @@ function asVersion1(header: {
 }
 
 describe("an import", () => {
+  test("what each channel was told of a slow period: the same on the new install, a doubt too", async () => {
+    const from = await source();
+    const into = await target();
+    const told = ({ location }: Install) =>
+      runSql(
+        location,
+        "SELECT told_slow FROM monitor_channels ORDER BY monitor_id, channel_id"
+      );
+    await runSql(from.location, "UPDATE monitor_channels SET told_slow = 2");
+    const before = await told(from);
+    expect(before).toContainEqual({ told_slow: 2 });
+    const file = fileOf(await exportLines(from));
+    expect(
+      await importInstall(into.storage, into.key, file, now)
+    ).toMatchObject({ ok: true });
+    expect(await told(into)).toEqual(before);
+  });
+
   test("of an export from a SQLite install into an empty install round-trips every record and answers how many monitors, pages and records it wrote", async () => {
     const from = await source();
     const into = await target();
