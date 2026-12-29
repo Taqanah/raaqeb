@@ -78,6 +78,8 @@ jobs:
         run: cp scripts/smoke-mac.sh deploy/install.sh smoke/
       - name: Smoke test the binary, then the installer, the daemon and the uninstall
         working-directory: smoke
+        # A hung test fails here; at the job's limit it would end as cancelled, as one that got no machine does.
+        timeout-minutes: 25
         run: sh smoke-mac.sh --install
 
   smoke-windows:
@@ -111,10 +113,12 @@ jobs:
         working-directory: smoke
         run: ./smoke-windows.ps1 -Install
 
-  # Pushes the image once every platform's check has passed.
+  # Pushes the image once every platform's check has passed. A macOS test that
+  # GitHub gave no machine to ends as cancelled, and does not hold it.
   image:
     name: Push the image
     needs: [build, smoke-mac, smoke-windows]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.smoke-windows.result == 'success' && needs.smoke-mac.result != 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -157,6 +161,8 @@ jobs:
   release:
     name: Draft the release
     needs: [build, image]
+    # Without a condition, a cancelled macOS test would skip this job too.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.image.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

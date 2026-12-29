@@ -14,6 +14,7 @@ const workflowShape = z.object({
   jobs: z.record(
     z.string(),
     z.object({
+      if: z.string().optional(),
       needs: z.union([z.string(), z.array(z.string())]).optional(),
       permissions: z.record(z.string(), z.string()).optional(),
       steps: z.array(
@@ -40,7 +41,25 @@ const usesLine = /^\s*- uses: (.+)$/gm;
 const secret = /secrets\.(\w+)/g;
 const publishing = /gh release (?:edit|upload)/;
 const bunVersion = /^\s*BUN_VERSION: (\S+)$/m;
+const resultClause = /^needs\.([\w-]+)\.result (==|!=) '(\w+)'$/;
 const byKey = (a: string, b: string) => a.localeCompare(b);
+
+/** Whether a job's condition, clauses joined by `&&`, lets it run once the jobs it needs have ended so; throws on a clause of another form. */
+function runs(condition = "", results: Record<string, string> = {}): boolean {
+  return condition
+    .replace(/^\$\{\{ | \}\}$/g, "")
+    .split(" && ")
+    .every((clause) => {
+      if (clause === "!cancelled()") {
+        return results.run !== "cancelled";
+      }
+      const [, job = "", sign, result] = resultClause.exec(clause) ?? [];
+      if (!results[job]) {
+        throw new Error(`unread clause: ${clause}`);
+      }
+      return (results[job] === result) === (sign === "==");
+    });
+}
 
 describe("the release workflows", () => {
   test("every action is pinned to a full commit with its version in a comment", () => {
@@ -132,7 +151,7 @@ describe("the release workflows", () => {
     }
   });
 
-  test("the image is pushed and the release drafted only after every platform's smoke test passed", () => {
+  test("the image and the draft wait for every platform's smoke test", () => {
     const { workflow } = workflows.release;
     expect(workflow.jobs.image?.needs).toEqual([
       "build",
@@ -141,6 +160,30 @@ describe("the release workflows", () => {
     ]);
     expect(workflow.jobs.release?.needs).toEqual(["build", "image"]);
   });
+
+  test.each([
+    ["every smoke test passed", {}, true],
+    ["macOS got no machine", { "smoke-mac": "cancelled" }, true],
+    ["macOS failed", { "smoke-mac": "failure" }, false],
+    ["Windows failed", { "smoke-windows": "failure" }, false],
+    ["Windows got no machine", { "smoke-windows": "cancelled" }, false],
+    ["the build failed", { build: "failure", "smoke-mac": "skipped" }, false],
+    ["a person cancelled the run", { run: "cancelled" }, false],
+  ])(
+    "%s: whether the image is pushed and the release drafted",
+    (_, ended, goes) => {
+      const { jobs } = workflows.release.workflow;
+      const results: Record<string, string> = {
+        build: "success",
+        "smoke-mac": "success",
+        "smoke-windows": "success",
+        ...ended,
+      };
+      expect(runs(jobs.image?.if, results)).toBe(goes);
+      results.image = goes ? "success" : "skipped";
+      expect(runs(jobs.release?.if, results)).toBe(goes);
+    }
+  );
 
   test("the release compiles with the Bun the repository pins", async () => {
     const { devDependencies } = await Bun.file(
