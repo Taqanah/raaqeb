@@ -5191,6 +5191,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
         monitorChannels: configuration.monitorChannels.map((row) => ({
           ...row,
           toldDown: undefined,
+          toldSlow: undefined,
         })),
       },
       version: 2,
@@ -5205,6 +5206,7 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
       input("Site", http(h.port), {
         ...threeTwo,
         channels: [channel],
+        degradedMs: 100,
         retries: 0,
       })
     );
@@ -5227,7 +5229,8 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
           h.refuseHook(check === "(");
           continue;
         }
-        h.setMode(check === "x" ? "error" : "ok");
+        const mode = { s: "slow", x: "error" } as const;
+        h.setMode(check === "s" || check === "x" ? mode[check] : "ok", 500);
         h.advance(20_000);
         await s.tick();
         await s.idle();
@@ -5320,6 +5323,34 @@ describe("with thresholds above 1 a monitor may be told later, never not at all,
     expect(await moved("xxx.", "..")).toEqual([
       ["monitor.down"],
       ["monitor.recovered"],
+    ]);
+  });
+
+  test("an outage over before the export, its recovered waiting for a dead channel: the recovered", async () => {
+    expect(await moved("xxx(..", ")..")).toEqual([
+      ["monitor.down", "monitor.recovered"],
+      ["monitor.recovered"],
+    ]);
+  });
+
+  test("a slow period told before the export and over on the new install: its end", async () => {
+    expect(await moved("sss", "ss...")).toEqual([
+      ["monitor.degraded_started"],
+      ["monitor.degraded_ended"],
+    ]);
+  });
+
+  test("a slow period whose start waited for a dead channel at the export: its start, then its end", async () => {
+    expect(await moved("(sss", ")s...")).toEqual([
+      ["monitor.degraded_started"],
+      ["monitor.degraded_started", "monitor.degraded_ended"],
+    ]);
+  });
+
+  test("a slow period from a file older than what channels were told: its start again, as before", async () => {
+    expect(await moved("sss", "s...", true)).toEqual([
+      ["monitor.degraded_started"],
+      ["monitor.degraded_started", "monitor.degraded_ended"],
     ]);
   });
 
